@@ -108,53 +108,90 @@ const viewKey = (address: string, pid: number | null): string => `${address}#${p
 registerInspectorTab(FILES_TAB);
 registerInspectorTab(WORKTREES_TAB);
 
-export function DesktopShell(props: DesktopShellProps) {
-  const attachedName = useMachineName(props.connection);
-  const {
-    connection,
-    terminals,
-    ids,
-    loaded,
-    layout,
-    spaceKeys,
-    onSelectSpace,
-    onNew,
-    onNewAgent,
-    onNewSpace,
-    onSplit,
-    onCloseTab,
-    onCloseTabs,
-    onClosePane,
-    onEnd,
-    onPalette,
-    onSession,
-  } = props;
-  const toasts = useToastManager();
-  const [sidebar, setSidebar] = useSidebarShown();
-  const [{ rail }, setSidebarSize] = useSidebarSize();
-  const tier = useWidthTier();
+type DesktopView = ReturnType<typeof useDesktopView>;
+type DesktopSection = { readonly view: DesktopView };
+
+function useDesktopView(props: DesktopShellProps) {
+  const { connection, terminals, ids, loaded, layout } = props;
+  const shell = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const medium = useWidthTier() === "medium";
   const coarse = useCoarsePointer();
   const extKeyboard = useExternalKeyboard(coarse);
   const showTabletKeys = coarse && extKeyboard.showTouchKeybar;
-  const medium = tier === "medium";
-  const railed = medium || rail;
-  const shown = medium || sidebar;
-  const shell = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const sidebarKeys = useActionKeys("layout.toggle:sidebar");
-  const newTabKeys = useActionKeys("tab.new");
-  const openFileKeys = useActionKeys("app.open_file");
-  const openBrowserKeys = useActionKeys("app.open_browser");
-  const moveLeftKeys = useActionKeys("tab.move:left");
-  const moveRightKeys = useActionKeys("tab.move:right");
-  const focusSidebar = useFocusSidebar(shown, () => setSidebar(true));
-  const focusedAddress = layout.focused?.address ?? null;
+  const selection = useDesktopSelection(props);
+  const { focusedTerminal, showsEnded, byAddress, inspector } = selection;
+  const sidebar = useDesktopSidebar(medium, inspector);
+  const { shown, closeDrawer } = sidebar;
   const voice = useDictation();
   const sends = usePaneSends();
   const mic = useRef<HTMLButtonElement>(null);
   // A dictation belongs to the pane it started in: moving focus to another tab or pane ends it, typing nothing.
   const { dictation } = voice;
   useEffect(() => dictation.close(), [dictation, layout.active?.key, layout.focused?.id]);
+  // As on the phone: a focused terminal that is gone, whose machine is offline, or whose view showed it had ended has
+  // nothing to type into, so a dictation under way ends (its recognizer aborted) and no mic or bound key starts one (#254, #258).
+  const nothingToType =
+    focusedTerminal === undefined || focusedTerminal.offline === true || showsEnded(focusedTerminal);
+  // The key bar belongs to the tab's layout on touch-only tablets (hidden when an external keyboard is active).
+  // Focusing a PDF beside a terminal changes where keys can go, not how much room the split has.
+  const tabletTerminal = !showTabletKeys
+    ? undefined
+    : !nothingToType
+      ? focusedTerminal
+      : layout.active?.panes
+          .map(({ address }) => (address === null ? undefined : byAddress.get(address)))
+          .find((session) => session !== undefined && session.offline !== true && !showsEnded(session));
+  useEffect(() => {
+    if (nothingToType) dictation.close();
+  }, [dictation, nothingToType]);
+  const live = terminals.filter((terminal) => terminal.state === "live" && terminal.offline !== true);
+  // As on the phone: no tabs means nothing is open only once the saved layout has answered, or once the core has listed
+  // no live terminal (then there is nothing for the layout to bring back).
+  const nothingOpen = layout.restored || (loaded && live.length === 0);
+  const openTerminal = (address: string): void => {
+    guideStore.opened(address, ids);
+    trackFeatureUsed("terminal_open");
+    if (findTerminal(layout.tabs, address) === null) {
+      attachAhead(connection, openingCallsOf(connection), address, readDisplay(document.documentElement));
+    }
+    layout.placeTerminal(address);
+  };
+  const openFromDrawer = (address: string): void => {
+    openTerminal(address);
+    closeDrawer();
+  };
+  useRenameMigration(loaded && layout.restored, layout.tabs, terminals, connection);
+  useArrivalReady(
+    workspaceSettled(loaded, { open: layout.tabs.map((tab) => tab.key), restored: layout.restored }, live.length),
+  );
+  useSidebarSlide(shown, !medium, content, shell);
+  return {
+    props,
+    shell,
+    content,
+    medium,
+    coarse,
+    extKeyboard,
+    showTabletKeys,
+    ...selection,
+    ...sidebar,
+    voice,
+    sends,
+    mic,
+    nothingToType,
+    tabletTerminal,
+    live,
+    nothingOpen,
+    openTerminal,
+    openFromDrawer,
+  };
+}
+
+function useDesktopSelection(props: DesktopShellProps) {
+  const { connection, terminals, layout } = props;
+  const attachedName = useMachineName(props.connection);
+  const focusedAddress = layout.focused?.address ?? null;
   // Views that showed their program had already ended (a restarted program has a new pid, so its view counts afresh).
   const [endedViews, setEndedViews] = useState<ReadonlySet<string>>(() => new Set());
   const onEnded = useCallback((address: string, pid: number | null) => {
@@ -184,6 +221,25 @@ export function DesktopShell(props: DesktopShellProps) {
     connection,
     folder: focusedTerminal === undefined ? null : (focusedTerminal.foreground?.cwd ?? focusedTerminal.cwd),
   });
+  return {
+    focusedAddress,
+    focusedTerminal,
+    focusedMachine,
+    byAddress,
+    onEnded,
+    showsEnded,
+    tabList,
+    tabRename,
+    inspector,
+  };
+}
+
+function useDesktopSidebar(medium: boolean, inspector: ReturnType<typeof useInspector>) {
+  const [sidebar, setSidebar] = useSidebarShown();
+  const [{ rail }, setSidebarSize] = useSidebarSize();
+  const railed = medium || rail;
+  const shown = medium || sidebar;
+  const focusSidebar = useFocusSidebar(shown, () => setSidebar(true));
   const { drawer, openDrawer, closeDrawer, inspectorOpen, panels } = useDesktopDrawers(medium, inspector);
   const toggleSidebar = (): void => {
     if (medium) {
@@ -211,6 +267,37 @@ export function DesktopShell(props: DesktopShellProps) {
     }
     sidebarFilter.ask();
   };
+  const toggleExpanded = medium ? drawer : sidebar;
+  return {
+    shown,
+    railed,
+    focusSidebar,
+    drawer,
+    closeDrawer,
+    inspectorOpen,
+    panels,
+    toggleSidebar,
+    toggleInspector,
+    filterSidebar,
+    toggleExpanded,
+  };
+}
+
+function useDesktopActions(view: DesktopView) {
+  const { props, inspector, tabRename, toggleSidebar, focusSidebar, filterSidebar, focusedAddress, showsEnded, voice } =
+    view;
+  const {
+    terminals,
+    layout,
+    spaceKeys,
+    onSelectSpace,
+    onNew,
+    onNewSpace,
+    onSplit,
+    onCloseTab,
+    onClosePane,
+    onSession,
+  } = props;
   useAppActions({
     terminals,
     layout,
@@ -257,47 +344,269 @@ export function DesktopShell(props: DesktopShellProps) {
     },
     focusedTab,
   });
-  const inspectorKeys = useActionKeys(TOGGLE_INSPECTOR);
-  // As on the phone: a focused terminal that is gone, whose machine is offline, or whose view showed it had ended has
-  // nothing to type into, so a dictation under way ends (its recognizer aborted) and no mic or bound key starts one (#254, #258).
-  const nothingToType =
-    focusedTerminal === undefined || focusedTerminal.offline === true || showsEnded(focusedTerminal);
-  // The key bar belongs to the tab's layout on touch-only tablets (hidden when an external keyboard is active).
-  // Focusing a PDF beside a terminal changes where keys can go, not how much room the split has.
-  const tabletTerminal = !showTabletKeys
-    ? undefined
-    : !nothingToType
-      ? focusedTerminal
-      : layout.active?.panes
-          .map(({ address }) => (address === null ? undefined : byAddress.get(address)))
-          .find((session) => session !== undefined && session.offline !== true && !showsEnded(session));
-  useEffect(() => {
-    if (nothingToType) dictation.close();
-  }, [dictation, nothingToType]);
-  const live = terminals.filter((terminal) => terminal.state === "live" && terminal.offline !== true);
-  // As on the phone: no tabs means nothing is open only once the saved layout has answered, or once the core has listed
-  // no live terminal (then there is nothing for the layout to bring back).
-  const nothingOpen = layout.restored || (loaded && live.length === 0);
-  const openTerminal = (address: string): void => {
-    guideStore.opened(address, ids);
-    trackFeatureUsed("terminal_open");
-    if (findTerminal(layout.tabs, address) === null) {
-      attachAhead(connection, openingCallsOf(connection), address, readDisplay(document.documentElement));
-    }
-    layout.placeTerminal(address);
-  };
-  const openFromDrawer = (address: string): void => {
-    openTerminal(address);
-    closeDrawer();
-  };
-  useRenameMigration(loaded && layout.restored, layout.tabs, terminals, connection);
-  useArrivalReady(
-    workspaceSettled(loaded, { open: layout.tabs.map((tab) => tab.key), restored: layout.restored }, live.length),
+}
+
+function DesktopSidebar({ view }: DesktopSection) {
+  const {
+    props,
+    shown,
+    medium,
+    toggleSidebar,
+    focusSidebar,
+    panels,
+    focusedAddress,
+    openTerminal,
+    openFromDrawer,
+    closeDrawer,
+    inspector,
+  } = view;
+  const { terminals, ids, onNew, onPalette } = props;
+  return (
+    <>
+      <SkipLinks onSidebar={focusSidebar} />
+      <FirstRunGuideCard
+        className="absolute right-4 bottom-10 z-30 m-0 w-72 shadow-lg"
+        listVisible={shown}
+        live={terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address)}
+        ids={ids}
+        onNew={onNew}
+      />
+      {shown ? (
+        // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
+        <div
+          className="contents"
+          inert={panels.showSidebarDrawer}
+          aria-hidden={panels.showSidebarDrawer ? true : undefined}
+        >
+          <Sidebar
+            target={panels.showSidebarDrawer ? undefined : SIDEBAR_TARGET}
+            terminals={terminals}
+            active={focusedAddress}
+            onOpen={openTerminal}
+            onPalette={onPalette}
+            {...(medium ? { rail: true, onExpand: toggleSidebar } : {})}
+          />
+        </div>
+      ) : null}
+      {panels.showSidebarDrawer ? (
+        <SidebarDrawer
+          target={SIDEBAR_TARGET}
+          terminals={terminals}
+          active={focusedAddress}
+          onOpen={openFromDrawer}
+          onPalette={onPalette}
+          onClose={closeDrawer}
+        />
+      ) : null}
+      {panels.showInspectorDrawer && inspector !== null ? (
+        <InspectorDrawer inspector={inspector} onClose={inspector.close} />
+      ) : null}
+      <DesktopSidebarToggle view={view} />
+    </>
   );
+}
+
+function DesktopSidebarToggle({ view }: DesktopSection) {
+  const { shown, railed, toggleExpanded, toggleSidebar, panels } = view;
+  const sidebarKeys = useActionKeys("layout.toggle:sidebar");
+  const sidebarToggle = (
+    <IconButton
+      label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
+      id={shown ? undefined : SIDEBAR_TARGET}
+      aria-expanded={toggleExpanded}
+      {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
+      icon={<PanelLeft />}
+      onClick={toggleSidebar}
+      className={BRAND_BUTTON}
+    />
+  );
+  return (
+    <>
+      {/* The titlebar's leading strip, beside the toggle and, with the sidebar hidden, before it: it keeps the chrome and
+          the window drag where the tab strip's own box used to reach (#643). It comes before the toggle so the toggle's
+          no-drag box is listed after it, and the strip below starts past both of them. Its width is the strip's margin,
+          so the two tile: the strip's own padding-left is what the row's px-2.5 gives it, and its content therefore
+          starts where it did before (--titlebar-leading, or 0.625rem past the rail). While a wide sidebar slides open,
+          a non-interactive shield of the same leading width keeps sliding sidebar brand text out of the traffic-lights
+          and toggle safe zone (#3586). */}
+      {shown && !railed ? (
+        <div
+          aria-hidden
+          data-titlebar-shield
+          className="pointer-events-none absolute top-(--safe-top) left-(--safe-left) z-15 hidden h-(--tabbar-height) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] bg-sidebar [[data-sidebar-sliding]_&]:block"
+        />
+      ) : (
+        <div
+          data-titlebar
+          className={cn(
+            "absolute top-(--safe-top) z-15 h-(--tabbar-height) border-b border-border bg-chrome",
+            railed
+              ? "left-[calc(var(--safe-left)+var(--sidebar-rail-width))] w-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))] pl-[max(0rem,calc(var(--titlebar-inset-start,0.5rem)-var(--sidebar-rail-width)))]"
+              : "left-(--safe-left) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] pl-[var(--titlebar-inset-start,0.5rem)]",
+          )}
+        />
+      )}
+      {/* One sidebar toggle in the same place whether the sidebar is open or not, right after the window buttons (#415). It
+          comes after the sidebar in the DOM so the skip links stay the first Tab stops and it is the stop just before the tabs. */}
+      <div
+        data-titlebar
+        className={cn(
+          "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-(--tabbar-height) items-center",
+          panels.showSidebarDrawer || panels.showInspectorDrawer ? "z-40" : "z-20",
+        )}
+      >
+        {sidebarToggle}
+      </div>
+    </>
+  );
+}
+
+function DesktopTabs({ view }: DesktopSection) {
+  const { props, tabList, tabRename, shown, railed } = view;
+  const { layout, onCloseTab, onCloseTabs, onNew } = props;
+  const toasts = useToastManager();
+  const newTabKeys = useActionKeys("tab.new");
+  const moveLeftKeys = useActionKeys("tab.move:left");
+  const moveRightKeys = useActionKeys("tab.move:right");
+  return (
+    <WorkspaceTabBar
+      layout={layout}
+      tabs={tabList}
+      activeId={layout.active?.key ?? ""}
+      {...(newTabKeys === undefined ? {} : { newTabKeys })}
+      onSelect={layout.selectTab}
+      onClose={onCloseTab}
+      onPin={(key, pinned) =>
+        void layout.pinTab(key, pinned).catch((cause: unknown) =>
+          toasts.add({
+            type: "error",
+            title: pinned ? "The tab was not pinned" : "The tab was not unpinned",
+            description: cause instanceof Error ? cause.message : String(cause),
+          }),
+        )
+      }
+      onCloseSet={(key, which) => onCloseTabs(layout.closeSetOf(key, which))}
+      onNew={onNew}
+      newDisabled={props.newDisabled}
+      newMenu={<DesktopNewMenu view={view} newTabKeys={newTabKeys} />}
+      onRename={tabRename.open}
+      onMove={layout.moveTab}
+      moveKeys={{
+        ...(moveLeftKeys === undefined ? {} : { left: moveLeftKeys }),
+        ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
+      }}
+      moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
+      className={cn(
+        "relative z-1",
+        shown && !railed
+          ? // Beside the open sidebar the first tab's edge lines up with the pane's edge below it (SplitPanes'
+            // p-2): this 4 px and the tab group's own px-1 make the panes' 8 px.
+            "pl-1"
+          : // The strip starts past the toggle rather than under it: Electron lists the strip's drag box after the
+            // toggle's no-drag one and the later box wins, so a click on the toggle would drag the window (#643).
+            shown
+            ? "ml-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))]"
+            : "ml-[max(0rem,calc(var(--titlebar-leading)-0.625rem))]",
+      )}
+      trailing={<DesktopTabActions view={view} />}
+    />
+  );
+}
+
+function DesktopNewMenu({
+  view,
+  newTabKeys,
+}: DesktopSection & { readonly newTabKeys: ReturnType<typeof useActionKeys> }) {
+  const { props, inspector } = view;
+  const { connection, onNew, onNewAgent } = props;
+  const openFileKeys = useActionKeys("app.open_file");
+  const openBrowserKeys = useActionKeys("app.open_browser");
+  return (
+    <NewTabMenu
+      connection={connection}
+      newTabKeys={newTabKeys}
+      openFileKeys={openFileKeys}
+      onNew={onNew}
+      onAgent={onNewAgent}
+      onFile={() => void runAction("app.open_file")}
+      fileDisabled={inspector === null || inspector.readOnly !== null}
+      onFiles={() => void runAction("app.open_files")}
+      onDiff={() => props.onQuickOpen("changes")}
+      onDevices={() => void runAction("app.devices")}
+      onSessions={() => void runAction("app.sessions")}
+      {...(desktopBrowser() === null ? {} : { onBrowser: () => void runAction("app.open_browser"), openBrowserKeys })}
+    />
+  );
+}
+
+function DesktopTabActions({ view }: DesktopSection) {
+  const {
+    props: { terminals },
+    medium,
+    focusedAddress,
+    focusedTerminal,
+    openTerminal,
+    showTabletKeys,
+    nothingToType,
+    mic,
+    voice,
+    inspector,
+    inspectorOpen,
+    toggleInspector,
+  } = view;
+  const inspectorKeys = useActionKeys(TOGGLE_INSPECTOR);
+  const waiting = waitingBesides(terminals, focusedAddress ?? "");
+  const openNextNeedingYou = (): void => {
+    const next = nextNeedingYou(terminals, focusedAddress);
+    if (next !== null) openTerminal(next);
+  };
+  const needsYou = waiting > 0 ? <NeedsYouPill count={waiting} compact={medium} onOpen={openNextNeedingYou} /> : null;
+  const sessionControls =
+    focusedTerminal === undefined ? null : (
+      <>
+        {/* While the touch key bar is visible, dictation sits at its end; when hidden (desktop or external keyboard), it sits here. */}
+        {nothingToType || showTabletKeys ? null : (
+          <Titled terminal={focusedTerminal}>
+            {(title) => <DictateButton voice={voice} target={title} size="sm" ref={mic} />}
+          </Titled>
+        )}
+        <Titled terminal={focusedTerminal}>
+          {(title) => <SessionMenu address={focusedTerminal.address} title={title} />}
+        </Titled>
+      </>
+    );
+  const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
+  return (
+    <>
+      {needsYou}
+      {needsYou === null ? null : divider}
+      {inspector === null ? null : (
+        <IconButton
+          label={inspectorOpen ? "Hide inspector" : "Show inspector"}
+          aria-expanded={inspectorOpen}
+          {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
+          icon={<PanelRight />}
+          disabled={inspector.readOnly !== null}
+          onClick={toggleInspector}
+        />
+      )}
+      <DesktopSplit view={view} />
+      {sessionControls === null ? null : divider}
+      {sessionControls}
+    </>
+  );
+}
+
+function DesktopSplit({ view }: DesktopSection) {
+  const {
+    medium,
+    focusedTerminal,
+    props: { layout, onSplit },
+  } = view;
   const splitRightKeys = useActionKeys("pane.split:right");
   const splitDownKeys = useActionKeys("pane.split:down");
   const cannotSplit = focusedTerminal === undefined || layout.active?.readOnly != null;
-  const split = medium ? (
+  return medium ? (
     <Menu
       align="end"
       disabled={cannotSplit}
@@ -338,42 +647,25 @@ export function DesktopShell(props: DesktopShellProps) {
       />
     </>
   );
-  const waiting = waitingBesides(terminals, focusedAddress ?? "");
-  const openNextNeedingYou = (): void => {
-    const next = nextNeedingYou(terminals, focusedAddress);
-    if (next !== null) openTerminal(next);
-  };
-  const needsYou = waiting > 0 ? <NeedsYouPill count={waiting} compact={medium} onOpen={openNextNeedingYou} /> : null;
-  const toggleExpanded = medium ? drawer : sidebar;
-  const sidebarToggle = (
-    <IconButton
-      label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
-      id={shown ? undefined : SIDEBAR_TARGET}
-      aria-expanded={toggleExpanded}
-      {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
-      icon={<PanelLeft />}
-      onClick={toggleSidebar}
-      className={BRAND_BUTTON}
-    />
-  );
-  const sessionControls =
-    focusedTerminal === undefined ? null : (
-      <>
-        {/* While the touch key bar is visible, dictation sits at its end; when hidden (desktop or external keyboard), it sits here. */}
-        {nothingToType || showTabletKeys ? null : (
-          <Titled terminal={focusedTerminal}>
-            {(title) => <DictateButton voice={voice} target={title} size="sm" ref={mic} />}
-          </Titled>
-        )}
-        <Titled terminal={focusedTerminal}>
-          {(title) => <SessionMenu address={focusedTerminal.address} title={title} />}
-        </Titled>
-      </>
-    );
-  const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
+}
 
-  useSidebarSlide(shown, !medium, content, shell);
-
+export function DesktopShell(props: DesktopShellProps) {
+  const view = useDesktopView(props);
+  const {
+    shell,
+    content,
+    medium,
+    coarse,
+    extKeyboard,
+    tabRename,
+    live,
+    focusedAddress,
+    focusedTerminal,
+    focusedMachine,
+    openTerminal,
+  } = view;
+  const { connection, terminals, loaded, onPalette, layout } = props;
+  useDesktopActions(view);
   return (
     // --titlebar-leading: where a titlebar row's own content starts, past the window buttons, the sidebar toggle and
     // herdr-app's 12 px gap.
@@ -390,218 +682,17 @@ export function DesktopShell(props: DesktopShellProps) {
     >
       <TerminalDragProvider>
         <SpaceDragProvider>
-          <SkipLinks onSidebar={focusSidebar} />
-          <FirstRunGuideCard
-            className="absolute right-4 bottom-10 z-30 m-0 w-72 shadow-lg"
-            listVisible={shown}
-            live={terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address)}
-            ids={ids}
-            onNew={onNew}
-          />
-          {shown ? (
-            // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
-            <div
-              className="contents"
-              inert={panels.showSidebarDrawer}
-              aria-hidden={panels.showSidebarDrawer ? true : undefined}
-            >
-              <Sidebar
-                target={panels.showSidebarDrawer ? undefined : SIDEBAR_TARGET}
-                terminals={terminals}
-                active={focusedAddress}
-                onOpen={openTerminal}
-                onPalette={onPalette}
-                {...(medium ? { rail: true, onExpand: toggleSidebar } : {})}
-              />
-            </div>
-          ) : null}
-          {panels.showSidebarDrawer ? (
-            <SidebarDrawer
-              target={SIDEBAR_TARGET}
-              terminals={terminals}
-              active={focusedAddress}
-              onOpen={openFromDrawer}
-              onPalette={onPalette}
-              onClose={closeDrawer}
-            />
-          ) : null}
-          {panels.showInspectorDrawer && inspector !== null ? (
-            <InspectorDrawer inspector={inspector} onClose={inspector.close} />
-          ) : null}
-          {/* The titlebar's leading strip, beside the toggle and, with the sidebar hidden, before it: it keeps the chrome and
-          the window drag where the tab strip's own box used to reach (#643). It comes before the toggle so the toggle's
-          no-drag box is listed after it, and the strip below starts past both of them. Its width is the strip's margin,
-          so the two tile: the strip's own padding-left is what the row's px-2.5 gives it, and its content therefore
-          starts where it did before (--titlebar-leading, or 0.625rem past the rail). While a wide sidebar slides open,
-          a non-interactive shield of the same leading width keeps sliding sidebar brand text out of the traffic-lights
-          and toggle safe zone (#3586). */}
-          {shown && !railed ? (
-            <div
-              aria-hidden
-              data-titlebar-shield
-              className="pointer-events-none absolute top-(--safe-top) left-(--safe-left) z-15 hidden h-(--tabbar-height) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] bg-sidebar [[data-sidebar-sliding]_&]:block"
-            />
-          ) : (
-            <div
-              data-titlebar
-              className={cn(
-                "absolute top-(--safe-top) z-15 h-(--tabbar-height) border-b border-border bg-chrome",
-                railed
-                  ? "left-[calc(var(--safe-left)+var(--sidebar-rail-width))] w-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))] pl-[max(0rem,calc(var(--titlebar-inset-start,0.5rem)-var(--sidebar-rail-width)))]"
-                  : "left-(--safe-left) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] pl-[var(--titlebar-inset-start,0.5rem)]",
-              )}
-            />
-          )}
-          {/* One sidebar toggle in the same place whether the sidebar is open or not, right after the window buttons (#415). It
-          comes after the sidebar in the DOM so the skip links stay the first Tab stops and it is the stop just before the tabs. */}
-          <div
-            data-titlebar
-            className={cn(
-              "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-(--tabbar-height) items-center",
-              panels.showSidebarDrawer || panels.showInspectorDrawer ? "z-40" : "z-20",
-            )}
-          >
-            {sidebarToggle}
-          </div>
+          <DesktopSidebar view={view} />
           <div ref={content} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
             <div
               aria-hidden
               className="pointer-events-none absolute inset-x-0 top-0 hidden h-(--tabbar-height) border-b border-border bg-chrome [[data-sidebar-sliding]_&]:block"
             />
-            <WorkspaceTabBar
-              layout={layout}
-              tabs={tabList}
-              activeId={layout.active?.key ?? ""}
-              {...(newTabKeys === undefined ? {} : { newTabKeys })}
-              onSelect={layout.selectTab}
-              onClose={onCloseTab}
-              onPin={(key, pinned) =>
-                void layout.pinTab(key, pinned).catch((cause: unknown) =>
-                  toasts.add({
-                    type: "error",
-                    title: pinned ? "The tab was not pinned" : "The tab was not unpinned",
-                    description: cause instanceof Error ? cause.message : String(cause),
-                  }),
-                )
-              }
-              onCloseSet={(key, which) => onCloseTabs(layout.closeSetOf(key, which))}
-              onNew={onNew}
-              newDisabled={props.newDisabled}
-              newMenu={
-                <NewTabMenu
-                  connection={connection}
-                  newTabKeys={newTabKeys}
-                  openFileKeys={openFileKeys}
-                  onNew={onNew}
-                  onAgent={onNewAgent}
-                  onFile={() => void runAction("app.open_file")}
-                  fileDisabled={inspector === null || inspector.readOnly !== null}
-                  onFiles={() => void runAction("app.open_files")}
-                  onDiff={() => props.onQuickOpen("changes")}
-                  onDevices={() => void runAction("app.devices")}
-                  onSessions={() => void runAction("app.sessions")}
-                  {...(desktopBrowser() === null
-                    ? {}
-                    : { onBrowser: () => void runAction("app.open_browser"), openBrowserKeys })}
-                />
-              }
-              onRename={tabRename.open}
-              onMove={layout.moveTab}
-              moveKeys={{
-                ...(moveLeftKeys === undefined ? {} : { left: moveLeftKeys }),
-                ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
-              }}
-              moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
-              className={cn(
-                "relative z-1",
-                shown && !railed
-                  ? // Beside the open sidebar the first tab's edge lines up with the pane's edge below it (SplitPanes'
-                    // p-2): this 4 px and the tab group's own px-1 make the panes' 8 px.
-                    "pl-1"
-                  : // The strip starts past the toggle rather than under it: Electron lists the strip's drag box after the
-                    // toggle's no-drag one and the later box wins, so a click on the toggle would drag the window (#643).
-                    shown
-                    ? "ml-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))]"
-                    : "ml-[max(0rem,calc(var(--titlebar-leading)-0.625rem))]",
-              )}
-              trailing={
-                <>
-                  {needsYou}
-                  {needsYou === null ? null : divider}
-                  {inspector === null ? null : (
-                    <IconButton
-                      label={inspectorOpen ? "Hide inspector" : "Show inspector"}
-                      aria-expanded={inspectorOpen}
-                      {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
-                      icon={<PanelRight />}
-                      disabled={inspector.readOnly !== null}
-                      onClick={toggleInspector}
-                    />
-                  )}
-                  {split}
-                  {sessionControls === null ? null : divider}
-                  {sessionControls}
-                </>
-              }
-            />
+            <DesktopTabs view={view} />
             {tabRename.dialog}
             {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
             <main id={TERMINAL_TARGET} className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {layout.tabs.length > 0 ? null : layout.unread !== null ? (
-                <LayoutUnread reason={layout.unread} />
-              ) : nothingOpen ? (
-                <NoTerminal onNew={onNew} />
-              ) : (
-                <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
-              )}
-              <div className="flex min-h-0 min-w-0 flex-1">
-                <SplitPanes
-                  connection={connection}
-                  terminals={terminals}
-                  layout={layout}
-                  titles={new Map(tabList.map((tab) => [tab.id, tab.title]))}
-                  onEnd={onEnd}
-                  onSplit={onSplit}
-                  onClose={onClosePane}
-                  onEnded={onEnded}
-                  sends={sends}
-                  dock={
-                    focusedTerminal === undefined || nothingToType ? null : (
-                      <Titled terminal={focusedTerminal}>
-                        {(title) => (
-                          <VoiceDock
-                            voice={voice}
-                            target={title}
-                            onType={(text) => {
-                              sends.type(focusedTerminal.address, text);
-                              focusInPlace(document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT));
-                            }}
-                            onClose={() => mic.current?.focus()}
-                            className="pb-2"
-                          />
-                        )}
-                      </Titled>
-                    )
-                  }
-                />
-                {panels.showInspectorInline && inspector !== null ? <InspectorColumn inspector={inspector} /> : null}
-              </div>
-              {/* A touch tablet types with the phone's keys, under the panes (the design photo, #3319). */}
-              {tabletTerminal !== undefined ? (
-                <TabletKeys
-                  connection={connection}
-                  sends={sends}
-                  terminal={tabletTerminal}
-                  active={!nothingToType}
-                  terminals={terminals}
-                  onOpen={openTerminal}
-                  mic={
-                    <Titled terminal={tabletTerminal}>
-                      {(title) => <DictateButton voice={voice} target={title} ref={mic} className="text-foreground" />}
-                    </Titled>
-                  }
-                />
-              ) : null}
+              <DesktopPanes view={view} />
             </main>
             <DesktopStatusBar
               connection={connection}
@@ -629,6 +720,84 @@ export function DesktopShell(props: DesktopShellProps) {
         </SpaceDragProvider>
       </TerminalDragProvider>
     </div>
+  );
+}
+
+function DesktopPanes({ view }: DesktopSection) {
+  const {
+    props,
+    nothingOpen,
+    tabList,
+    onEnded,
+    sends,
+    focusedTerminal,
+    nothingToType,
+    voice,
+    mic,
+    panels,
+    inspector,
+    tabletTerminal,
+    openTerminal,
+  } = view;
+  const { layout, onNew, connection, terminals, onEnd, onSplit, onClosePane } = props;
+  return (
+    <>
+      {layout.tabs.length > 0 ? null : layout.unread !== null ? (
+        <LayoutUnread reason={layout.unread} />
+      ) : nothingOpen ? (
+        <NoTerminal onNew={onNew} />
+      ) : (
+        <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <SplitPanes
+          connection={connection}
+          terminals={terminals}
+          layout={layout}
+          titles={new Map(tabList.map((tab) => [tab.id, tab.title]))}
+          onEnd={onEnd}
+          onSplit={onSplit}
+          onClose={onClosePane}
+          onEnded={onEnded}
+          sends={sends}
+          dock={
+            focusedTerminal === undefined || nothingToType ? null : (
+              <Titled terminal={focusedTerminal}>
+                {(title) => (
+                  <VoiceDock
+                    voice={voice}
+                    target={title}
+                    onType={(text) => {
+                      sends.type(focusedTerminal.address, text);
+                      focusInPlace(document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT));
+                    }}
+                    onClose={() => mic.current?.focus()}
+                    className="pb-2"
+                  />
+                )}
+              </Titled>
+            )
+          }
+        />
+        {panels.showInspectorInline && inspector !== null ? <InspectorColumn inspector={inspector} /> : null}
+      </div>
+      {/* A touch tablet types with the phone's keys, under the panes (the design photo, #3319). */}
+      {tabletTerminal !== undefined ? (
+        <TabletKeys
+          connection={connection}
+          sends={sends}
+          terminal={tabletTerminal}
+          active={!nothingToType}
+          terminals={terminals}
+          onOpen={openTerminal}
+          mic={
+            <Titled terminal={tabletTerminal}>
+              {(title) => <DictateButton voice={voice} target={title} ref={mic} className="text-foreground" />}
+            </Titled>
+          }
+        />
+      ) : null}
+    </>
   );
 }
 
