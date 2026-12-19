@@ -1,5 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
+import { HcConnection } from "@doriface/client";
+import { FakeCore } from "../../../../packages/client/src/testing/fake-core.ts";
+import { CORE_NAME, HELLO_REPLY_LINE } from "../../../../packages/client/src/testing/fixtures.ts";
 import type { OpenConnection } from "./connect.ts";
 import { LoopbackAddressError } from "./loopback-address.ts";
 import { MeshConnections } from "./mesh-connections.ts";
@@ -21,24 +23,18 @@ const RELAY_SETTINGS: ConnectionSettings = {
 
 afterEach(() => jest.useRealTimers());
 
-/**
- * A stand-in for the one live connection the store holds. A real `HcConnection` always carries the hello the host
- * answered with — the store reads the host's name out of every connection it opens (#496) — so its stand-in does too;
- * `closes` collects the drop listeners the store installs.
- */
-function standIn(name = ""): { readonly connection: HcConnection; readonly closes: ((error?: Error) => void)[] } {
-  const closes: ((error?: Error) => void)[] = [];
-  const connection = {
-    hello: { core: { id: "c0re", name } },
-    onClose: (listener: (error?: Error) => void) => (closes.push(listener), () => undefined),
-    close: () => undefined,
-  } as unknown as HcConnection;
-  return { connection, closes };
+async function openLink(name = "") {
+  const core = new FakeCore();
+  const opening = HcConnection.open(core.client);
+  await core.waitHello();
+  core.push(HELLO_REPLY_LINE.replace(JSON.stringify(CORE_NAME), () => JSON.stringify(name)) + "\n");
+  const connection = await opening;
+  return { connection, drop: () => core.hangUp() };
 }
 
 test("retryNow makes the waiting attempt at once, and its back-off timer makes no second one", async () => {
   jest.useFakeTimers();
-  const { connection } = standIn();
+  const { connection } = await openLink();
   let attempts = 0;
   const store = new ConnectionStore(SETTINGS, () => {
     attempts += 1;
@@ -77,7 +73,7 @@ function handClock(start: number): { readonly now: () => number; advance(ms: num
 
 /** Opens a store on a dial the test answers, after `during` runs mid-attempt; resolves with the open state. */
 async function openAfter(now: () => number, during: () => void) {
-  const { connection } = standIn();
+  const { connection } = await openLink();
   const answered = Promise.withResolvers<OpenConnection>();
   const store = new ConnectionStore(SETTINGS, () => answered.promise, undefined, undefined, now);
   const open = new Promise<void>((resolve) => {
@@ -115,8 +111,8 @@ test("a wall clock stepped back mid-attempt does not skew the open time: it is t
   expect(state).toMatchObject({ phase: "open", connectMs: 340 });
 });
 
-test("a session pairing proved and handed over has no open time: this store did not dial it (#637, #1271)", () => {
-  const { connection } = standIn();
+test("a session pairing proved and handed over has no open time: this store did not dial it (#637, #1271)", async () => {
+  const { connection } = await openLink();
   const store = new ConnectionStore(SETTINGS, () => Promise.reject(new Error("no dial: the session is adopted")));
   store.adopt({ connection, path: "relay" });
   expect(store.state).toEqual({ phase: "open", connection, path: "relay" });
@@ -195,11 +191,12 @@ test("a loopback link that fails asks this computer's host first, and the retry 
   Object.assign(globalThis, {
     localStorage: { getItem: () => null, setItem: (_key: string, value: string) => saved.push(value) },
   });
-  const { connection, closes } = standIn();
+  const { connection, drop } = await openLink();
+  const retry = await openLink();
   const dialled: string[] = [];
   const store = new ConnectionStore({ ...SETTINGS, loopbackUrl: "ws://127.0.0.1:1111/v1/hc" }, (settings) => {
     dialled.push(`${settings.loopbackUrl} ${settings.token}`);
-    return Promise.resolve({ connection, path: "loopback" });
+    return Promise.resolve({ connection: dialled.length === 1 ? connection : retry.connection, path: "loopback" });
   });
   const asked: string[] = [];
   store.restartsLocalHost({
@@ -224,11 +221,12 @@ test("a loopback link that fails asks this computer's host first, and the retry 
   expect(asked).toEqual([]);
 
   const failed = reached("failed");
-  closes[0]?.(new Error("connection is closed"));
+  drop();
   await failed;
   const again = reached("open");
   store.retryNow();
   await again;
+  expect(store.state.phase === "open" && store.state.connection).toBe(retry.connection);
   expect(asked).toEqual(["start"]);
   expect(dialled).toEqual(["ws://127.0.0.1:1111/v1/hc t0k", "ws://127.0.0.1:2222/v1/hc n3w"]);
   expect(store.settings).toMatchObject({ loopbackUrl: "ws://127.0.0.1:2222/v1/hc", token: "n3w" });
@@ -240,9 +238,9 @@ test("a loopback link that fails asks this computer's host first, and the retry 
 const where = (n: number) => ({ url: `ws://127.0.0.1:${1000 + n}/v1/hc`, token: `launch-${n}` });
 
 test("membership landing during a held restart keeps the stale workspace and finishes on the new endpoint", async () => {
-  const prior = standIn();
-  const rotated = standIn();
-  const replacement = standIn();
+  const prior = await openLink();
+  const rotated = await openLink();
+  const replacement = await openLink();
   const held = Promise.withResolvers<ReturnType<typeof where>>();
   const entered = Promise.withResolvers<void>();
   const listening = Promise.withResolvers<void>();
@@ -290,10 +288,12 @@ test("membership landing during a held restart keeps the stale workspace and fin
     mesh.start();
     await first;
     const second = opened(rotated.connection);
-    prior.closes[0]?.(new Error("host exited"));
+    prior.drop();
+    await untilPhase(mesh, "failed");
     mesh.selected?.retryNow();
     await second;
-    rotated.closes[0]?.(new Error("host restarting"));
+    rotated.drop();
+    await untilPhase(mesh, "failed");
     mesh.selected?.retryNow();
     await entered.promise;
     mesh.setViewMembers([{ hostId: "self", hostName: "studio", directUrl: "", hostKey: "key" }]);
@@ -329,7 +329,7 @@ function recordingStorage(): { readonly written: string[]; readonly restore: () 
 
 test("the host's name is saved beside the paired host, so a load without it still knows what to call it (#496)", async () => {
   const storage = recordingStorage();
-  const { connection } = standIn("studio");
+  const { connection } = await openLink("studio");
   const store = new ConnectionStore(
     { ...DEFAULT_SETTINGS, hostId: "h0st", hostKey: "k3y" },
     (): Promise<OpenConnection> => Promise.resolve({ connection, path: "relay" }),
@@ -397,7 +397,7 @@ test("a host that does not start again shows its cause, and no link is tried", a
 
 test("the open state carries the path its session opened on (#446 §5)", async () => {
   jest.useFakeTimers();
-  const { connection } = standIn();
+  const { connection } = await openLink();
   const store = new ConnectionStore({ ...DEFAULT_SETTINGS, hostId: "h", hostKey: "k" }, (): Promise<OpenConnection> =>
     Promise.resolve({ connection, path: "direct" }),
   );
@@ -416,13 +416,16 @@ test("the open state carries the path its session opened on (#446 §5)", async (
 
 test("a direct link that drops sends the next attempt to the relay at once, once (#446 §4)", async () => {
   jest.useFakeTimers();
-  const { connection, closes } = standIn();
+  const { connection, drop } = await openLink();
+  const retry = await openLink();
   const skip: (boolean | undefined)[] = [];
   const store = new ConnectionStore(
     { ...DEFAULT_SETTINGS, hostId: "h", hostKey: "k" },
     (_settings, _signal, _deps, options) => {
       skip.push(options?.skipDirect);
-      return Promise.resolve({ connection, path: skip.length === 1 ? "direct" : "relay" });
+      return Promise.resolve(
+        skip.length === 1 ? { connection, path: "direct" } : { connection: retry.connection, path: "relay" },
+      );
     },
   );
   const reached = (phase: string): Promise<void> =>
@@ -437,12 +440,13 @@ test("a direct link that drops sends the next attempt to the relay at once, once
   store.start();
   await first;
   const failed = reached("failed");
-  closes[0]?.(new Error("the direct link dropped"));
+  drop();
   await failed;
   const again = reached("open");
   store.retryNow();
   await again;
   expect(skip).toEqual([undefined, true]);
+  expect(store.state.phase === "open" && store.state.connection).toBe(retry.connection);
   expect(store.state).toMatchObject({ phase: "open", path: "relay" });
   store.stop();
 });
@@ -457,7 +461,10 @@ const untilAttempt = (store: InstanceType<typeof ConnectionStore>, attempt: numb
     });
   });
 
-const untilPhase = (store: InstanceType<typeof ConnectionStore>, phase: string): Promise<void> =>
+const untilPhase = (
+  store: Pick<MeshConnections, "state" | "subscribe">,
+  phase: MeshConnections["state"]["phase"],
+): Promise<void> =>
   new Promise((resolve) => {
     if (store.state.phase === phase) return resolve();
     const off = store.subscribe(() => {
@@ -467,6 +474,13 @@ const untilPhase = (store: InstanceType<typeof ConnectionStore>, phase: string):
     });
   });
 
+function refuseDial(asked: string[]) {
+  return (settings: ConnectionSettings): never => {
+    asked.push(settings.hostId);
+    throw new Error("no answer");
+  };
+}
+
 const TWO_MEMBERS = [
   { hostId: "a", hostName: "studio", hostKey: "ka", directUrl: "" },
   { hostId: "b", hostName: "laptop", hostKey: "kb", directUrl: "" },
@@ -474,12 +488,10 @@ const TWO_MEMBERS = [
 
 test("one host stopping moves the attempt to the next member of the roster (#942)", async () => {
   const asked: string[] = [];
-  const store = new ConnectionStore({ ...RELAY_SETTINGS, hostId: "a", hostKey: "ka", members: TWO_MEMBERS }, ((
-    settings: ConnectionSettings,
-  ) => {
-    asked.push(settings.hostId);
-    throw new Error("no answer");
-  }) as never);
+  const store = new ConnectionStore(
+    { ...RELAY_SETTINGS, hostId: "a", hostKey: "ka", members: TWO_MEMBERS },
+    refuseDial(asked),
+  );
   store.start();
   await untilPhase(store, "failed");
   expect(asked).toEqual(["a"]);
@@ -514,10 +526,7 @@ test("a single member is never rotated away from, so one host behaves as it alwa
       hostKey: "ko",
       members: [{ hostId: "only", hostName: "studio", hostKey: "ko", directUrl: "" }],
     },
-    ((settings: ConnectionSettings) => {
-      asked.push(settings.hostId);
-      throw new Error("no answer");
-    }) as never,
+    refuseDial(asked),
   );
   store.start();
   await untilPhase(store, "failed");
@@ -529,12 +538,10 @@ test("a single member is never rotated away from, so one host behaves as it alwa
 
 test("a selected host missing from its own roster is never replaced by the first member", async () => {
   const asked: string[] = [];
-  const store = new ConnectionStore({ ...RELAY_SETTINGS, hostId: "gone", hostKey: "kg", members: TWO_MEMBERS }, ((
-    settings: ConnectionSettings,
-  ) => {
-    asked.push(settings.hostId);
-    throw new Error("no answer");
-  }) as never);
+  const store = new ConnectionStore(
+    { ...RELAY_SETTINGS, hostId: "gone", hostKey: "kg", members: TWO_MEMBERS },
+    refuseDial(asked),
+  );
   store.start();
   await untilPhase(store, "failed");
   store.retryNow();
@@ -545,12 +552,7 @@ test("a selected host missing from its own roster is never replaced by the first
 
 test("loopback never rotates: the address is this computer's own gateway, not a member", async () => {
   const asked: string[] = [];
-  const store = new ConnectionStore({ ...SETTINGS, hostId: "a", members: TWO_MEMBERS }, ((
-    settings: ConnectionSettings,
-  ) => {
-    asked.push(settings.hostId);
-    throw new Error("no answer");
-  }) as never);
+  const store = new ConnectionStore({ ...SETTINGS, hostId: "a", members: TWO_MEMBERS }, refuseDial(asked));
   store.start();
   await untilPhase(store, "failed");
   store.retryNow();
@@ -561,18 +563,19 @@ test("loopback never rotates: the address is this computer's own gateway, not a 
 
 test("a live link that drops moves the next attempt to another member (#942)", async () => {
   const asked: string[] = [];
-  const live = standIn("studio");
-  const store = new ConnectionStore({ ...RELAY_SETTINGS, hostId: "a", hostKey: "ka", members: TWO_MEMBERS }, ((
-    settings: ConnectionSettings,
-  ) => {
-    asked.push(settings.hostId);
-    if (asked.length === 1) return Promise.resolve({ connection: live.connection, path: "relay" } as OpenConnection);
-    throw new Error("no answer");
-  }) as never);
+  const live = await openLink("studio");
+  const store = new ConnectionStore(
+    { ...RELAY_SETTINGS, hostId: "a", hostKey: "ka", members: TWO_MEMBERS },
+    (settings) => {
+      asked.push(settings.hostId);
+      if (asked.length === 1) return Promise.resolve({ connection: live.connection, path: "relay" });
+      throw new Error("no answer");
+    },
+  );
   store.start();
   await untilPhase(store, "open");
   // The host stops answering: the live link drops, which arrives through onClose rather than through a failed attempt.
-  for (const close of live.closes) close();
+  live.drop();
   await untilPhase(store, "failed");
   const second = untilAttempt(store, 1);
   await second;
@@ -581,9 +584,9 @@ test("a live link that drops moves the next attempt to another member (#942)", a
 });
 
 test("pairing with another host puts it in the in-memory roster at once, not only in the file (#994 review)", () => {
-  const store = new ConnectionStore(SETTINGS, (async () => {
+  const store = new ConnectionStore(SETTINGS, () => {
     throw new Error("not dialed in this test");
-  }) as never);
+  });
   store.update({
     ...SETTINGS,
     hostId: "new",
@@ -597,12 +600,10 @@ test("pairing with another host puts it in the in-memory roster at once, not onl
 
 test("a freshly paired host survives its first failure; the app does not fall back to the one before it (#994 HIGH)", async () => {
   const asked: string[] = [];
-  const store = new ConnectionStore({ ...RELAY_SETTINGS, hostId: "a", hostKey: "ka", members: TWO_MEMBERS }, ((
-    settings: ConnectionSettings,
-  ) => {
-    asked.push(settings.hostId);
-    throw new Error("no answer");
-  }) as never);
+  const store = new ConnectionStore(
+    { ...RELAY_SETTINGS, hostId: "a", hostKey: "ka", members: TWO_MEMBERS },
+    refuseDial(asked),
+  );
   // The reviewer's scene: pair with c while the roster still names a and b.
   store.update({
     ...RELAY_SETTINGS,
@@ -610,7 +611,7 @@ test("a freshly paired host survives its first failure; the app does not fall ba
     hostName: "studio-c",
     hostKey: "kc",
     members: TWO_MEMBERS,
-  } as ConnectionSettings);
+  });
   const failed = untilPhase(store, "failed");
   store.start();
   await failed;
