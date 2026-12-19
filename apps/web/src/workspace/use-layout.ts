@@ -337,10 +337,12 @@ export function useLayout(
   const show = useCallback(
     (key: string, pane: string | null, select = true): void => {
       // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
+      // A pane placed in a tab that is not shown (`select` false: a late split, #1539) claims nothing, so the tab in
+      // view keeps the keyboard (#3970).
       const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
       const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
       const selected = tab === undefined ? key : selectionOf(tab);
-      if (landing !== null && !placingQuietly) setClaimed(landing);
+      if (select && landing !== null && !placingQuietly) setClaimed(landing);
       if (pane !== null) {
         const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
         history.current.set(key, [...visited, pane].slice(-HISTORY));
