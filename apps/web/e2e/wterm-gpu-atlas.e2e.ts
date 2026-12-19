@@ -4,8 +4,15 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
-import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
+import { installFirstFrame } from "./first-frame.ts";
 import { expectReleasedAfterDelay, watchRelease } from "./released-canvas.ts";
+
+declare global {
+  interface Window {
+    atlasShownFrame?: Shown;
+    atlasTerminals: [PageTerm, PageTerm];
+  }
+}
 
 const require = createRequire(import.meta.url);
 const domEntry = require.resolve("@wterm/dom");
@@ -20,7 +27,7 @@ const modules = new Map([
 // other glyphs.
 test.use({ serviceWorkers: "block", deviceScaleFactor: 2, viewport: { width: 2400, height: 1400 } });
 
-/** Two 140x38 WebGL terminals side by side, each its own core, as window.__terms. */
+/** Two 140x38 WebGL terminals side by side, each its own core, as window.atlasTerminals. */
 async function openTerminals(page: Page): Promise<void> {
   await page.route("http://atlas.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -64,7 +71,9 @@ async function openTerminals(page: Page): Promise<void> {
         }).init();
         terms.push(term);
       }
-      Reflect.set(window, "__terms", terms);
+      const [one, two] = terms;
+      if (!one || !two) throw new Error("expected two atlas terminals");
+      window.atlasTerminals = [one, two];
     },
     { dom: "/dom/index.js", ghostty: "/ghostty/index.js" },
   );
@@ -76,8 +85,7 @@ interface Shown {
   readonly framed?: boolean;
 }
 
-/** window.__terms as openTerminals leaves it. */
-type Terms = [PageTerm, PageTerm];
+/** window.atlasTerminals as openTerminals leaves it. */
 interface PageTerm {
   readonly element: HTMLElement;
   write(text: string): void;
@@ -89,9 +97,7 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
 }) => {
   await openTerminals(page);
   await page.evaluate(() =>
-    (Reflect.get(window, "__terms") as Terms)[0].write(
-      "\x1b[?25lthe first terminal's own line: abcdefghijklmnopqrstuvwxyz 0123456789\r\n",
-    ),
+    window.atlasTerminals[0].write("\x1b[?25lthe first terminal's own line: abcdefghijklmnopqrstuvwxyz 0123456789\r\n"),
   );
   const first = page.locator("#host > div").first();
   const canvas = first.locator("canvas.term-gpu-canvas");
@@ -108,7 +114,7 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
   // than the atlas holds, so the atlas is cleared and its slots taken by them.
   await watchRelease(canvas);
   await page.evaluate(() => {
-    const [one, two] = Reflect.get(window, "__terms") as Terms;
+    const [one, two] = window.atlasTerminals;
     one.element.style.display = "none";
     one.setRenderingPaused(true);
     let text = "";
@@ -127,25 +133,27 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
   await first.evaluate((element) => {
     const shown = element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
     if (shown === null) throw new Error("no WebGL canvas");
-    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+    window.sampleFirstFrame(
       () => element.getClientRects().length > 0,
-      () =>
-        Reflect.set(window, "__firstShown", {
+      () => {
+        window.atlasShownFrame = {
           width: shown.width,
           pixels: shown.width > 0 ? shown.toDataURL() : "",
           framed: element.querySelector(".term-grid")?.classList.contains("term-gpu-framed") ?? false,
-        }),
+        };
+      },
     );
     element.style.display = "";
   });
-  const sampled = await page.waitForFunction(() => Reflect.get(window, "__firstShown") as Shown | undefined);
-  const firstShown = (await sampled.jsonValue()) as Shown;
+  const sampled = await page.waitForFunction(() => window.atlasShownFrame);
+  const firstShown = await sampled.jsonValue();
+  if (firstShown === undefined) throw new Error("missing first frame sample");
   // Either no frame yet (its rows show the text) or its own frame: never another terminal's glyphs in its cells.
   if (firstShown.width > 0) expect(firstShown.pixels === before.pixels, "the first frame shown is its own").toBe(true);
   // And with no frame, its rows are not the ones left out of the paint (terminal.css): the text shows from one of them.
   else expect(firstShown.framed, "rows clipped over an empty canvas").toBe(false);
 
-  await page.evaluate(() => (Reflect.get(window, "__terms") as Terms)[0].setRenderingPaused(false));
+  await page.evaluate(() => window.atlasTerminals[0].setRenderingPaused(false));
   await expect(canvas).not.toHaveJSProperty("width", 0);
   const after = await frameOf();
   expect(after.pixels === before.pixels, "its frame once it renders again").toBe(true);
@@ -169,7 +177,7 @@ test("a WebGL terminal whose rows no longer fit the refilled atlas paints them i
 }) => {
   await openTerminals(page);
   const write = (index: 0 | 1, text: string): Promise<void> =>
-    page.evaluate(({ at, output }) => (Reflect.get(window, "__terms") as Terms)[at].write(output), {
+    page.evaluate(({ at, output }) => window.atlasTerminals[at].write(output), {
       at: index,
       output: text,
     });

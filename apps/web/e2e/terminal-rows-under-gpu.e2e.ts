@@ -1,7 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
+import { installFirstFrame } from "./first-frame.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
+
+declare global {
+  interface Window {
+    firstRowClip?: string;
+    terminalGlContexts: WebGL2RenderingContext[];
+    frameAfterLoss?: { clip: string; gpu: boolean };
+  }
+}
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -105,15 +113,17 @@ test("the live rows paint nothing under a WebGL frame, and still select, copy, l
     const shown = root.querySelector(".term-grid");
     const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
     if (shown === null || row === null) throw new Error("the terminal has no live row");
-    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+    window.sampleFirstFrame(
       () => !shown.classList.contains("term-gpu-active"),
-      () => Reflect.set(window, "__rowClip", getComputedStyle(row).clipPath),
+      () => {
+        window.firstRowClip = getComputedStyle(row).clipPath;
+      },
     );
   });
   await page.mouse.move(drag.left, drag.y);
   // A wheel into the history hands the frame to the DOM.
   await page.mouse.wheel(0, -60);
-  const clip = await page.waitForFunction(() => Reflect.get(window, "__rowClip") as string | undefined);
+  const clip = await page.waitForFunction(() => window.firstRowClip);
   expect(await clip.jsonValue()).toBe("none");
 
   await terminal.getByRole("textbox").focus();
@@ -122,14 +132,15 @@ test("the live rows paint nothing under a WebGL frame, and still select, copy, l
 
 test("a WebGL context lost while the terminal idles gives the rows back in the next frame", async ({ page }) => {
   await page.addInitScript(() => {
-    const own = OffscreenCanvas.prototype.getContext;
     const made: WebGL2RenderingContext[] = [];
-    Reflect.set(window, "__webgl", made);
-    OffscreenCanvas.prototype.getContext = function (this: OffscreenCanvas, kind: string, options?: unknown) {
-      const context = Reflect.apply(own, this, [kind, options]) as unknown;
-      if (kind === "webgl2" && context instanceof WebGL2RenderingContext) made.push(context);
-      return context;
-    } as typeof own;
+    window.terminalGlContexts = made;
+    OffscreenCanvas.prototype.getContext = new Proxy(Reflect.get(OffscreenCanvas.prototype, "getContext"), {
+      apply(target, canvas: OffscreenCanvas, args: unknown[]) {
+        const context: unknown = Reflect.apply(target, canvas, args);
+        if (args[0] === "webgl2" && context instanceof WebGL2RenderingContext) made.push(context);
+        return context;
+      },
+    });
   });
   await drawWithWebgl(page);
   await page.goto("/");
@@ -146,8 +157,8 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
     const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
     const grid = root.querySelector(".term-grid");
     if (row === null || grid === null) throw new Error("the terminal has no live row");
-    for (const context of Reflect.get(window, "__webgl") as WebGL2RenderingContext[]) {
-      const canvas = context.canvas as OffscreenCanvas;
+    for (const context of window.terminalGlContexts) {
+      const { canvas } = context;
       canvas.addEventListener("webglcontextlost", () => {
         const probe = document.createElement("div");
         probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;width:1px;pointer-events:none";
@@ -155,10 +166,10 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
         const observer = new ResizeObserver(() => {
           observer.disconnect();
           probe.remove();
-          Reflect.set(window, "__afterLoss", {
+          window.frameAfterLoss = {
             clip: getComputedStyle(row).clipPath,
             gpu: grid.classList.contains("term-gpu-active"),
-          });
+          };
         });
         requestAnimationFrame(() => {
           observer.observe(probe);
@@ -168,7 +179,7 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
       context.getExtension("WEBGL_lose_context")?.loseContext();
     }
   });
-  const sampled = await page.waitForFunction(() => Reflect.get(window, "__afterLoss") as object | undefined);
+  const sampled = await page.waitForFunction(() => window.frameAfterLoss);
   expect(await sampled.jsonValue()).toEqual({ clip: "none", gpu: false });
 
   await terminal.getByRole("textbox").focus();

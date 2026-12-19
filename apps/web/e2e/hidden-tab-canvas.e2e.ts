@@ -4,9 +4,18 @@ import type { Locator, Page } from "@playwright/test";
 import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
+import { installFirstFrame } from "./first-frame.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
 import { expectReleasedAfterDelay, watchRelease } from "./released-canvas.ts";
+
+declare global {
+  interface Window {
+    firstShownFrame?: Frame;
+    terminalPlacements?: (Placed | null)[];
+    canvasReleaseTimes: number[];
+    hiddenTerminal: WTermModule.WTerm;
+  }
+}
 
 const require = createRequire(import.meta.url);
 const domEntry = require.resolve("@wterm/dom");
@@ -41,10 +50,11 @@ async function keepFirstShownFrame(terminal: Locator): Promise<void> {
   await terminal.evaluate((element) => {
     const canvas = element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
     if (canvas === null) throw new Error("no WebGL canvas");
-    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+    window.sampleFirstFrame(
       () => element.getClientRects().length > 0,
-      () =>
-        Reflect.set(window, "__firstShown", { width: canvas.width, height: canvas.height, pixels: canvas.toDataURL() }),
+      () => {
+        window.firstShownFrame = { width: canvas.width, height: canvas.height, pixels: canvas.toDataURL() };
+      },
     );
   });
 }
@@ -78,8 +88,9 @@ test("a terminal in a hidden tab frees its WebGL canvas and paints its frame aga
   await keepFirstShownFrame(first);
   await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").first().click();
   await expect(first).toBeVisible();
-  const shown = await page.waitForFunction(() => Reflect.get(window, "__firstShown") as Frame | undefined);
-  const firstShown = (await shown.jsonValue()) as Frame;
+  const shown = await page.waitForFunction(() => window.firstShownFrame);
+  const firstShown = await shown.jsonValue();
+  if (firstShown === undefined) throw new Error("missing first frame sample");
   expect({ width: firstShown.width, height: firstShown.height }).toEqual({
     width: before.width,
     height: before.height,
@@ -105,35 +116,33 @@ async function samplePlacement(page: Page, terminals: readonly Locator[]): Promi
   const handles = await Promise.all(terminals.map((terminal) => terminal.elementHandle()));
   await installFirstFrame(page);
   await page.evaluate((elements) => {
-    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+    window.sampleFirstFrame(
       () => elements.every((element) => element !== null && element.getClientRects().length > 0),
-      () =>
-        Reflect.set(
-          window,
-          "__placed",
-          elements.map((element) => {
-            const canvas = element?.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
-            const row = element?.querySelector<HTMLElement>(".term-grid > .term-row:not(.term-scrollback-row)");
-            if (canvas == null || row == null) return null;
-            let ink = 0;
-            if (canvas.width > 0) {
-              const { data } = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height) ?? { data: [] };
-              for (let at = 0; at < data.length; at += 4)
-                if ((data[at] ?? 0) + (data[at + 1] ?? 0) + (data[at + 2] ?? 0) > 450) ink += 1;
-            }
-            const box = canvas.getBoundingClientRect();
-            const live = row.getBoundingClientRect();
-            return { canvas: { left: box.left, top: box.top }, row: { left: live.left, top: live.top }, ink };
-          }),
-        ),
+      () => {
+        window.terminalPlacements = elements.map((element) => {
+          const canvas = element?.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
+          const row = element?.querySelector<HTMLElement>(".term-grid > .term-row:not(.term-scrollback-row)");
+          if (canvas == null || row == null) return null;
+          let ink = 0;
+          if (canvas.width > 0) {
+            const { data } = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height) ?? { data: [] };
+            for (let at = 0; at < data.length; at += 4)
+              if ((data[at] ?? 0) + (data[at + 1] ?? 0) + (data[at + 2] ?? 0) > 450) ink += 1;
+          }
+          const box = canvas.getBoundingClientRect();
+          const live = row.getBoundingClientRect();
+          return { canvas: { left: box.left, top: box.top }, row: { left: live.left, top: live.top }, ink };
+        });
+      },
     );
   }, handles);
 }
 
 async function expectPlaced(page: Page, count: number): Promise<void> {
-  const sampled = await page.waitForFunction(() => Reflect.get(window, "__placed") as (Placed | null)[] | undefined);
-  const placed = (await sampled.jsonValue()) as (Placed | null)[];
-  await page.evaluate(() => Reflect.deleteProperty(window, "__placed"));
+  const sampled = await page.waitForFunction(() => window.terminalPlacements);
+  const placed = await sampled.jsonValue();
+  if (placed === undefined) throw new Error("missing first frame sample");
+  await page.evaluate(() => delete window.terminalPlacements);
   expect(placed).toHaveLength(count);
   for (const [index, each] of placed.entries()) {
     expect(each, `terminal ${index} has a WebGL canvas and a live row`).not.toBeNull();
@@ -173,9 +182,10 @@ test.describe("four panes with long histories at a pixel ratio of 2", () => {
       const address = await focused.getAttribute("data-terminal");
       return page.locator(`[data-terminal="${address}"]`);
     };
-    panes.push(await split(first, "right"));
+    const right = await split(first, "right");
+    panes.push(right);
     panes.push(await split(first, "down"));
-    panes.push(await split(panes[1] as Locator, "down"));
+    panes.push(await split(right, "down"));
     // Two thousand lines above each screen, so the live rows sit tens of thousands of pixels down the scroll area.
     for (const [index, pane] of panes.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- one pane's keyboard at a time
@@ -248,7 +258,7 @@ async function openBareTerminal(page: Page): Promise<Frame> {
       const { GhosttyCore }: typeof GhosttyModule = await import(ghostty);
       const core = await GhosttyCore.load({ wasmPath: "/wasm" });
       const term = await new WTerm(element, { core, renderer: "webgl", autoResize: false, cols: 40, rows: 6 }).init();
-      Reflect.set(window, "__term", term);
+      window.hiddenTerminal = term;
       term.write("\x1b[?25lshown again\r\nwith no render");
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const gpu = element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
@@ -273,7 +283,7 @@ test("a WebGL terminal shown again while its rendering is still paused paints it
   await watchRelease(canvas);
   await terminal.evaluate((element: HTMLElement) => {
     element.style.display = "none";
-    Reflect.get(window, "__term").setRenderingPaused(true);
+    window.hiddenTerminal.setRenderingPaused(true);
   });
   await expectReleasedAfterDelay(canvas);
 
@@ -303,7 +313,7 @@ test("a hidden WebGL terminal frees its canvas at once when the document goes hi
     const gpu = element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
     if (gpu === null) throw new Error("no WebGL canvas");
     element.style.display = "none";
-    Reflect.get(window, "__term").setRenderingPaused(true);
+    window.hiddenTerminal.setRenderingPaused(true);
     const waiting = gpu.width;
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     try {
@@ -338,7 +348,7 @@ test("a WebGL terminal scrolled into its history and back keeps its canvas, and 
   await expect(liveCell).toHaveCSS("clip-path", "inset(50%)");
   await canvas.evaluate((element: HTMLCanvasElement) => {
     const freed: number[] = [];
-    Reflect.set(window, "__freed", freed);
+    window.canvasReleaseTimes = freed;
     new MutationObserver(() => {
       if (element.width === 0) freed.push(performance.now());
     }).observe(element, { attributes: true, attributeFilter: ["width"] });
@@ -355,7 +365,7 @@ test("a WebGL terminal scrolled into its history and back keeps its canvas, and 
   await expect(grid).toHaveClass(/\bterm-gpu-active\b/);
   // Back on a WebGL frame, its rows paint nothing under it again.
   await expect(liveCell).toHaveCSS("clip-path", "inset(50%)");
-  expect(await page.evaluate(() => (Reflect.get(window, "__freed") as number[]).length), "freed by the flip").toBe(0);
+  expect(await page.evaluate(() => window.canvasReleaseTimes.length), "freed by the flip").toBe(0);
 
   await watchRelease(canvas);
   await page.mouse.wheel(0, -600);
