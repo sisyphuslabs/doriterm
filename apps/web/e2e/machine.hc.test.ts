@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHcSession, type HcSession } from "@doriface/host/testing";
 import { stopLeftUnder } from "@doriface/host/testing/run-dir";
-import { addMachine, CORE_EXIT_BOUND_MS, DEMO_MACHINE, replyPid, running, viaCommand } from "./machine.ts";
+import { addMachine, CORE_EXIT_BOUND_MS, DEMO_MACHINE, running, viaCommand } from "./machine.ts";
+import { readSavedEnv } from "./saved-env.ts";
+import { replyPid } from "./reply-pid.ts";
 
 let dialer: HcSession | undefined;
 let root: string | undefined;
@@ -48,7 +50,7 @@ async function dialOnce(hc: string, via: string): Promise<number> {
   // A refused line can stop reading before the hello is written. The pipe is closed then (EPIPE), and the line's exit
   // code is still the answer (#2402).
   try {
-    line.stdin.write('{"jsonrpc":"2.0","id":0,"method":"hello","params":{}}\n');
+    await line.stdin.write('{"jsonrpc":"2.0","id":0,"method":"hello","params":{}}\n');
     await line.stdin.flush();
     await line.stdin.end();
   } catch (error) {
@@ -61,9 +63,9 @@ async function dialOnce(hc: string, via: string): Promise<number> {
 async function corePid(hc: string, env: Readonly<Record<string, string | undefined>>): Promise<number | undefined> {
   const status = Bun.spawn([hc, "connect"], { env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
   const replies = new Response(status.stdout).text();
-  status.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
+  await status.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
   await status.stdin.flush();
-  void status.stdin.end();
+  await status.stdin.end();
   await status.exited;
   return replyPid(await replies, 1);
 }
@@ -74,14 +76,18 @@ test("a line of hc connect's output that is not JSON is no reply, so the pid is 
   expect(replyPid('{"error":"socket path is too long"}\n', 1)).toBeUndefined();
 });
 
+test("a malformed server status cannot identify a process", () => {
+  for (const pid of [0, -1, 3.5, "42", null]) {
+    expect(replyPid(JSON.stringify({ id: 1, result: { pid } }), 1)).toBeUndefined();
+  }
+});
+
 test("the machine's stop resolves once its core has exited, not once it has answered (#2525)", async () => {
   dialer = createHcSession("machine-stop-exit");
   root = mkdtempSync(join(tmpdir(), "dw-machine-"));
   const spec = { ...DEMO_MACHINE, dir: join(root, "files") };
   const stop = await addMachine(dialer.hc, { ...dialer.env }, join(root, "machine"), false, spec);
-  const { env: own } = JSON.parse(readFileSync(join(spec.dir, "env.json"), "utf8")) as {
-    readonly env: Readonly<Record<string, string>>;
-  };
+  const { env: own } = readSavedEnv(join(spec.dir, "env.json"));
   const pid = await corePid(dialer.hc, { ...dialer.env, ...own });
   expect(pid).toBeNumber();
   // The teardown's order (fake-relay-host.ts): the dialing core first, so nothing dials the machine back up after it.
@@ -96,9 +102,7 @@ test("a dial that reaches an added machine after its stop is refused, so the sto
   root = mkdtempSync(join(tmpdir(), "dw-machine-"));
   const spec = { ...DEMO_MACHINE, dir: join(root, "files") };
   const stop = await addMachine(dialer.hc, { ...dialer.env }, join(root, "machine"), false, spec);
-  const { env: own } = JSON.parse(readFileSync(join(spec.dir, "env.json"), "utf8")) as {
-    readonly env: Readonly<Record<string, string>>;
-  };
+  const { env: own } = readSavedEnv(join(spec.dir, "env.json"));
   // The teardown's order (fake-relay-host.ts): the dialing core first, then the machine.
   await dialer.dispose();
   await stop();
@@ -125,9 +129,7 @@ describe("a dial held past the final gate (#2525)", () => {
     const spec = { ...DEMO_MACHINE, dir: join(root, "files") };
     machine = join(root, "machine");
     stop = await addMachine(dialer.hc, { ...dialer.env }, machine, false, spec);
-    const { env: own } = JSON.parse(readFileSync(join(spec.dir, "env.json"), "utf8")) as {
-      readonly env: Readonly<Record<string, string>>;
-    };
+    const { env: own } = readSavedEnv(join(spec.dir, "env.json"));
     const held = viaCommand(own, spec).replace("; exec env ", "; echo ready; read -r release || exit 1; exec env ");
     line = Bun.spawn(["sh", "-c", `${held} 'exec "${dialer.hc}" connect'`], {
       stdin: "pipe",
@@ -156,7 +158,7 @@ describe("a dial held past the final gate (#2525)", () => {
       }
       await dialer.dispose();
       await stop();
-      line.stdin.write('\n{"jsonrpc":"2.0","id":0,"method":"hello","params":{}}\n');
+      await line.stdin.write('\n{"jsonrpc":"2.0","id":0,"method":"hello","params":{}}\n');
       await line.stdin.end();
       const code = await line.exited;
       expect(await stopLeftUnder(machine)).toEqual([]);
@@ -171,9 +173,7 @@ test("a slow dial that passed the check before the machine stopped is refused on
   root = mkdtempSync(join(tmpdir(), "dw-machine-"));
   const spec = { ...DEMO_MACHINE, dir: join(root, "files") };
   const stop = await addMachine(dialer.hc, { ...dialer.env }, join(root, "machine"), false, spec);
-  const { env: own } = JSON.parse(readFileSync(join(spec.dir, "env.json"), "utf8")) as {
-    readonly env: Readonly<Record<string, string>>;
-  };
+  const { env: own } = readSavedEnv(join(spec.dir, "env.json"));
   // A dial on a loaded runner: past the checks, it is held before its line starts (the `slow` switch).
   writeFileSync(join(spec.dir, "switch"), "slow");
   const dialed = dialOnce(dialer.hc, viaCommand(own, spec));

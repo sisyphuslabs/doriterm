@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { E2E_LAYOUT_ENV } from "./config.ts";
 import { stopLayoutHost } from "./leftover-hosts.ts";
 import { readSavedEnv, readSavedEnvIfWhole } from "./saved-env.ts";
+import { replyPid } from "./reply-pid.ts";
 
 const HOST_SCRIPT = join(import.meta.dir, "host.ts");
 const READY_WITHIN_MS = 90_000;
@@ -47,17 +48,16 @@ async function leakCore(dir: string): Promise<number> {
     XDG_RUNTIME_DIR: join(dir, "leaked-run"),
   };
   const control = Bun.spawn([hc, "connect", "--session", "leaked"], { env, stdin: "pipe", stdout: "pipe" });
-  control.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
+  await control.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
   await control.stdin.flush();
   const reader = control.stdout.getReader();
   const { value } = await reader.read();
   reader.releaseLock();
-  void control.stdin.end();
+  await control.stdin.end();
   await control.exited;
   const reply = new TextDecoder().decode(value).split("\n")[0] ?? "";
-  const result: unknown = Reflect.get(JSON.parse(reply) as object, "result");
-  const pid = typeof result === "object" && result !== null ? Number(Reflect.get(result, "pid")) : Number.NaN;
-  if (!Number.isInteger(pid)) throw new Error(`server.status answered no pid: ${reply}`);
+  const pid = replyPid(reply, 1);
+  if (pid === undefined) throw new Error(`server.status answered no pid: ${reply}`);
   return pid;
 }
 
