@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { textLine } from "./text-at-scale.ts";
 
-const { values, positionals } = parseArgs({
+const { values: options, positionals } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
   options: { out: { type: "string", default: "windows-baseline" } },
@@ -20,7 +20,34 @@ const { values, positionals } = parseArgs({
 const root = positionals[0] ?? "results";
 
 type Json = Record<string, unknown>;
-const read = (file: string): Json => JSON.parse(readFileSync(file, "utf8")) as Json;
+const isRecord = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function read(file: string): Json {
+  const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+  if (!isRecord(value)) throw new Error(`Invalid probe object in ${file}`);
+  return value;
+}
+
+function recordsOf(source: Json, key: string): Json[] {
+  const values = source[key];
+  if (values === undefined) return [];
+  if (!Array.isArray(values) || !values.every(isRecord)) throw new Error(`Invalid ${key} records`);
+  return values;
+}
+
+function timings(source: Json, key: "keyMs" | "echo"): number[] {
+  const values = source[key];
+  if (values === undefined) return [];
+  if (
+    !Array.isArray(values) ||
+    !values.every((value): value is number => typeof value === "number" && Number.isFinite(value))
+  ) {
+    throw new Error(`Invalid ${key} timings`);
+  }
+  return values;
+}
+
 const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const at = (value: unknown, ...path: string[]): unknown =>
   path.reduce<unknown>(
@@ -67,8 +94,8 @@ const LAUNCH: readonly Metric[] = [
   ["app mounted (ms)", (r) => num(at(r, "launch", "rootMs"))],
   ["local host up (ms)", (r) => num(at(r, "launch", "hostReadyMs"))],
   ["first prompt (ms)", (r) => num(at(r, "launch", "promptMs"))],
-  ["key -> glyph p50 (ms)", (r) => pct((at(r, "keyMs") as number[] | undefined) ?? [], 50)],
-  ["key -> glyph p95 (ms)", (r) => pct((at(r, "keyMs") as number[] | undefined) ?? [], 95)],
+  ["key -> glyph p50 (ms)", (r) => pct(timings(r, "keyMs"), 50)],
+  ["key -> glyph p95 (ms)", (r) => pct(timings(r, "keyMs"), 95)],
   ["Electron RSS, 1 terminal (MB)", (r) => num(at(r, "memory1", "electron", "rssMB"))],
   ["Electron private, 1 terminal (MB)", (r) => num(at(r, "memory1", "electron", "privateMB"))],
   ["host + core RSS, 1 terminal (MB)", (r) => sum(at(r, "memory1"))],
@@ -112,22 +139,36 @@ for (const runner of readdirSync(root).toSorted()) {
   const runnerSummary: Json = { info };
   summary[runner] = runnerSummary;
   lines.push(`## ${runner}`, "", "```", JSON.stringify(info, null, 1).slice(0, 1500), "```", "");
-  const pty = join(dir, "pty-probe.json");
-  if (existsSync(pty)) {
+  for (const file of readdirSync(dir)
+    .filter((name) => /^pty-(probe|write-\d+)\.json$/.test(name))
+    .toSorted()) {
+    const pty = join(dir, file);
+    const key = file === "pty-probe.json" ? "pty" : file.slice(0, -5);
+    const producer = key === "pty" ? "shell" : `${key.slice("pty-write-".length)} B writes`;
     const data = read(pty);
-    const samples = (data["samples"] as Json[] | undefined) ?? [];
+    const samples = recordsOf(data, "samples");
     const labels = [...new Set(samples.map((s) => String(s["label"])))];
     const flood = cell(
       group(samples, (s) => num(s["mibPerSec"])),
       labels,
     );
-    const echoAll = group(samples, () => null);
-    for (const s of samples) (echoAll[String(s["label"])] ??= []).push(...((s["echo"] as number[] | undefined) ?? []));
-    const echo50 = cell(Object.fromEntries(Object.entries(echoAll).map(([k, v]) => [k, [pct(v, 50) ?? 0]])), labels);
-    const echo95 = cell(Object.fromEntries(Object.entries(echoAll).map(([k, v]) => [k, [pct(v, 95) ?? 0]])), labels);
-    runnerSummary["pty"] = { flood, echo50, echo95, hc: data["hc"], payloadBytes: data["payloadBytes"] };
+    const echoAll: Record<string, number[]> = {};
+    for (const s of samples) (echoAll[String(s["label"])] ??= []).push(...timings(s, "echo"));
+    const echoAt = (percentile: number) =>
+      cell(
+        Object.fromEntries(
+          Object.entries(echoAll).map(([label, values]) => {
+            const time = pct(values, percentile);
+            return [label, time === null ? [] : [time]];
+          }),
+        ),
+        labels,
+      );
+    const echo50 = echoAt(50);
+    const echo95 = echoAt(95);
+    runnerSummary[key] = { flood, echo50, echo95, hc: data["hc"], payloadBytes: data["payloadBytes"] };
     lines.push(
-      `### PTY alone (hc ${String(data["hc"])}, no page)`,
+      `### PTY alone (hc ${String(data["hc"])}, no page, ${producer})`,
       "",
       `| Metric | ${labels.join(" | ")} | spread | A/A gap |`,
     );
@@ -139,12 +180,14 @@ for (const runner of readdirSync(root).toSorted()) {
     .filter((name) => /^app-probe-s\d+\.json$/.test(name))
     .toSorted()) {
     const data = read(join(dir, file));
-    const records = ((data["records"] as Json[] | undefined) ?? []).filter((r) => !("error" in r));
-    const failed = ((data["records"] as Json[] | undefined) ?? []).length - records.length;
+    const launches = recordsOf(data, "records");
+    const records = launches.filter((r) => !("error" in r));
+    const failed = launches.length - records.length;
     const labels = [...new Set(records.map((r) => String(r["label"])))];
     const scale = String(data["scale"]);
     const renderer = records[0]?.["renderer"];
-    const appSummary: Json = { scale, forceScale: data["forceScale"], renderer, gpu: data["gpu"], failed, metrics: {} };
+    const metrics: Record<string, Cell> = {};
+    const appSummary: Json = { scale, forceScale: data["forceScale"], renderer, gpu: data["gpu"], failed, metrics };
     runnerSummary[`s${Math.round(Number(scale) * 100)}`] = appSummary;
     lines.push(
       `### App at scale ${scale}${data["forceScale"] === true ? " (--force-device-scale-factor)" : " (system DPI)"}`,
@@ -156,11 +199,11 @@ for (const runner of readdirSync(root).toSorted()) {
     );
     for (const [name, pick] of LAUNCH) {
       const c = cell(group(records, pick), labels);
-      (appSummary["metrics"] as Json)[name] = c;
+      metrics[name] = c;
       if (Object.keys(c.byLabel).some((label) => c.byLabel[label] !== null)) lines.push(row(name, c, labels));
     }
-    const benches = (data["benches"] as Json[] | undefined) ?? [];
-    const benchErrors = (data["benchErrors"] as Json[] | undefined) ?? [];
+    const benches = recordsOf(data, "benches");
+    const benchErrors = recordsOf(data, "benchErrors");
     const benchFailed: Record<string, number> = {};
     for (const error of benchErrors)
       benchFailed[String(error["panes"])] = (benchFailed[String(error["panes"])] ?? 0) + 1;
@@ -170,7 +213,7 @@ for (const runner of readdirSync(root).toSorted()) {
       const subset = benches.filter((b) => Number(b["panes"]) === panes);
       for (const [name, pick] of BENCH) {
         const c = cell(group(subset, pick), labels);
-        (appSummary["metrics"] as Json)[`${panes} panes: ${name}`] = c;
+        metrics[`${panes} panes: ${name}`] = c;
         lines.push(row(`${panes} panes: ${name}`, c, labels));
       }
     }
@@ -184,14 +227,18 @@ for (const runner of readdirSync(root).toSorted()) {
       }
     }
     const texts = records.filter((r) => r["text"] !== undefined);
-    appSummary["text"] = texts.map((r) => ({ label: r["label"], round: r["round"], ...(r["text"] as Json) }));
+    appSummary["text"] = texts.map((r) => {
+      const text = r["text"];
+      if (!isRecord(text)) throw new Error("Invalid text record");
+      return { label: r["label"], round: r["round"], ...text };
+    });
     if (texts.length > 0) lines.push("", ...texts.map((r) => textLine(r)));
     lines.push("");
   }
 }
 
-writeFileSync(`${values.out}.md`, `${lines.join("\n")}\n`);
-writeFileSync(`${values.out}.json`, `${JSON.stringify(summary, null, 2)}\n`);
+writeFileSync(`${options.out}.md`, `${lines.join("\n")}\n`);
+writeFileSync(`${options.out}.json`, `${JSON.stringify(summary, null, 2)}\n`);
 console.log(lines.join("\n"));
 if (benchFailures > 0) {
   console.error(`report: ${benchFailures} bench runs failed; see the table`);

@@ -56,9 +56,46 @@ export function textProblems(text: TextAtScale): string[] {
   return problems;
 }
 
+function isFont(value: unknown): value is PlatformFont {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "family" in value &&
+    typeof value.family === "string" &&
+    "postScriptName" in value &&
+    typeof value.postScriptName === "string" &&
+    "glyphs" in value &&
+    typeof value.glyphs === "number" &&
+    Number.isSafeInteger(value.glyphs) &&
+    value.glyphs >= 0
+  );
+}
+
+function isText(value: unknown): value is TextAtScale {
+  if (typeof value !== "object" || value === null) return false;
+  return (
+    "sampleShown" in value &&
+    typeof value.sampleShown === "boolean" &&
+    "devicePixelRatio" in value &&
+    Number.isFinite(value.devicePixelRatio) &&
+    "cellDevicePx" in value &&
+    Number.isFinite(value.cellDevicePx) &&
+    "rowDevicePx" in value &&
+    Number.isFinite(value.rowDevicePx) &&
+    "rowTopOffGrid" in value &&
+    Number.isFinite(value.rowTopOffGrid) &&
+    "fonts" in value &&
+    typeof value.fonts === "object" &&
+    value.fonts !== null &&
+    !Array.isArray(value.fonts) &&
+    Object.values(value.fonts).every((list: unknown) => Array.isArray(list) && list.every(isFont))
+  );
+}
+
 /** One report line per launch: the grid in device pixels, the faces that drew each sample line, and the problems. */
 export function textLine(record: Readonly<Record<string, unknown>>): string {
-  const text = record["text"] as TextAtScale;
+  const text = record["text"];
+  if (!isText(text)) throw new Error("Invalid text measurement");
   const faces = Object.entries(text.fonts)
     .map(([mark, fonts]) => `${mark}: ${fonts.map((font) => `${font.family} (${font.glyphs})`).join(", ")}`)
     .join("; ");
