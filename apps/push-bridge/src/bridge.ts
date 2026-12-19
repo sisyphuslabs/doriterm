@@ -47,15 +47,10 @@ const reply = (status: number, text = ""): Response =>
   new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
 const replyOf = (outcome: Outcome): Response => {
-  switch (outcome.kind) {
-    case "sent":
-      return reply(201);
-    case "gone":
-      return reply(410, "the device token is no longer registered");
-    case "failed":
-      // Throttled stays 429 so a sender can back off; anything else upstream is a bad gateway, never the host's fault.
-      return reply(outcome.status === 429 ? 429 : 502, "the push service refused the push");
-  }
+  if (outcome.kind === "sent") return reply(201);
+  if (outcome.kind === "gone") return reply(410, "the device token is no longer registered");
+  // Only upstream throttling maps to 429. Other upstream failures are a bad gateway.
+  return reply(outcome.status === 429 ? 429 : 502, "the push service refused the push");
 };
 
 /** Reads at most `MAX_BODY` bytes: a body without a length (chunked) is refused as soon as it passes the cap. */

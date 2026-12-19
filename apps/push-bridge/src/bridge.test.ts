@@ -376,7 +376,7 @@ describe("what the bridge refuses before anything reaches APNs or FCM", () => {
         headers: chunked,
         body: endless,
         duplex: "half",
-      } as RequestInit),
+      }),
     );
     expect(reply.status).toBe(413);
     expect(pulled).toBeLessThan(5);
@@ -527,7 +527,7 @@ describe("a rate limit per device token (#830)", () => {
     };
     const push = (endpoint: string) => deliverPush({ endpoint, ...keys }, NOTICE, vapid, post, { now: () => NOW });
     const burst = await Promise.all([1, 2, 3, 4, 5].map(() => push(`${ORIGIN}/v1/apns/${APNS_TOKEN}`)));
-    expect(statuses.toSorted()).toEqual([201, 201, 201, 429, 429]);
+    expect(statuses.toSorted((a, b) => a - b)).toEqual([201, 201, 201, 429, 429]);
     // The host folds 429 into a failure, which keeps the subscription (deliver.ts): never "gone".
     expect(burst.toSorted()).toEqual(["failed", "failed", "sent", "sent", "sent"]);
     expect(sent.filter((request) => request.url.includes(APNS_TOKEN))).toHaveLength(3);
