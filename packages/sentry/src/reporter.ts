@@ -122,7 +122,7 @@ export function crashReportingAllowed(
   );
 }
 
-class ErrorOnlyClient extends Client<ClientOptions> {
+class ErrorOnlyClient extends Client {
   static create(options: ClientOptions): ErrorOnlyClient {
     return new ErrorOnlyClient(options);
   }
