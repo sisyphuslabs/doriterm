@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { hashOf } from "../src/records/codec.ts";
+import { hashOf, signCard, signRecord } from "../src/records/codec.ts";
 import {
   MAX_OPEN_RECORDS,
   MAX_RECORDS,
   MAX_STORED_RECORDS,
+  RESERVE_PER_LINEAGE,
   type RevokeReason,
   type Signed,
 } from "../src/records/types.ts";
-import { A, aB, B, C, reason, record, stored } from "./fixtures/door-set.ts";
+import { A, aB, B, C, cardBody, MESH, reason, record, stored } from "./fixtures/door-set.ts";
+import { keyOf } from "./fixtures/signed.ts";
 
 /** `stored` followed by fillers up to `size` records: the door indexes stored records by hash without parsing them again. */
 const logOf = (size: number): readonly Signed[] => [
@@ -63,5 +65,96 @@ describe("the last 256 slots of the mesh log take only removals", () => {
   test("a full log refuses a removal of a never-admitted key, and anything at MAX_STORED_RECORDS", () => {
     expect(reason(revoke("revoke", C.pub), logOf(MAX_RECORDS))).toBe("mesh log full");
     expect(reason(revoke("revoke"), logOf(MAX_STORED_RECORDS))).toBe("mesh log full");
+  });
+
+  test("the 256 reserved slots are shared by top-level invitation lineage", () => {
+    const D = keyOf("D");
+    const E = keyOf("E");
+    const aD = signRecord(
+      {
+        v: 2,
+        mesh: MESH,
+        type: "admit",
+        by: B.pub,
+        n: 1,
+        prev,
+        subject: { card: signCard(cardBody(D, MESH, B.pub, 10), D.secret) },
+      },
+      B.secret,
+    );
+    const aE = signRecord(
+      {
+        v: 2,
+        mesh: MESH,
+        type: "admit",
+        by: D.pub,
+        n: 1,
+        prev: [hashOf(aD)],
+        subject: { card: signCard(cardBody(E, MESH, D.pub, 11), E.secret) },
+      },
+      D.secret,
+    );
+    const aC = signRecord(
+      {
+        v: 2,
+        mesh: MESH,
+        type: "admit",
+        by: A.pub,
+        n: 3,
+        prev,
+        subject: { card: signCard(cardBody(C, MESH, A.pub, 12), C.secret) },
+      },
+      A.secret,
+    );
+    const base = [...stored, aD, aE, aC];
+    const log: Signed[] = [
+      ...base,
+      ...Array.from({ length: MAX_OPEN_RECORDS - base.length }, (_, i) => ({ body: `filler ${i}`, sig: "" })),
+    ];
+    // B, D and E are all in B's invitation subtree, so they share one RESERVE_PER_LINEAGE quota.
+    const half = Math.floor(RESERVE_PER_LINEAGE / 2);
+    for (let i = 0; i < half; i++) {
+      const r = record(
+        { type: "revoke", by: B.pub, n: 2 + i, prev, subject: { signPubs: [C.pub], reason: "revoke" } },
+        B,
+      );
+      expect(reason(r, log)).toBeUndefined();
+      log.push(r);
+    }
+    for (let i = half; i < RESERVE_PER_LINEAGE; i++) {
+      const signer = i % 2 === 0 ? D : E;
+      const r = record(
+        {
+          type: "revoke",
+          by: signer.pub,
+          n: 10 + i,
+          prev: [hashOf(aE)],
+          subject: { signPubs: [C.pub], reason: "revoke" },
+        },
+        signer,
+      );
+      expect(reason(r, log)).toBeUndefined();
+      log.push(r);
+    }
+    // B's subtree is now out of reserve slots, so B, D and E are all refused.
+    for (const [idx, signer] of [B, D, E].entries()) {
+      const r = record(
+        {
+          type: "revoke",
+          by: signer.pub,
+          n: 100 + idx,
+          prev: [hashOf(aE)],
+          subject: { signPubs: [C.pub], reason: "revoke" },
+        },
+        signer,
+      );
+      expect(reason(r, log)).toBe("mesh log full");
+    }
+    // Another top-level lineage (C, admitted directly by founder A) still has its own reserve quota.
+    const rC = record(
+      { type: "revoke", by: C.pub, n: 1, prev: [hashOf(aC)], subject: { signPubs: [B.pub], reason: "revoke" } },
+      C,
+    );
+    expect(reason(rC, log)).toBeUndefined();
   });
 });
