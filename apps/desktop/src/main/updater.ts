@@ -26,6 +26,11 @@ export interface Updater {
   autoDownload: boolean;
   /** Read by electron-updater the moment a download finishes, before the watch can have checked it. */
   autoInstallOnAppQuit: boolean;
+  /**
+   * On Windows, whether a release may come as a web installer that downloads its payload; electron-updater warns on
+   * every update while it is false, its default for now (#4089). Doriterm ships whole NSIS installers only.
+   */
+  disableWebInstaller: boolean;
   on(event: "update-available", listener: (info: AvailableUpdate) => void): unknown;
   on(event: "update-not-available", listener: () => void): unknown;
   on(event: "download-progress", listener: (progress: { readonly percent: number }) => void): unknown;
@@ -179,6 +184,7 @@ export class UpdateWatch {
     const updater = this.#updater;
     updater.autoDownload = false;
     updater.autoInstallOnAppQuit = false;
+    updater.disableWebInstaller = true;
     updater.on("update-not-available", () => this.#set({ state: "current" }));
     updater.on("update-available", (info) => this.#available(info));
     updater.on("download-progress", (progress) => {
