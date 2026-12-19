@@ -1,3 +1,4 @@
+import { parseJson } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import {
   DEFAULT_KEY_IDS,
@@ -118,7 +119,7 @@ test("an empty version-1 bar stays empty: its owner removed every key", () => {
 test("a version-2 bar is taken as stored, so a pad removed in Settings stays removed", () => {
   expect(reviveSettings({ version: 2, keys: ["ctrl", "esc"], packs: [] }).keys).toEqual(["ctrl", "esc"]);
   const removed = removeKey(defaultSettings(), PAD_KEY_ID);
-  expect(reviveSettings(JSON.parse(JSON.stringify(removed))).keys).not.toContain(PAD_KEY_ID);
+  expect(reviveSettings(parseJson(JSON.stringify(removed))).keys).not.toContain(PAD_KEY_ID);
 });
 
 test("a version-2 bar still holding the old default row exactly takes the new default strip (#3139)", () => {

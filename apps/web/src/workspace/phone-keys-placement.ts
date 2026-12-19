@@ -1,4 +1,23 @@
-import { DIRECTION_PAD_CLEARANCE, KEYBOARD_BUTTON_CLEARANCE } from "./phone-keys.tsx";
+/**
+ * Where the riding keys' bottom edge sits. With the soft keyboard up they sit on it: at the inset where the keyboard
+ * overlays the page, and at 0 where the page itself shrank for it (the installed iOS app), since the keyboard covers the
+ * home indicator and its safe area then. Only a bar open with no keyboard (mouse-only) keeps the home inset.
+ */
+export function keysBottom(inset: number, keyboardUp: boolean): string {
+  return keyboardUp ? `${inset}px` : "var(--safe-bottom)";
+}
+
+/**
+ * The keys bar's own height at rest, which the terminal keeps clear until the bar reports its drawn one: one row of two
+ * 3.25rem pills and 0.25rem above and below it (#2778). The input card, when open, adds to the reported height.
+ */
+export const KEYS_BAR_HEIGHT = "3.75rem";
+
+/** How far up from the terminal's bottom the round keyboard button reaches: its 3rem and the gap below it. */
+const KEYBOARD_BUTTON_CLEARANCE = "calc(max(1rem, calc(var(--safe-bottom) + 0.5rem)) + 3rem)";
+
+/** How far up from the terminal's bottom the arrow pad reaches: its 0.75rem gap, three 3rem rows with their gaps and padding. */
+const DIRECTION_PAD_CLEARANCE = "calc(0.75rem + 9rem + 0.5rem + 0.75rem + 2px)";
 
 export interface KeysState {
   /** The keys ride on the soft keyboard, or (mouse-only) were opened by hand. */

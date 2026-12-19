@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { KEYS_BAR_HEIGHT } from "../src/workspace/phone-keys.tsx";
+import { KEYS_BAR_HEIGHT } from "../src/workspace/phone-keys-placement.ts";
 import { expect, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
 import { expectTouchTargets, key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
