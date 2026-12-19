@@ -32,6 +32,14 @@ function runReport(benchErrors: readonly unknown[]): { code: number; summary: Re
         benchErrors,
       }),
     );
+    for (const [file, rate] of [
+      ["pty-probe", 1],
+      ["pty-write-79", 3],
+      ["pty-write-65536", 120],
+    ] as const) {
+      const samples = ["a1", "a2"].map((label) => ({ label, mibPerSec: rate, echo: [0.2, 0.4] }));
+      writeFileSync(join(dir, `results/linux-x64/${file}.json`), JSON.stringify({ samples }));
+    }
     const run = Bun.spawnSync([process.execPath, REPORT, "results", "--out", "table"], { cwd: dir });
     const summary = JSON.parse(readFileSync(join(dir, "table.json"), "utf8")) as Record<string, unknown>;
     return { code: run.exitCode, summary };
@@ -50,4 +58,15 @@ test("with every bench run measured the report passes and counts no failure", ()
   const { code, summary } = runReport([]);
   expect(summary).toMatchObject({ "linux-x64": { s100: { benchFailed: {} } } });
   expect(code).toBe(0);
+});
+
+test("the PTY report keeps shell results and each write size separate (#3571)", () => {
+  const { summary } = runReport([]);
+  expect(summary).toMatchObject({
+    "linux-x64": {
+      pty: { flood: { byLabel: { a1: 1 } } },
+      "pty-write-79": { flood: { byLabel: { a1: 3 } } },
+      "pty-write-65536": { flood: { byLabel: { a1: 120 } } },
+    },
+  });
 });
