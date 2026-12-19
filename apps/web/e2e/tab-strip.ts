@@ -42,6 +42,14 @@ export async function tabOf(page: Page, address: string): Promise<Locator> {
   const id = (await panel.getAttribute("id")) ?? "";
   return strip(page).locator(`[role="tab"][aria-controls="${id}"]`);
 }
+/** Whether the strip's selected tab controls the tab panel that shows the terminal. */
+export const selectedTabHolds = (page: Page, address: string): Promise<boolean> =>
+  page.evaluate((target) => {
+    const tab = document.querySelector('[role="tablist"][aria-label="Tabs"] [role="tab"][aria-selected="true"]');
+    const panel = document.getElementById(tab?.getAttribute("aria-controls") ?? "");
+    return panel?.getAttribute("role") === "tabpanel" && panel.querySelector(`[data-terminal="${target}"]`) !== null;
+  }, address);
+
 /** The selected tab's panel showing the terminal: none (count 0) while another tab is selected. */
 export const selectedPane = (page: Page, address: string) =>
   page.locator(`[role="tabpanel"]:not([hidden]) [data-terminal="${address}"]`);

@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { chordFor, focusChord } from "./platform-keys.ts";
+import { selectedTabHolds } from "./tab-strip.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -24,14 +25,6 @@ const focusedAddress = (page: Page): Promise<string | null> =>
 
 const keyboardAddress = (page: Page): Promise<string | null> =>
   page.evaluate(() => document.activeElement?.closest("[data-terminal]")?.getAttribute("data-terminal") ?? null);
-
-/** Whether the strip's selected tab controls the tab panel that shows the terminal. */
-const selectedTabHolds = (page: Page, address: string): Promise<boolean> =>
-  page.evaluate((target) => {
-    const tab = document.querySelector('[role="tablist"][aria-label="Tabs"] [role="tab"][aria-selected="true"]');
-    const panel = document.getElementById(tab?.getAttribute("aria-controls") ?? "");
-    return panel?.getAttribute("role") === "tabpanel" && panel.querySelector(`[data-terminal="${target}"]`) !== null;
-  }, address);
 
 const paneOf = (page: Page, address: string): Locator =>
   page.locator("section", { has: page.locator(`[data-terminal="${address}"]`) });

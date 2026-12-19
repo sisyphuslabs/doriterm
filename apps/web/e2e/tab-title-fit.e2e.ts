@@ -1,17 +1,28 @@
 // #478, #466 and #1541: an unnamed tab that runs an agent reads the agent's title, with the agent's icon. A machine
 // terminal's tab carries no machine label (tabs belong to a space and a space is one machine's, #404), and its only
 // tooltip is the whole title when the tab cuts it short.
+import type { Page } from "@playwright/test";
 import { agentRow, endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { rows } from "./sidebar-measure.ts";
-import { tabOf } from "./tab-strip.ts";
+import { selectedTabHolds, strip, tabOf } from "./tab-strip.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 
 const TITLE = "remote-build-pipeline-watcher";
+
+// Saving the agent changes its panel ID. Check the terminal and its controlling tab in one render,
+// then follow the selected tab through that change instead of retaining the transient ID (#2623).
+async function selectedAgentTab(page: Page, address: string) {
+  const target = `${MACHINE_NAME}/${address}`;
+  await expect.poll(() => selectedTabHolds(page, target), { timeout: 20_000 }).toBe(true);
+  const tab = strip(page).getByRole("tab", { selected: true });
+  await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+  return tab;
+}
 
 test("the active tab of a machine's agent reads the agent's title with its icon, no machine label, and its long title as a tooltip", async ({
   page,
@@ -20,8 +31,7 @@ test("the active tab of a machine's agent reads the agent's title with its icon,
   try {
     await page.goto("/");
     await agentRow(page, TITLE, true).click({ timeout: 20_000 });
-    const tab = await tabOf(page, `${MACHINE_NAME}/${address}`);
-    await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    const tab = await selectedAgentTab(page, address);
     await expect(tab).toHaveText(TITLE);
     await expect(tab).not.toContainText(MACHINE_NAME);
     await expect(tab).not.toHaveAttribute("title");
@@ -48,8 +58,7 @@ test("an agent's title that fits its tab has no tooltip (#478)", async ({ page }
   try {
     await page.goto("/");
     await agentRow(page, "rev", true).click({ timeout: 20_000 });
-    const tab = await tabOf(page, `${MACHINE_NAME}/${address}`);
-    await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    const tab = await selectedAgentTab(page, address);
     await expect(tab).toHaveText("rev");
     await expect(tab.locator("[title]")).toHaveCount(0);
   } finally {
