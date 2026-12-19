@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v0.1.103 - 2026-12-19
+
+### Terminal
+
+- Releasing a split divider while resizing the window sends each terminal its final size once, avoiding an extra redraw. (#4477)
+- Escape returns the keyboard to New tab after a click on a disabled menu item. (#4479)
+
+### Host install
+
+- Building from source, running host setup and using the Doriterm SDK now require Bun 1.5.0 or newer. (#4433)
+
 ## v0.1.102 - 2026-12-19
 
 ### Web app
