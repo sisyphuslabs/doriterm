@@ -1,5 +1,6 @@
 import { type RefObject, useEffect } from "react";
 import type { TerminalStream } from "@doriface/client";
+import type { WTerm } from "@wterm/react";
 import type { HostSize, ViewGrid } from "./host-size.ts";
 
 /**
@@ -31,4 +32,35 @@ export function useSizeReclaim(
       removeEventListener("pageshow", shown);
     };
   }, [enabled, grid, stream, hostSize]);
+}
+
+/**
+ * The focused pane takes the size back once the person is on it again. A desk view whose attach was answered while it
+ * was not in use (its window had no focus yet, as when the app opens behind another window, or its terminal had not
+ * taken the keyboard yet) draws another viewer's wider grid shrunk to fit (pty-fit-scale.ts, #3406), and only a focus
+ * of its own terminal or the first input ended that. Its window gaining focus while it is the focused pane, or a press on
+ * it, makes it the view in use again (HostSize.reclaim), as its focus would. A pane that is not the focused one keeps
+ * drawing at the pty's grid (#3594), and a phone only watching keeps watching until its first input (D1).
+ */
+export function useInUseReclaim(
+  wt: WTerm | null,
+  stream: RefObject<TerminalStream | null>,
+  hostSize: HostSize,
+  isFocused: RefObject<boolean>,
+): void {
+  useEffect(() => {
+    if (wt === null) return undefined;
+    const element = wt.element;
+    const view = element.ownerDocument.defaultView;
+    const reclaim = (): void => hostSize.reclaim(stream.current);
+    const windowFocused = (event: Event): void => {
+      if (event.target === view && isFocused.current) reclaim();
+    };
+    view?.addEventListener("focus", windowFocused);
+    element.addEventListener("pointerdown", reclaim);
+    return () => {
+      view?.removeEventListener("focus", windowFocused);
+      element.removeEventListener("pointerdown", reclaim);
+    };
+  }, [wt, stream, hostSize, isFocused]);
 }
