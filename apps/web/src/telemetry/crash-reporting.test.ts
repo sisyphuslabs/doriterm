@@ -46,6 +46,11 @@ describe("webSentryBuild", () => {
     expect(dev.production).toBe(false);
   });
 
+  test("non-string build metadata cannot leak into the release name", () => {
+    const env = { VITE_BUILD_VERSION: {}, VITE_BUILD_SHA: ["stub"] };
+    expect(webSentryBuild(env, "web", "localhost").release).toBe("doriterm-app@");
+  });
+
   test("names the release the source maps were uploaded under, and staging apart", () => {
     const deployed = webSentryBuild(
       { VITE_SENTRY_DSN: "x", PROD: true, VITE_BUILD_VERSION: "0.1.30", VITE_BUILD_SHA: "0123456789abcdef" },
@@ -73,7 +78,7 @@ test("page errors are sent only while the consent store allows crash reports", a
     build: BUILD,
     target,
     fetch: async (_url, init) => {
-      sent.push(String(init.body));
+      sent.push(await new Response(init.body).text());
       return new Response(null, { status: 200 });
     },
   });

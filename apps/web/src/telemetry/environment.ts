@@ -27,7 +27,7 @@ export function detectAppVersion(scope: object = globalThis): string {
   const desktopVersion: unknown =
     typeof bridge === "object" && bridge !== null ? Reflect.get(bridge, "version") : undefined;
   if (typeof desktopVersion === "string" && desktopVersion !== "") return safeServiceVersion(desktopVersion);
-  const envVersion = typeof import.meta.env === "object" ? String(import.meta.env["VITE_BUILD_VERSION"] ?? "") : "";
+  const envVersion = typeof import.meta.env === "object" ? (import.meta.env["VITE_BUILD_VERSION"] ?? "") : "";
   return safeServiceVersion(envVersion);
 }
 
@@ -48,7 +48,7 @@ export function noticeProvider(desktop: boolean): "webpush" | "apns" | "fcm" | "
 
 export function browserTelemetryEnv(scope: object = globalThis): TelemetryEnv {
   const env = typeof import.meta.env === "object" ? import.meta.env : undefined;
-  const traffic = String(env?.["VITE_DORITERM_TRAFFIC"] ?? "");
+  const traffic = env?.["VITE_DORITERM_TRAFFIC"] ?? "";
   return {
     ...(isBrowserDoNotTrack(scope) ? { DO_NOT_TRACK: "1" } : {}),
     ...(traffic === "test" ? { DORITERM_TEST: "1" } : {}),

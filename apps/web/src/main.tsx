@@ -61,8 +61,7 @@ watchPointerKind(document.documentElement);
 captureRelayTraffic(location.search);
 startEdgeProbe(location.search);
 watchInteractions(
-  String(import.meta.env["VITE_BUILD_SHA"] ?? "").slice(0, 9) ||
-    String(import.meta.env["VITE_BUILD_VERSION"] || "local"),
+  (import.meta.env["VITE_BUILD_SHA"] ?? "").slice(0, 9) || import.meta.env["VITE_BUILD_VERSION"] || "local",
 );
 // The desktop shell serves the app from its own app: scheme; an offline cache there only reloads the window,
 // so earlier desktop builds' workers and caches are removed instead. The iOS and Android apps carry the build

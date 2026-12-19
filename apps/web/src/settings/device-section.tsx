@@ -26,8 +26,8 @@ import { BrowserInvite } from "./browser-invite.tsx";
 
 /** The bundle this app runs: its version and, for a deployed build, its commit, so a Home Screen app can be told apart. */
 function buildStamp(): string {
-  const sha = String(import.meta.env["VITE_BUILD_SHA"] ?? "");
-  const version = String(import.meta.env["VITE_BUILD_VERSION"] ?? "");
+  const sha = import.meta.env["VITE_BUILD_SHA"] ?? "";
+  const version = import.meta.env["VITE_BUILD_VERSION"] ?? "";
   return sha === "" ? `Doriterm ${version}, local build` : `Doriterm ${version} (${sha.slice(0, 7)})`;
 }
 

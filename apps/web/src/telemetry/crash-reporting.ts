@@ -31,8 +31,8 @@ export function crashSurface(scope: object = globalThis): SentrySurface {
 export function webSentryBuild(env: BuildEnv, surface: SentrySurface, hostname: string): SentryBuild {
   const dsn =
     typeof env["VITE_SENTRY_DSN"] === "string" && env["VITE_SENTRY_DSN"] !== "" ? env["VITE_SENTRY_DSN"] : undefined;
-  const version = String(env["VITE_BUILD_VERSION"] ?? "");
-  const sha = String(env["VITE_BUILD_SHA"] ?? "");
+  const version = typeof env["VITE_BUILD_VERSION"] === "string" ? env["VITE_BUILD_VERSION"] : "";
+  const sha = typeof env["VITE_BUILD_SHA"] === "string" ? env["VITE_BUILD_SHA"] : "";
   return {
     dsn,
     production: env["PROD"] === true,
