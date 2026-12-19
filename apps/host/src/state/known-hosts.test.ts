@@ -103,8 +103,8 @@ describe("KnownHosts under the state lock", () => {
     // Both have checked the saved record (none) before either saves, as two pairings started at the same moment do.
     await Promise.all(workers.map(({ read }) => read("checked")));
     await Promise.all(
-      workers.map(({ proc }) => {
-        proc.stdin.write("go\n");
+      workers.map(async ({ proc }) => {
+        await proc.stdin.write("go\n");
         return proc.stdin.end();
       }),
     );
@@ -115,7 +115,7 @@ describe("KnownHosts under the state lock", () => {
         stderr: await new Response(proc.stderr).text(),
       })),
     );
-    expect(ends.map(({ code }) => code).toSorted()).toEqual([0, 1]);
+    expect(ends.map(({ code }) => code).toSorted((a, b) => a - b)).toEqual([0, 1]);
     const winner = ends.find(({ code }) => code === 0);
     const loser = ends.find(({ code }) => code === 1);
     const savedKey = winner?.stdout.match(/^saved (\S+)$/m)?.[1];

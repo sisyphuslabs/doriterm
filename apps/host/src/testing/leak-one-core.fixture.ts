@@ -23,11 +23,11 @@ test("leaves one core running", async () => {
     stdin: "pipe",
     stdout: "pipe",
   });
-  proc.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
+  await proc.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
   await proc.stdin.flush();
   const reader = proc.stdout.getReader();
   await reader.read();
   reader.releaseLock();
-  void proc.stdin.end();
+  await proc.stdin.end();
   await proc.exited;
 });

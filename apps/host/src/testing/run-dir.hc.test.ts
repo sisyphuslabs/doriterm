@@ -24,17 +24,20 @@ async function leaveCore(dir: string): Promise<number> {
     XDG_RUNTIME_DIR: join(dir, "run"),
   };
   const control = Bun.spawn([hc, "connect", "--session", "left-by-a-spec"], { env, stdin: "pipe", stdout: "pipe" });
-  control.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
+  await control.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
   await control.stdin.flush();
   const reader = control.stdout.getReader();
   const { value } = await reader.read();
   reader.releaseLock();
-  void control.stdin.end();
+  await control.stdin.end();
   await control.exited;
   const reply = new TextDecoder().decode(value).split("\n")[0] ?? "";
-  const result: unknown = Reflect.get(JSON.parse(reply) as object, "result");
-  const pid = typeof result === "object" && result !== null ? Number(Reflect.get(result, "pid")) : Number.NaN;
-  if (!Number.isInteger(pid)) throw new Error(`server.status answered no pid: ${reply}`);
+  const message: unknown = JSON.parse(reply);
+  const result = typeof message === "object" && message !== null && "result" in message ? message.result : undefined;
+  const pid = typeof result === "object" && result !== null && "pid" in result ? result.pid : undefined;
+  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) {
+    throw new Error(`server.status answered no pid: ${reply}`);
+  }
   return pid;
 }
 
@@ -86,7 +89,20 @@ async function pinIn(env: Record<string, string | undefined>): Promise<{ dir: st
   const child = Bun.spawn([process.execPath, "-e", PIN], { env, stdout: "pipe", stderr: "inherit" });
   const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
   if (code !== 0) throw new Error(`pinRunDir exited ${code}`);
-  return JSON.parse(text) as { dir: string; tmp: string; pinned: string };
+  const pin: unknown = JSON.parse(text);
+  if (
+    typeof pin !== "object" ||
+    pin === null ||
+    !("dir" in pin) ||
+    typeof pin.dir !== "string" ||
+    !("tmp" in pin) ||
+    typeof pin.tmp !== "string" ||
+    !("pinned" in pin) ||
+    typeof pin.pinned !== "string"
+  ) {
+    throw new Error("Invalid pinRunDir response");
+  }
+  return { dir: pin.dir, tmp: pin.tmp, pinned: pin.pinned };
 }
 
 test("a runner pins a new resolved dir as its $TMPDIR; a worker, which inherits the pin, keeps the runner's", async () => {

@@ -31,7 +31,7 @@ test("the connect --mesh helper leaves zero live CLI children when its test fini
   let left: number[] = [];
   try {
     await accepted.promise;
-    suite.stdin.write("ready");
+    await suite.stdin.write("ready");
     await suite.stdin.flush();
     await suite.stdin.end();
     const [stdout, stderr, code] = await Promise.all([

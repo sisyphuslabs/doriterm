@@ -173,7 +173,7 @@ export function createHcSession(prefix: string, extra: Readonly<Record<string, s
         reader,
         exited: proc.exited,
         async write(bytes) {
-          proc.stdin.write(bytes);
+          await proc.stdin.write(bytes);
           await proc.stdin.flush();
         },
         end() {

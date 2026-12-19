@@ -8,7 +8,7 @@ describe("streamingAgentProgram", () => {
     expect(program).not.toMatch(/\bsleep\b/);
 
     const backlogOnly = Bun.spawn(["sh", "-c", program], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-    backlogOnly.stdin.end();
+    await backlogOnly.stdin.end();
     const [backlogCode, backlogOut] = await Promise.all([backlogOnly.exited, new Response(backlogOnly.stdout).text()]);
     expect(backlogCode).toBe(0);
     expect(backlogOut.startsWith("\u001b]7501;state=working\u001b\\")).toBe(true);
@@ -17,8 +17,8 @@ describe("streamingAgentProgram", () => {
     expect(backlogLines).toHaveLength(INITIAL_STREAM_CHUNKS * 10);
 
     const streamed = Bun.spawn(["sh", "-c", program], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-    streamed.stdin.write("chunk-1\nchunk-2\n");
-    streamed.stdin.end();
+    await streamed.stdin.write("chunk-1\nchunk-2\n");
+    await streamed.stdin.end();
     const [streamedCode, streamedOut] = await Promise.all([streamed.exited, new Response(streamed.stdout).text()]);
     expect(streamedCode).toBe(0);
     const streamedLines = streamedOut.trimEnd().split("\n");

@@ -103,7 +103,7 @@ describe("typed-code attempt reservations", () => {
     const reader = other.stdout.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe("held\n");
     expect(() => pairing.claimCode(slot)).toThrow("locked");
-    other.stdin.write("go");
+    await other.stdin.write("go");
     await other.stdin.end();
     expect(await other.exited).toBe(0);
     expect(attempts(pairing)).toBe(PAIRING_CODE_ATTEMPTS);
