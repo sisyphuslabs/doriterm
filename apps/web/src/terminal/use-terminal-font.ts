@@ -29,9 +29,22 @@ export function useTerminalFont(wt: WTerm | null, config: TerminalConfig): void 
     const checkDisplay = (): void => {
       if (window.devicePixelRatio !== measuredDpr || preview() !== measuredPreview) apply();
     };
-    const shown = new ResizeObserver(() => {
-      if (!measured && wt.element.getBoundingClientRect().width > 0) apply();
+    // WebKit can lay out a downloaded face before reporting loadingdone. The
+    // terminal's existing W probe changes width even when the pane stays put.
+    const probe = wt.element.querySelector(".term-size-probe");
+    let advance = 0;
+    const shown = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const width = entry.contentRect.width;
+        if (width <= 0) continue;
+        if (entry.target === probe) {
+          const changed = advance > 0 && advance !== width;
+          advance = width;
+          if (changed) apply();
+        } else if (!measured) apply();
+      }
     });
+    if (probe !== null) shown.observe(probe);
     shown.observe(wt.element);
     // The config's stylesheet applies before the next frame.
     const frame = requestAnimationFrame(apply);
