@@ -17,7 +17,7 @@ function neverAnswers(hooks: { readonly open?: () => void; readonly close?: () =
   readonly port: number;
   readonly stop: () => void;
 } {
-  const server = Bun.listen<undefined>({
+  const server = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: {
@@ -26,7 +26,7 @@ function neverAnswers(hooks: { readonly open?: () => void; readonly close?: () =
       close: () => hooks.close?.(),
     },
   });
-  return { port: server.port, stop: () => void server.stop(true) };
+  return { port: server.port, stop: () => server.stop(true) };
 }
 
 const settings = (relayPort: number, directPort?: number) => ({
