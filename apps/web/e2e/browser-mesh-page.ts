@@ -3,8 +3,8 @@ import { FAKE_RELAY } from "./capture-relay.ts";
 import type { FakeRelayHost } from "./relay-route.ts";
 
 export async function routeOnlyRelay(page: Page, host: FakeRelayHost): Promise<void> {
-  await page.routeWebSocket(/.*/, (socket) => {
-    if (!socket.url().startsWith(`${FAKE_RELAY}/`)) socket.close({ code: 4404, reason: "relay only" });
+  await page.routeWebSocket(/.*/, async (socket) => {
+    if (!socket.url().startsWith(`${FAKE_RELAY}/`)) await socket.close({ code: 4404, reason: "relay only" });
     else throw new Error("the relay route did not intercept its socket");
   });
   await host.route(page);

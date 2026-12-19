@@ -70,9 +70,9 @@ export async function restorePartition(mode: "sole" | "approver" = "sole") {
     } = JSON.parse(first.value);
     const holders = info.holderIds.map((hostId) => ({
       async connect(page: Page) {
-        await page.routeWebSocket("**/v1/restore/*", (socket) => {
+        await page.routeWebSocket("**/v1/restore/*", async (socket) => {
           if (new URL(socket.url()).pathname.endsWith(`/${hostId}`)) socket.connectToServer();
-          else socket.close({ code: 4404, reason: "partitioned" });
+          else await socket.close({ code: 4404, reason: "partitioned" });
         });
       },
       async approve(allow: boolean): Promise<number> {
