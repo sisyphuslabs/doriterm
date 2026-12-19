@@ -157,7 +157,7 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
       installId: VALID_ID,
       fetch: async (url, init) => {
         expect(url).toBe("https://t.omo.dev/v1/forget");
-        sentBody = String(init.body ?? "");
+        sentBody = await new Response(init.body).text();
         return new Response(JSON.stringify({ status: "scheduled", deadline_days: 30 }), {
           status: 202,
           headers: { "content-type": "application/json" },

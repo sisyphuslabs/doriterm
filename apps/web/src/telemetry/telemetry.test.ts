@@ -46,7 +46,7 @@ function fakeCollector() {
   const waiters = new Map<string, () => void>();
   const fetch: HttpFetch = async (url, init) => {
     const path = new URL(url).pathname;
-    const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    const body = await new Response(init.body).text();
     requests.push({ path, headers: new Headers(init.headers), body });
     waiters.get(path)?.();
     if (path === "/v1/register") return Response.json({ key: "ingest-key" });
@@ -98,16 +98,16 @@ describe("first-run consent zero-send invariants", () => {
     const { storage, collector, store } = setup({ featureEnabled: false });
     expect(store.snapshot.showFirstRunConsent).toBe(false);
     await store.choose({ usageAnalytics: true, crashReporting: true });
-    store.track("omo.doriterm_app_started", launch);
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(false);
     expect(storage.data.has(TELEMETRY_INSTALL_ID_KEY)).toBe(false);
     expect(storage.data.has(TELEMETRY_QUEUE_KEY)).toBe(false);
     expect(collector.requests).toEqual([]);
   });
 
-  test("an undecided first run shows the modal and sends nothing", () => {
+  test("an undecided first run shows the modal and sends nothing", async () => {
     const { storage, collector, store } = setup();
     expect(store.snapshot.showFirstRunConsent).toBe(true);
-    store.track("omo.doriterm_app_started", launch);
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(false);
     expect(storage.data.has(TELEMETRY_INSTALL_ID_KEY)).toBe(false);
     expect(collector.requests).toEqual([]);
   });
@@ -121,7 +121,7 @@ describe("first-run consent zero-send invariants", () => {
       analyticsEnabled: false,
       crashReportingEnabled: false,
     });
-    store.track("omo.doriterm_app_started", launch);
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(false);
     expect(collector.requests).toEqual([]);
   });
 
@@ -130,7 +130,7 @@ describe("first-run consent zero-send invariants", () => {
     await store.choose({ usageAnalytics: true, crashReporting: true });
     expect(store.snapshot.usageOn).toBe(false);
     expect(store.snapshot.crashOn).toBe(false);
-    store.track("omo.doriterm_app_started", launch);
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(false);
     expect(collector.requests).toEqual([]);
   });
 });
@@ -140,7 +140,7 @@ describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shar
     const { storage, collector, store } = setup();
     await store.choose({ usageAnalytics: true, crashReporting: false });
     const sent = collector.next("/v1/logs");
-    store.track("omo.doriterm_app_started", launch);
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(true);
     await sent;
 
     const installId = storage.data.get(TELEMETRY_INSTALL_ID_KEY) ?? "";
@@ -251,7 +251,7 @@ describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shar
   test("turning usage analytics off deletes the unsent local queue immediately", async () => {
     const { storage, store } = setup();
     await store.choose({ usageAnalytics: true, crashReporting: true });
-    store.track("omo.doriterm_app_started", launch);
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(true);
     expect(storage.data.has(TELEMETRY_QUEUE_KEY)).toBe(true);
     await store.setUsageAnalytics(false);
     expect(storage.data.has(TELEMETRY_QUEUE_KEY)).toBe(false);
@@ -262,7 +262,7 @@ describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shar
     const { storage, collector, store } = setup();
     await store.choose({ usageAnalytics: true, crashReporting: false });
     const sent = collector.next("/v1/logs");
-    store.track("omo.doriterm_app_started", launch);
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(true);
     await sent;
     const installId = storage.data.get(TELEMETRY_INSTALL_ID_KEY);
 

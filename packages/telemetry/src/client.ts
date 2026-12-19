@@ -227,6 +227,8 @@ export class TelemetryClient {
       case "retry_later":
       case "aborted":
         return { kind: "deferred", remaining: this.#options.queue.size() };
+      default:
+        throw new Error("Unknown telemetry delivery outcome", { cause: outcome satisfies never });
     }
   }
 
