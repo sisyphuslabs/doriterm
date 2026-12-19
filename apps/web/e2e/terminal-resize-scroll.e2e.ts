@@ -1,3 +1,4 @@
+import { runAddress } from "./run-address.ts";
 import type { Locator, Page } from "@playwright/test";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,7 +62,7 @@ function startAgent(dir: string): Agent {
   const marker = join(dir, "drawn");
   writeFileSync(script, AGENT);
   const out = hcOn("host", ["run", "--bg", "--name", "resize-agent", "--", "env", `DRAWN=${marker}`, "bash", script]);
-  const address = String((JSON.parse(out) as { address: string }).address);
+  const address = runAddress(out);
   started.push(address);
   return { address, frames: () => readdirSync(dir).filter((name) => /^drawn\.\d+$/.test(name)).length };
 }

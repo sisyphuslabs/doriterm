@@ -9,6 +9,7 @@
 // - 9: space-rename-relay.e2e.ts (two devices over the relay); layout-sync.e2e.ts (splits on two devices at once).
 // - 10: phone-header.e2e.ts (the 44 px switch button and its sheet); phone-panes.e2e.ts (a split tab on a phone).
 // - 11: tabs-per-space.e2e.ts (adoption into the folder's space, else Home, once); machine-rename.e2e.ts (#495).
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,7 +70,7 @@ function live(address: string): boolean {
 function shellIn(cwd: string, name?: string, argv: readonly string[] = ["env", "PS1=$ ", "sh"]): string {
   const named = name === undefined ? [] : ["--name", name];
   const out = hcOn("host", ["run", "--bg", ...named, "--cwd", cwd, "--", ...argv]);
-  return String((JSON.parse(out) as { address: string }).address);
+  return runAddress(out);
 }
 
 const tabBar = (page: Page) => page.getByRole("tablist", { name: "Tabs" }).getByRole("tab");

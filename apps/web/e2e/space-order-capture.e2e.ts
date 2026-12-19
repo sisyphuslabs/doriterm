@@ -1,5 +1,6 @@
 // Captures of the space reorder (#610), at both widths and in both themes: the row's menu with Move up and Move down,
 // and the sidebar's list itself. Run with CAPTURE=1 bunx playwright test space-order-capture.
+import { runAddress } from "./run-address.ts";
 import { devices } from "@playwright/test";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +28,7 @@ test.afterEach(() => {
 /** A shell of this capture's own, in `folder`, killed once the shot is taken. */
 function startShellIn(name: string, folder: string): string {
   const out = hcOn("host", ["run", "--bg", "--name", `capture-${name}`, "--cwd", folder, "--", "env", "PS1=$ ", "sh"]);
-  const address = String((JSON.parse(out) as { address: string }).address);
+  const address = runAddress(out);
   started.push(address);
   return address;
 }

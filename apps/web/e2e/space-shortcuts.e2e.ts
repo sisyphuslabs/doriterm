@@ -1,6 +1,7 @@
 // herdr-app's space keys: Ctrl+1-9 on a Mac and Alt+1-9 elsewhere show a space, and the bracket pair cycles them
 // (defaults/keys.macos.json, keys.json). They are the app's from a focused terminal too, as every other app chord
 // (#1922): every number chord on both platforms, and no byte of one reaching the program, in space-keys-terminal.e2e.ts.
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ const cycle = (page: Page, side: "[" | "]"): Promise<string> =>
 /** A plain shell started straight on the core in `cwd`, named, so its tab reads that name. */
 function shellIn(cwd: string, name: string): string {
   const out = hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
-  return String((JSON.parse(out) as { address: string }).address);
+  return runAddress(out);
 }
 
 /** Three spaces of one shell each, in the order the sidebar reads them: alpha, beta, gamma. */

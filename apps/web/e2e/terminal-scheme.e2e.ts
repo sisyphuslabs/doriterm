@@ -1,3 +1,4 @@
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -175,7 +176,7 @@ function killStarted(addresses: readonly string[]): void {
 
 function shellIn(cwd: string, name: string, started: string[]): string {
   const out = hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
-  const address = String((JSON.parse(out) as { address: string }).address);
+  const address = runAddress(out);
   started.push(address);
   return address;
 }

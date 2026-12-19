@@ -1,3 +1,4 @@
+import { runAddress } from "./run-address.ts";
 import type { Locator, Page } from "@playwright/test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -112,7 +113,7 @@ test.describe("on a phone", () => {
       const script = join(dir, "agent.sh");
       writeFileSync(script, AGENT);
       const out = hcOn("host", ["run", "--bg", "--name", "rotate-in-flight-agent", "--", "bash", script]);
-      const address = String((JSON.parse(out) as { address: string }).address);
+      const address = runAddress(out);
       started.push(address);
       seedLayout([{ id: "tb-2475", name: "agent", root: [{ pane: "p1", terminal: address }] }]);
       const link = await holdNextAttachAnswer(page);

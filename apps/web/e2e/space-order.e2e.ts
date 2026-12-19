@@ -1,5 +1,6 @@
 // Spaces reorder inside their machine, as herdr-app's `space.move` does: a drag, a row's menu or the move keys write the
 // order to that machine's herdr-app document, so a second device shows it at once and a reload keeps it (#610).
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +69,7 @@ async function order(page: Page): Promise<readonly string[]> {
 /** A shell of this spec's own, in `folder`, killed once the test ends. */
 function startShellIn(name: string, folder: string): string {
   const out = hcOn("host", ["run", "--bg", "--name", name, "--cwd", folder, "--", "env", "PS1=$ ", "sh"]);
-  const address = String((JSON.parse(out) as { address: string }).address);
+  const address = runAddress(out);
   started.push(address);
   return address;
 }

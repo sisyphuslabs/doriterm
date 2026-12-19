@@ -1,5 +1,6 @@
 // The scene the child-session-rows specs share: a pinned parent with two sub-agents and a plain session, captured
 // per width and theme as QA_PHASE when QA_SHOTS_DIR is set.
+import { runAddress } from "./run-address.ts";
 import type { Locator, Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ function start(name: string, state: string, options: { parent?: string; pinned?:
     "-c",
     report,
   ]);
-  return String((JSON.parse(out) as { address: string }).address);
+  return runAddress(out);
 }
 
 const said = (text: string) => btoa(text);

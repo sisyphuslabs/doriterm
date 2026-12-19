@@ -4,6 +4,7 @@
 //    and horizontal breathing room between the agent badge and title.
 // 3. Phone AgentCard puts name and space · machine on separate lines so neither crushes to ~5 chars at 390 px,
 //    aligns the sub-agent fold without colliding or floating over an empty line, and keeps the tree guide tight to the tile.
+import { runAddress } from "./run-address.ts";
 import type { Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -75,7 +76,7 @@ for (const theme of ["night", "day"] as const) {
         "-c",
         "printf '\\033]7501;state=working:app=omo\\033\\\\'; echo '2/8 done; build artifacts verified and all 7 checks completed cleanly'; echo 'line 2 output for terminal header spacing check'; sleep 600; :",
       ]);
-      const addr = String((JSON.parse(out) as { address: string }).address);
+      const addr = runAddress(out);
       try {
         // Seed a custom key row like a returning user without "compose".
         await seedKeyBar(page, ["ctrl", "cmd", "shift", "tab", "alt", "esc"]);
