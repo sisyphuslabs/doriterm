@@ -1,15 +1,14 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { evaluate, type Value } from "./gh-expression.ts";
-
-type Concurrency = { group: string; "cancel-in-progress"?: string | boolean; queue?: string };
-type Workflow = { on: { push?: { branches?: string[] }; pull_request?: unknown }; concurrency?: Concurrency };
+import { z } from "zod";
+import { ciJobsInput, workflowInput, type CiJob, type Concurrency, type Job } from "./workflow-input.ts";
+import { evaluate, expressionText, type Value } from "./gh-expression.ts";
 
 const DIR = join(import.meta.dir, "..", "..", ".github", "workflows");
 const workflows = readdirSync(DIR)
   .filter((file) => file.endsWith(".yml"))
-  .map((file) => ({ file, workflow: Bun.YAML.parse(readFileSync(join(DIR, file), "utf8")) as Workflow }));
+  .map((file) => ({ file, workflow: workflowInput.parse(Bun.YAML.parse(readFileSync(join(DIR, file), "utf8"))) }));
 const onDevPush = workflows.filter(({ workflow }) => workflow.on.push?.branches?.includes("dev") === true);
 
 type Event = { github: Record<string, Value>; inputs?: Record<string, Value> };
@@ -77,7 +76,9 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
   const pushOf = (sha: string): Event => ({ github: { ...push.github, workflow: "CI", sha } });
   /** A group written as text with expressions inside, as the server fills it in. */
   const filled = (event: Event): string =>
-    ci.group.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => String(evaluate(expression, { contexts: event })));
+    ci.group.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) =>
+      expressionText(evaluate(expression, { contexts: event })),
+    );
   expect(filled(pushOf("aaa"))).toBe("CI-aaa");
   expect(filled(pushOf("bbb"))).toBe("CI-bbb");
   expect(filled({ github: { ...pullRequest.github, workflow: "CI" } })).toBe("CI-refs/pull/7/merge");
@@ -85,7 +86,9 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
   expect(policy(ci, push)).toEqual({ cancels: false, queue: "single" });
   expect(policy(fromZero, push)).toEqual({ cancels: true, queue: "single" });
   const fromZeroGroup = (event: Event): string =>
-    fromZero.group.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => String(evaluate(expression, { contexts: event })));
+    fromZero.group.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) =>
+      expressionText(evaluate(expression, { contexts: event })),
+    );
   const devPush = (sha: string, message: string): Event => ({
     github: { ...push.github, workflow: "From zero", sha, event: { head_commit: { message } } },
   });
@@ -101,15 +104,17 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
   expect(policy(fromZero, { github: { event_name: "schedule", ref: "refs/heads/dev" } }).cancels).toBe(false);
 });
 
-type CiJob = { concurrency?: Concurrency; strategy?: { matrix?: Record<string, unknown> } };
-const ciJobs = (Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+const ciWorkflow = workflows.find(({ file }) => file === "ci.yml");
+if (!ciWorkflow) throw new Error("missing ci.yml");
+const ciJobs = ciJobsInput.parse(ciWorkflow.workflow.jobs);
+const includes = z.array(z.record(z.string(), z.json()));
 /** The values of a matrix job's one dimension (shard, or arch from include), or [{}] for a plain job. */
 const cells = (job: CiJob): Record<string, Value>[] => {
   const matrix = job.strategy?.matrix;
   if (matrix === undefined) return [{}];
-  const include = (matrix["include"] ?? []) as Record<string, Value>[];
+  const include = includes.parse(matrix["include"] ?? []);
   if (include.length > 0) return include;
-  return Object.entries(matrix).flatMap(([key, values]) => (values as Value[]).map((value) => ({ [key]: value })));
+  return Object.entries(matrix).flatMap(([key, values]) => values.map((value) => ({ [key]: value })));
 };
 const jobGroup = (job: CiJob, event: Event, matrix: Record<string, Value>): Value =>
   evaluate(job.concurrency?.group ?? "", { contexts: { ...event, matrix } });
@@ -166,7 +171,7 @@ test("a pull request's, the merge queue's and the nightly's jobs never share a g
   for (const event of events) {
     for (const [id, job] of Object.entries(ciJobs).filter(([, entry]) => entry.concurrency !== undefined)) {
       for (const matrix of cells(job)) {
-        expect({ id, event: event.github["event_name"], group: String(jobGroup(job, event, matrix)) }).toEqual({
+        expect({ id, event: event.github["event_name"], group: expressionText(jobGroup(job, event, matrix)) }).toEqual({
           id,
           event: event.github["event_name"],
           group: expect.stringContaining("ci-102-"),
@@ -186,15 +191,7 @@ test("a pull request run that cancels its older run keeps the single pending slo
   }
 });
 
-type Job = { name?: string; if?: string; needs?: string | string[] };
-type PullRequestTrigger = { types?: string[]; branches?: string[]; paths?: string[]; "paths-ignore"?: string[] };
-type PullRequestWorkflow = { on: { pull_request?: PullRequestTrigger | null }; jobs: Record<string, Job> };
-const pullRequestWorkflows = workflows
-  .filter(({ workflow }) => workflow.on.pull_request !== undefined)
-  .map(({ file }) => ({
-    file,
-    workflow: Bun.YAML.parse(readFileSync(join(DIR, file), "utf8")) as PullRequestWorkflow,
-  }));
+const pullRequestWorkflows = workflows.filter(({ workflow }) => workflow.on.pull_request !== undefined);
 
 /** A pull request from this repository, labelled for a staging deploy, so only its draft state decides what runs. */
 const prEvent = (draft: boolean): Event => ({
@@ -226,7 +223,7 @@ const nameOf = (id: string, job: Job, event: Event, runs: boolean): string => {
   const name = job.name?.trim() ?? id;
   const expression = /^\$\{\{([\s\S]*)\}\}$/.exec(name);
   if (expression === null) return name;
-  return runs ? String(evaluate(name, { contexts: event })) : (expression[1] ?? "").trim();
+  return runs ? expressionText(evaluate(name, { contexts: event })) : (expression[1] ?? "").trim();
 };
 
 const plan = (jobs: Record<string, Job>, event: Event): Record<string, { runs: boolean; name: string }> => {
@@ -379,7 +376,8 @@ test("a dev push no longer at dev's head skips its late jobs; other events are u
   } as const;
   const dev: Event = { github: { ...push.github, repository: "sisyphuslabs/doriterm" } };
   for (const [id, dep] of Object.entries(late)) {
-    const job = ciJobs[id] as CiJob & { if?: string; needs?: string };
+    const job = ciJobs[id];
+    if (!job) throw new Error(`ci.yml has no job ${id}`);
     expect({ id, needs: job.needs }).toEqual({ id, needs: dep });
     const runs = (current: string, event: Event = dev): boolean =>
       Boolean(evaluate(job.if ?? "", { contexts: { ...event, needs: { [dep]: { outputs: { current } } } } }));
@@ -401,15 +399,12 @@ test("a dev push no longer at dev's head skips its late jobs; other events are u
       pr: !macos || id === "desktop-macos",
     });
   }
-  const ci = Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as {
-    jobs: Record<string, { outputs?: Record<string, string>; steps: { id?: string; run?: string }[] }>;
-  };
   for (const dep of ["shard-plan", "macos-scope"]) {
-    expect(ci.jobs[dep]?.outputs?.["current"]).toBe("${{ steps.head.outputs.current }}");
-    expect(ci.jobs[dep]?.steps.find((step) => step.id === "head")?.run).toContain("commits/dev");
+    expect(ciJobs[dep]?.outputs?.["current"]).toBe("${{ steps.head.outputs.current }}");
+    expect(ciJobs[dep]?.steps?.find((step) => step.id === "head")?.run).toContain("commits/dev");
   }
   // The head step itself, run with a stand-in curl: the same commit is current, another is not, an API failure is current.
-  const step = ci.jobs["shard-plan"]?.steps.find((s) => s.id === "head")?.run ?? "";
+  const step = ciJobs["shard-plan"]?.steps?.find((s) => s.id === "head")?.run ?? "";
   const current = async (event: string, answer: string | null): Promise<string> => {
     const dir = (await Bun.$`mktemp -d`.text()).trim();
     try {

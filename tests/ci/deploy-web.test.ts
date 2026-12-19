@@ -2,77 +2,52 @@ import { expect, test } from "bun:test";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { evaluate, type Value } from "./gh-expression.ts";
+import { z } from "zod";
+import { deployInput, type DeployJob as Job, type Step } from "./workflow-input.ts";
+import { evaluate, expressionText, type Value } from "./gh-expression.ts";
 import { finalState } from "../../.github/scripts/deploy-record.ts";
 import { cspSentryOrigin } from "../../apps/web/src/build/csp-sentry-origin.ts";
 import { cspAdmits } from "../../apps/desktop/test/csp-source.ts";
 
-type Step = {
-  id?: string;
-  name?: string;
-  if?: string;
-  run?: string;
-  uses?: string;
-  with?: Record<string, string | number>;
-  env?: Record<string, string>;
-};
-type Concurrency = { group: string; "cancel-in-progress"?: string | boolean; queue?: string };
-type Job = {
-  needs?: string | string[];
-  if?: string;
-  concurrency?: Concurrency;
-  env?: Record<string, string>;
-  steps: Step[];
-};
-type Workflow = {
-  on: Record<string, { workflows?: string[]; types?: string[]; branches?: string[] } | null>;
-  concurrency: Concurrency;
-  jobs: Record<string, Job>;
-};
-type Route = { pattern: string; zone_id?: string; custom_domain?: boolean };
-type Assets = { directory: string; binding?: string; not_found_handling?: string; run_worker_first?: string[] };
-type Wrangler = {
-  main?: string;
-  assets: Assets;
-  routes: Route[];
-  env: { staging: { assets: Assets; routes: Route[] } };
-};
-
 const ROOT = join(import.meta.dir, "..", "..");
-const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "deploy-web.yml"), "utf8")) as Workflow;
-const prWorkflow = Bun.YAML.parse(
-  readFileSync(join(ROOT, ".github", "workflows", "deploy-web-pr.yml"), "utf8"),
-) as Workflow;
-const wrangler = Bun.JSONC.parse(readFileSync(join(ROOT, "apps", "web", "wrangler.jsonc"), "utf8")) as Wrangler;
+const deployment = (file: string) =>
+  deployInput.parse(Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", file), "utf8")));
+const workflow = deployment("deploy-web.yml");
+const prWorkflow = deployment("deploy-web-pr.yml");
+
+// The tests compare every field in routes and assets, including any unexpected additions.
+const worker = z.looseObject({
+  assets: z.looseObject({ directory: z.string() }),
+  routes: z.array(z.looseObject({ pattern: z.string() })),
+});
+const wrangler = worker
+  .extend({ main: z.string(), env: z.looseObject({ staging: worker }) })
+  .parse(Bun.JSONC.parse(readFileSync(join(ROOT, "apps", "web", "wrangler.jsonc"), "utf8")));
 
 const runs = (job: Job): string[] => job.steps.flatMap((step) => (step.run === undefined ? [] : [step.run]));
 
 /** The github and inputs contexts of one event that starts this workflow. */
 type Event = { github: Record<string, Value>; inputs?: Record<string, Value> };
 /** CI's run on one event, completed with one conclusion (or started, with action in_progress), as workflow_run delivers it. */
-const ciRun = (
-  conclusion: string | null,
-  event = "push",
-  repo = "sisyphuslabs/doriterm",
-  action = "completed",
-): Event => ({
-  github: {
-    event_name: "workflow_run",
-    ref: "refs/heads/dev",
-    run_id: 101,
-    repository: "sisyphuslabs/doriterm",
-    event: {
-      action,
-      workflow_run: {
-        conclusion,
-        event,
-        head_branch: "dev",
-        head_sha: "0123456789abcdef0123456789abcdef01234567",
-        head_repository: { full_name: repo },
+const ciRun = (conclusion: string | null, event = "push", repo = "sisyphuslabs/doriterm", action = "completed") =>
+  ({
+    github: {
+      event_name: "workflow_run",
+      ref: "refs/heads/dev",
+      run_id: 101,
+      repository: "sisyphuslabs/doriterm",
+      event: {
+        action,
+        workflow_run: {
+          conclusion,
+          event,
+          head_branch: "dev",
+          head_sha: "0123456789abcdef0123456789abcdef01234567",
+          head_repository: { full_name: repo },
+        },
       },
     },
-  },
-});
+  }) satisfies Event;
 const ciStarted = ciRun(null, "push", "sisyphuslabs/doriterm", "in_progress");
 const push: Event = {
   github: { event_name: "push", ref: "refs/heads/dev", run_id: 104, sha: "fedc", repository: "sisyphuslabs/doriterm" },
@@ -85,7 +60,7 @@ const dispatch = (ref: string, production: boolean): Event => ({
 const filled = (text: string, event: Event): Value =>
   text.trim().startsWith("${{") && text.trim().endsWith("}}") && text.indexOf("${{", 3) === -1
     ? evaluate(text, { contexts: event })
-    : text.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => String(evaluate(expression, { contexts: event })));
+    : text.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => expressionText(evaluate(expression, { contexts: event })));
 const group = (event: Event): Value => filled(workflow.concurrency.group, event);
 const cancels = (event: Event): Value =>
   evaluate(String(workflow.concurrency["cancel-in-progress"]), { contexts: event });
@@ -94,7 +69,10 @@ const cancels = (event: Event): Value =>
 // commit; staging and production each have a group of their own below.
 test("no dev run waits behind or cancels another run", () => {
   for (const event of [push, ciStarted, ciRun("success"), ciRun("failure"), dispatch("refs/heads/dev", true)]) {
-    expect([group(event), cancels(event)]).toEqual([`deploy-web-run-${String(event.github["run_id"])}`, false]);
+    expect([group(event), cancels(event)]).toEqual([
+      `deploy-web-run-${expressionText(event.github["run_id"] ?? null)}`,
+      false,
+    ]);
   }
 });
 
@@ -165,7 +143,7 @@ test("the check job waits for CI's Check on the gate's commit, in the run that s
   expect(wait?.env?.["HEAD_SHA"]).toBe("${{ needs.gate.outputs.sha }}");
   expect(wait?.env?.["RUN_ID"]).toBe("${{ github.event.workflow_run.id }}");
   // #3533: a run that steps aside for dev's head starts a production run for it when none is live.
-  expect((check as Job & { permissions?: Record<string, string> }).permissions).toEqual({
+  expect(check.permissions).toEqual({
     contents: "read",
     actions: "write",
   });
@@ -345,9 +323,8 @@ test("a smoke check that fails after a deploy rolls that environment back to the
 
 // A labelled pull request's own code runs in the staging job, so only the report job, on dev's code, may open issues.
 test("the staging job's token can only read and record its deployment, and its report job runs dev's scripts after a deployed staging failed", () => {
-  type Permissioned = Job & { permissions?: Record<string, string> };
-  const staging = workflow.jobs["staging"] as Permissioned | undefined;
-  const report = workflow.jobs["staging-report"] as Permissioned | undefined;
+  const staging = workflow.jobs["staging"];
+  const report = workflow.jobs["staging-report"];
   expect(staging?.permissions).toEqual({ contents: "read", deployments: "write" });
   expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
   expect(report?.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"]).toBe("dev");
@@ -450,10 +427,9 @@ test("both sites preview with one card at a URL that changes with the card, so c
   expect(readFileSync(join(ROOT, ".github", "social-preview.png")).equals(card)).toBe(true);
 });
 
-type RunsOnJob = Job & { "runs-on"?: string };
 /** Where one job runs for one event, with the two repository variables that move jobs off hosted runners. */
 const runsOn = (id: string, event: Event, vars: Record<string, Value>): Value => {
-  const value = String((workflow.jobs[id] as RunsOnJob | undefined)?.["runs-on"] ?? "");
+  const value = workflow.jobs[id]?.["runs-on"] ?? "";
   if (!value.trim().startsWith("${{")) return value;
   return evaluate(value, { contexts: { ...event, github: { run_attempt: 1, ...event.github, run_id: 9 }, vars } });
 };
@@ -511,7 +487,7 @@ test("deploy-web.yml has no pull_request trigger, and no job of the pull request
   expect(Object.keys(workflow.on)).not.toContain("pull_request");
   expect(Object.keys(prWorkflow.on)).toEqual(["pull_request"]);
   for (const [id, job] of Object.entries(prWorkflow.jobs)) {
-    expect({ id, runsOn: (job as RunsOnJob)["runs-on"] }).toEqual({ id, runsOn: "ubuntu-latest" });
+    expect({ id, runsOn: job["runs-on"] }).toEqual({ id, runsOn: "ubuntu-latest" });
   }
   expect(readFileSync(join(ROOT, ".github", "workflows", "deploy-web-pr.yml"), "utf8")).not.toMatch(
     /doriterm-deploy|"e2b"/,
@@ -540,9 +516,9 @@ test("deploy-web.yml has no pull_request trigger, and no job of the pull request
   // #1918).
   expect(staging?.steps.map((step) => step.run ?? "")).toContain("bun .github/scripts/deploy-wrangler.ts deploy");
   expect(staging?.env?.["DEPLOY_WORKER"]).toBe("doriface-web-staging");
-  const report = prWorkflow.jobs["staging-report"] as Job & { permissions?: Record<string, string> };
-  expect(report.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"]).toBe("dev");
-  expect((staging as Job & { permissions?: Record<string, string> }).permissions).toEqual({ contents: "read" });
+  const report = prWorkflow.jobs["staging-report"];
+  expect(report?.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"]).toBe("dev");
+  expect(staging?.permissions).toEqual({ contents: "read" });
 });
 
 /** Runs the build plugin that writes a Sentry DSN's ingest origin into dist/_headers, as `vite build` would. */
@@ -600,13 +576,12 @@ test("a build with a Sentry DSN fails when _headers has no page policy to carry 
 // #4019: GitHub marks a waiting job's own deployment "error" when a newer commit replaces it in the lock, so no deploy
 // job asks for one; a job records a deployment only after it decided to deploy, and ends it with the job's outcome.
 test("a deploy job replaced while it waits records no deployment; one that runs records it and ends it with its outcome", () => {
-  type Deploying = Job & { environment?: unknown };
   const decided = {
     staging: "steps.fresh.outputs.deploy == 'true'",
     production: "steps.recheck.outputs.production == 'true'",
   };
   for (const [name, decision] of Object.entries(decided)) {
-    const job = workflow.jobs[name] as Deploying | undefined;
+    const job = workflow.jobs[name];
     expect(job?.environment).toEqual({ name, deployment: false });
     const steps = job?.steps ?? [];
     const record = steps.findIndex((step) => step.id === "record");
@@ -617,7 +592,7 @@ test("a deploy job replaced while it waits records no deployment; one that runs 
     expect(finish?.run).toBe("bun .github/scripts/deploy-record.ts finish");
     expect(finish?.if).toBe("always() && steps.record.outputs.id != ''");
   }
-  expect((prWorkflow.jobs["staging"] as Deploying | undefined)?.environment).toEqual({
+  expect(prWorkflow.jobs["staging"]?.environment).toEqual({
     name: "staging",
     deployment: false,
   });
@@ -633,9 +608,7 @@ test("a commit's newer run takes over its older runs' gate, check and build; oth
     const { concurrency } = job;
     const groupOf = (event: Event): Value => filled(concurrency.group, event);
     // Every event of one dev commit lands in one group, which cancels the older copy.
-    const ciSha = String(
-      (ciStarted.github["event"] as { workflow_run: { head_sha: string } } | undefined)?.workflow_run.head_sha ?? "",
-    );
+    const ciSha = ciStarted.github.event.workflow_run.head_sha;
     const pushOfThatCommit: Event = { ...push, github: { ...push.github, sha: ciSha } };
     const sameCommit = [pushOfThatCommit, ciStarted, ciRun("success"), ciRun("failure")].map(groupOf);
     expect(ciSha, name).toHaveLength(40);
@@ -645,7 +618,7 @@ test("a commit's newer run takes over its older runs' gate, check and build; oth
     expect(concurrency["cancel-in-progress"], name).toBe(true);
     // A manual run has a group of its own run.
     const manual = dispatch("refs/heads/dev", true);
-    expect(groupOf(manual), name).toBe(`deploy-web-${name}-${String(manual.github["run_id"])}`);
+    expect(groupOf(manual), name).toBe(`deploy-web-${name}-${expressionText(manual.github["run_id"] ?? null)}`);
   }
   // The deploys themselves are never cancelled by it.
   for (const name of ["staging", "production"])

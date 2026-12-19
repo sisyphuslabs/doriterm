@@ -72,14 +72,33 @@ class Selection extends Array<Value> {
   }
 }
 
-/** One step of a property path; `*` selects the items a following key maps over (`labels.*.name`). */
+const isList = (value: Value): value is readonly Value[] => Array.isArray(value);
+
+function children(value: Value): readonly Value[] {
+  if (value === null || typeof value !== "object") return [];
+  return isList(value) ? value : Object.values(value);
+}
+
+function member(value: Value, key: string): Value | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  if (isList(value)) return /^\d+$/.test(key) ? value[Number(key)] : undefined;
+  return value[key];
+}
+
+// A wildcard expands one level. A subsequent key keeps explicit nulls but skips absent members.
 function property(value: Value, key: string): Value {
-  if (Array.isArray(value)) {
-    if (key === "*") return Selection.select(value);
-    return value instanceof Selection ? Selection.select(value.map((item) => property(item, key))) : null;
+  if (value instanceof Selection) {
+    const selected = new Selection();
+    for (const item of value) {
+      if (key === "*") selected.push(...children(item));
+      else {
+        const found = member(item, key);
+        if (found !== undefined) selected.push(found);
+      }
+    }
+    return selected;
   }
-  if (typeof value !== "object" || value === null || key === "*") return null;
-  return (value as { readonly [key: string]: Value })[key] ?? null;
+  return key === "*" ? Selection.select(children(value)) : (member(value, key) ?? null);
 }
 
 function lookup(path: string, run: Run): Value {
@@ -87,22 +106,30 @@ function lookup(path: string, run: Run): Value {
   return keys.reduce<Value>((value, key) => property(value, key), run.contexts[name] ?? null);
 }
 
+/** The runner's EvaluationResult.ConvertToString representation for interpolated values. */
+export function expressionText(value: Value): string {
+  if (value === null) return "";
+  if (typeof value !== "object") return String(value);
+  return isList(value) ? "Array" : "Object";
+}
+
 function call(name: string, args: Value[], run: Run): Value {
   const status = run.status ?? "success";
   if (name === "format") {
-    const [template = "", ...rest] = args.map((arg) => String(arg));
+    const [template = "", ...rest] = args.map(expressionText);
     return template.replace(/\{(\d+)\}/g, (_, index: string) => rest[Number(index)] ?? "");
   }
   if (name === "contains") {
     const [haystack = null, needle = null] = args;
-    return Array.isArray(haystack)
-      ? haystack.some((item) => equal(item, needle))
-      : String(haystack).toLowerCase().includes(String(needle).toLowerCase());
+    if (isList(haystack)) return haystack.some((item) => equal(item, needle));
+    if (haystack !== null && typeof haystack === "object") return false;
+    if (needle !== null && typeof needle === "object") return false;
+    return expressionText(haystack).toLowerCase().includes(expressionText(needle).toLowerCase());
   }
   // GitHub's toJSON pretty-prints; the scalars this repository compares come out as null, true, false, a number or a
   // quoted string either way.
   if (name === "toJSON") return JSON.stringify(args[0] ?? null, null, 2);
-  if (name === "fromJSON") return JSON.parse(String(args[0])) as Value;
+  if (name === "fromJSON") return JSON.parse(expressionText(args[0] ?? null));
   if (name === "success") return status === "success";
   if (name === "failure") return status === "failure";
   if (name === "cancelled") return status === "cancelled";
