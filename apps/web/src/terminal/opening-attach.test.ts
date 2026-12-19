@@ -3,7 +3,16 @@ import { createMemoryLinkPair, HcConnection } from "@doriface/client";
 import { encodeFrame, FrameDecoder, FrameKind, LineDecoder, RPC_CHANNEL } from "@doriface/protocol";
 import { startTerminal } from "../workspace/start-on.ts";
 import { docCalls } from "../workspace/use-layout-docs.ts";
-import { attachAhead, openingCallsOf, openingTerminal, runWithAttach, viewAttach } from "./opening-attach.ts";
+import { lineLoadingLimitStore } from "./line-loading-limit.ts";
+import {
+  HISTORY_LINES,
+  attachAhead,
+  historyLinesLimit,
+  openingCallsOf,
+  openingTerminal,
+  runWithAttach,
+  viewAttach,
+} from "./opening-attach.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -316,4 +325,33 @@ describe("a terminal's first reconnect on a core that counts positions", () => {
       });
     }
   }
+
+  test("attachAhead sends HISTORY_LINES when lineloading-limit is unset", async () => {
+    lineLoadingLimitStore.reset();
+    expect(historyLinesLimit()).toBe(HISTORY_LINES);
+    const { connection, core } = await opened(true);
+    try {
+      attachAhead(connection, openingCallsOf(connection), "t-default", DISPLAY);
+      const attach = await core.request("terminal.attach");
+      expect(attach.params["history"]).toBe(HISTORY_LINES);
+      core.reply(attach.id, { result: { channel: 2, terminal: { ...TERMINAL, address: "t-default" } } });
+    } finally {
+      connection.close();
+    }
+  });
+
+  test("attachAhead sends the configured lineloading-limit as history", async () => {
+    lineLoadingLimitStore.set(350);
+    expect(historyLinesLimit()).toBe(350);
+    const { connection, core } = await opened(true);
+    try {
+      attachAhead(connection, openingCallsOf(connection), "t-limit", DISPLAY);
+      const attach = await core.request("terminal.attach");
+      expect(attach.params["history"]).toBe(350);
+      core.reply(attach.id, { result: { channel: 2, terminal: { ...TERMINAL, address: "t-limit" } } });
+    } finally {
+      connection.close();
+      lineLoadingLimitStore.reset();
+    }
+  });
 });

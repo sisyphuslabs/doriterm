@@ -20,7 +20,7 @@ import type { KittyPngTranscoder } from "./kitty-png.ts";
 import { openFailure } from "./open-failure.ts";
 import { screenText } from "./screen-text.ts";
 import { afterLeaving, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
-import { HISTORY_LINES, noteViewSize, viewAttach } from "./opening-attach.ts";
+import { historyLinesLimit, noteViewSize, viewAttach } from "./opening-attach.ts";
 import { CreditCoalescer } from "./credit-coalescer.ts";
 import type { OutputPacer, ReplayOptions } from "./output-pacer.ts";
 import { type TerminalEnd, terminalEnd } from "./terminal-end.ts";
@@ -259,7 +259,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     // is missing (history-backfill.ts, #2033). A view on its alternate screen scrolls nothing into history. A new view
     // (Try again after a refused reattach) holds no history, so it asks for it as a first attach does.
     const keepsHistory = paintedView.current === ready;
-    const history = keepsHistory ? 0 : HISTORY_LINES;
+    const history = keepsHistory ? 0 : historyLinesLimit();
     // The view's history as it stands before the reattach writes anything: where it left off. The old stream's output
     // still waiting to be written is part of it: written first, so the view's place counts it and the core's history is
     // not taken twice (#2033).

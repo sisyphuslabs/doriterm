@@ -148,6 +148,11 @@ export function TerminalSection() {
           control={<Mono label="Scrollback" value="10000000" width="sm:w-32" />}
         />
         <SettingRow
+          title="Line loading limit"
+          description="Maximum scrollback lines loaded at once per batch when opening a terminal."
+          control={<Mono label="Line loading limit" value="2000" width="sm:w-32" />}
+        />
+        <SettingRow
           title="Copy on select"
           configKey="copy-on-select"
           control={

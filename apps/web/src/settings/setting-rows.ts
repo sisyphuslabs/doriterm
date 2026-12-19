@@ -91,6 +91,15 @@ const ROWS: readonly SettingHit[] = [
     "titlebar",
   ]),
   row("appearance", "Import a herdr-app theme", "From a theme file", ["theme", "herdr-app theme", "import"]),
+  {
+    ...row(
+      "terminal",
+      "Line loading limit",
+      "Maximum scrollback lines loaded at once per batch when opening a terminal",
+      ["lineloading-limit", "scrollback", "history", "batch"],
+    ),
+    anchor: "terminal-lineloading-limit",
+  },
   row("keybindings", "Import keybinds…", "From a Ghostty config", ["keybinds", "keybindings", "import", "ghostty"]),
   row("voice", "Languages", "The languages dictation listens for", ["dictation", "speech", "language"]),
   row("voice", "Speech engine", "Where dictation runs", ["dictation", "dictate", "microphone", "soniox"]),
