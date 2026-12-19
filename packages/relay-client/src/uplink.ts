@@ -8,7 +8,8 @@ import { PairSlotMalformedError, type PairSlotResult, PairSlotRequests } from ".
 import type { RelayProofs } from "./pass-book.ts";
 import { UplinkPasses } from "./uplink-passes.ts";
 import { SessionLink } from "./session-link.ts";
-import type { WakeClock } from "./wake-watch.ts";
+import { SessionProgress } from "./session-progress.ts";
+import { systemWakeClock, type WakeClock } from "./wake-watch.ts";
 import type { HostSigner } from "./signer.ts";
 import { closeSocket, type CreateSocket, defaultCreateSocket, isOpen, relaySocketUrl } from "./socket.ts";
 import {
@@ -95,6 +96,7 @@ export interface UplinkOptions {
 
 /** One socket's way out for mux frames, and its acks for what came in. */
 interface Wire {
+  readonly progress: SessionProgress;
   readonly ws: WebSocket;
   arrived(bytes: number): void;
   /** The socket took the frame ("sent"), a batch holds it ("held"), or it can no longer be carried ("refused"). */
@@ -263,6 +265,7 @@ export class Uplink {
         : undefined;
     this.#batcher = batcher;
     const wire: Wire = {
+      progress: new SessionProgress(this.#options.wakeClock ?? systemWakeClock),
       ws,
       arrived: (bytes) => {
         const ack = acks.ackFor(bytes);
@@ -344,7 +347,10 @@ export class Uplink {
       return;
     }
     const session = this.#sessions.get(frame.sessionId);
-    if (frame.type === MuxType.Data && session !== undefined) return session.deliver(frame.payload);
+    if (frame.type === MuxType.Data && session !== undefined) {
+      if (!session.answered && frame.payload.byteLength > 0) wire.progress.requested(session);
+      return session.deliver(frame.payload);
+    }
     if (frame.type === MuxType.PairSlotAck) {
       if (!this.#pairSlots.settle(frame.payload)) closeSocket(ws, CloseCode.RelayProtocolError, "bad PAIR_SLOT_ACK");
       return;
@@ -357,7 +363,24 @@ export class Uplink {
         closeSocket(ws, CloseCode.RelayProtocolError, `credit for unsent bytes on session ${frame.sessionId}`);
       return;
     }
-    if (frame.type === MuxType.Close) return session?.ended(frame.code);
+    if (frame.type === MuxType.Close) {
+      if (session === undefined) return;
+      if (
+        frame.code === CloseCode.IdleTimeout &&
+        !session.answered &&
+        this.#activeSessions().length === 0 &&
+        wire.progress.stalled(session)
+      ) {
+        // Keep serving existing sessions. With none left, use the same redial path as a silent relay.
+        const reason = "no host answer to new sessions for 60 s";
+        this.#stopPings?.();
+        this.#stopDeadline?.();
+        closeSocket(ws, CloseCode.IdleTimeout, reason);
+        this.#lost(ws, CloseCode.IdleTimeout, reason);
+        return;
+      }
+      return session.ended(frame.code);
+    }
     if (session !== undefined)
       return closeSocket(ws, CloseCode.ProtocolError, `session ${frame.sessionId} is already open`);
     if (this.#sessions.size - this.#activeSessions().length >= MAX_PENDING_SESSIONS) {
@@ -373,7 +396,10 @@ export class Uplink {
         answer: (sessionId, sessionClass) => {
           const verdict = admission(sessionClass, this.#activeSessions());
           if (verdict.kind === "evict") this.#evict(verdict.session);
-          if (verdict.kind !== "refuse") return true;
+          if (verdict.kind !== "refuse") {
+            wire.progress.answered();
+            return true;
+          }
           this.#options.onRefused?.({ sessionId, reason: "active_cap" });
           return false;
         },
