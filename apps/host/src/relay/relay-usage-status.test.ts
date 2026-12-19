@@ -15,10 +15,10 @@ const stateDir = (): string => {
   return dir;
 };
 
-test("a damaged mesh.json leaves the paired devices' names, and the count, readable", () => {
+test("a damaged mesh.json leaves the paired devices' names, and the count, readable", async () => {
   const usage = openRelayUsage(stateDir(), "wss://relay.example", () => {});
   try {
-    usage
+    await usage
       .metered(
         { send() {}, onData: () => () => {}, onClose: () => () => {}, close() {} },
         {
