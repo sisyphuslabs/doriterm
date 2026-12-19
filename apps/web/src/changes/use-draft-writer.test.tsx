@@ -25,7 +25,7 @@ test("a draft uses the visible inspector during a suspended switch and stops on 
     );
     editor.current?.type("first");
     editor.current?.type("edit");
-    await act(() => startTransition(() => editor.current?.switch()));
+    await act(async () => startTransition(() => editor.current?.switch()));
     await env.advanceTime(400);
     expect(writes).toEqual(["Aedit"]);
     await act(async () => ready.resolve());

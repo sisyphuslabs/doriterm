@@ -33,14 +33,14 @@ test("the visible tab keeps its select callback until the next strip commits", a
       </Suspense>,
     );
   try {
-    await act(() => render("A"));
-    await act(() => startTransition(() => render("B")));
+    await act(async () => render("A"));
+    await act(async () => startTransition(() => render("B")));
     select.current?.("1");
     await act(async () => pending.resolve());
     select.current?.("2");
     expect(selections).toEqual(["A1", "B2"]);
   } finally {
-    await act(() => root.unmount());
+    await act(async () => root.unmount());
     dom.teardown();
   }
 });

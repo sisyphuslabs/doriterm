@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { FolderConnection } from "./read-folder.ts";
 import { act, createRef, startTransition, Suspense, use, useImperativeHandle } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { type FileTree, useFileTree } from "./use-file-tree.ts";
@@ -17,8 +18,8 @@ function fakeConnection() {
     readonly done: PromiseWithResolvers<ExecReply>;
   }[] = [];
 
-  const connection = {
-    call(_method: string, params: { readonly argv: readonly string[]; readonly on?: string }) {
+  const connection: FolderConnection = {
+    call(_method, params) {
       const done = Promise.withResolvers<ExecReply>();
       const script = params.argv[2] ?? "";
       const path = params.argv[4] ?? "";
@@ -26,33 +27,26 @@ function fakeConnection() {
       pending.push({ argv: params.argv, on: params.on ?? null, path, kind, done });
       return done.promise;
     },
-  } as unknown as HcConnection;
+  };
 
   return { connection, pending };
 }
 
-// bun test has no DOM: minimal window/container matching React's client renderer (see use-machine-line-hook.test.tsx).
-const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };
-const container = {
-  nodeType: 1,
-  nodeName: "DIV",
-  tagName: "DIV",
-  namespaceURI: "http://www.w3.org/1999/xhtml",
-  addEventListener() {},
-  removeEventListener() {},
-  ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: view },
-} as unknown as Element;
-
 let root: Root;
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view });
-  root = createRoot(container);
+  GlobalRegistrator.register();
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(document.createElement("div"));
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window"]) Reflect.deleteProperty(globalThis, key);
+afterEach(async () => {
+  try {
+    await act(async () => root.unmount());
+  } finally {
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    await GlobalRegistrator.unregister();
+  }
 });
 
 describe("useFileTree lifecycle seam (#3421)", () => {
@@ -179,14 +173,14 @@ test("refresh while a switch suspends reads only the folders open in the visible
     return null;
   }
 
-  await act(() =>
+  await act(async () =>
     root.render(
       <Suspense fallback={null}>
         <Tree next={false} />
       </Suspense>,
     ),
   );
-  await act(() =>
+  await act(async () =>
     startTransition(() =>
       root.render(
         <Suspense fallback={null}>
