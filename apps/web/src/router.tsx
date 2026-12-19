@@ -1,7 +1,8 @@
 import { TransitionOrigin } from "@doriface/ui";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from "@tanstack/react-router";
-import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { BootState, useBootSettled } from "./connection/boot-state.ts";
 import { connectionStore } from "./connection/store.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
 import { TerminalsOnScreen } from "./device/keep-awake.ts";
@@ -11,22 +12,25 @@ import { capturePairingLink } from "./pair/link-capture.ts";
 import { SettingsDialog, SettingsSheet } from "./settings/settings-dialog.tsx";
 import { SettingsInDialog, useSettingsSheet } from "./settings/settings-presentation.ts";
 import { useSettingsKeys } from "./settings/use-close-settings.ts";
+import { preloadable } from "./routes/preloadable.tsx";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
 import { RouteStack } from "./workspace/push-stack.tsx";
 import { Background, usePresentation } from "./transitions/presentation.ts";
 import { SourceView, useTransitionSources } from "./transitions/source.ts";
 
-// Off the initial graph (budget B10): the gate pulls in the telemetry runtime, SDK, and schema.
-const ConsentGate = lazy(() =>
-  import("./telemetry/consent-gate.tsx").then((module) => ({ default: module.TelemetryConsentGate })),
-);
+// Every route mounts the gate. Start its chunk with the router so a first visit
+// need not wait for the first render to request the consent dialog (#4404).
+const consent = preloadable(() => import("./telemetry/consent-gate.tsx").then((module) => module.TelemetryConsentGate));
+const ConsentGate = consent.Component;
+// Mount once the import settles. Suspending on first render otherwise holds
+// the dialog behind the route's fallback even after its code has arrived.
+// A rejected load still reaches the same error boundary through ConsentGate.
+const consentReady = new BootState();
+const settled = () => consentReady.settle();
+void consent.preload().then(settled, settled);
 
 function TelemetryConsentGate() {
-  return (
-    <Suspense fallback={null}>
-      <ConsentGate />
-    </Suspense>
-  );
+  return useBootSettled(consentReady) ? <ConsentGate /> : null;
 }
 
 /** Where the settings body was scrolled to when its frame was taken out of the page, and which element scrolled. */
