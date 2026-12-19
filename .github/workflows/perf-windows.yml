@@ -172,7 +172,10 @@ jobs:
         if: always()
         run: |
           for label in "$LABEL_A" "$LABEL_B"; do
-            [ -z "$label" ] || HC_SESSION="w1-$label-$GITHUB_RUN_ID" "$HC_BIN" server stop || true
+            session_file="$RUNNER_TEMP/state/$label/core-session"
+            if [ -n "$label" ] && [ -s "$session_file" ]; then
+              HC_SOCKET="" HC_SESSION="$(cat "$session_file")" "$HC_BIN" server stop || true
+            fi
           done
       - name: Table
         if: always()
