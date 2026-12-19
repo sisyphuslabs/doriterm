@@ -9,7 +9,9 @@ name: Release
 # The macOS builds, and the standalone macOS host binaries install.sh downloads, are signed with a Developer ID
 # certificate and notarized with an App Store Connect API key, from the repository secrets CSC_LINK (base64 .p12),
 # CSC_KEY_PASSWORD, APPLE_API_KEY (.p8 contents), APPLE_API_KEY_ID and APPLE_API_ISSUER; each sign-mac job fails at its
-# first step when one is missing. Windows builds are not signed: there is no Windows code-signing certificate yet.
+# first step when one is missing. Windows builds are not signed yet: there is no Windows code-signing certificate. The
+# windows-signatures jobs and the Windows smokes refuse any unsigned file a Windows installer carries (#2720), so until
+# the certificate exists a release stays a draft.
 # Keys never reach a build (#3832): builds run on Blacksmith, InstaBox and (Windows arm64) GitHub's runners with no
 # signing, publish or Sentry key; every key is used in a job of its own on a GitHub-hosted runner that takes the build's
 # output by sha256 and does only the key's work (sign-mac-*, sentry, sign, and release-mirror.yml's mirror).
@@ -1036,6 +1038,25 @@ jobs:
           echo "APP_EXE=$app" >> "$GITHUB_ENV"
           echo "host: $host"
           echo "app: $app"
+      # #2720: Smart App Control refuses a file whose signature Windows does not trust. Windows itself checks the
+      # installer and every installed exe and dll against its trusted roots, which osslsigncode in windows-signatures
+      # cannot see; the NSIS plugins the installer runs from a temporary folder are covered there.
+      - name: Windows trusts the signature of the installer and every installed exe and dll
+        shell: pwsh
+        run: |
+          $installed = Get-ChildItem -Path (Split-Path -Parent $env:APP_EXE) -Recurse -File -Include *.exe, *.dll, *.node, *.sys
+          $files = @(Get-Item (Join-Path $env:RUNNER_TEMP "dl/$env:SETUP")) + @($installed)
+          $bad = @(foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -FilePath $file.FullName
+            if ($signature.Status -ne "Valid" -or -not $signature.TimeStamperCertificate) {
+              "$($file.FullName): $($signature.Status), timestamped: $([bool]$signature.TimeStamperCertificate)"
+            }
+          })
+          "checked $($files.Count) files"
+          if ($bad.Count -gt 0) {
+            $bad | ForEach-Object { "::error title=Authenticode::$_" }
+            exit 1
+          }
       # #406: the packaged host created its keys and then refused them. Two starts on one state folder under the
       # profile (the trusted namespace the host requires) must create, re-check and reload the same identity.
       - name: The packaged host keeps its keys across two starts
@@ -1078,8 +1099,38 @@ jobs:
             echo "| --- | --- |"
             echo "| Job status | ${{ job.status }} |"
             echo "| File | $SETUP |"
-            echo "| Checks | checksum, silent per-user install, packaged host fingerprint twice (same identity), app version, launch |"
+            echo "| Checks | checksum, silent per-user install, Authenticode trust of the installer and every installed exe and dll, packaged host fingerprint twice (same identity), app version, launch |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # #2720: every PE file a Windows installer carries is Authenticode-signed and timestamped, the NSIS plugins it runs
+  # from a temporary folder while installing included (.github/scripts/windows-signatures.sh). It holds no key and only
+  # reads the installers the desktop job built; Sign, Publish and the staging mirror wait for it.
+  windows-signatures:
+    name: Authenticode Windows ${{ matrix.arch }} setup.exe
+    needs: [version, desktop]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    permissions:
+      contents: read
+    env:
+      SETUP: Doriterm-${{ needs.version.outputs.version }}-${{ matrix.arch }}-setup.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-win-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dl
+      - name: Install osslsigncode and 7-Zip
+        run: |
+          bash .github/scripts/apt-bounds.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends osslsigncode 7zip
+      - name: Every PE file in the installer is signed and timestamped
+        run: bash .github/scripts/windows-signatures.sh "$RUNNER_TEMP/dl/$SETUP"
 
   # The render bench's table and runs (Doriterm-<version>-render-bench.md and .json) join the draft once the bench has
   # passed and the smokes are done. They are listed in SHA256SUMS.txt, since the mirror refuses an asset that is not, and
@@ -1199,7 +1250,7 @@ jobs:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
     # sentry too: a release whose source maps did not reach Sentry stays a draft.
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sentry]
+    needs: [version, smoke-linux, smoke-mac, smoke-windows, windows-signatures, attach-bench, sentry]
     # A GitHub-hosted runner: it holds the release signing key, so it builds nothing and installs only what
     # release-r2.ts imports (@doriface/crypto), without install scripts (#3832).
     runs-on: ubuntu-latest
@@ -1233,7 +1284,7 @@ jobs:
     if: github.event_name == 'push'
     # The sign job puts SHA256SUMS.txt.sig on the draft, and the first step refuses without it: a release is never public
     # unsigned (#2297).
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sign]
+    needs: [version, smoke-linux, smoke-mac, smoke-windows, windows-signatures, attach-bench, sign]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
@@ -1291,7 +1342,7 @@ jobs:
   mirror-staging:
     name: Mirror the draft to staging.get.doriterm.com
     if: github.event_name == 'workflow_dispatch'
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sentry]
+    needs: [version, smoke-linux, smoke-mac, smoke-windows, windows-signatures, attach-bench, sentry]
     permissions:
       contents: write
     uses: ./.github/workflows/release-mirror.yml
