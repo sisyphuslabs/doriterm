@@ -81,3 +81,29 @@ test("toJSON writes a scalar as JSON, so a null input and a false one compare ap
   expect(value("inputs.x == false", { inputs: { x: null } })).toBe(true);
   expect(value("toJSON(inputs.x) == 'false'", { inputs: { x: null } })).toBe(false);
 });
+
+test("an object wildcard selects its values and keeps a present null but skips missing keys", () => {
+  const jobs = { a: { result: "success" }, b: { result: null }, c: {} };
+  expect(value("jobs.*.result", { jobs })).toEqual(["success", null]);
+  expect(value("missing.*", {})).toEqual([]);
+});
+
+test("each additional wildcard expands exactly one level of the selection", () => {
+  const groups = [[{ name: "one" }], { second: { name: "two" } }, null, 1, [[{ name: "three" }]]];
+  expect(value("groups.*.*.name", { groups })).toEqual(["one", "two"]);
+  expect(value("groups.*.*.*.name", { groups })).toEqual(["three"]);
+});
+
+test("format and contains use the runner's scalar and collection semantics", () => {
+  expect(value("format('x{0}y', null)")).toBe("xy");
+  expect(value("contains(null, 'null')")).toBe(false);
+  expect(value("contains('text', null)")).toBe(true);
+  expect(value("contains(item, 'object')", { item: {} })).toBe(false);
+  expect(value("contains('one,two', names)", { names: ["one", "two"] })).toBe(false);
+  expect(value("fromJSON('[true, null, 42]')")).toEqual([true, null, 42]);
+});
+
+test("a context can supply a requested output dynamically", () => {
+  const outputs = new Proxy({}, { get: () => "true" });
+  expect(value("outputs.desktop", { outputs })).toBe("true");
+});
