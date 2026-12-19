@@ -164,8 +164,9 @@ const ROUNDS = 3;
 const FRAMES = 90;
 const SLOWDOWN = 4;
 
-test("with 30 machines the map draws every node and holds the runner's frame rate on a 4x slower CPU", async ({
+test("with 30 machines the map keeps every node across frames and fits the Chromium 4x CPU budget", async ({
   page,
+  browserName,
 }, info) => {
   test.setTimeout(240_000);
   // Real machines, each its own core, then switched off and stopped: hc redials each and lists it connecting, then
@@ -186,9 +187,10 @@ test("with 30 machines the map draws every node and holds the runner's frame rat
     // work) cancels, and a spec timed that way failed on runner load alone (#3326, #3354). CPU time is what the page
     // spent, however long the runner kept it waiting. Emulated throttling is left off because Chromium counts its
     // pauses as main-thread time; the 4x slower CPU is applied to the measured work instead.
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+    const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null;
+    await cdp?.send("Performance.enable", { timeDomain: "threadTicks" });
     const busyOver = async (frames: number) => {
+      if (!cdp) return { gaps: await frameGaps(page, frames), busy: null };
       const before = await busyMs(cdp);
       const gaps = await frameGaps(page, frames);
       return { gaps, busy: (await busyMs(cdp)) - before };
@@ -203,10 +205,15 @@ test("with 30 machines the map draws every node and holds the runner's frame rat
       await choice.getByRole("button", { name: "Map", exact: true }).click();
       await expect(nodes).toHaveCount(30);
       const map = await busyOver(FRAMES);
+      // Check the complete orbit again after the sample. WebKit and Firefox expose frame times but no threadTicks.
+      await expect(nodes).toHaveCount(30);
+      await expect(mapOf(page).locator("path.dmap-link")).toHaveCount(30);
+      expect(map.gaps).toHaveLength(FRAMES);
+      expect(percentile(map.gaps, 0.5)).toBeGreaterThan(0);
       return {
         interval: percentile(list.gaps, 0.5),
-        listBusy: list.busy / FRAMES,
-        mapBusy: map.busy / FRAMES,
+        listBusy: list.busy === null ? null : list.busy / FRAMES,
+        mapBusy: map.busy === null ? null : map.busy / FRAMES,
         p95: percentile(map.gaps, 0.95),
       };
     };
@@ -214,7 +221,16 @@ test("with 30 machines the map draws every node and holds the runner's frame rat
     for (let round = 0; round < ROUNDS; round += 1)
       // oxlint-disable-next-line no-await-in-loop -- sequential on purpose: each round measures the page alone
       rounds.push(await measure());
-    const added = rounds.map((round) => round.mapBusy - round.listBusy).toSorted((a, b) => a - b);
+    if (!cdp) {
+      writeFileSync(info.outputPath("frame-times.json"), JSON.stringify({ nodes: 30, frames: FRAMES, rounds }));
+      return;
+    }
+    const added = rounds
+      .map(({ mapBusy, listBusy }) => {
+        if (mapBusy === null || listBusy === null) throw new Error("missing Chromium CPU sample");
+        return mapBusy - listBusy;
+      })
+      .toSorted((a, b) => a - b);
     const median = added[Math.floor(added.length / 2)] ?? Infinity;
     const interval = percentile(
       rounds.map((round) => round.interval),
