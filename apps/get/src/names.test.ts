@@ -25,7 +25,8 @@ const RELEASE_0_1_16 = [
 
 test("every /dl key names a file the release carries, and each such file has a key", () => {
   const named = DL_KEYS.map((key) => dlFile(key, "0.1.16"));
-  expect(named.toSorted()).toEqual(RELEASE_0_1_16.toSorted());
+  expect(named).toHaveLength(RELEASE_0_1_16.length);
+  expect(new Set(named)).toEqual(new Set(RELEASE_0_1_16));
   expect(dlFile("mac-arm64.dmg", "0.1.17")).toBe("Doriterm-0.1.17-arm64.dmg");
   expect(dlFile("toString", "0.1.17")).toBeNull();
   expect(DL_KEYS.filter(isVersionFree).toSorted()).toEqual([

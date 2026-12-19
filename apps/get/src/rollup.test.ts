@@ -32,7 +32,11 @@ test("an hourly run upserts each day, so a later run replaces a partial day, and
   const h = harness();
   const calls: { url: string; auth: string | null; body: string }[] = [];
   const answer = (rows: unknown[]) => async (url: string, init: RequestInit) => {
-    calls.push({ url, auth: new Headers(init.headers).get("Authorization"), body: String(init.body) });
+    calls.push({
+      url,
+      auth: new Headers(init.headers).get("Authorization"),
+      body: await new Response(init.body).text(),
+    });
     return Response.json({ data: rows });
   };
   await runDownloadsRollup(
