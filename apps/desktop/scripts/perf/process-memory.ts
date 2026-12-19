@@ -5,10 +5,14 @@
  * the private bytes of each process; Linux reads RSS (private bytes are not read there).
  */
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-interface Proc {
+interface ProcessIds {
   readonly pid: number;
   readonly ppid: number;
+}
+
+interface Proc extends ProcessIds {
   readonly name: string;
   readonly rssMB: number;
   readonly privateMB: number | null;
@@ -44,6 +48,21 @@ function windowsProcesses(): Proc[] {
   }));
 }
 
+// Even a two-column WMI query via PowerShell can outlast the cleanup test on Windows arm64 (#4411).
+// Run the ancestry query directly in Windows Script Host. Keep the full memory census out of quit.
+function windowsProcessIds(): ProcessIds[] {
+  const script = fileURLToPath(new URL("./process-ids.wsf", import.meta.url));
+  const output = execFileSync("cscript.exe", ["//NoLogo", script], { encoding: "utf8" });
+  return output
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => {
+      const ids = /^(\d+) (\d+)$/.exec(line);
+      if (ids === null) throw new Error("Invalid process tree snapshot");
+      return { pid: Number(ids[1]), ppid: Number(ids[2]) };
+    });
+}
+
 function linuxProcesses(): Proc[] {
   return execFileSync("ps", ["-eo", "pid=,ppid=,rss=,args="])
     .toString()
@@ -59,7 +78,7 @@ function linuxProcesses(): Proc[] {
  * `root` and every process under it, each once, never entering `stop`: Windows keeps a detached daemon's spawning
  * parent as its ParentProcessId, so the hc core can look like a child of the app.
  */
-function tree(all: readonly Proc[], root: number, stop: ReadonlySet<number> = new Set()): Proc[] {
+function tree<T extends ProcessIds>(all: readonly T[], root: number, stop: ReadonlySet<number> = new Set()): T[] {
   const found = all.filter((proc) => proc.pid === root && !stop.has(proc.pid));
   const seen = new Set(found.map((proc) => proc.pid));
   for (let at = 0; at < found.length; at += 1) {
@@ -84,7 +103,7 @@ function group(procs: readonly Proc[]): MemoryGroup {
 
 /** Every process under `root`, itself included, outside `keep`'s trees: what must be gone once the app has quit. */
 export function treePids(root: number, keep: readonly number[] = []): number[] {
-  const all = process.platform === "win32" ? windowsProcesses() : linuxProcesses();
+  const all = process.platform === "win32" ? windowsProcessIds() : linuxProcesses();
   return tree(all, root, new Set(keep.flatMap((pid) => tree(all, pid).map((proc) => proc.pid)))).map(
     (proc) => proc.pid,
   );

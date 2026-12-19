@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job id="process-ids">
+  <script language="JScript"><![CDATA[
+    var wmi = new ActiveXObject("WbemScripting.SWbemLocator").ConnectServer();
+    var rows = wmi.ExecQuery("SELECT ProcessId, ParentProcessId FROM Win32_Process");
+    for (var items = new Enumerator(rows); !items.atEnd(); items.moveNext()) {
+      var row = items.item();
+      WScript.Echo(row.ProcessId + " " + row.ParentProcessId);
+    }
+  ]]></script>
+</job>
