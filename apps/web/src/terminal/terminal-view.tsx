@@ -2,7 +2,7 @@ import type { TerminalStream } from "@doriface/client";
 import { cn, useCommittedRef } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHeldGrid } from "./use-held-grid.ts";
 import { localTerminal, useGridHold } from "./grid-hold.ts";
 import { answersFromAnotherMachine } from "../approval/answerer.ts";
@@ -56,7 +56,7 @@ import { useTerminalCore } from "./use-terminal-core.ts";
 import { useTerminalInput } from "./use-terminal-input.ts";
 import { usePaneVisibility } from "./use-pane-visibility.ts";
 import { useSharedScreen } from "./use-shared-screen.ts";
-import { type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
+import { type Attachment, type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
 import { useKeyboardClaim } from "./use-keyboard-claim.ts";
 import { useSizeReclaim } from "./use-size-reclaim.ts";
 import { usePtySize } from "./use-pty-size.ts";
@@ -70,14 +70,7 @@ const MOVES = [DIVIDER_DRAG, WINDOW_RESIZE, LAYOUT_MOVE] as const;
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
 export function TerminalView(props: TerminalViewProps) {
   const { connection, address, pid, live, focused, label, className, transformInput, onPort, onEnd } = props;
-  const {
-    closeLabel = "Close tab",
-    onEnded,
-    jumpClearance,
-    claimed = true,
-    softKeyboard = false,
-    typesComposition = false,
-  } = props;
+  const { onEnded, jumpClearance, claimed = true, softKeyboard = false, typesComposition = false } = props;
   const { browsing = false, below } = props;
   const [wt, setWt] = useState<WTerm | null>(null);
   const pane = useRef<HTMLDivElement | null>(null);
@@ -126,6 +119,7 @@ export function TerminalView(props: TerminalViewProps) {
       }),
     [outputShown],
   );
+  const warmup = useGlyphWarmup(wt);
   // Output is written once a frame and credited only then, so a flood cannot starve clicks and keys (#560).
   const pacer = useMemo(
     () =>
@@ -133,7 +127,7 @@ export function TerminalView(props: TerminalViewProps) {
         output.push(bytes);
         warmup.current?.note(bytes);
       }),
-    [output],
+    [output, warmup],
   );
   useEffect(() => () => pacer.drop(), [pacer]);
   // The program answers the size its pty takes, not each refit of the grid: a pinch refits it at every step and sends one
@@ -164,17 +158,7 @@ export function TerminalView(props: TerminalViewProps) {
     inputStarts,
   });
   const { pending, answered, typedInto, typed, pasteFiles, linkReady } = input;
-  // The renderer's own answers (query replies, focus reports) go to the program as they are, never as the person typing
-  // (#2794). The port's pass at the field's focus is unseen here too, as on onData.
-  useEffect(() => {
-    if (wt === null) return undefined;
-    wt.onAnswer = (data) => {
-      if (!isRegainingReport(handle, data)) answered(data);
-    };
-    return () => {
-      wt.onAnswer = null;
-    };
-  }, [wt, handle, answered]);
+  useRendererAnswers(wt, handle, answered);
   useTerminalPort(handle, typed, onPort, pasteFiles, softKeyboard);
   // A touch surface's field asks for no soft keyboard on its own: a press in the terminal leaves it down, and only the
   // keys that ask for one raise it (#1375).
@@ -186,26 +170,7 @@ export function TerminalView(props: TerminalViewProps) {
   usePtyFitScale(wt, hostSize);
   useBehaviors(wt, stream, options, onUnsafePaste, pasteFiles);
   useTerminalFont(wt, config);
-  // The real predictor reads every input and write of this view (#1595); a spec's stand-in replaces it when installed.
-  const seam = useMemo(() => predictionSeam(wt), [wt]);
-  // One rule on every path: in adaptive the predictor's display gate reads its measured echo round trip (#2003).
-  const predictMode = usePredictionMode();
-  const predictModeNow = useCommittedRef(predictMode);
-  const [predictor, setPredictor] = useState<PredictorView | null>(null);
-  useEffect(() => {
-    if (wt === null || seam !== null) return undefined;
-    const made = new PredictorView(wt, { linkReady, mode: () => predictModeNow.current });
-    predict.current = (data) => made.typed(data);
-    streamStarted.current = () => made.reset();
-    setPredictor(made);
-    return () => {
-      predict.current = null;
-      streamStarted.current = null;
-      made.dispose();
-      setPredictor(null);
-    };
-  }, [wt, seam, linkReady, predictModeNow]);
-  useEffect(() => predictor?.refresh(), [predictor, predictMode]);
+  const prediction = useTerminalPrediction(wt, linkReady, predict, streamStarted);
   // A reattach replay holds the paint until it has settled (D5), and a synchronized update until it has come in (#2040);
   // tracked in a ref and applied imperatively so 20-60 Hz BSU/ESU toggles never re-render TerminalView (#3611).
   const paintHolds = useRef<Record<PaintHold, boolean>>({ replay: false, update: false });
@@ -214,19 +179,8 @@ export function TerminalView(props: TerminalViewProps) {
     return paintHolds.current.replay || paintHolds.current.update;
   }, []);
   const paintHeldNow = useCallback((): boolean => paintHolds.current.replay || paintHolds.current.update, []);
-  const predictedCursor = usePredictionOverlay(wt, seam ?? predictor, paintHeldNow);
+  const predictedCursor = usePredictionOverlay(wt, prediction, paintHeldNow);
   usePreedit(wt, predictedCursor);
-  // Wide characters in the output are laid out in idle time, so scrolling back to them is not the first time (#286).
-  const warmup = useRef<GlyphWarmup | null>(null);
-  useEffect(() => {
-    if (wt === null) return undefined;
-    const made = new GlyphWarmup(wt.element, () => wideGlyphScaler(wt.element));
-    warmup.current = made;
-    return () => {
-      made.stop();
-      if (warmup.current === made) warmup.current = null;
-    };
-  }, [wt]);
   const shown = usePaneVisibility(wt, pacer);
   // @wterm/react's <Terminal> runs setRenderingPaused(false) inside a dependency-less useLayoutEffect on every parent
   // render; restore any active hold or hidden-pane pause in the same commit before paint (#3611).
@@ -264,32 +218,8 @@ export function TerminalView(props: TerminalViewProps) {
   // Shared once the core's screen is in the grid: a blank grid before the attach would read as no dialog on screen.
   useSharedScreen(address, attachment.painted, pacer);
 
-  if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
-  if (attachment.restarting) {
-    return (
-      <p role="status" className={cn("min-h-0 flex-1 bg-term-bg p-4 text-prose text-term-fg", className)}>
-        The program in this terminal is restarting…
-      </p>
-    );
-  }
-  if (attachment.ended) {
-    return (
-      <Ended
-        closeLabel={closeLabel}
-        className={className}
-        onClose={() => attachment.onEndNow.current?.(address, "closed")}
-      />
-    );
-  }
-  if (attachment.unopened !== null) {
-    // Try again mounts a new terminal: until it attaches it is starting, so in a pane that is not focused its start-time
-    // focus goes back where it was, as on the first start (#163).
-    const retry = (): void => {
-      setWt(null);
-      attachment.clearUnopened();
-    };
-    return <Unopened why={attachment.unopened} className={className} onRetry={retry} />;
-  }
+  const status = terminalStatus(attachment, props, error, setWt);
+  if (status !== null) return status;
   if (core === null) return <div className={cn("min-h-0 flex-1 bg-term-bg", className)} aria-busy="true" />;
   return (
     <>
@@ -315,7 +245,7 @@ export function TerminalView(props: TerminalViewProps) {
           data-slot="terminal-viewport"
           data-terminal={address}
           data-ready={wt !== null}
-          data-predictor-ready={seam !== null || predictor !== null}
+          data-predictor-ready={prediction !== null}
           className={cn("min-h-0 flex-1 bg-term-bg", options.hollowCursor && "cursor-hollow", className)}
           onReady={(ready) => {
             // The renderer no longer focuses itself as it starts (patches/@wterm%2Fdom@0.6.1.patch); the view decides.
@@ -402,4 +332,101 @@ export function TerminalView(props: TerminalViewProps) {
       ) : null}
     </>
   );
+}
+
+function useRendererAnswers(
+  wt: WTerm | null,
+  handle: RefObject<TerminalHandle | null>,
+  answered: (data: string) => void,
+): void {
+  // The renderer's own answers (query replies, focus reports) go to the program as they are, never as the person typing
+  // (#2794). The port's pass at the field's focus is unseen here too, as on onData.
+  useEffect(() => {
+    if (wt === null) return undefined;
+    wt.onAnswer = (data) => {
+      if (!isRegainingReport(handle, data)) answered(data);
+    };
+    return () => {
+      wt.onAnswer = null;
+    };
+  }, [wt, handle, answered]);
+}
+
+function useTerminalPrediction(
+  wt: WTerm | null,
+  linkReady: () => boolean,
+  predict: RefObject<((data: TerminalInput) => void) | null>,
+  streamStarted: RefObject<(() => void) | null>,
+) {
+  // The real predictor reads every input and write of this view (#1595); a spec's stand-in replaces it when installed.
+  const seam = useMemo(() => predictionSeam(wt), [wt]);
+  // One rule on every path: in adaptive the predictor's display gate reads its measured echo round trip (#2003).
+  const predictMode = usePredictionMode();
+  const predictModeNow = useCommittedRef(predictMode);
+  const [predictor, setPredictor] = useState<PredictorView | null>(null);
+  useEffect(() => {
+    if (wt === null || seam !== null) return undefined;
+    const made = new PredictorView(wt, { linkReady, mode: () => predictModeNow.current });
+    predict.current = (data) => made.typed(data);
+    streamStarted.current = () => made.reset();
+    setPredictor(made);
+    return () => {
+      predict.current = null;
+      streamStarted.current = null;
+      made.dispose();
+      setPredictor(null);
+    };
+  }, [wt, seam, linkReady, predictModeNow, predict, streamStarted]);
+  useEffect(() => predictor?.refresh(), [predictor, predictMode]);
+  return seam ?? predictor;
+}
+
+function useGlyphWarmup(wt: WTerm | null): RefObject<GlyphWarmup | null> {
+  // Wide characters in the output are laid out in idle time, so scrolling back to them is not the first time (#286).
+  const warmup = useRef<GlyphWarmup | null>(null);
+  useEffect(() => {
+    if (wt === null) return undefined;
+    const made = new GlyphWarmup(wt.element, () => wideGlyphScaler(wt.element));
+    warmup.current = made;
+    return () => {
+      made.stop();
+      if (warmup.current === made) warmup.current = null;
+    };
+  }, [wt]);
+  return warmup;
+}
+
+function terminalStatus(
+  attachment: Attachment,
+  { address, className, closeLabel = "Close tab" }: TerminalViewProps,
+  error: string | null,
+  setWt: (instance: WTerm | null) => void,
+) {
+  if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
+  if (attachment.restarting) {
+    return (
+      <p role="status" className={cn("min-h-0 flex-1 bg-term-bg p-4 text-prose text-term-fg", className)}>
+        The program in this terminal is restarting…
+      </p>
+    );
+  }
+  if (attachment.ended) {
+    return (
+      <Ended
+        closeLabel={closeLabel}
+        className={className}
+        onClose={() => attachment.onEndNow.current?.(address, "closed")}
+      />
+    );
+  }
+  if (attachment.unopened !== null) {
+    // Try again mounts a new terminal: until it attaches it is starting, so in a pane that is not focused its start-time
+    // focus goes back where it was, as on the first start (#163).
+    const retry = (): void => {
+      setWt(null);
+      attachment.clearUnopened();
+    };
+    return <Unopened why={attachment.unopened} className={className} onRetry={retry} />;
+  }
+  return null;
 }
