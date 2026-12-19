@@ -37,7 +37,7 @@ function virtual(
     },
     fetch: async (url, init) => {
       urls.push(url);
-      if (init?.method === "POST") posts.push({ url, body: JSON.parse(String(init.body)) });
+      if (init?.method === "POST") posts.push({ url, body: await new Response(init.body).json() });
       return raw(url) ?? Response.json(answer(url, clock));
     },
   };
@@ -93,7 +93,9 @@ test("an Actions API error fails the check job instead of passing or skipping si
     sleep: async () => {},
     fetch: async () => new Response("rate limited", { status: 403 }),
   };
-  expect(waitForCheck(io, { repository: "o/r", token: "t", runId: "77", sha: HEAD }, wait)).rejects.toThrow("403");
+  await expect(waitForCheck(io, { repository: "o/r", token: "t", runId: "77", sha: HEAD }, wait)).rejects.toThrow(
+    "403",
+  );
 });
 
 const NEWER = "3333333333333333333333333333333333333333";

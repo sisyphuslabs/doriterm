@@ -152,7 +152,7 @@ test("release.yml's sign job writes the same signature the mirror attaches, and 
   await mirrorRelease(bucket, plan("0.1.18"), quiet);
   expect(await (await bucket.worker("/v/0.1.18/SHA256SUMS.txt.sig")).text()).toBe(new TextDecoder().decode(signature));
   const other = crypto.getRandomValues(new Uint8Array(32));
-  expect(signChecksums(release.dir, other, trusted)).rejects.toThrow("not one of RELEASE_PUBLIC_KEYS");
+  await expect(signChecksums(release.dir, other, trusted)).rejects.toThrow("not one of RELEASE_PUBLIC_KEYS");
 });
 
 test("uploads and read-backs run at most MIRROR_CONCURRENCY at a time, every object once, and a failure stops new ones (#3832)", async () => {

@@ -40,7 +40,7 @@ test("a shell without the call gives no bridge, and the section draws nothing in
 test("a shell answer in the wrong shape is an error to the page, never a state", async () => {
   const mcp = desktopMcp({ doriface: { mcp: async () => ({ state: "read", enabled: 1, clients: [] }) } });
   expect(mcp).not.toBeNull();
-  expect(mcp?.("state")).rejects.toThrow("no MCP state");
+  await expect(mcp?.("state")).rejects.toThrow("no MCP state");
 });
 
 test("off shows the switch alone; on with nothing connected says so and offers to connect", () => {
