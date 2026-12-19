@@ -4,11 +4,11 @@
 import type { Page } from "@playwright/test";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { E2E_HOST_ENV, E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { expect } from "./fixtures.ts";
+import { freePort } from "./free-loopback-port.ts";
 import { MACHINE_ENV } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
 import { readSavedEnv } from "./saved-env.ts";
@@ -18,18 +18,6 @@ export const FIRST = "studio";
 /** The second core names itself `build`; the e2e host lists it as MACHINE_NAME. One machine either way. */
 export const SECOND_OWN = "build";
 export const FIRST_URL = `ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`;
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() =>
-        typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port")),
-      );
-    });
-  });
-}
 
 export interface SecondRoute {
   readonly url: string;
