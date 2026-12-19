@@ -81,7 +81,7 @@ async function sampleBottomWhile(page: Page, address: string, change: () => Prom
 }
 
 test.describe("on a phone", () => {
-  test.use({ ...PHONE });
+  test.use({ ...PHONE, deviceScaleFactor: FOLD7.deviceScaleFactor });
 
   test("a foldable unfolded and folded again shows no frame with an earlier line at the bottom (#812)", async ({
     page,
