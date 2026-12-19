@@ -20,15 +20,17 @@ const waitFor = async (file) => {
   }
 };
 
-await write(`bench-ready-${pane}${eol}`);
+// In a 9x2 pane a marker wraps onto both rows. A trailing newline scrolls its first half off the screen
+// before the probe can read it (#3939). Put each line break before the next write instead.
+await write(`bench-ready-${pane}`);
 for (const phase of ["1", "2", "3"]) {
   await waitFor(`go${phase}`);
   const ticks = phase === "3" ? 600 : 60;
   for (let tick = 0; tick < ticks; tick += 1) {
-    await write(`${chunk}${eol}`);
+    await write(`${eol}${chunk}`);
     if (phase !== "3") await sleep(100);
   }
-  await write(`bench-end-${phase}-${pane}${eol}`);
+  await write(`${eol}bench-end-${phase}-${pane}`);
   writeFileSync(join(dir, `done${phase}-${pane}`), "");
 }
 while (existsSync(dir)) await sleep(500);
