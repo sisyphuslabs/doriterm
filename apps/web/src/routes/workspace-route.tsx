@@ -20,6 +20,7 @@ import { restoreMembership } from "../mesh/membership-lifecycle.ts";
 import { useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
 
 import { preloadable } from "./preloadable.tsx";
+import { UpdateBannerSlot } from "../update/update-banner-slot.tsx";
 
 const workspace = preloadable(() => import("../workspace/workspace.tsx").then((module) => module.Workspace));
 const Workspace = workspace.Component;
@@ -137,9 +138,14 @@ export function WorkspaceRoute() {
     );
   }
 
+  const launchBanner = (
+    <UpdateBannerSlot className="fixed inset-x-0 top-(--safe-top) z-30 pl-(--titlebar-inset-start,0.75rem) [-webkit-app-region:no-drag]" />
+  );
+
   if (state.phase === "host-failed")
     return (
       <>
+        {launchBanner}
         <HostStartFailed failure={state.failure} />
         {notices}
       </>
@@ -148,12 +154,14 @@ export function WorkspaceRoute() {
   if (state.phase === "unconfigured")
     return (
       <>
+        {launchBanner}
         <FirstRun offline={!online} />
         {notices}
       </>
     );
   return (
     <>
+      {launchBanner}
       <main className="grid min-h-dvh place-items-center p-6">
         {/* Keep the title still as the retry actions appear and the message wraps (#2420). */}
         <div className="flex w-full max-w-md flex-col gap-4 self-start pt-[max(0px,50dvh-9.5rem)]">

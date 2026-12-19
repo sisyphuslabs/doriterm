@@ -63,6 +63,7 @@ import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import { SpaceDragProvider } from "./space-drop.tsx";
 import { TerminalDragProvider } from "./terminal-drag.tsx";
 import { WorkspaceTabBar } from "./workspace-tab-bar.tsx";
+import { UpdateBannerSlot } from "../update/update-banner-slot.tsx";
 
 /** The tab whose button has keyboard focus, which Move tab left/right moves instead of the active one. */
 const focusedTab = (): string | null =>
@@ -545,6 +546,7 @@ export function DesktopShell(props: DesktopShellProps) {
               }
             />
             {tabRename.dialog}
+            <UpdateBannerSlot />
             {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
             <main id={TERMINAL_TARGET} className="flex min-h-0 min-w-0 flex-1 flex-col">
               {layout.tabs.length > 0 ? null : layout.unread !== null ? (
