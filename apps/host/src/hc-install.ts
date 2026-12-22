@@ -10,6 +10,7 @@ import { copyFileSync, cpSync, existsSync, linkSync, symlinkSync } from "node:fs
 import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import type { ReleasePublicKeys } from "@doriface/crypto";
 import { compareHcVersions } from "@doriface/protocol";
 import {
   DEFAULT_RELEASES_URL,
@@ -45,7 +46,7 @@ export interface HcInstallOptions {
   readonly arch?: string | undefined;
   readonly onPhase?: ((phase: HcInstallPhase) => void) | undefined;
   /** For tests: the keys a manifest's signature must be by; every caller in a shipped build leaves the compiled ones. */
-  readonly trustedKeys?: readonly string[] | undefined;
+  readonly trustedKeys?: ReleasePublicKeys | undefined;
 }
 
 export interface HcInstalled {

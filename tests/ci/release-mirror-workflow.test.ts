@@ -79,6 +79,8 @@ test("a release is never public unsigned: a sign job signs the draft, and Publis
   const check = publish?.steps?.[guard]?.run ?? "";
   expect(check).toContain("for signature in SHA256SUMS.txt.sig SHA256SUMS.txt.mldsa65.sig; do");
   expect(check).toContain('grep -qx "$signature"');
+  const core = steps.indexOf("The herdr-core release it installs carries both signatures");
+  expect([core > guard, core < steps.indexOf("Publish the draft")]).toEqual([true, true]);
   expect([sign?.if, sign?.environment]).toEqual(["github.event_name == 'push'", "release-mirror-staging"]);
   expect(runs(sign).join("\n")).toContain("release-r2.ts sign --dir");
   expect(staging?.if).toBe("github.event_name == 'workflow_dispatch'");

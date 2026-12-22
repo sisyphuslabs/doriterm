@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename } from "node:path";
-import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
+import { RELEASE_PUBLIC_KEYS, RELEASE_SIGNATURE_SUFFIX, type ReleasePublicKeys, verifyRelease } from "@doriface/crypto";
 
 /** A download electron-updater finished: the release it belongs to and the file on disk. */
 export interface DownloadedUpdate {
@@ -16,7 +16,7 @@ export interface VerifyOptions {
   readonly update: DownloadedUpdate;
   /** Electron's net.fetch in the app, so the system proxy applies as it does to the download itself. */
   readonly fetcher: (url: string) => Promise<Response>;
-  readonly trustedKeys?: readonly string[];
+  readonly trustedKeys?: ReleasePublicKeys;
 }
 
 async function bytes(fetcher: VerifyOptions["fetcher"], url: string): Promise<Uint8Array> {
@@ -42,11 +42,13 @@ async function sha256File(path: string): Promise<string> {
 
 async function check({ origin, update, fetcher, trustedKeys = RELEASE_PUBLIC_KEYS }: VerifyOptions): Promise<void> {
   const base = `${origin}/v/${update.version}`;
-  const [sums, signature] = await Promise.all([
+  const [sums, ed25519, mldsa65] = await Promise.all([
     bytes(fetcher, `${base}/SHA256SUMS.txt`),
-    bytes(fetcher, `${base}/SHA256SUMS.txt.sig`),
+    bytes(fetcher, `${base}/SHA256SUMS.txt${RELEASE_SIGNATURE_SUFFIX.ed25519}`),
+    bytes(fetcher, `${base}/SHA256SUMS.txt${RELEASE_SIGNATURE_SUFFIX.mldsa65}`),
   ]);
-  if (!verifyRelease(sums, new TextDecoder().decode(signature), trustedKeys)) {
+  const signature = { ed25519: new TextDecoder().decode(ed25519), mldsa65: new TextDecoder().decode(mldsa65) };
+  if (!verifyRelease(sums, signature, trustedKeys)) {
     throw new Error(`SHA256SUMS.txt for ${update.version} is not signed by a Doriterm release key`);
   }
   const name = basename(update.file);
@@ -57,7 +59,7 @@ async function check({ origin, update, fetcher, trustedKeys = RELEASE_PUBLIC_KEY
 
 /**
  * Resolves only when the downloaded file's sha256 is the one its release's SHA256SUMS.txt lists for its name, and that
- * file carries a release-key signature (#1969), the same list install.sh checks. Anything else removes the file, so
+ * file carries both release-key signatures (#1969, #3404), the same list install.sh checks. Anything else removes the file, so
  * the next check downloads it again, and rejects with the reason.
  */
 export async function verifyDownloadedUpdate(options: VerifyOptions): Promise<void> {

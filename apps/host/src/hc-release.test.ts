@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys } from "@doriface/crypto";
+import { releaseSecret, signedFiles } from "@doriface/crypto/testing";
 import {
   compareHcVersions,
   HC_VERSION_FLOOR,
@@ -78,12 +79,15 @@ const signed = (version: string): string =>
   JSON.stringify({ version, targets: { "linux-x86_64": { url: `https://r.example/${version}.tar.gz`, sha256: SHA } } });
 
 describe("a pinned version", () => {
-  const key = new Uint8Array(32).fill(5);
+  const key = releaseSecret(5);
   // A release server holding the genuine, signed manifest of 0.1.18 under its own path and under 0.1.20's too.
   const files = new Map<string, string>();
+  const serve = (served: Record<string, string>): void => {
+    for (const [path, body] of Object.entries(served)) files.set(path, body);
+  };
   for (const path of ["/core/0.1.18", "/core/0.1.20"]) {
     files.set(`${path}/manifest.json`, signed("0.1.18"));
-    files.set(`${path}/manifest.json.sig`, signRelease(new TextEncoder().encode(signed("0.1.18")), key));
+    serve(signedFiles(`${path}/manifest.json`, signed("0.1.18"), key));
   }
   const server = Bun.serve({
     port: 0,
@@ -99,7 +103,7 @@ describe("a pinned version", () => {
       releases: `http://127.0.0.1:${String(server.port)}`,
       pinned,
       target: "linux-x86_64",
-      trustedKeys: [releasePublicKey(key)],
+      trustedKeys: releasePublicKeys(key),
       phase: () => undefined,
     });
   /** Where the install of `pinned` stopped, or "installed". */
@@ -117,14 +121,16 @@ describe("a pinned version", () => {
   test("a pinned version with no manifest, no signature, or one no trusted key made installs nothing", async () => {
     files.set("/core/0.1.21/manifest.json", signed("0.1.21"));
     files.set("/core/0.1.22/manifest.json", signed("0.1.22"));
-    files.set(
-      "/core/0.1.22/manifest.json.sig",
-      signRelease(new TextEncoder().encode(signed("0.1.22")), new Uint8Array(32)),
-    );
-    expect([await stoppedAt("0.1.19"), await stoppedAt("0.1.21"), await stoppedAt("0.1.22")]).toEqual([
-      "manifest",
-      "signature",
-      "signature",
-    ]);
+    serve(signedFiles("/core/0.1.22/manifest.json", signed("0.1.22"), releaseSecret(0)));
+    // A mirror from before ML-DSA: its Ed25519 signature alone is not enough (#3404).
+    files.set("/core/0.1.23/manifest.json", signed("0.1.23"));
+    serve(signedFiles("/core/0.1.23/manifest.json", signed("0.1.23"), key));
+    files.delete("/core/0.1.23/manifest.json.mldsa65.sig");
+    expect([
+      await stoppedAt("0.1.19"),
+      await stoppedAt("0.1.21"),
+      await stoppedAt("0.1.22"),
+      await stoppedAt("0.1.23"),
+    ]).toEqual(["manifest", "signature", "signature", "signature"]);
   });
 });

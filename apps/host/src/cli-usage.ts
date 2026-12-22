@@ -12,7 +12,7 @@ export const USAGE = `usage: doriface-host [options]
        doriface-host mesh status [--json] | mesh revoke [--compromised] <member> | mesh rename <member> <name> | mesh leave
        doriface-host relay usage [--json]   (what this computer passed through the relay, counted here only)
        doriface-host audit status [--json]  (where the log of remote calls on this machine is, and its write counts)
-       doriface-host update [--channel stable|beta] | verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>
+       doriface-host update [--channel stable|beta] | verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig> <SHA256SUMS.txt.mldsa65.sig>
        doriface-host skill install [--dir <dir>]... | skill status [--json] | skill uninstall
        doriface-host telemetry status|enable|disable|forget [--json] [--state-dir <dir>]
        doriface-host resume-exec <launch file>   (typed into a terminal by the host to resume a program)

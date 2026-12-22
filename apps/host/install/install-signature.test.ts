@@ -1,40 +1,55 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { RELEASE_PUBLIC_KEYS, releasePublicKey, signRelease } from "@doriface/crypto";
-import { install, removeRigs, rig, SCRIPT, sha256, stub, type Rig } from "./install-rig.ts";
+import { RELEASE_PUBLIC_KEYS, signRelease } from "@doriface/crypto";
+import { releaseSecret, signatureFiles, signedFiles, withForeignMldsa } from "@doriface/crypto/testing";
+import { install, removeRigs, rig, SCRIPT, sha256, stub, trusting, type Rig } from "./install-rig.ts";
 
-// Each case runs the real installer; see install.test.ts for how this budget was measured (#2487). The Perl check does
-// its Ed25519 arithmetic in pure Perl, three checks in a run, so its cases keep a wider margin.
+// Each case runs the real installer; see install.test.ts for how this budget was measured (#2487). The Perl checks do
+// their Ed25519 and ML-DSA-65 arithmetic in pure Perl, six checks in a run, so their cases keep a wider margin.
 setDefaultTimeout(30_000);
 afterEach(removeRigs);
 
-const SECRET = new Uint8Array(32).fill(7);
+const SECRET = releaseSecret(7);
 const BIN = (r: Rig): string => join(r.home, ".local", "bin", "doriface-host");
 // The verifier tools this machine has, after the rig's stubs; a stub that fails hides the real tool behind it.
 const TOOLS = [...new Set(["python3", "perl", "openssl"].map((tool) => dirname(Bun.which(tool) ?? "/usr/bin/x")))];
+const sumsOf = (r: Rig): string => readFileSync(join(r.release, "SHA256SUMS.txt"), "utf8");
 const hide = (r: Rig, ...tools: readonly string[]): void => {
   for (const tool of tools) stub(r.stubs, tool, "exit 1");
 };
 
-/** A rig whose installer trusts the test key in place of the release key, and whose release that key signed. */
-function signedRig(system: "Linux" | "Darwin" = "Linux"): Rig {
+const write = (dir: string, files: Record<string, string>): void => {
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+};
+
+/** A rig whose installer trusts the test keys in place of the release keys, and whose release those keys signed. */
+function signedRig(system: "Linux" | "Darwin" = "Linux", since = "0.1.63"): Rig {
   const r = rig(system);
   const script = join(r.root, "install.sh");
-  const keys = `RELEASE_KEYS="${releasePublicKey(SECRET)}"`;
-  writeFileSync(script, readFileSync(SCRIPT, "utf8").replace(/^RELEASE_KEYS=".*"$/m, keys));
-  const sums = readFileSync(join(r.release, "SHA256SUMS.txt"));
-  writeFileSync(join(r.release, "SHA256SUMS.txt.sig"), signRelease(sums, SECRET));
+  writeFileSync(
+    script,
+    trusting(readFileSync(SCRIPT, "utf8"), SECRET).replace(/^MLDSA65_SINCE=".*"$/m, `MLDSA65_SINCE="${since}"`),
+  );
+  write(r.release, signedFiles("SHA256SUMS.txt", sumsOf(r), SECRET));
   return { ...r, script };
 }
+
+/** Replaces the release's ML-DSA-65 signature with another key's, and leaves its Ed25519 signature valid. */
+const breakMldsa = (r: Rig): void => {
+  const signature = signRelease(new TextEncoder().encode(sumsOf(r)), SECRET);
+  write(r.release, signatureFiles("SHA256SUMS.txt", withForeignMldsa(sumsOf(r), signature)));
+};
 
 const ranDownload = (calls: readonly string[]): boolean =>
   calls.some((call) => call.startsWith("doriface-host verify"));
 
 describe("install.sh checks SHA256SUMS.txt's signature itself", () => {
   test("carries exactly the release keys the shipped builds trust", () => {
-    const line = /^RELEASE_KEYS="(.*)"$/m.exec(readFileSync(SCRIPT, "utf8"))?.[1];
-    expect(line?.split(" ")).toEqual([...RELEASE_PUBLIC_KEYS]);
+    const script = readFileSync(SCRIPT, "utf8");
+    const listed = (name: string) => new RegExp(`^${name}="(.*)"$`, "m").exec(script)?.[1]?.split(" ");
+    expect(listed("RELEASE_KEYS")).toEqual([...RELEASE_PUBLIC_KEYS.ed25519]);
+    expect(listed("RELEASE_MLDSA65_KEYS")).toEqual([...RELEASE_PUBLIC_KEYS.mldsa65]);
   });
 
   test("a signature that does not verify stops the install before any downloaded byte runs", () => {
@@ -70,23 +85,69 @@ describe("install.sh checks SHA256SUMS.txt's signature itself", () => {
       expect(ranDownload(run.calls)).toBe(false);
       expect(existsSync(BIN(r))).toBe(true);
     });
+
+    test(`a valid Ed25519 signature beside a bad ML-DSA-65 one installs nothing, checked by ${tool} (#3404)`, () => {
+      const r = signedRig();
+      breakMldsa(r);
+      hide(r, ...hidden);
+      const run = install(r, ["--version", "v0.1.140", "--no-service", "--no-pair"], TOOLS);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("SHA256SUMS.txt is not signed by a Doriterm release key; nothing was installed");
+      expect(ranDownload(run.calls)).toBe(false);
+      expect(existsSync(BIN(r))).toBe(false);
+    });
   }
+
+  test("from the first release signed with both keys on, one without its ML-DSA-65 signature installs nothing; an earlier one says so and installs (#3404)", () => {
+    for (const [since, version, code] of [
+      ["0.1.140", "v0.1.139", 0],
+      ["0.1.140", "v0.1.140", 1],
+      ["0.1.140", "v0.2.0", 1],
+      // Before that release exists no number is known, and none is guessed.
+      ["", "v0.1.140", 0],
+    ] as const) {
+      const r = signedRig("Linux", since);
+      rmSync(join(r.release, "SHA256SUMS.txt.mldsa65.sig"));
+      const run = install(r, ["--version", version, "--no-service", "--no-pair"], TOOLS);
+      expect([version, run.code, existsSync(BIN(r))]).toEqual([version, code, code === 0]);
+      expect(`${run.out}${run.err}`).toContain(
+        code === 0
+          ? "this release carries no SHA256SUMS.txt.mldsa65.sig; its Ed25519 signature was checked"
+          : `${version} is signed, but no SHA256SUMS.txt.mldsa65.sig came with it; nothing was installed`,
+      );
+    }
+  });
 
   test("with no such tool, the host an earlier run installed checks it, and the download does not", () => {
     const r = signedRig();
     hide(r, "openssl", "python3", "perl");
     mkdirSync(dirname(BIN(r)), { recursive: true });
-    const good = join(r.root, "good.sig");
-    writeFileSync(good, readFileSync(join(r.release, "SHA256SUMS.txt.sig")));
+    const good = join(r.root, "good");
+    write(r.root, signedFiles("good", sumsOf(r), SECRET));
     const installed = [
-      `if [ "$1" = --help ]; then echo "verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>"; fi`,
-      `if [ "$1" = verify-release ]; then echo "installed-host verify-release" >> "${r.log}"; cmp -s "$3" "${good}"; exit; fi`,
+      `if [ "$1" = --help ]; then echo "verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig> <SHA256SUMS.txt.mldsa65.sig>"; fi`,
+      `if [ "$1" = verify-release ]; then echo "installed-host verify-release" >> "${r.log}"; cmp -s "$3" "${good}.sig" && cmp -s "$4" "${good}.mldsa65.sig"; exit; fi`,
     ].join("\n");
     stub(dirname(BIN(r)), "doriface-host", installed);
     const run = install(r, ["--version", "v0.1.63", "--no-service", "--no-pair"]);
     expect(run.code).toBe(0);
-    expect(run.calls.filter((call) => call === "installed-host verify-release")).toHaveLength(2);
+    // For each algorithm: the self-test pair it must refuse, then the release.
+    expect(run.calls.filter((call) => call === "installed-host verify-release")).toHaveLength(4);
     expect(ranDownload(run.calls)).toBe(false);
+  });
+
+  test("an installed host from before ML-DSA is passed over: it cannot check both signatures", () => {
+    const r = signedRig();
+    hide(r, "openssl", "python3", "perl");
+    mkdirSync(dirname(BIN(r)), { recursive: true });
+    stub(
+      dirname(BIN(r)),
+      "doriface-host",
+      `if [ "$1" = --help ]; then echo "verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>"; fi`,
+    );
+    const run = install(r, ["--version", "v0.1.140", "--no-service", "--no-pair"]);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("no tool here can check SHA256SUMS.txt's signatures");
   });
 
   test("a tool that accepts any signature is passed over, so a bad signature still installs nothing", () => {
@@ -129,7 +190,7 @@ describe("install.sh checks SHA256SUMS.txt's signature itself", () => {
     const run = install(r, ["--version", "v0.1.63", "--no-service", "--no-pair"]);
     expect(run.code).toBe(1);
     expect(run.err.trim().split("\n")).toEqual([
-      "Doriterm: no tool here can check SHA256SUMS.txt's signature: install openssl (with Ed25519), python3 or perl; nothing was installed",
+      "Doriterm: no tool here can check SHA256SUMS.txt's signatures: install python3, perl or openssl 3.5; nothing was installed",
     ]);
     expect(ranDownload(run.calls)).toBe(false);
     expect(existsSync(BIN(r))).toBe(false);

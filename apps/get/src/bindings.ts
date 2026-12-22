@@ -4,6 +4,8 @@
  * Analytics Engine and cache objects satisfy these shapes.
  */
 
+import type { ReleasePublicKeys } from "@doriface/crypto";
+
 /** An R2 object's metadata, as `head` answers it. */
 export interface StoredObject {
   readonly key: string;
@@ -72,4 +74,6 @@ export interface RequestContext {
   readonly waitUntil: (promise: Promise<unknown>) => void;
   /** An outbound fetch (GitHub's release feed); the runtime's fetch when absent, a fake in the unit suite. */
   readonly fetcher?: (url: string) => Promise<Response>;
+  /** The release keys a host manifest must be signed with; the shipped ones when absent, a test's own in the unit suite. */
+  readonly trustedKeys?: ReleasePublicKeys;
 }

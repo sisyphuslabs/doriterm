@@ -3,11 +3,7 @@
  * the channel pointer, and the channel's signed host manifest. Shared by the mirror (release-mirror.ts) and the channel
  * operations (release-channel.ts); the Worker (apps/get) reads all three.
  */
-import {
-  RELEASE_SIGNATURE_SUFFIX,
-  type ReleaseSecret,
-  signRelease,
-} from "../../packages/crypto/src/release-signing.ts";
+import { RELEASE_SIGNATURE_SUFFIX, type ReleaseSecret, signRelease } from "../../packages/crypto/src/release.ts";
 import { type Pointer, parsePointer } from "../../apps/get/src/channel.ts";
 import { type Channel, completeKey, hostManifestKey, isVersion, pointerKey } from "../../apps/get/src/names.ts";
 import type { ObjectStore, StoredItem } from "./r2-store.ts";
@@ -104,7 +100,7 @@ export function hostManifest(
   };
 }
 
-/** Writes the manifest and its detached signatures; the Worker serves the manifest only while it matches the pointer. */
+/** Writes the manifest and its detached signatures; the Worker serves them only while they verify and match the pointer. */
 export async function writeHostManifest(
   store: ObjectStore,
   channel: Channel,

@@ -101,7 +101,8 @@ export function classify(version: string, file: string): AssetClass | null {
   if (host !== null) return { kind: "host", platform: `${host[1]}-${host[2]}`, counted: true };
   if (file === `doriterm-web-${version}.zip`) return { kind: "web", platform: "", counted: true };
   if (file === "SHA256SUMS.txt") return { kind: "checksums", platform: "", counted: true };
-  if (file === "SHA256SUMS.txt.sig") return { kind: "checksums", platform: "", counted: false };
+  if (file === "SHA256SUMS.txt.sig" || file === "SHA256SUMS.txt.mldsa65.sig")
+    return { kind: "checksums", platform: "", counted: false };
   if (file === "install.sh") return { kind: "installer", platform: "", counted: true };
   return null;
 }

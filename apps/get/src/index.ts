@@ -1,7 +1,7 @@
 import type { Env, EdgeCache, RequestContext } from "./bindings.ts";
 import { resolveChannel } from "./channel.ts";
 import { serveCore } from "./core.ts";
-import { isDesktopFeed, serveDesktopFeed, serveHostManifest } from "./feeds.ts";
+import { isDesktopFeed, isHostManifestFile, serveDesktopFeed, serveHostManifest } from "./feeds.ts";
 import { neverPublished } from "./github-feed.ts";
 import { type Channel, dlFile, githubLatestUrl, isChannel, isVersionFree } from "./names.ts";
 import { downloadPage } from "./page.ts";
@@ -147,9 +147,7 @@ export async function route(request: Request, ctx: RequestContext): Promise<Resp
     const [, channel, version, file] = host;
     if (!isChannel(channel)) return text(404, "unknown channel");
     if (version !== undefined) return serveFile(request, ctx, { version, file, route: "host-update", channel });
-    if (file === "manifest.json" || file === "manifest.json.sig") {
-      return serveHostManifest(request, ctx, channel, file.endsWith(".sig"));
-    }
+    if (isHostManifestFile(file)) return serveHostManifest(request, ctx, channel, file);
     return text(404, "unknown host file");
   }
   return text(404, "not found");

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { releasePublicKeys, verifyRelease } from "../../packages/crypto/src/release-signing.ts";
+import { releasePublicKeys, verifyRelease } from "../../packages/crypto/src/release.ts";
 import { releaseSecret } from "../../packages/crypto/src/testing/release-fixture.ts";
 import { runOperation } from "../../.github/scripts/release-channel.ts";
 import { mirrorRelease } from "../../.github/scripts/release-mirror.ts";
@@ -9,7 +9,7 @@ const key = releaseSecret();
 const trusted = releasePublicKeys(key);
 
 async function twoReleases(): Promise<MemoryBucket> {
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   for (const version of ["0.1.16", "0.1.17"]) {
     const release = fakeRelease(version);
     // oxlint-disable-next-line no-await-in-loop -- the second release must see the first one's pointer
@@ -48,7 +48,7 @@ async function signedManifest(bucket: MemoryBucket): Promise<{ version: string; 
   const text = await (await bucket.worker("/host/stable/manifest.json")).text();
   const signature = {
     ed25519: await (await bucket.worker("/host/stable/manifest.json.sig")).text(),
-    mldsa65: bucket.text("channels/stable.host-manifest.json.mldsa65.sig") ?? "",
+    mldsa65: await (await bucket.worker("/host/stable/manifest.json.mldsa65.sig")).text(),
   };
   expect(verifyRelease(new TextEncoder().encode(text), signature, trusted)).toBe(true);
   return JSON.parse(text);

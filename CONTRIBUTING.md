@@ -161,7 +161,9 @@ bun .github/scripts/changelog-assemble.ts
 
 It writes the `## Unreleased` lines and every fragment into a `## vX.Y.Z - YYYY-MM-DD` section for that version (today
 in UTC; `--date` sets another day) below an empty `## Unreleased`, one `###` section per heading in the listed order,
-and deletes the fragments. Running it again changes nothing. Reword the lines in the section where needed and commit the
+and deletes the fragments. The first release signed with both keys also names itself in `apps/host/install/install.sh`,
+`MLDSA65_SINCE="X.Y.Z"` (#3404); the `Changelog` check and the release workflow refuse a release until it is set.
+Running the script again changes nothing. Reword the lines in the section where needed and commit the
 result. The `Changelog` check refuses a new release section that leaves fragments or Unreleased lines behind. The
 release workflow refuses a tag whose section is missing or has no lines, before it builds anything, and publishes the
 section as the release notes; a prerelease with no section of its own takes the Unreleased lines and the fragments.

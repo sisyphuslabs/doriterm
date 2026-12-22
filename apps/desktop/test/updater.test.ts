@@ -3,7 +3,8 @@ import type { UpdateStatus } from "../src/shared/update.ts";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys } from "@doriface/crypto";
+import { releaseSecret, signedFiles } from "@doriface/crypto/testing";
 import { isBelow, STALL_MS, type Updater, UpdateWatch } from "../src/main/updater.ts";
 import { verifyDownloadedUpdate } from "../src/main/update-verify.ts";
 
@@ -308,7 +309,7 @@ describe("UpdateWatch", () => {
     const sums = `${new Bun.CryptoHasher("sha256").update("build").digest("hex")}  Doriterm-0.1.17-x86_64.AppImage\n`;
     const served: Record<string, Record<string, string>> = {
       none: {},
-      forged: { "SHA256SUMS.txt": sums, "SHA256SUMS.txt.sig": signRelease(Buffer.from(sums), new Uint8Array(32)) },
+      forged: { "SHA256SUMS.txt": sums, ...signedFiles("SHA256SUMS.txt", sums, releaseSecret(0)) },
     };
     try {
       for (const [name, files] of Object.entries(served)) {
@@ -319,7 +320,7 @@ describe("UpdateWatch", () => {
           verifyDownloadedUpdate({
             origin: "https://get.doriterm.com",
             update,
-            trustedKeys: [releasePublicKey(new Uint8Array(32).fill(4))],
+            trustedKeys: releasePublicKeys(releaseSecret(4)),
             fetcher: async (url) => {
               const body = files[url.split("/").at(-1) ?? ""];
               return body === undefined ? new Response("missing", { status: 404 }) : new Response(body);

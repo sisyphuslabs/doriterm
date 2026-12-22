@@ -3,8 +3,17 @@ import { expect } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { releasePublicKeys, type ReleaseSecret } from "@doriface/crypto";
 
 export const SCRIPT = join(import.meta.dir, "install.sh");
+
+/** install.sh's text with `secret`'s public keys in place of the release's, so a test can sign its own release. */
+export function trusting(script: string, secret: ReleaseSecret): string {
+  const { ed25519, mldsa65 } = releasePublicKeys(secret);
+  return script
+    .replace(/^RELEASE_KEYS=".*"$/m, () => `RELEASE_KEYS="${ed25519.join(" ")}"`)
+    .replace(/^RELEASE_MLDSA65_KEYS=".*"$/m, () => `RELEASE_MLDSA65_KEYS="${mldsa65.join(" ")}"`);
+}
 
 // The name install.sh uses (`id -un`); userInfo() reads $USER first and answers "unknown" where it is unset (#2476).
 export const USER = Bun.spawnSync(["id", "-un"]).stdout.toString().trim();

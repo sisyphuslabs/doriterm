@@ -46,6 +46,9 @@
     "apps/get": {
       "name": "@doriface/get",
       "version": "0.1.0",
+      "dependencies": {
+        "@doriface/crypto": "workspace:*",
+      },
     },
     "apps/host": {
       "name": "@doriface/host",

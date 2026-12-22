@@ -7,13 +7,16 @@ name: Deploy get
 # (https://get.doriterm.com) runs only from a manual run on dev, after staging passes. Each deploy records the version it
 # replaces and rolls back to it when the probe fails. The secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are the
 # account that holds the doriterm.com zone; the token needs Workers, D1, R2 bucket settings and the zone's custom domains.
-# The token never reaches the job that installs and tests (#3832): the test job runs on Blacksmith with no secret, and
-# the deploy jobs run on GitHub-hosted runners with no install (the Worker has no npm dependency; wrangler bundles it).
+# The token never reaches the job that installs and tests (#3832): the test job runs on Blacksmith with no secret and
+# bundles the Worker with the release-signature check it imports (@doriface/crypto, #3404) into one file, and the deploy
+# jobs run on GitHub-hosted runners with no install and deploy that file, checked by its sha256.
 on:
   push:
     branches: [dev]
     paths:
       - apps/get/**
+      - packages/crypto/src/release.ts
+      - packages/crypto/src/release-keys.ts
       - package.json
       - bun.lock
       - .github/scripts/deploy-target.ts
@@ -27,6 +30,8 @@ on:
     types: [labeled, synchronize, ready_for_review]
     paths:
       - apps/get/**
+      - packages/crypto/src/release.ts
+      - packages/crypto/src/release-keys.ts
       - package.json
       - bun.lock
       - .github/scripts/deploy-target.ts
@@ -67,6 +72,8 @@ jobs:
       !github.event.pull_request.draft)
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
+    outputs:
+      worker: ${{ steps.bundle.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +84,17 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Unit tests
         run: bun test apps/get
+      - name: Bundle the Worker
+        id: bundle
+        run: |
+          bun run --cwd apps/get build
+          echo "sha256=$(sha256sum apps/get/dist/worker.js | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: get-worker
+          path: apps/get/dist/worker.js
+          if-no-files-found: error
+          retention-days: 1
 
   staging:
     name: Get staging
@@ -108,6 +126,14 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: get-worker
+          path: apps/get/dist
+      - name: The Worker the test job bundled, byte for byte
+        env:
+          BUNDLED: ${{ needs.test.outputs.worker }}
+        run: echo "$BUNDLED  apps/get/dist/worker.js" | sha256sum --check --strict
       # The pull request's own wrangler.jsonc is what deploys: a binding to another environment's bucket, database or dataset
       # stops here (#816), and so does a bucket anyone could read without the Worker.
       - name: Binds its own data only
@@ -168,6 +194,14 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: get-worker
+          path: apps/get/dist
+      - name: The Worker the test job bundled, byte for byte
+        env:
+          BUNDLED: ${{ needs.test.outputs.worker }}
+        run: echo "$BUNDLED  apps/get/dist/worker.js" | sha256sum --check --strict
       # The pull request's own wrangler.jsonc is what deploys: a binding to another environment's bucket, database or dataset
       # stops here (#816), and so does a bucket anyone could read without the Worker.
       - name: Binds its own data only

@@ -1,8 +1,8 @@
 /**
  * Which herdr-core release to install, as a Doriterm release key vouched for it (#2945): the manifest is fetched, then
- * checked against the signature of the version it names before anything else is read from it, then held to the floor.
+ * checked against the signatures of the version it names before anything else is read from it, then held to the floor.
  */
-import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
+import { RELEASE_PUBLIC_KEYS, RELEASE_SIGNATURE_SUFFIX, type ReleasePublicKeys, verifyRelease } from "@doriface/crypto";
 import { HC_VERSION_FLOOR, meetsHcFloor } from "@doriface/protocol";
 
 /** Doriterm's mirror of the herdr-core releases it signed (.github/workflows/core-mirror.yml), at herdr's own paths. */
@@ -103,16 +103,16 @@ export interface ReleaseQuery {
   /** $HC_VERSION: that version's manifest instead of latest.json. */
   readonly pinned: string | undefined;
   readonly target: HcTarget;
-  readonly trustedKeys: readonly string[] | undefined;
+  readonly trustedKeys: ReleasePublicKeys | undefined;
   readonly phase: (next: HcInstallPhase) => void;
   readonly signal?: AbortSignal;
 }
 
 /**
  * The release a Doriterm key signed, at or above the floor. latest.json has no signature of its own: it is checked
- * against the immutable signature of the version it names, so a cached latest.json never meets another version's
- * signature. That version only locates the file; nothing else in the manifest is read until the signature over all of
- * it checks out.
+ * against the immutable signatures of the version it names, so a cached latest.json never meets another version's
+ * signature. That version only locates the file; nothing else in the manifest is read until both signatures over all
+ * of it check out.
  */
 export async function signedRelease({
   releases,
@@ -133,8 +133,14 @@ export async function signedRelease({
   if (named === undefined || !VERSION.test(named)) {
     throw new HcInstallError("manifest", "the release manifest names no version");
   }
-  const signatureUrl = `${releases}/core/${named}/manifest.json.sig`;
-  const signature = await (await fetchOk(signatureUrl, "signature", "the release server", signal)).text();
+  const signatureFile = async (suffix: string): Promise<string> => {
+    const url = `${releases}/core/${named}/manifest.json${suffix}`;
+    return (await fetchOk(url, "signature", "the release server", signal)).text();
+  };
+  const signature = {
+    ed25519: await signatureFile(RELEASE_SIGNATURE_SUFFIX.ed25519),
+    mldsa65: await signatureFile(RELEASE_SIGNATURE_SUFFIX.mldsa65),
+  };
   if (!verifyRelease(manifest, signature, trustedKeys ?? RELEASE_PUBLIC_KEYS)) {
     throw new HcInstallError(
       "signature",

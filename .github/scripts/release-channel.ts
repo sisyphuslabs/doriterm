@@ -9,11 +9,7 @@
  *                             never see an honest manifest older than a week (release-channel.yml runs it weekly)
  */
 import { type Channel, yankedKey } from "../../apps/get/src/names.ts";
-import {
-  RELEASE_PUBLIC_KEYS,
-  type ReleasePublicKeys,
-  type ReleaseSecret,
-} from "../../packages/crypto/src/release-signing.ts";
+import { RELEASE_PUBLIC_KEYS, type ReleasePublicKeys, type ReleaseSecret } from "../../packages/crypto/src/release.ts";
 import type { ObjectStore } from "./r2-store.ts";
 import { assertTrustedSigner } from "./release-mirror.ts";
 import { hostManifest, readComplete, readCurrentPointer, writeHostManifest, writePointer } from "./release-records.ts";

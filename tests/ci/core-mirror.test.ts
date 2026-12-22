@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKeys, signRelease, verifyRelease } from "../../packages/crypto/src/release-signing.ts";
+import { releasePublicKeys, signRelease, verifyRelease } from "../../packages/crypto/src/release.ts";
 import { releaseSecret, withForeignMldsa } from "../../packages/crypto/src/testing/release-fixture.ts";
 import {
   CORE_TARGETS,

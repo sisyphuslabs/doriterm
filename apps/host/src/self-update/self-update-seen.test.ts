@@ -2,11 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys } from "@doriface/crypto";
+import { releaseSecret, signedFiles } from "@doriface/crypto/testing";
 import { selfUpdate, type SelfUpdateOptions, type UpdateChannel } from "./self-update.ts";
 
 const ORIGIN = "https://get.doriterm.com";
-const key = new Uint8Array(32).fill(11);
+const key = releaseSecret(11);
 const BINARY = '#!/bin/sh\necho "doriface-host 0.1.17"\n';
 const sha = (text: string): string => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -41,7 +42,7 @@ function check(state: string, served: Served, options: Partial<SelfUpdateOptions
   });
   const files: Record<string, string> = {
     [`${ORIGIN}/host/${channel}/manifest.json`]: body,
-    [`${ORIGIN}/host/${channel}/manifest.json.sig`]: signRelease(new TextEncoder().encode(body), key),
+    ...signedFiles(`${ORIGIN}/host/${channel}/manifest.json`, body, key),
     [build]: BINARY,
   };
   const binary = join(state, "doriface-host");
@@ -54,7 +55,7 @@ function check(state: string, served: Served, options: Partial<SelfUpdateOptions
     updaterId: "00000000-0000-4000-8000-000000000000",
     platform: "linux",
     arch: "x64",
-    trustedKeys: [releasePublicKey(key)],
+    trustedKeys: releasePublicKeys(key),
     fetcher: async (url) =>
       files[url] === undefined ? new Response("missing", { status: 404 }) : new Response(files[url]),
     stateDir: state,
@@ -126,11 +127,7 @@ test("a missing manifest, one no trusted key signed, or a malformed one keeps th
     { fetcher: async () => new Response("missing", { status: 404 }) },
   );
   await expect(missing.outcome).rejects.toThrow("answered HTTP 404");
-  const unsigned = check(
-    state,
-    { version: "0.1.19" },
-    { trustedKeys: [releasePublicKey(new Uint8Array(32).fill(12))] },
-  );
+  const unsigned = check(state, { version: "0.1.19" }, { trustedKeys: releasePublicKeys(releaseSecret(12)) });
   await expect(unsigned.outcome).rejects.toThrow("not one this host trusts");
   const malformed = check(state, { version: "0.1.17", issued: -5 });
   await expect(malformed.outcome).rejects.toThrow("the signed manifest is malformed");

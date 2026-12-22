@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
-import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
+import { RELEASE_PUBLIC_KEYS, type ReleasePublicKeys, verifyRelease } from "@doriface/crypto";
 import { HOST_VERSION } from "../host-types.ts";
 import { describeOutcome } from "../self-update/schedule.ts";
 import { selfUpdate, SelfUpdateError, UPDATE_ORIGIN, type UpdateChannel } from "../self-update/self-update.ts";
@@ -11,7 +11,7 @@ import { commandEvents } from "../telemetry/command-events.ts";
 import { recordUpdate } from "../telemetry/host-events.ts";
 
 export const UPDATE_USAGE = `usage: doriface-host update [--channel stable|beta] [--state-dir <dir>]
-       doriface-host verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>`;
+       doriface-host verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig> <SHA256SUMS.txt.mldsa65.sig>`;
 
 /** The channel a command line names, or why it names none. */
 export function parseChannel(value: string, flag = "--channel"): UpdateChannel {
@@ -88,17 +88,19 @@ export async function updateCommand(args: readonly string[], out: (text: string)
 }
 
 /**
- * `doriface-host verify-release`: whether SHA256SUMS.txt is signed. install.sh asks the host an earlier run installed
+ * `doriface-host verify-release`: whether SHA256SUMS.txt carries both release signatures. install.sh asks the host an earlier run installed
  * when the machine has no other tool that can check it, never the binary it is about to install.
  */
 export async function verifyReleaseCommand(
   args: readonly string[],
   out: (text: string) => void,
-  trusted: readonly string[] = RELEASE_PUBLIC_KEYS,
+  trusted: ReleasePublicKeys = RELEASE_PUBLIC_KEYS,
 ): Promise<number> {
-  const [sums, signature] = args;
-  if (sums === undefined || signature === undefined || args.length !== 2) throw new Error(UPDATE_USAGE);
-  const ok = verifyRelease(await readFile(sums), await readFile(signature, "utf8"), trusted);
+  const [sums, ed25519, mldsa65] = args;
+  if (sums === undefined || ed25519 === undefined || mldsa65 === undefined || args.length !== 3)
+    throw new Error(UPDATE_USAGE);
+  const signature = { ed25519: await readFile(ed25519, "utf8"), mldsa65: await readFile(mldsa65, "utf8") };
+  const ok = verifyRelease(await readFile(sums), signature, trusted);
   out(
     ok
       ? "SHA256SUMS.txt is signed by a Doriterm release key\n"

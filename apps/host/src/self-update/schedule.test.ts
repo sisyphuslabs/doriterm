@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys, signRelease } from "@doriface/crypto";
+import { releaseSecret, withForeignMldsa } from "@doriface/crypto/testing";
 import { notUpdatable, updatableBinary, verifyReleaseCommand } from "../commands/update.ts";
 import { inRollout, rolloutPlace, updaterId } from "./rollout.ts";
 import { CHECK_EVERY_MS, FIRST_CHECK_MS, scheduleSelfUpdate } from "./schedule.ts";
@@ -71,18 +72,28 @@ test("the service checks five minutes after start, then every six hours with jit
   expect(runs).toEqual([]);
 });
 
-test("verify-release accepts SHA256SUMS.txt signed by a trusted key and refuses any other", async () => {
+test("verify-release accepts SHA256SUMS.txt only with both signatures by trusted keys", async () => {
   const dir = scratch();
-  const key = crypto.getRandomValues(new Uint8Array(32));
+  const key = releaseSecret();
+  const trusted = releasePublicKeys(key);
   const sums = join(dir, "SHA256SUMS.txt");
-  const sig = join(dir, "SHA256SUMS.txt.sig");
-  await Bun.write(sums, `${"a".repeat(64)}  doriface-host-linux-x64\n`);
-  await Bun.write(sig, signRelease(await Bun.file(sums).bytes(), key));
+  const [ed25519, mldsa65] = [`${sums}.sig`, `${sums}.mldsa65.sig`];
+  const text = `${"a".repeat(64)}  doriface-host-linux-x64\n`;
+  const signature = signRelease(new TextEncoder().encode(text), key);
+  await Bun.write(sums, text);
+  await Bun.write(ed25519, signature.ed25519);
+  await Bun.write(mldsa65, signature.mldsa65);
   const said: string[] = [];
-  expect(await verifyReleaseCommand([sums, sig], (text) => said.push(text), [releasePublicKey(key)])).toBe(0);
-  expect(await verifyReleaseCommand([sums, sig], (text) => said.push(text), [])).toBe(1);
+  const verify = (keys = trusted) => verifyReleaseCommand([sums, ed25519, mldsa65], (line) => said.push(line), keys);
+  expect(await verify()).toBe(0);
+  expect(await verify({ ed25519: [], mldsa65: [] })).toBe(1);
+  await Bun.write(mldsa65, withForeignMldsa(text, signature).mldsa65);
+  expect(await verify()).toBe(1);
+  await Bun.write(mldsa65, signature.mldsa65);
   await Bun.write(sums, `${"b".repeat(64)}  doriface-host-linux-x64\n`);
-  expect(await verifyReleaseCommand([sums, sig], (text) => said.push(text), [releasePublicKey(key)])).toBe(1);
+  expect(await verify()).toBe(1);
+  // An installer from before ML-DSA names two files: refused, never judged on Ed25519 alone.
+  await expect(verifyReleaseCommand([sums, ed25519], (line) => said.push(line), trusted)).rejects.toThrow("usage:");
   expect(said[0]).toBe("SHA256SUMS.txt is signed by a Doriterm release key\n");
 });
 

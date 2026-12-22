@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
+import { RELEASE_PUBLIC_KEYS, RELEASE_SIGNATURE_SUFFIX, type ReleasePublicKeys, verifyRelease } from "@doriface/crypto";
 import { compareVersions, type HostManifest, hostTarget, parseHostManifest } from "./manifest.ts";
 import { inRollout } from "./rollout.ts";
 import { afterVerified, olderThanSeen, readSeen, writeSeen } from "./seen.ts";
@@ -36,7 +36,7 @@ export interface SelfUpdateOptions {
   readonly updaterId: string;
   readonly platform?: NodeJS.Platform;
   readonly arch?: string;
-  readonly trustedKeys?: readonly string[];
+  readonly trustedKeys?: ReleasePublicKeys;
   readonly fetcher?: (url: string) => Promise<Response>;
   /** Runs a binary with arguments and answers its exit code and output. */
   readonly run?: (file: string, args: readonly string[]) => Promise<{ readonly code: number; readonly out: string }>;
@@ -54,7 +54,7 @@ const runFile = (file: string, args: readonly string[]): Promise<{ code: number;
     });
   });
 
-/** The manifest and its signature are a few hundred bytes; this bounds what a hostile or broken origin can make us read. */
+/** The manifest and its signatures are a few thousand bytes; this bounds what a hostile or broken origin can make us read. */
 const SMALL_FILE_LIMIT = 64 * 1024;
 
 /**
@@ -105,8 +105,8 @@ const small = (name: string) => ({
 });
 
 /**
- * One check, in the order #1969 fixes, stopping at the first failure: the manifest and its signature are fetched and the
- * signature verified against the keys compiled into this binary before anything else is read from it; a version that is
+ * One check, in the order #1969 fixes, stopping at the first failure: the manifest and its signatures are fetched and both
+ * signatures verified against the keys compiled into this binary before anything else is read from it; a version that is
  * not newer, a host below the manifest's floor, and a host outside the rollout stop there; otherwise the build is
  * downloaded to <binary>.new, its size and sha256 checked, it must answer --version with the manifest's version, and it
  * is renamed over the binary. The caller exits, and the service manager starts the new binary.
@@ -115,11 +115,14 @@ export async function selfUpdate(options: SelfUpdateOptions): Promise<UpdateOutc
   const origin = (options.origin ?? UPDATE_ORIGIN).replace(/\/+$/, "");
   const fetcher = options.fetcher ?? ((url: string) => fetch(url, { redirect: "follow" }));
   const base = `${origin}/host/${options.channel}/manifest.json`;
-  const [body, signature] = await Promise.all([
+  const signatureFile = async (suffix: string): Promise<string> =>
+    new TextDecoder().decode(await bytesOf(fetcher, `${base}${suffix}`, "signature", small("signature")));
+  const [body, ed25519, mldsa65] = await Promise.all([
     bytesOf(fetcher, base, "manifest", small("manifest")),
-    bytesOf(fetcher, `${base}.sig`, "signature", small("signature")),
+    signatureFile(RELEASE_SIGNATURE_SUFFIX.ed25519),
+    signatureFile(RELEASE_SIGNATURE_SUFFIX.mldsa65),
   ]);
-  if (!verifyRelease(body, new TextDecoder().decode(signature), options.trustedKeys ?? RELEASE_PUBLIC_KEYS)) {
+  if (!verifyRelease(body, { ed25519, mldsa65 }, options.trustedKeys ?? RELEASE_PUBLIC_KEYS)) {
     throw new SelfUpdateError(
       "signature",
       "the manifest's signature is not one this host trusts; nothing was downloaded",

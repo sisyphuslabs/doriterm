@@ -2,9 +2,12 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RELEASE_PUBLIC_KEYS as SHIPPED } from "../../../packages/crypto/src/release-keys.ts";
-import { RELEASE_PUBLIC_KEYS as E2E } from "../e2e/release-keys.ts";
+import { RELEASE_PUBLIC_KEYS as SHIPPED_KEYS } from "../../../packages/crypto/src/release-keys.ts";
+import { RELEASE_PUBLIC_KEYS as E2E_KEYS } from "../e2e/release-keys.ts";
 import { bundleOptions, MAIN_BUNDLE } from "../scripts/build.ts";
+
+const SHIPPED = [...SHIPPED_KEYS.ed25519, ...SHIPPED_KEYS.mldsa65];
+const E2E = [...E2E_KEYS.ed25519, ...E2E_KEYS.mldsa65];
 
 const dirs: string[] = [];
 afterAll(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -19,7 +22,7 @@ async function mainBundle(env: Record<string, string>): Promise<string> {
 
 test("the production main bundle trusts exactly the shipped release keys and holds no e2e key", async () => {
   const main = await mainBundle({});
-  expect(SHIPPED.length).toBeGreaterThan(0);
+  expect(SHIPPED).toHaveLength(2);
   for (const key of SHIPPED) expect(main).toContain(key);
   for (const key of E2E) expect(main).not.toContain(key);
 });

@@ -1,3 +1,4 @@
+import { RELEASE_PUBLIC_KEYS, RELEASE_SIGNATURE_SUFFIX, verifyRelease } from "@doriface/crypto";
 import type { RequestContext } from "./bindings.ts";
 import { type Resolved, resolveChannel } from "./channel.ts";
 import { isCounted, recordDownload, requestFacts } from "./datapoint.ts";
@@ -119,6 +120,11 @@ export async function serveDesktopFeed(
   });
 }
 
+const HOST_MANIFEST_FILES = ["manifest.json", "manifest.json.sig", "manifest.json.mldsa65.sig"] as const;
+type HostManifestFile = (typeof HOST_MANIFEST_FILES)[number];
+export const isHostManifestFile = (file: string): file is HostManifestFile =>
+  HOST_MANIFEST_FILES.some((name) => name === file);
+
 const manifestVersion = (body: string): unknown => {
   try {
     const value: unknown = JSON.parse(body);
@@ -130,24 +136,31 @@ const manifestVersion = (body: string): unknown => {
 };
 
 /**
- * The host's manifest and its detached Ed25519 signature, byte for byte as the release signed them. The Worker cannot
- * sign, so it serves the stored pair only while the manifest names the version the channel offers; between a pointer
- * move and its re-signed manifest (or after a yank) the answer is 503 and the host keeps the version it runs.
+ * The host's manifest and its detached signatures, byte for byte as the release signed them. The Worker cannot sign, so it
+ * serves the stored files only while both signatures verify (#3404) and the manifest names the version the channel
+ * offers; between a pointer move and its re-signed manifest (or after a yank) the answer is 503 and the host keeps the
+ * version it runs.
  */
 export async function serveHostManifest(
   request: Request,
   ctx: RequestContext,
   channel: Channel,
-  signature: boolean,
+  file: HostManifestFile,
 ): Promise<Response> {
   const offered = await offeredOrRefusal(ctx, channel);
   if (offered instanceof Response) return offered;
   const key = hostManifestKey(offered.channel);
-  const [manifest, sig] = await Promise.all([ctx.env.RELEASES.get(key), ctx.env.RELEASES.get(`${key}.sig`)]);
-  if (manifest === null || sig === null) return text(404, `the ${channel} channel has no host manifest yet`);
-  const body = await manifest.text();
-  if (manifestVersion(body) !== offered.version) return text(503, "the host manifest is being updated");
-  if (!signature && isCounted(request)) {
+  const [manifest, ed25519, mldsa65] = await Promise.all(
+    [key, `${key}${RELEASE_SIGNATURE_SUFFIX.ed25519}`, `${key}${RELEASE_SIGNATURE_SUFFIX.mldsa65}`].map(async (name) =>
+      (await ctx.env.RELEASES.get(name))?.text(),
+    ),
+  );
+  if (manifest === undefined) return text(404, `the ${channel} channel has no host manifest yet`);
+  const files = { "manifest.json": manifest, "manifest.json.sig": ed25519, "manifest.json.mldsa65.sig": mldsa65 };
+  const signature = { ed25519: ed25519 ?? "", mldsa65: mldsa65 ?? "" };
+  const signed = verifyRelease(new TextEncoder().encode(manifest), signature, ctx.trustedKeys ?? RELEASE_PUBLIC_KEYS);
+  if (!signed || manifestVersion(manifest) !== offered.version) return text(503, "the host manifest is being updated");
+  if (file === "manifest.json" && isCounted(request)) {
     recordDownload(ctx.env.DOWNLOADS, {
       kind: "check",
       route: "host-update",
@@ -160,9 +173,9 @@ export async function serveHostManifest(
     });
   }
   const headers = {
-    "Content-Type": signature ? "text/plain; charset=utf-8" : "application/json",
+    "Content-Type": file === "manifest.json" ? "application/json" : "text/plain; charset=utf-8",
     "Cache-Control": FEED_TTL,
   };
   if (request.method === "HEAD") return new Response(null, { headers });
-  return new Response(signature ? await sig.text() : body, { headers });
+  return new Response(files[file], { headers });
 }

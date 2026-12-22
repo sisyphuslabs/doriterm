@@ -1,11 +1,18 @@
 import { expect, test } from "bun:test";
+import { releasePublicKeys, signRelease } from "@doriface/crypto";
+import { releaseSecret, signatureFiles, withForeignMldsa } from "@doriface/crypto/testing";
 import type { DataPoint } from "./bindings.ts";
 import { route } from "./index.ts";
 import { type Harness, harness, macFeed, mirror, point } from "./testing/fakes.ts";
 
 const ORIGIN = "https://get.doriterm.com";
+const SECRET = releaseSecret(6);
 const get = (h: Harness, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Response> =>
-  route(new Request(`${ORIGIN}${path}`, { method, headers }), h.ctx);
+  route(new Request(`${ORIGIN}${path}`, { method, headers }), { ...h.ctx, trustedKeys: releasePublicKeys(SECRET) });
+const putSignature = (h: Harness, signature: ReturnType<typeof signRelease>): void => {
+  for (const [key, body] of Object.entries(signatureFiles("channels/stable.host-manifest.json", signature)))
+    h.bucket.put(key, body);
+};
 
 const DMG = "Doriterm-0.1.17-arm64.dmg";
 const DMG_BYTES = "0123456789abcdef";
@@ -176,11 +183,13 @@ test("a stored feed for another version, or one that names a file outside the re
 test("the host manifest is served byte for byte while it names the offered version, and 503 once the pointer moves", async () => {
   const h = released();
   const manifest = JSON.stringify({ version: "0.1.17", rollout: 100, minimum: "0.1.10", targets: {} });
+  const signature = signRelease(new TextEncoder().encode(manifest), SECRET);
   h.bucket.put("channels/stable.host-manifest.json", manifest);
-  h.bucket.put("channels/stable.host-manifest.json.sig", "c2lnbmF0dXJl\n");
+  putSignature(h, signature);
   const served = await get(h, "/host/stable/manifest.json");
   expect([served.status, await served.text()]).toEqual([200, manifest]);
-  expect(await (await get(h, "/host/stable/manifest.json.sig")).text()).toBe("c2lnbmF0dXJl\n");
+  expect(await (await get(h, "/host/stable/manifest.json.sig")).text()).toBe(signature.ed25519);
+  expect(await (await get(h, "/host/stable/manifest.json.mldsa65.sig")).text()).toBe(signature.mldsa65);
   expect(h.points.map((p) => fields(p).kind + "/" + fields(p).route)).toEqual(["check/host-update"]);
   const binary = await get(h, "/host/stable/0.1.17/doriface-host-linux-x64");
   expect([binary.status, await binary.text()]).toEqual([200, "host-bytes"]);
@@ -193,7 +202,30 @@ test("the host manifest is served byte for byte while it names the offered versi
   point(h.bucket, "stable", { version: "0.1.16" });
   expect((await get(h, "/host/stable/manifest.json")).status).toBe(503);
   expect((await get(h, "/host/stable/manifest.json.sig")).status).toBe(503);
+  expect((await get(h, "/host/stable/manifest.json.mldsa65.sig")).status).toBe(503);
   expect((await get(h, "/host/stable/manifest.yml")).status).toBe(404);
+});
+
+test("a host manifest is refused unless both its Ed25519 and its ML-DSA-65 signature verify (#3404)", async () => {
+  const h = released();
+  const manifest = JSON.stringify({ version: "0.1.17", rollout: 100, targets: {} });
+  const signature = signRelease(new TextEncoder().encode(manifest), SECRET);
+  h.bucket.put("channels/stable.host-manifest.json", manifest);
+  const statuses = async () =>
+    Promise.all(
+      ["manifest.json", "manifest.json.sig", "manifest.json.mldsa65.sig"].map(
+        async (file) => (await get(h, `/host/stable/${file}`)).status,
+      ),
+    );
+  putSignature(h, withForeignMldsa(manifest, signature));
+  expect(await statuses()).toEqual([503, 503, 503]);
+  const other = signRelease(new TextEncoder().encode(manifest), releaseSecret());
+  putSignature(h, { ...signature, ed25519: other.ed25519 });
+  expect(await statuses()).toEqual([503, 503, 503]);
+  putSignature(h, signature);
+  expect(await statuses()).toEqual([200, 200, 200]);
+  h.bucket.delete("channels/stable.host-manifest.json.mldsa65.sig");
+  expect(await statuses()).toEqual([503, 503, 503]);
 });
 
 test("a rollback names the previous version in the feed, the manifest and /dl on the next request", async () => {

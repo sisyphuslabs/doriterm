@@ -34,6 +34,7 @@ test("each environment checks its target, its bindings and its bucket's privacy 
       DEPLOY_WORKER: worker,
     });
     const order = [
+      at(steps, 'echo "$BUNDLED  apps/get/dist/worker.js" | sha256sum --check --strict'),
       at(steps, `get-deploy.ts bindings apps/get/wrangler.jsonc ${env}`),
       at(steps, `get-deploy.ts private ${bucket}`),
       at(steps, `get-deploy.ts live ${worker}`),
@@ -60,6 +61,8 @@ test("production runs only from a manual run on dev after staging, and a pull re
     ["test", "staging"],
   ]);
   expect(runs(workflow.jobs["test"])).toContain("bun test apps/get");
+  expect(runs(workflow.jobs["test"]).join("\n")).toContain("bun run --cwd apps/get build");
+  expect(Reflect.get(Object(wrangler), "main")).toBe("dist/worker.js");
   expect(JSON.stringify(workflow.jobs["test"])).not.toContain("secrets.");
   for (const job of [staging, production]) expect(runs(job).some((run) => /bun (install|test)/.test(run))).toBe(false);
   expect(workflow.jobs["test"]?.if).toBe(staging?.if);

@@ -10,7 +10,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys, type ReleaseSecret, signRelease } from "@doriface/crypto";
+import { releaseSecret, signatureFiles, withForeignMldsa } from "@doriface/crypto/testing";
 import { join } from "node:path";
 import { type HcInstallPhase, HcInstallError, installHc } from "./hc-install.ts";
 
@@ -20,12 +21,16 @@ interface Release {
   sha256?: string;
   script: string;
   /** The key the manifest is signed with; the trusted test key unless a case says otherwise. */
-  signer?: Uint8Array;
+  signer?: ReleaseSecret;
+  /** Serves an ML-DSA signature by another key beside the trusted key's own Ed25519 one. */
+  foreignMldsa?: boolean;
 }
 
 /** The Doriterm release key as these tests see it: installHc is told to trust only this one. */
-const releaseKey = crypto.getRandomValues(new Uint8Array(32));
-const TRUSTED = [releasePublicKey(releaseKey)];
+const releaseKey = releaseSecret();
+const TRUSTED = releasePublicKeys(releaseKey);
+
+const SIGNATURE_PATHS = ["/core/0.1.18/manifest.json.sig", "/core/0.1.18/manifest.json.mldsa65.sig"];
 
 const dirs: string[] = [];
 const scratch = (name: string): string => {
@@ -81,9 +86,13 @@ beforeAll(() => {
       );
       const served = JSON.stringify({ version: release.version, generation: 1, targets });
       if (url.pathname === "/core/latest.json") return new Response(served);
-      if (url.pathname === `/core/${release.version}/manifest.json.sig`) {
-        return new Response(signRelease(new TextEncoder().encode(served), release.signer ?? releaseKey));
-      }
+      const signature = signRelease(new TextEncoder().encode(served), release.signer ?? releaseKey);
+      const signatures = signatureFiles(
+        `/core/${release.version}/manifest.json`,
+        release.foreignMldsa === true ? withForeignMldsa(served, signature) : signature,
+      );
+      const signatureFile = signatures[url.pathname];
+      if (signatureFile !== undefined) return new Response(signatureFile);
       if (url.pathname === `/core/${release.version}/hc.tar.gz`) return new Response(bytes);
       return new Response("not found", { status: 404 });
     },
@@ -144,6 +153,7 @@ describe.skipIf(process.platform === "win32")("installing herdr-core from a rele
     expect(requests).toEqual([
       "/core/latest.json",
       "/core/0.1.18/manifest.json.sig",
+      "/core/0.1.18/manifest.json.mldsa65.sig",
       "/core/0.1.18/hc.tar.gz?src=install",
     ]);
   });
@@ -152,7 +162,7 @@ describe.skipIf(process.platform === "win32")("installing herdr-core from a rele
     release = {
       version: "0.1.18",
       script: hcScript("0.1.18 tampered"),
-      signer: crypto.getRandomValues(new Uint8Array(32)),
+      signer: releaseSecret(),
     };
     const home = scratch("home");
     const { phases, done } = await install(home);
@@ -162,7 +172,15 @@ describe.skipIf(process.platform === "win32")("installing herdr-core from a rele
       "the core manifest's signature is not one this host trusts; nothing was downloaded",
     ]);
     expect(phases).toEqual(["manifest", "signature"]);
-    expect(requests).toEqual(["/core/latest.json", "/core/0.1.18/manifest.json.sig"]);
+    expect(requests).toEqual(["/core/latest.json", ...SIGNATURE_PATHS]);
+    expect(existsSync(join(home, ".local"))).toBe(false);
+  });
+
+  test("a manifest whose Ed25519 signature verifies but whose ML-DSA-65 signature does not installs nothing (#3404)", async () => {
+    release = { version: "0.1.18", script: hcScript("0.1.18"), foreignMldsa: true };
+    const home = scratch("home");
+    expect((await failure((await install(home)).done)).phase).toBe("signature");
+    expect(requests).toEqual(["/core/latest.json", ...SIGNATURE_PATHS]);
     expect(existsSync(join(home, ".local"))).toBe(false);
   });
 
@@ -186,7 +204,7 @@ describe.skipIf(process.platform === "win32")("installing herdr-core from a rele
       "herdr-core 0.1.18 is older than the installed 0.1.19; nothing was downloaded",
     ]);
     expect(phases).toEqual(["manifest", "signature"]);
-    expect(requests).toEqual(["/core/latest.json", "/core/0.1.18/manifest.json.sig"]);
+    expect(requests).toEqual(["/core/latest.json", ...SIGNATURE_PATHS]);
     expect(readFileSync(join(bin, "herdr-core"), "utf8")).toBe(hcScript("0.1.19"));
   });
 
@@ -246,6 +264,6 @@ describe.skipIf(process.platform === "win32")("installing herdr-core from a rele
     );
     expect(rejected.err).not.toContain("usage:");
     expect(existsSync(join(home, ".local"))).toBe(false);
-    expect(requests).toEqual(["/core/latest.json", "/core/0.1.18/manifest.json.sig"]);
+    expect(requests).toEqual(["/core/latest.json", ...SIGNATURE_PATHS]);
   });
 });

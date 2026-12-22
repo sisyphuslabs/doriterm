@@ -1,5 +1,6 @@
 import { keepingTerminals } from "@doriface/host/hc-keep-current";
 import { DEFAULT_RELEASES_URL, hcInstallDir, hcTarget, installHc, signedRelease } from "@doriface/host/hc-install";
+import type { ReleasePublicKeys } from "@doriface/crypto";
 import { compareHcVersions } from "@doriface/protocol";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -41,11 +42,11 @@ export class CoreUpdater {
   readonly #selected: () => string | undefined;
   readonly #env: Readonly<Record<string, string | undefined>>;
   readonly #releases: string;
-  readonly #trustedKeys: readonly string[] | undefined;
+  readonly #trustedKeys: ReleasePublicKeys | undefined;
   #busy = false;
   #candidate: UpdateCandidate | undefined;
 
-  constructor(context: HostContext, selected: () => string | undefined, trustedKeys?: readonly string[]) {
+  constructor(context: HostContext, selected: () => string | undefined, trustedKeys?: ReleasePublicKeys) {
     this.#trustedKeys = trustedKeys;
     this.#context = context;
     this.#selected = selected;

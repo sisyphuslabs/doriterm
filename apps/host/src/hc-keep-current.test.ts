@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HC_VERSION_RECOMMENDED } from "@doriface/protocol";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys } from "@doriface/crypto";
+import { releaseSecret, signedFiles } from "@doriface/crypto/testing";
 import { DEFAULT_RELEASES_URL, installHc } from "./hc-install.ts";
 import { keepHcCurrent, type Ran } from "./hc-keep-current.ts";
 
@@ -78,7 +79,7 @@ test("a terminal missing after the update, a refused install, or an old version 
 const requests: string[] = [];
 let server: ReturnType<typeof Bun.serve> | undefined;
 beforeAll(() => {
-  const foreign = crypto.getRandomValues(new Uint8Array(32));
+  const foreign = releaseSecret();
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -91,8 +92,8 @@ beforeAll(() => {
       );
       const manifest = JSON.stringify({ version: HC_VERSION_RECOMMENDED, generation: 1, targets });
       if (url.pathname === `/core/${HC_VERSION_RECOMMENDED}/manifest.json`) return new Response(manifest);
-      if (url.pathname === `/core/${HC_VERSION_RECOMMENDED}/manifest.json.sig`)
-        return new Response(signRelease(new TextEncoder().encode(manifest), foreign));
+      const signature = signedFiles(`/core/${HC_VERSION_RECOMMENDED}/manifest.json`, manifest, foreign)[url.pathname];
+      if (signature !== undefined) return new Response(signature);
       return new Response("unsigned bytes", { status: 200 });
     },
   });
@@ -119,7 +120,7 @@ test.skipIf(process.platform === "win32")(
       env,
       run: fakeHc([listed("t1")], "0.1.21").run,
       install: (version) =>
-        installHc({ home, env: { ...env, HC_VERSION: version }, trustedKeys: [releasePublicKey(new Uint8Array(32))] }),
+        installHc({ home, env: { ...env, HC_VERSION: version }, trustedKeys: releasePublicKeys(releaseSecret(0)) }),
       log: () => {},
     });
     expect(result).toEqual({
@@ -129,6 +130,7 @@ test.skipIf(process.platform === "win32")(
     expect(requests).toEqual([
       `/core/${HC_VERSION_RECOMMENDED}/manifest.json`,
       `/core/${HC_VERSION_RECOMMENDED}/manifest.json.sig`,
+      `/core/${HC_VERSION_RECOMMENDED}/manifest.json.mldsa65.sig`,
     ]);
     expect(readFileSync(hc, "utf8")).toBe("#!/bin/sh\n");
     expect(existsSync(join(installDir, "herdr-core"))).toBe(false);

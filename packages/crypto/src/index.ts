@@ -105,7 +105,17 @@ export {
   type ReplyPayload,
   type Stream,
 } from "./payloads.ts";
-export { parseReleaseSecret, RELEASE_PUBLIC_KEYS, releasePublicKey, signRelease, verifyRelease } from "./release.ts";
+export {
+  parseReleaseSecret,
+  RELEASE_PUBLIC_KEYS,
+  RELEASE_SIGNATURE_SUFFIX,
+  releasePublicKeys,
+  type ReleasePublicKeys,
+  type ReleaseSecret,
+  type ReleaseSignature,
+  signRelease,
+  verifyRelease,
+} from "./release.ts";
 export { relayChallengeMessage, relayOriginOf, signRelayChallenge, verifyRelayAnswer } from "./relay-auth.ts";
 export {
   HANDSHAKE_TIMEOUT_MS,

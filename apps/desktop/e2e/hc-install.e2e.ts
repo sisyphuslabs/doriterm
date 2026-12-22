@@ -1,4 +1,4 @@
-import { signRelease } from "@doriface/crypto";
+import { signedFiles } from "@doriface/crypto/testing";
 import { hcTarget } from "@doriface/host/hc-install";
 import { _electron as electron, expect, type Page, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -41,8 +41,8 @@ const pathWithoutHc = (): string[] =>
     .filter((dir) => dir !== "" && !runnable(join(dir, "hc")) && !runnable(join(dir, "herdr-core")));
 
 /**
- * A release server serving latest.json, its signature and one archive holding the real hc; `sha256` is what the
- * manifest claims. The signature is by the e2e build's key (scripts/build.ts with DORITERM_E2E_RELEASE_KEYS=1).
+ * A release server serving latest.json, its signatures and one archive holding the real hc; `sha256` is what the
+ * manifest claims. The signatures are by the e2e build's keys (scripts/build.ts with DORITERM_E2E_RELEASE_KEYS=1).
  */
 async function releaseServer(archive: Buffer, version: string, target: string) {
   const state = { sha256: "0".repeat(64) };
@@ -51,11 +51,12 @@ async function releaseServer(archive: Buffer, version: string, target: string) {
     const origin = `http://127.0.0.1:${String((server.address() as { port: number }).port)}`;
     const build = { url: `${origin}/core/${version}/herdr-core-${target}.tar.gz`, sha256: state.sha256 };
     const manifest = JSON.stringify({ version, generation: 1, notes: "fixture", targets: { [target]: build } });
+    const signature = signedFiles(`/core/${version}/manifest.json`, manifest, E2E_RELEASE_SECRET)[path];
     if (path === "/core/latest.json") {
       response.setHeader("content-type", "application/json");
       response.end(manifest);
-    } else if (path === `/core/${version}/manifest.json.sig`) {
-      response.end(signRelease(new TextEncoder().encode(manifest), E2E_RELEASE_SECRET));
+    } else if (signature !== undefined) {
+      response.end(signature);
     } else if (path === `/core/${version}/herdr-core-${target}.tar.gz`) {
       response.end(archive);
     } else {

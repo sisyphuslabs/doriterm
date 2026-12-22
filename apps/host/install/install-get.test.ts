@@ -2,15 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releaseSecret, signedFiles } from "@doriface/crypto/testing";
+import { trusting } from "./install-rig.ts";
 
-// install.sh as release.yml publishes it: stamped with its tag, so it installs that release (#1969). It trusts a test
-// key in place of the release key, so the rig can sign its releases.
-const SECRET = new Uint8Array(32).fill(9);
-const SCRIPT = readFileSync(join(import.meta.dir, "install.sh"), "utf8").replace(
-  /^RELEASE_KEYS=".*"$/m,
-  `RELEASE_KEYS="${releasePublicKey(SECRET)}"`,
-);
+// install.sh as release.yml publishes it: stamped with its tag, so it installs that release (#1969). It trusts test
+// keys in place of the release keys, so the rig can sign its releases.
+const SECRET = releaseSecret(9);
+const SCRIPT = trusting(readFileSync(join(import.meta.dir, "install.sh"), "utf8"), SECRET);
 const sha256 = (text: string): string => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 const roots: string[] = [];
@@ -61,13 +59,10 @@ function rig(options: Options) {
     const sums = `${sha256(host)}  doriface-host-linux-x64\n`;
     writeFileSync(join(base, "SHA256SUMS.txt"), sums);
     const signature = options.signature ?? "valid";
-    if (signature !== "none")
-      writeFileSync(
-        join(base, "SHA256SUMS.txt.sig"),
-        signature === "valid"
-          ? signRelease(new TextEncoder().encode(sums), SECRET)
-          : `${Buffer.alloc(64).toString("base64")}\n`,
-      );
+    const files = signature === "none" ? {} : signedFiles("SHA256SUMS.txt", sums, SECRET);
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(base, file), text);
+    if (signature === "invalid")
+      writeFileSync(join(base, "SHA256SUMS.txt.sig"), `${Buffer.alloc(64).toString("base64")}\n`);
   }
   const script = join(root, "install.sh");
   writeFileSync(script, SCRIPT.replaceAll("__DORIFACE_RELEASE__", release));

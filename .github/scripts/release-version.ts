@@ -2,13 +2,15 @@
 /**
  * Resolves the version a release builds, from a tag (v1.2.3) or a dispatch input (1.2.3 or v1.2.3), and fails unless
  * it is the version in apps/desktop/package.json, which is the single source of the release version. A prerelease of
- * that version (1.2.3-rc.1 against 1.2.3) is accepted too, so a candidate can be built without editing the file.
+ * that version (1.2.3-rc.1 against 1.2.3) is accepted too, so a candidate can be built without editing the file. It
+ * also fails while install.sh does not name the first release signed with both keys (first-dual-signed.ts).
  *
  * Usage: bun .github/scripts/release-version.ts <tag or version>
  * Writes version, tag and prerelease to $GITHUB_OUTPUT when it is set.
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { floorProblem, INSTALLER } from "./first-dual-signed.ts";
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const PACKAGE = join(import.meta.dir, "..", "..", "apps", "desktop", "package.json");
@@ -41,6 +43,9 @@ if (!matches) {
       `Set "version" there to ${version.split("-")[0]} and commit it before tagging, or release v${declared}.`,
   );
 }
+
+const problem = floorProblem(await Bun.file(join(import.meta.dir, "..", "..", INSTALLER)).text(), version);
+if (problem !== undefined) fail(problem);
 
 const outputs = { version, tag: `v${version}`, prerelease: String(prerelease) };
 for (const [key, value] of Object.entries(outputs)) console.log(`${key}=${value}`);

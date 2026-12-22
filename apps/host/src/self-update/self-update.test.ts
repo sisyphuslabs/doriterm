@@ -2,16 +2,16 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys, type ReleaseSecret, signRelease } from "@doriface/crypto";
+import { releaseSecret, signatureFiles, withForeignMldsa } from "@doriface/crypto/testing";
 import { compareVersions, parseHostManifest } from "./manifest.ts";
 import { selfUpdate, SelfUpdateError, type SelfUpdateOptions } from "./self-update.ts";
 import { parseChannel } from "../commands/update.ts";
 
 const ORIGIN = "https://get.doriterm.com";
-// Any 32 bytes are an Ed25519 seed.
-const key = crypto.getRandomValues(new Uint8Array(32));
-const otherKey = crypto.getRandomValues(new Uint8Array(32));
-const trusted = [releasePublicKey(key)];
+const key = releaseSecret();
+const otherKey = releaseSecret();
+const trusted = releasePublicKeys(key);
 const NEW_BINARY = '#!/bin/sh\necho "doriface-host 0.1.17"\n';
 const sha = (text: string): string => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
@@ -20,8 +20,10 @@ afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, f
 
 interface Release {
   readonly manifest?: Record<string, unknown>;
-  readonly signWith?: Uint8Array;
+  readonly signWith?: ReleaseSecret;
   readonly tamperSignature?: boolean;
+  /** Serves an ML-DSA signature by another key beside the trusted key's own Ed25519 one. */
+  readonly foreignMldsa?: boolean;
   readonly download?: string;
 }
 
@@ -51,7 +53,10 @@ function rig(release: Release = {}) {
   );
   const files: Record<string, string> = {
     [`${ORIGIN}/host/stable/manifest.json`]: body,
-    [`${ORIGIN}/host/stable/manifest.json.sig`]: signed,
+    ...signatureFiles(
+      `${ORIGIN}/host/stable/manifest.json`,
+      release.foreignMldsa === true ? withForeignMldsa(body, signed) : signed,
+    ),
     [`${ORIGIN}/host/stable/0.1.17/doriface-host-linux-x64`]: release.download ?? NEW_BINARY,
   };
   const fetched: string[] = [];
@@ -139,14 +144,16 @@ test("a signed, newer, rolled-out build is checked, run with --version and renam
 });
 
 test("a manifest with a bad signature, or one by a key this build does not trust, stops before any download", async () => {
-  for (const release of [{ tamperSignature: true }, { signWith: otherKey }]) {
+  for (const release of [{ tamperSignature: true }, { signWith: otherKey }, { foreignMldsa: true }]) {
     const r = rig(release);
     // oxlint-disable-next-line no-await-in-loop -- each case has its own rig
     expect(await refusal(selfUpdate(r.options))).toBe("signature");
     expect([r.downloaded(), r.untouched()]).toEqual([false, true]);
   }
   const unsigned = rig();
-  expect(await refusal(selfUpdate({ ...unsigned.options, trustedKeys: [] }))).toBe("signature");
+  expect(await refusal(selfUpdate({ ...unsigned.options, trustedKeys: { ed25519: [], mldsa65: [] } }))).toBe(
+    "signature",
+  );
 });
 
 test("a download whose sha256 does not match the signed manifest replaces nothing", async () => {

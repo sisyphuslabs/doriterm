@@ -15,13 +15,15 @@ as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes th
 `SHA256SUMS.txt` (the `Sign the draft's checksums` job, in the `release-mirror-staging` environment, which attaches
 `SHA256SUMS.txt.sig` and `SHA256SUMS.txt.mldsa65.sig` to the draft), publishes it, and then runs the
 `Mirror to get.doriterm.com` job. Publish waits for the sign job and refuses a draft without both signatures, so no
-release is ever public unsigned (#2297); install.sh refuses a release from v0.1.18 on that has no Ed25519 signature. If the sign job fails, re-run it; the draft stays a draft.
+release is ever public unsigned (#2297); install.sh refuses a release from v0.1.18 on that has no Ed25519 signature, and
+one from its `MLDSA65_SINCE` on that has no ML-DSA-65 signature. That is the first release signed with both keys, set in
+that release's own commit; no release is made while it is empty (`.github/scripts/first-dual-signed.ts`). If the sign job fails, re-run it; the draft stays a draft.
 
 The mirror job:
 
 1. Download every file of the release and check each against `SHA256SUMS.txt` and GitHub's own digest.
-2. Sign `SHA256SUMS.txt` with the release keys (Ed25519 and ML-DSA-65), refusing any key but the ones in
-   `RELEASE_PUBLIC_KEYS` (`packages/crypto/src/release-signing.ts`). Both signatures are deterministic, so these are the
+2. Sign `SHA256SUMS.txt` with the release keys (Ed25519 and ML-DSA-65), refusing keys the shipped builds do not trust
+   (`RELEASE_PUBLIC_KEYS` in `packages/crypto/src/release-keys.ts`). Both signatures are deterministic, so these are the
    ones the sign job attached; a production run attaches one only to a release published before that job made it.
 3. Upload each file to `releases/v<version>/` with its SHA-256 as the signed payload hash. An object is created once; a
    re-run accepts the identical object and refuses a different one.
@@ -48,9 +50,14 @@ bucket: try again with a new prerelease version, or empty that version's folder 
 
 Every signed file (`SHA256SUMS.txt`, each channel's host manifest, each herdr-core manifest) has two detached signatures
 over the same bytes (#3404): `<file>.sig` is Ed25519 and `<file>.mldsa65.sig` is ML-DSA-65 (FIPS 204, empty context),
-each base64 of the raw signature. Clients check `<file>.sig` alone until the change that makes them require both. That
-change needs files that already carry both, so run `core-mirror.yml` again for the version `core/latest` names and for
-every version still pinned (staging, then production), and `release-channel.yml` with `resign` for each channel, first.
+each base64 of the raw signature. A client from that release on, install.sh and the `apps/get` Worker accept a file only when
+both verify; either one failing refuses it. A client from before that reads `<file>.sig` alone, which is unchanged.
+
+A verifier that wants both signatures refuses a file that has one, so every file it reads is signed again first:
+`core-mirror.yml` for the version `core/latest` names and for every version still pinned (staging, then production), and
+`release-channel.yml` with `resign` for each channel on both targets. `release.yml` refuses to publish while the
+herdr-core version `core/latest` names lacks either signature. The production Worker (`deploy-get.yml`) deploys after
+that, before the next tag.
 
 ## When InstaBox starts no Mac
 
@@ -134,14 +141,15 @@ The `release-mirror` and `release-mirror-staging` environments (used by `release
 `core-mirror.yml`) hold `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`
 (an R2 token scoped to the one bucket), `CLOUDFLARE_ACCOUNT_ID`, `RELEASE_SIGNING_KEY` (base64 of the 32-byte
 Ed25519 seed) and `RELEASE_SIGNING_KEY_MLDSA65` (base64 of the 32-byte ML-DSA-65 seed). Both environments hold the real
-signing keys (the mirror refuses any other), so both
+signing keys (the mirror refuses a key the builds do not trust), so both
 must allow deployments from `dev` and release tags only, in the environment's deployment branch rules; `release.yml`'s
-sign job runs on a tag push in `release-mirror-staging` and reads only the two signing keys. Rotating the
-release key: ship a release whose `RELEASE_PUBLIC_KEYS` lists the old and the new key (and install.sh's `RELEASE_KEYS`
-with them: `apps/host/install/install-signature.test.ts` fails while the two lists differ), signed
+sign job runs on a tag push in `release-mirror-staging` and reads only the two signing keys. Rotating a
+release key, either algorithm's: ship a release whose `RELEASE_PUBLIC_KEYS` lists the old and the new key (and
+install.sh's `RELEASE_KEYS` or `RELEASE_MLDSA65_KEYS` with them: `apps/host/install/install-signature.test.ts` fails
+while the lists differ), signed
 with the old one. Then, with the new key in the environments, re-run `core-mirror.yml` for the version
-`core/latest` names and for every version still pinned. Each re-run replaces only `core/v<version>/manifest.json.sig`
-with the new key's signature over the same manifest; a manifest or an archive is never replaced. Only then sign the
+`core/latest` names and for every version still pinned. Each re-run replaces only `core/v<version>/manifest.json.sig` and
+`manifest.json.mldsa65.sig` with the current keys' signatures over the same manifest; a manifest or an archive is never replaced. Only then sign the
 next release, the first whose builds trust the new key alone, with the new key only.
 
 `HOMEBREW_TAP_APP_ID` (repository variable) and `HOMEBREW_TAP_APP_PRIVATE_KEY` (repository secret) identify a GitHub App

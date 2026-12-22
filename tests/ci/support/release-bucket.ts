@@ -10,12 +10,19 @@ import { route } from "../../../apps/get/src/index.ts";
 import { FakeCache, sqliteD1 } from "../../../apps/get/src/testing/fakes.ts";
 import { type ObjectStore, type PutCondition, sha256Hex, type StoredItem } from "../../../.github/scripts/r2-store.ts";
 import type { GitHubAsset } from "../../../.github/scripts/release-mirror.ts";
+import type { ReleasePublicKeys } from "../../../packages/crypto/src/release.ts";
 
 export class MemoryBucket implements ObjectStore {
   readonly objects = new Map<string, Uint8Array<ArrayBuffer>>();
   readonly puts: string[] = [];
+  private readonly trustedKeys: ReleasePublicKeys | undefined;
   /** Throws on the first put of a key matching this, after the earlier puts landed. */
   failPutOf: RegExp | null = null;
+
+  /** `trustedKeys`: the release keys the Worker over this bucket trusts, where a test signs with its own. */
+  constructor(trustedKeys?: ReleasePublicKeys) {
+    this.trustedKeys = trustedKeys;
+  }
 
   async get(key: string): Promise<StoredItem | null> {
     const body = this.objects.get(key);
@@ -72,6 +79,7 @@ export class MemoryBucket implements ObjectStore {
       },
       cache: new FakeCache(),
       waitUntil: () => undefined,
+      ...(this.trustedKeys === undefined ? {} : { trustedKeys: this.trustedKeys }),
     };
     return route(new Request(`https://get.doriterm.com${path}`), ctx);
   }

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys } from "@doriface/crypto";
+import { releaseSecret, signedFiles } from "@doriface/crypto/testing";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,7 +43,7 @@ async function fixture(
   const tar = Bun.spawn(["tar", "-czf", "-", "-C", home, "herdr-core"], { stdout: "pipe" });
   const bytes = new Uint8Array(await new Response(tar.stdout).arrayBuffer());
   expect(await tar.exited).toBe(0);
-  const key = crypto.getRandomValues(new Uint8Array(32));
+  const key = releaseSecret();
   const requested: string[] = [];
   let version = RELEASE;
   const feed = Bun.serve({
@@ -56,8 +57,8 @@ async function fixture(
       const manifest = JSON.stringify({ version, generation: options.generation ?? 1, targets });
       if (pathname === "/core/latest.json" || pathname === `/core/${RELEASE}/manifest.json`)
         return new Response(manifest);
-      if (pathname === `/core/${RELEASE}/manifest.json.sig`)
-        return new Response(signRelease(new TextEncoder().encode(manifest), key));
+      const signature = signedFiles(`/core/${RELEASE}/manifest.json`, manifest, key)[pathname];
+      if (signature !== undefined) return new Response(signature);
       if (pathname === "/archive") return new Response(bytes);
       return new Response("missing", { status: 404 });
     },
@@ -71,9 +72,11 @@ async function fixture(
     env: { PATH: "/usr/bin:/bin", HOME: home, HC_INSTALL_DIR: bin, HERDR_RELEASES_URL: feed.url.origin },
   };
   return {
-    updater: new CoreUpdater(context, () => (options.managed ? candidate : installed), [
-      releasePublicKey(options.foreign ? new Uint8Array(32) : key),
-    ]),
+    updater: new CoreUpdater(
+      context,
+      () => (options.managed ? candidate : installed),
+      releasePublicKeys(options.foreign ? releaseSecret(0) : key),
+    ),
     installed,
     original,
     requested,
@@ -129,8 +132,10 @@ unix("a confirmed release is installed from its pinned manifest and keeps the te
   expect(core.requested).toEqual([
     "/core/latest.json",
     `/core/${RELEASE}/manifest.json.sig`,
+    `/core/${RELEASE}/manifest.json.mldsa65.sig`,
     `/core/${RELEASE}/manifest.json`,
     `/core/${RELEASE}/manifest.json.sig`,
+    `/core/${RELEASE}/manifest.json.mldsa65.sig`,
     "/archive",
   ]);
   expect(await readFile(core.installed, "utf8")).toBe(executable(RELEASE, RELEASE));

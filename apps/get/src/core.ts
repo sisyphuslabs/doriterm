@@ -20,7 +20,7 @@ async function serveObject(request: Request, ctx: RequestContext, key: string, f
 /**
  * The herdr-core releases Doriterm vouched for (#2945), at the paths herdr's own release server uses: a host reads
  * `/core/latest.json` (or `/core/<version>/manifest.json`), then checks it against `/core/<version>/manifest.json.sig`
- * of the version it names (cached for a minute, as a rotation re-signs it), then fetches the archive the signed
+ * and `manifest.json.mldsa65.sig` of the version it names (cached for a minute, as a rotation re-signs them), then fetches the archive the signed
  * manifest names. A version's manifest and archives never change and are cached as immutable.
  * `latest.json` is byte for byte the manifest of the version core/latest names, and has no signature route of its own:
  * one that resolved core/latest separately could pair a new manifest with an old signature while either is cached.

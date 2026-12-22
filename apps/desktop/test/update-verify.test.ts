@@ -2,11 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKey, signRelease } from "@doriface/crypto";
+import { releasePublicKeys, signRelease } from "@doriface/crypto";
+import { releaseSecret, signatureFiles, signedFiles, withForeignMldsa } from "@doriface/crypto/testing";
 import { verifyDownloadedUpdate } from "../src/main/update-verify.ts";
 
-const SECRET = new Uint8Array(32).fill(3);
-const TRUSTED = [releasePublicKey(SECRET)];
+const SECRET = releaseSecret(3);
+const TRUSTED = releasePublicKeys(SECRET);
 const ORIGIN = "https://get.doriterm.com";
 const NAME = "Doriterm-0.1.17-x86_64.AppImage";
 const dirs: string[] = [];
@@ -34,14 +35,18 @@ function release(files: Record<string, string>, body = "the build") {
 
 const signed = (sums: string) => ({
   "SHA256SUMS.txt": sums,
-  "SHA256SUMS.txt.sig": signRelease(Buffer.from(sums), SECRET),
+  ...signedFiles("SHA256SUMS.txt", sums, SECRET),
 });
 
 test("a download listed under its name in a validly signed SHA256SUMS.txt passes and stays on disk", async () => {
   const r = release(signed(`${sha256("other")}  Doriterm-0.1.17-arm64.AppImage\n${sha256("the build")}  ${NAME}\n`));
   await r.verify();
   expect(existsSync(r.file)).toBe(true);
-  expect(r.asked.toSorted()).toEqual([`${ORIGIN}/v/0.1.17/SHA256SUMS.txt`, `${ORIGIN}/v/0.1.17/SHA256SUMS.txt.sig`]);
+  expect(r.asked.toSorted()).toEqual([
+    `${ORIGIN}/v/0.1.17/SHA256SUMS.txt`,
+    `${ORIGIN}/v/0.1.17/SHA256SUMS.txt.mldsa65.sig`,
+    `${ORIGIN}/v/0.1.17/SHA256SUMS.txt.sig`,
+  ]);
 });
 
 test("a download whose sha256 is not the one the signed list gives fails and is removed", async () => {
@@ -54,10 +59,24 @@ test("a list that names the file but whose signature does not verify fails and r
   const sums = `${sha256("the build")}  ${NAME}\n`;
   const r = release({
     "SHA256SUMS.txt": sums,
-    "SHA256SUMS.txt.sig": signRelease(Buffer.from(sums), new Uint8Array(32)),
+    ...signedFiles("SHA256SUMS.txt", sums, releaseSecret(0)),
   });
   await expect(r.verify()).rejects.toThrow("SHA256SUMS.txt for 0.1.17 is not signed by a Doriterm release key");
   expect(existsSync(r.file)).toBe(false);
+});
+
+test("a valid Ed25519 signature beside a bad or missing ML-DSA-65 one fails and removes the file (#3404)", async () => {
+  const sums = `${sha256("the build")}  ${NAME}\n`;
+  const signature = signRelease(Buffer.from(sums), SECRET);
+  const bad = release({
+    "SHA256SUMS.txt": sums,
+    ...signatureFiles("SHA256SUMS.txt", withForeignMldsa(sums, signature)),
+  });
+  await expect(bad.verify()).rejects.toThrow("is not signed by a Doriterm release key");
+  expect(existsSync(bad.file)).toBe(false);
+  const missing = release({ "SHA256SUMS.txt": sums, "SHA256SUMS.txt.sig": signature.ed25519 });
+  await expect(missing.verify()).rejects.toThrow("SHA256SUMS.txt.mldsa65.sig answered HTTP 404");
+  expect(existsSync(missing.file)).toBe(false);
 });
 
 test("a fetch that throws fails the check and removes the file", async () => {

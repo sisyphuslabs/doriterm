@@ -14,7 +14,7 @@ type Workflow = {
 const ROOT = join(import.meta.dir, "..", "..");
 const SCRIPTS = join(ROOT, ".github", "scripts");
 // The check and the fragment rules it imports.
-const SCRIPT_FILES = ["changelog-check.ts", "changelog-fragments.ts"];
+const SCRIPT_FILES = ["changelog-check.ts", "changelog-fragments.ts", "first-dual-signed.ts"];
 
 // A repository of the test's own, with no global or system git config, so no hook or setting of the machine leaks in.
 const GIT_ENV = {
@@ -212,6 +212,25 @@ test("a release section whose version apps/desktop/package.json does not set is 
   const result = await check(dir, base);
   expect(result.code).toBe(1);
   expect(result.out).toContain("apps/desktop/package.json");
+});
+
+/** Checks a release of 1.1.0 whose install.sh names `since` as the first release signed with both keys. */
+async function releaseNaming(since: string): Promise<{ code: number; out: string }> {
+  const { dir, base } = await repo(
+    {
+      "apps/desktop/package.json": '{ "version": "1.1.0" }\n',
+      "CHANGELOG.md": RELEASED,
+      "apps/host/install/install.sh": `#!/bin/sh\nMLDSA65_SINCE="${since}"\n`,
+    },
+    { atBase: { "apps/desktop/package.json": '{ "version": "1.0.0" }\n' } },
+  );
+  return check(dir, base);
+}
+
+test("a release that install.sh cannot name as signed with both keys yet is refused until it does (#3404)", async () => {
+  const unset = await releaseNaming("");
+  expect([unset.code, unset.out.includes('set MLDSA65_SINCE="1.1.0"')]).toEqual([1, true]);
+  expect((await releaseNaming("1.1.0")).code).toBe(0);
 });
 
 test("a release section that leaves Unreleased as it was is not a release", async () => {

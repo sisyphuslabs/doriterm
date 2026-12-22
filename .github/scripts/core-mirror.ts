@@ -24,7 +24,7 @@ import {
   type ReleaseSignature,
   signRelease,
   verifyRelease,
-} from "../../packages/crypto/src/release-signing.ts";
+} from "../../packages/crypto/src/release.ts";
 import { type ObjectStore, sha256Hex } from "./r2-store.ts";
 import { assertTrustedSigner, putImmutable } from "./release-mirror.ts";
 

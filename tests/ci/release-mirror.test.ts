@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { RELEASE_PUBLIC_KEYS, releasePublicKeys, verifyRelease } from "../../packages/crypto/src/release-signing.ts";
+import { RELEASE_PUBLIC_KEYS, releasePublicKeys, verifyRelease } from "../../packages/crypto/src/release.ts";
 import { releaseSecret } from "../../packages/crypto/src/testing/release-fixture.ts";
 import {
   eachLimited,
@@ -39,7 +39,7 @@ const signatureOf = async (bucket: MemoryBucket, path: string) => ({
 const location = async (bucket: MemoryBucket, path: string) => (await bucket.worker(path)).headers.get("location");
 
 test("a mirrored release is what get.doriterm.com serves: /dl, the signed checksums and the signed host manifest", async () => {
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   await mirrorRelease(bucket, plan("0.1.17"), quiet);
   expect(await location(bucket, "/dl/host-linux-x64")).toBe(
     "https://get.doriterm.com/v/0.1.17/doriface-host-linux-x64?via=dl&channel=stable",
@@ -55,11 +55,7 @@ test("a mirrored release is what get.doriterm.com serves: /dl, the signed checks
   expect(verifyRelease(sums, await signatureOf(bucket, "/v/0.1.17/SHA256SUMS.txt"), trusted)).toBe(true);
 
   const manifestText = await (await bucket.worker("/host/stable/manifest.json")).text();
-  const signature = {
-    ed25519: await (await bucket.worker("/host/stable/manifest.json.sig")).text(),
-    // The Worker serves this one once clients read it (#3404).
-    mldsa65: bucket.text("channels/stable.host-manifest.json.mldsa65.sig") ?? "",
-  };
+  const signature = await signatureOf(bucket, "/host/stable/manifest.json");
   expect(verifyRelease(new TextEncoder().encode(manifestText), signature, trusted)).toBe(true);
   const manifest: unknown = JSON.parse(manifestText);
   expect(manifest).toMatchObject({
@@ -71,7 +67,7 @@ test("a mirrored release is what get.doriterm.com serves: /dl, the signed checks
 });
 
 test("a re-run accepts its own objects, and the next release records the one before it as previous", async () => {
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   await mirrorRelease(bucket, plan("0.1.16"), quiet);
   await mirrorRelease(bucket, plan("0.1.16"), quiet);
   await mirrorRelease(bucket, plan("0.1.17", undefined, 20), quiet);
@@ -89,7 +85,7 @@ test("a re-run accepts its own objects, and the next release records the one bef
 });
 
 test("a file that does not match SHA256SUMS.txt or GitHub's digest stops the run before anything is uploaded", async () => {
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   await expect(mirrorRelease(bucket, plan("0.1.17", "doriface-host-linux-x64"), quiet)).rejects.toThrow(
     "doriface-host-linux-x64: downloaded",
   );
@@ -101,7 +97,7 @@ test("a file that does not match SHA256SUMS.txt or GitHub's digest stops the run
 });
 
 test("a signing key the shipped builds do not trust is refused before anything is uploaded", async () => {
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   await expect(
     mirrorRelease(bucket, { ...plan("0.1.17"), trustedKeys: { ed25519: [], mldsa65: [] } }, quiet),
   ).rejects.toThrow("RELEASE_PUBLIC_KEYS");
@@ -118,7 +114,7 @@ test("a signing key the shipped builds do not trust is refused before anything i
 });
 
 test("a mirror that fails after its upload leaves the previous version offered and /v/<new>/ on GitHub", async () => {
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   await mirrorRelease(bucket, plan("0.1.16"), quiet);
   bucket.failPutOf = /v0\.1\.17\/\.complete$/;
   await expect(mirrorRelease(bucket, plan("0.1.17"), quiet)).rejects.toThrow("injected failure");
@@ -133,14 +129,14 @@ test("a mirror that fails after its upload leaves the previous version offered a
 });
 
 test("an object already in the bucket with other bytes is never replaced, and a pointer moved mid-run is not overwritten", async () => {
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   bucket.objects.set("releases/v0.1.17/install.sh", new TextEncoder().encode("other"));
   await expect(mirrorRelease(bucket, plan("0.1.17"), quiet)).rejects.toThrow(
     "install.sh already exists with different bytes",
   );
   expect(bucket.text("channels/stable.json")).toBeUndefined();
 
-  const racing = new MemoryBucket();
+  const racing = new MemoryBucket(trusted);
   await mirrorRelease(racing, plan("0.1.16"), quiet);
   const original = racing.get.bind(racing);
   racing.get = async (name) => {
@@ -164,7 +160,7 @@ test("release.yml's sign job writes the same signatures the mirror attaches, and
     mldsa65: await Bun.file(`${release.dir}/SHA256SUMS.txt.mldsa65.sig`).text(),
   };
   expect(verifyRelease(sums, signature, trusted)).toBe(true);
-  const bucket = new MemoryBucket();
+  const bucket = new MemoryBucket(trusted);
   await mirrorRelease(bucket, plan("0.1.18"), quiet);
   expect(await signatureOf(bucket, "/v/0.1.18/SHA256SUMS.txt")).toEqual(signature);
   const other = releaseSecret();

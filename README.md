@@ -115,8 +115,9 @@ answers with the current release (every release is also on [GitHub Releases](htt
 
 The macOS app is signed with a Developer ID certificate and notarized, and its disk image is stapled. The Windows installers
 are not code signed yet, so SmartScreen warns about an unknown publisher: choose **More info**, then **Run anyway**.
-[`SHA256SUMS.txt`](https://get.doriterm.com/dl/SHA256SUMS.txt) lists every file's checksum, and `SHA256SUMS.txt.sig` beside
-it is its Ed25519 signature by the release key in `packages/crypto/src/release.ts`. The app updates itself from the same
+[`SHA256SUMS.txt`](https://get.doriterm.com/dl/SHA256SUMS.txt) lists every file's checksum. Beside it are its two
+signatures by the release keys in `packages/crypto/src/release-keys.ts`: `SHA256SUMS.txt.sig` (Ed25519) and
+`SHA256SUMS.txt.mldsa65.sig` (ML-DSA-65). The app updates itself from the same
 host: Settings > This device > Update channel picks Stable or Beta.
 
 On Windows, check **Settings > System > About > System type** before downloading. The arm64 setup requires an ARM64

@@ -50,6 +50,7 @@ test("each release file is counted under its kind and platform; blockmaps and si
     ["doriterm-web-0.1.16.zip", { kind: "web", platform: "", counted: true }],
     ["SHA256SUMS.txt", { kind: "checksums", platform: "", counted: true }],
     ["SHA256SUMS.txt.sig", { kind: "checksums", platform: "", counted: false }],
+    ["SHA256SUMS.txt.mldsa65.sig", { kind: "checksums", platform: "", counted: false }],
     ["install.sh", { kind: "installer", platform: "", counted: true }],
     ["latest-mac.yml", null],
     ["Doriterm-0.1.15-arm64.dmg", null],

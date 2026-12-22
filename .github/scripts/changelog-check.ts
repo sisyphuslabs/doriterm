@@ -6,7 +6,8 @@
  * convert), is a release pull request, or carries the `no-changelog` label for an internal change. A fragment the release
  * cannot place fails whatever else the pull request does. A release pull request adds a `## vX.Y.Z` section with lines,
  * moves every Unreleased line into it, deletes every fragment (changelog-assemble.ts does both) and sets that version in
- * apps/desktop/package.json. Every new section is held to that whatever else the pull request does, a fragment, an
+ * apps/desktop/package.json, and install.sh must name the first release signed with both keys by then
+ * (first-dual-signed.ts). Every new section is held to that whatever else the pull request does, a fragment, an
  * Unreleased line or the label included (#1270), so an empty or hand-made section cannot stand in for a release; a pull
  * request therefore adds at most one release section, the version it sets (#1194). The one exception is a backfill, a
  * section for a version older than the one apps/desktop/package.json declares at the base, written for a release that
@@ -16,6 +17,7 @@
  * Reads the pull request's label names as a JSON array from $PR_LABELS; compares the merge base with HEAD.
  */
 import { FRAGMENT_DIR, parseFragment } from "./changelog-fragments.ts";
+import { floorProblem, INSTALLER } from "./first-dual-signed.ts";
 
 const EXEMPT_LABEL = "no-changelog";
 
@@ -139,6 +141,7 @@ if (newSections.length > 0) {
   const leftFragments = (await mustGit("ls-tree", "-z", "--name-only", "HEAD", `${FRAGMENT_DIR}/`))
     .split("\0")
     .filter((path) => path !== "");
+  const installer = await git("show", `HEAD:${INSTALLER}`);
   const stillUnreleased = unreleasedEntries(afterText);
   const left = [...known].filter((entry) => stillUnreleased.has(entry));
   const gaveUp = [...known].filter((entry) => !stillUnreleased.has(entry));
@@ -149,6 +152,8 @@ if (newSections.length > 0) {
     if (!isBackfill(version)) {
       if (versionAfter !== version || versionBefore === version)
         reasons.push(`this pull request does not set version ${version} in apps/desktop/package.json`);
+      const floor = installer.code === 0 ? floorProblem(installer.out, version) : undefined;
+      if (floor !== undefined) reasons.push(floor);
       if (left.length > 0) reasons.push(`Unreleased still holds ${left.join(" ")}`);
       // changelog-assemble.ts writes the lines as they were; rewording them is a later edit of the section (#1190).
       const dropped = gaveUp.filter((entry) => !entries.includes(entry));

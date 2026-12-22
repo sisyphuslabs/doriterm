@@ -17,11 +17,7 @@
  */
 import { parseArgs } from "node:util";
 import { type Channel, isChannel, isVersion } from "../../apps/get/src/names.ts";
-import {
-  parseReleaseSecret,
-  RELEASE_PUBLIC_KEYS,
-  type ReleaseSecret,
-} from "../../packages/crypto/src/release-signing.ts";
+import { parseReleaseSecret, RELEASE_PUBLIC_KEYS, type ReleaseSecret } from "../../packages/crypto/src/release.ts";
 import { R2Store } from "./r2-store.ts";
 import { type Operation, runOperation } from "./release-channel.ts";
 import { fetchStagedCore, fetchUpstreamCore, mirrorCore, pinsFor } from "./core-mirror.ts";

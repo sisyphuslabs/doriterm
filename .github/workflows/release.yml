@@ -1400,6 +1400,17 @@ jobs:
               exit 1
             fi
           done
+      # The hosts and desktops in this release install herdr-core only from a manifest with both signatures (#3404), so one
+      # that core-mirror.yml last signed with Ed25519 alone would leave a new machine without a core.
+      - name: The herdr-core release it installs carries both signatures
+        run: |
+          core=$(curl -fsS https://get.doriterm.com/core/latest.json | jq -r .version)
+          for signature in manifest.json.sig manifest.json.mldsa65.sig; do
+            if ! curl -fsS "https://get.doriterm.com/core/$core/$signature" -o /dev/null; then
+              echo "::error title=Publish::herdr-core $core has no $signature; run core-mirror.yml for it, then re-run this job"
+              exit 1
+            fi
+          done
       - name: Publish the draft
         run: gh release edit "$TAG" --draft=false
       # Every asset is now permanently attached to the published release (and mirror reads from the release, not Actions
