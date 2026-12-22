@@ -19,6 +19,20 @@ test("Done waits for the last words, then offers Korean and English as one trans
   });
 });
 
+test("an empty result keeps the words already heard, so they still open to edit (#4704)", async () => {
+  const { dictation, state, last } = rig({ engine: "service" });
+  await dictation.start();
+  last().emit("speechstart");
+  last().say(["테스트입니다", false]);
+  last().say(["", false]);
+  expect(state()).toEqual({ kind: "listening", since: 1_000, heard: true, text: "테스트입니다" });
+
+  last().emit("speechend");
+  last().say(["", true]);
+  last().emit("end");
+  expect(state()).toEqual({ kind: "ready", transcript: "테스트입니다" });
+});
+
 test("a session that ends with no words is no speech, and offers nothing", async () => {
   const { dictation, state, last } = rig({ engine: "service" });
   await dictation.start();

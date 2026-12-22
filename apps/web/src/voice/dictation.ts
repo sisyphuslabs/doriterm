@@ -217,7 +217,11 @@ export class Dictation {
     });
     session.addEventListener("result", (event) => {
       if (!current()) return;
-      text = transcriptOf(Reflect.get(event, "results"));
+      // An empty result never erases words already heard: macOS can end on an empty final result after showing
+      // them (#4704). A non-empty result still replaces the last one, so the recognizer's corrections land.
+      const next = transcriptOf(Reflect.get(event, "results"));
+      if (next.trim() === "") return;
+      text = next;
       if (this.#state.kind === "listening") this.#set({ ...this.#state, heard: true, text });
     });
     session.addEventListener("error", (event) => {
