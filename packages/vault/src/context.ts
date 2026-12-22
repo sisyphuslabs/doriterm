@@ -6,9 +6,9 @@ import type { Keyholder } from "./keyholder.ts";
 export type KeyProtection = "unprotected" | "non-extractable" | "os-keystore";
 
 /**
- * This device's vault key (an age X25519 identity). The private half stays with its custodian: a non-extractable
+ * This device's vault key (device-key.ts); `recipient` names both its halves (`joinRecipient`). The private half stays with its custodian: a non-extractable
  * WebCrypto key in a browser, the desktop main process behind the OS key store. `unseal` rejects with a TypeVaultError
- * `denied` when the ciphertext is not sealed to this key.
+ * `denied` when the ciphertext, a version 1 (age) or a version 2 (hybrid) wrap, is not sealed to this key.
  */
 export interface DeviceKey {
   readonly recipient: string;

@@ -5,6 +5,7 @@ import {
   encodeRestoreFrame,
   RESTORE_CHALLENGE_BYTES,
   RESTORE_FIRST_BYTES,
+  RESTORE_FIRST_BYTES_V1,
   RESTORE_REQUEST_BYTES,
   type StaticKey,
 } from "@doriface/crypto";
@@ -32,7 +33,7 @@ interface Endpoint {
 export async function serveRestore(link: ByteLink, endpoint: Endpoint): Promise<void> {
   try {
     if (!endpoint.available() || !endpoint.budget.handshake(Date.now())) return;
-    const first = await readRestoreMessage(link, RESTORE_FIRST_BYTES);
+    const first = await readRestoreMessage(link, [RESTORE_FIRST_BYTES, RESTORE_FIRST_BYTES_V1]);
     const challenge = crypto.getRandomValues(new Uint8Array(RESTORE_CHALLENGE_BYTES));
     const { second, receive, send } = await answerRestoreNoise(endpoint.holder, first, challenge);
     const frame = await readRestoreMessage(link, RESTORE_REQUEST_BYTES, () => link.send(second));

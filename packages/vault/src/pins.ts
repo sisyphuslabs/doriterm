@@ -1,9 +1,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { addsHybrid, holdsKey } from "./recipient.ts";
+
 /**
  * The vault key this device accepted for each member, kept on the device (#2828). The first recipient seen for a
  * member is pinned; a later record that names another recipient is held as pending and never sealed to until the
- * owner confirms it on a desktop. A member's pin is cleared only when the member is revoked and added again.
+ * owner confirms it on a desktop. The first hybrid key a member adds to its pinned age recipient is taken the same way
+ * (#3404), and from then on a change of either half is a changed key. A member's pin is cleared only when the member is revoked and added again.
  */
 export interface RecipientPins {
   /** The pinned recipient for `signPub`, pinning `offered` when the member has none yet. */
@@ -24,12 +27,13 @@ export function recipientPins(initial: RecipientPinsSnapshot = { pinned: {}, pen
   return {
     pinned(signPub: string, offered: string): string {
       const held = pinned.get(signPub);
-      if (held !== undefined) return held;
+      if (held !== undefined && !addsHybrid(held, offered)) return held;
       pinned.set(signPub, offered);
       return offered;
     },
     propose(signPub: string, offered: string): void {
-      if (pinned.get(signPub) === offered) waiting.delete(signPub);
+      const held = pinned.get(signPub);
+      if (held !== undefined && holdsKey(held, offered)) waiting.delete(signPub);
       else waiting.set(signPub, offered);
     },
     pending: (): ReadonlyMap<string, string> => new Map(waiting),

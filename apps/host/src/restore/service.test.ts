@@ -9,6 +9,7 @@ import {
   RESTORE_RESPONSE_BYTES,
   RESTORE_SECOND_BYTES,
 } from "@doriface/crypto";
+import { openRestoreNoiseV1 } from "@doriface/crypto/testing";
 import { signCard, signReadmit } from "@doriface/mesh";
 import { cardBodyFor } from "@doriface/mesh/join";
 import { readRestoreMessage } from "@doriface/relay-client";
@@ -20,12 +21,21 @@ import { READY } from "../mesh/format-readiness.ts";
 import { RestoreBlobs } from "./blobs.ts";
 import { RestoreService } from "./service.ts";
 
-async function requestAt(service: RestoreService, holder: Uint8Array, request: unknown): Promise<unknown> {
+const RESTORE_SECOND_BYTES_V1 = 80;
+
+/** Asks as the web app does, or as a build from before the hybrid handshake did. */
+async function requestAt(
+  service: RestoreService,
+  holder: Uint8Array,
+  request: unknown,
+  build: "current" | "v1" = "current",
+): Promise<unknown> {
   const [client, server] = createMemoryLinkPair();
   const done = service.anonymous(server);
   try {
-    const nk = openRestoreNoise(holder);
-    const second = await readRestoreMessage(client, RESTORE_SECOND_BYTES, () => client.send(nk.first));
+    const nk = build === "v1" ? openRestoreNoiseV1(holder) : openRestoreNoise(holder);
+    const size = build === "v1" ? RESTORE_SECOND_BYTES_V1 : RESTORE_SECOND_BYTES;
+    const second = await readRestoreMessage(client, size, () => client.send(nk.first));
     const { receive, send } = nk.finish(second);
     const empty = new Uint8Array(0);
     const frame = encodeRestoreFrame("request", request);
@@ -89,6 +99,7 @@ test("M10: only an exact signed retry receives the same holder's readmission rec
     const admission = await ask(request);
     expect(admission).toMatchObject({ t: "admitted" });
     expect(await ask(request)).toEqual(admission);
+    expect(await requestAt(service, holder.identity.noise.publicKey, request, "v1")).toEqual(admission);
     expect(await ask({ ...request, proof: { ...proof, name: "other-phone" } })).toBeNull();
     expect(mesh.store.read()?.records).toHaveLength(3);
   } finally {

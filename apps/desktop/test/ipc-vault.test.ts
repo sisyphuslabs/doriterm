@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { meshIdOf } from "@doriface/mesh";
-import { EMPTY_VAULT, localKeyholder, maintain, serveKeyholder, type VaultDoc } from "@doriface/vault";
+import {
+  EMPTY_VAULT,
+  joinRecipient,
+  localKeyholder,
+  maintain,
+  serveKeyholder,
+  splitRecipient,
+  type VaultDoc,
+} from "@doriface/vault";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { admit, found, revoke, withChainNumbers } from "../../../packages/mesh/test/fixtures/records.ts";
 import { keyOf, signScenario } from "../../../packages/mesh/test/fixtures/signed.ts";
@@ -274,6 +282,38 @@ describe("another member's changed vault key (#2828 part 2)", () => {
         to: replaced.deviceKey.recipient,
       },
     ]);
+  });
+});
+
+describe("a member that updates to hybrid wraps (#3404)", () => {
+  test("its first hybrid key is taken without a question; another one after that waits for the owner", async () => {
+    const { handlers, tierId, keyChanges } = await rig();
+    const { records, id } = mesh();
+    const members = [keyOf("host").pub, keyOf("laptop").pub, keyOf("phone").pub];
+    const phone = await testDevice();
+    const { recipient } = splitRecipient(phone.key.recipient);
+    const context = async (key: string): Promise<void> => {
+      const device = { ...phone, key: { ...phone.key, recipient: key } };
+      const doc = await announced(EMPTY_VAULT, device, "phone", id, members);
+      await handlers.context(app, { mesh: id, self: keyOf("laptop").pub, records, doc });
+    };
+    const wrapTo = (key: string) => handlers.keyholder(app, { op: "wrap", id: tierId, recipient: key });
+
+    await context(recipient);
+    await context(phone.key.recipient);
+    expect(await wrapTo(phone.key.recipient)).toBeInstanceOf(Uint8Array);
+    expect(keyChanges).toEqual([]);
+
+    // The old announcement, replayed without the hybrid key, neither asks nor takes the pinned key away.
+    await context(recipient);
+    expect(await wrapTo(phone.key.recipient)).toBeInstanceOf(Uint8Array);
+    expect(keyChanges).toEqual([]);
+
+    const { hybrid } = splitRecipient((await testDevice()).key.recipient);
+    const swapped = joinRecipient({ recipient, hybrid });
+    await context(swapped);
+    await expect(wrapTo(swapped)).rejects.toThrow("not a member");
+    expect(keyChanges.map(({ from, to }) => [from, to])).toEqual([[phone.key.recipient, swapped]]);
   });
 });
 

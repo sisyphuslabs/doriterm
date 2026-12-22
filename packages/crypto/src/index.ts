@@ -28,8 +28,17 @@ export {
   openRestoreNoise,
   RESTORE_CHALLENGE_BYTES,
   RESTORE_FIRST_BYTES,
+  RESTORE_FIRST_BYTES_V1,
   RESTORE_SECOND_BYTES,
 } from "./noise/restore-nk.ts";
+export {
+  hybridSealKey,
+  type HybridSealIdentity,
+  isHybridSealed,
+  isHybridSealKey,
+  openHybrid,
+  sealHybrid,
+} from "./hybrid-seal.ts";
 export { SessionKind } from "./kinds.ts";
 export {
   checkHybridReplySize,

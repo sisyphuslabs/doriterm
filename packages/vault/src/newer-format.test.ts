@@ -46,7 +46,7 @@ describe("a vault a newer build sealed (#3404)", () => {
     const started = await maintain(EMPTY_VAULT, contextOf(laptop, members));
     const doc = await writeEntry(started, contextOf(laptop, members), SONIOX, fields);
     const tier = resolveVault(doc, contextOf(laptop, members)).tier?.id ?? "";
-    const wrap = toBase64(Uint8Array.of(2, 1, 1));
+    const wrap = toBase64(Uint8Array.of(0xff, 1, 1));
     const body = {
       v: 1,
       type: "vault-wrap",
@@ -63,7 +63,7 @@ describe("a vault a newer build sealed (#3404)", () => {
       ...doc,
       wraps: { ...doc.wraps, [tier]: { ...doc.wraps[tier], [joining.signPub]: { [stranger.signPub]: planted } } },
     };
-    expect(fromBase64(wrap)[0]).toBe(2);
+    expect(fromBase64(wrap)[0]).toBe(0xff);
     expect((await readEntry(claimed, contextOf(joining, members), SONIOX)).kind).toBe("locked");
   });
 });

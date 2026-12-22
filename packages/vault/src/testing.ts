@@ -1,7 +1,7 @@
 import { recipientPins } from "./pins.ts";
-import { base64urlEncode } from "@doriface/crypto";
+import { base64urlEncode, generateX25519, rawStaticKey } from "@doriface/crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { RevisionLedger, recipientOf, toBase64, unseal } from "typevault/core";
+import { RevisionLedger, toBase64 } from "typevault/core";
 import {
   type DeviceKey,
   type HolderMemory,
@@ -11,8 +11,10 @@ import {
   strangerMemory,
   type VaultContext,
 } from "./context.ts";
+import { deviceKeyOf, KEM_SEED_BYTES } from "./device-key.ts";
 import type { VaultDoc } from "./doc.ts";
 import { type Keyholder, localKeyholder } from "./keyholder.ts";
+import { splitRecipient } from "./recipient.ts";
 import { signRecord, wrapDigest } from "./records.ts";
 
 export const MESH = "mesh-test";
@@ -37,12 +39,12 @@ export async function testDevice(): Promise<TestDevice> {
   const signPub = base64urlEncode(ed25519.getPublicKey(secret));
   const pair = await crypto.subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]);
   if (!isKeyPair(pair)) throw new Error("X25519 generateKey returned a single key");
-  const { privateKey } = pair;
-  const deviceKey: DeviceKey = {
-    recipient: await recipientOf(privateKey),
+  const deviceKey = await deviceKeyOf({
+    identity: pair.privateKey,
+    x25519: rawStaticKey(generateX25519()),
+    kemSeed: crypto.getRandomValues(new Uint8Array(KEM_SEED_BYTES)),
     protection: "non-extractable",
-    unseal: (sealed) => unseal([privateKey], sealed),
-  };
+  });
   return {
     signPub,
     signer: { signPub, sign: async (message) => ed25519.sign(message, secret) },
@@ -68,7 +70,7 @@ export const contextOf = (device: TestDevice, members: readonly TestDevice[]): V
   now: () => NOW,
 });
 
-/** The first byte of a wrap format no build reads: age's is the letter "a", and 2 is the next one (#3404). */
+/** The first byte of a wrap format no build reads: age's is the letter "a", the hybrid one's is 2 (#3404). */
 const NEWER_FORMAT = 0xff;
 
 /** `doc` with every wrap replaced by one in a format only a newer build reads, signed by the member `by`. */
@@ -84,7 +86,7 @@ export async function sealedByNewerBuild(doc: VaultDoc, by: TestDevice): Promise
         mesh: MESH,
         tier,
         holder,
-        recipient: by.deviceKey.recipient,
+        recipient: splitRecipient(by.deviceKey.recipient).recipient,
         digest: wrapDigest(wrap),
         by: by.signPub,
         at: NOW,

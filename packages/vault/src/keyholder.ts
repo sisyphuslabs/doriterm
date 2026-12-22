@@ -1,5 +1,6 @@
 import {
   decodeSecretKey,
+  encodeSecretKey,
   type Envelope,
   type EntryPayload,
   fromUtf8,
@@ -10,12 +11,14 @@ import {
   samePublic,
   type SecretKey,
   sealEntry,
-  sealWrap,
   signerOf,
   TypeVaultError,
+  utf8,
   type VaultState,
 } from "typevault/core";
+import { sealHybrid } from "@doriface/crypto";
 import type { DeviceKey, KeyProtection } from "./context.ts";
+import { hybridKeyOf, splitRecipient } from "./recipient.ts";
 
 export const TIER = "mesh";
 
@@ -41,6 +44,7 @@ export interface TierHandle {
   /** The entry's payload, or undefined when it is not this key's or cannot be read. */
   open(envelope: Envelope): Promise<EntryPayload | undefined>;
   seal(draft: EntryDraft): Promise<Envelope>;
+  /** The key sealed to `recipient`'s hybrid key, always as a version 2 wrap (#3404); rejects when it has none. */
   wrapFor(recipient: string): Promise<Uint8Array>;
 }
 
@@ -83,7 +87,12 @@ async function handleOf(key: SecretKey, gen: number): Promise<TierHandle> {
         ? Promise.resolve(undefined)
         : openEntry(envelope, { unlock }, NO_GRANTS).catch(quietly<EntryPayload>),
     seal: (draft) => sealEntry({ ...draft, tier: TIER }, state, signerOf(key)),
-    wrapFor: (recipient) => sealWrap(key, [recipient]),
+    async wrapFor(recipient) {
+      const { hybrid } = splitRecipient(recipient);
+      const sealTo = hybrid === undefined ? undefined : hybridKeyOf(hybrid);
+      if (sealTo === undefined) throw new Error("the recipient has no hybrid vault key to seal to");
+      return sealHybrid(sealTo, utf8(encodeSecretKey(key)));
+    },
   };
 }
 

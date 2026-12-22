@@ -174,8 +174,12 @@ function SonioxForm({ model: savedModel, baseUrl: savedBaseUrl, members, saving,
                     {member.self ? "This device" : member.signPub.slice(0, 8)}
                   </p>
                   <p className="text-prose text-pretty text-muted-foreground">
-                    {member.opens ? "Holds the vault key" : "Gets it when it next connects"} ·{" "}
-                    {PROTECTION_LABEL[member.protection]}
+                    {member.opens
+                      ? "Holds the vault key"
+                      : member.needsUpdate
+                        ? "Gets it once Doriterm is updated there"
+                        : "Gets it when it next connects"}{" "}
+                    · {PROTECTION_LABEL[member.protection]}
                   </p>
                 </div>
                 <span

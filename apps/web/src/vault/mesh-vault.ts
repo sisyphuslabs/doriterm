@@ -87,6 +87,8 @@ export interface VaultMember {
   readonly protection: KeyProtection;
   readonly self: boolean;
   readonly opens: boolean;
+  /** Its app is from before hybrid wraps (#3404): it gets no new wrap until it is updated. */
+  readonly needsUpdate: boolean;
 }
 
 export interface MeshVaultSnapshot {
@@ -318,6 +320,7 @@ export class MeshVault {
       protection: device.protection,
       self: device.signPub === ctx.self.signPub,
       opens: holders.has(device.signPub),
+      needsUpdate: device.hybrid === undefined,
     }));
     const read = await readEntry(doc, ctx, SONIOX_ENTRY);
     if (read.kind === "open") {

@@ -17,6 +17,8 @@ export interface DeviceBody {
   readonly mesh: string;
   readonly signPub: string;
   readonly recipient: string;
+  /** The device's hybrid sealing key (#3404), beside `recipient` so a build that only knows that one still reads this. */
+  readonly hybrid?: string | undefined;
   readonly protection: KeyProtection;
   readonly at: string;
 }
@@ -45,7 +47,10 @@ export interface WrapBody {
   /** The tier record's id. */
   readonly tier: string;
   readonly holder: string;
+  /** The holder's age recipient, in version 2 too: a build from before it still counts the holder as one that opens. */
   readonly recipient: string;
+  /** Only on a version 2 wrap: `hybridIdOf` the hybrid key it is sealed to. */
+  readonly hybrid?: string | undefined;
   /** sha256 of the wrap's base64 text, binding the signature to that ciphertext. */
   readonly digest: string;
   readonly by: string;
@@ -93,16 +98,18 @@ function parseBody(record: SignedRecord): Record<string, unknown> | undefined {
 const PROTECTIONS: readonly KeyProtection[] = ["unprotected", "non-extractable", "os-keystore"];
 const isProtection = (value: unknown): value is KeyProtection => PROTECTIONS.some((known) => known === value);
 const text = (value: unknown): value is string => typeof value === "string" && value !== "";
+const optionalText = (value: unknown): value is string | undefined => value === undefined || text(value);
 
 /** The device body, when it is well formed, for `mesh`, and signed by the member it names. */
 export function readDevice(record: SignedRecord, mesh: string): DeviceBody | undefined {
   const b = parseBody(record);
   if (b === undefined || b["v"] !== 1 || b["type"] !== "vault-device" || b["mesh"] !== mesh) return undefined;
-  const { signPub, recipient, protection, at } = b;
+  const { signPub, recipient, hybrid, protection, at } = b;
+  if (!optionalText(hybrid) || hybrid?.includes(" ") === true) return undefined;
   if (!text(signPub) || !text(recipient) || !recipient.startsWith("age1") || !isProtection(protection) || !text(at))
     return undefined;
   if (!verified(record, signPub)) return undefined;
-  return { v: 1, type: "vault-device", mesh, signPub, recipient, protection, at };
+  return { v: 1, type: "vault-device", mesh, signPub, recipient, hybrid, protection, at };
 }
 
 /** The tier body, when it is well formed, for `mesh`, and signed by the member in its `by`. */
@@ -135,10 +142,11 @@ export function readWrap(
 ): WrapBody | undefined {
   const b = parseBody(stored);
   if (b === undefined || b["v"] !== 1 || b["type"] !== "vault-wrap" || b["mesh"] !== mesh) return undefined;
-  const { tier, holder, recipient, digest, by, at } = b;
+  const { tier, holder, recipient, hybrid, digest, by, at } = b;
   if (tier !== where.tier || holder !== where.holder || by !== where.by) return undefined;
+  if (!optionalText(hybrid)) return undefined;
   if (!text(recipient) || !recipient.startsWith("age1") || !text(at) || digest !== wrapDigest(stored.wrap))
     return undefined;
   if (!verified(stored, by)) return undefined;
-  return { v: 1, type: "vault-wrap", mesh, tier, holder, recipient, digest, by, at };
+  return { v: 1, type: "vault-wrap", mesh, tier, holder, recipient, hybrid, digest, by, at };
 }

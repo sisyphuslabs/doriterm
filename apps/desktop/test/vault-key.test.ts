@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { base64urlDecode, sealHybrid } from "@doriface/crypto";
+import { splitRecipient } from "@doriface/vault";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { seal } from "typevault/core";
@@ -34,11 +36,27 @@ describe("the desktop vault key", () => {
     expect(key.protection).toBe("os-keystore");
     const file = readFileSync(join(at, "vault-key"));
     expect(file.toString()).not.toContain("AGE-SECRET-KEY");
-    if (process.platform !== "win32") expect(statSync(join(at, "vault-key")).mode & 0o077).toBe(0);
+    for (const name of ["vault-key", "vault-key-hybrid"]) {
+      expect(readFileSync(join(at, name)).subarray(0, 4).toString()).toBe("OSv1");
+      if (process.platform !== "win32") expect(statSync(join(at, name)).mode & 0o077).toBe(0);
+    }
 
     const relaunched = await openVaultKey(at, store);
     expect(relaunched.recipient).toBe(key.recipient);
-    expect(await relaunched.unseal(await seal([key.recipient], message))).toEqual(message);
+    const { recipient, hybrid = "" } = splitRecipient(key.recipient);
+    expect(await relaunched.unseal(await seal([recipient], message))).toEqual(message);
+    expect(await relaunched.unseal(sealHybrid(base64urlDecode(hybrid), message))).toEqual(message);
+  });
+
+  test("a computer from before hybrid wraps keeps its age key and gets a hybrid one beside it (#3404)", async () => {
+    const at = dir();
+    const store = osStore();
+    const before = splitRecipient((await openVaultKey(at, store)).recipient).recipient;
+    rmSync(join(at, "vault-key-hybrid"));
+    const key = splitRecipient((await openVaultKey(at, store)).recipient);
+    expect(key.recipient).toBe(before);
+    expect(key.hybrid).toBeDefined();
+    expect(splitRecipient((await openVaultKey(at, store)).recipient)).toEqual(key);
   });
 
   test("the key file copied without the OS key store opens nothing", async () => {

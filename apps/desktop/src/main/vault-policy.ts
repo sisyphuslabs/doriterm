@@ -1,11 +1,14 @@
 import { hashOf, meshIdOf, parseRecord, type Signed, viewOf } from "@doriface/mesh";
-import { parseVaultDoc, readDevice } from "@doriface/vault";
+import { addsHybrid, holdsKey, joinRecipient, parseVaultDoc, readDevice } from "@doriface/vault";
 
 /** The mesh and the member this computer's vault key serves, fixed the first time the app's page names them. */
 export interface VaultPin {
   readonly mesh: string;
   readonly self: string;
-  /** Each other member's vault key as first seen (TOFU), by member signing key; changed only by the owner in main. */
+  /**
+   * Each other member's vault key as first seen (TOFU), by member signing key; changed only by the owner in main, but for
+   * the first hybrid key a member adds to its pinned age recipient (#3404), which is taken as first seen too.
+   */
   readonly recipients?: Readonly<Record<string, string>>;
 }
 
@@ -106,12 +109,15 @@ export function vaultPolicy(deps: {
         const body = readDevice(record, mesh);
         if (body === undefined || body.signPub !== signPub) continue;
         const was = pins[signPub];
-        if (was === undefined || was === body.recipient) {
-          pins[signPub] = body.recipient;
-          next.add(body.recipient);
+        const offered = joinRecipient(body);
+        if (was === undefined || addsHybrid(was, offered)) {
+          pins[signPub] = offered;
+          next.add(offered);
+        } else if (holdsKey(was, offered)) {
+          next.add(was);
         } else {
           const name = view.name.get(signPub) ?? signPub.slice(0, 12);
-          changes.push({ member: signPub, name, from: was, to: body.recipient });
+          changes.push({ member: signPub, name, from: was, to: offered });
         }
       }
       // The owner answers one dialog at a time; until a change is confirmed the member keeps its pinned key only.

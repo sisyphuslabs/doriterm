@@ -6,8 +6,9 @@ The [revision 6 review](https://github.com/sisyphuslabs/doriterm/issues/2898) is
    discoverable credential for the exact app hostname, with a random user handle and a dated display name. Both PRF and
    `largeBlob` must work. Neither the device key nor the vault key is wrapped.
 2. After storage loss, the first user-verification assertion evaluates the fixed-salt PRF and reads the encrypted
-   `largeBlob` locator. The client fetches an encrypted card seed from a saved holder over Noise NK and signs a fresh
-   holder challenge to read the roster. It verifies and merges the signed roster before selecting a current holder.
+   `largeBlob` locator. The client fetches an encrypted card seed from a saved holder over the restore handshake below
+   and signs a fresh holder challenge to read the roster. It verifies and merges the signed roster before selecting a
+   current holder.
 3. Generate fresh device and card keys. Sign one readmission request with both card keys and submit it over the anonymous
    endpoint. If the old app is live, ask it first. If the view lists any other client member, one of those members must
    compare the short code and sign approval; the holder must wait even if all of them are offline. If the old app is
@@ -30,6 +31,16 @@ member. Use a new invite to regain access and create a new credential when setti
 cannot start a session, but a person with access to the passkey and locator can attempt readmission; the sole-client
 unattended case still applies. Backing up the vault key is outside this protocol.
 
+## Restore handshake
+
+Version 2 (#3404) is Noise NK with `noise_hfs_spec`'s ML-KEM-768 tokens, `Noise_NKhfs_25519+MLKEM768_ChaChaPoly_BLAKE2s`:
+`-> e, es, e1` and `<- e, ee, ekem1`. The first message starts with the version byte `02`, which the prologue also
+covers. What crosses the relay stays secret unless both X25519 and ML-KEM-768 break. The holder is authenticated by its
+X25519 key, the only one a client that lost its storage knows; an ML-KEM key does not fit in the locator.
+
+A holder also answers version 1 (NK alone, 48 bytes, no version byte). A client offers only version 2 and never falls
+back, since a relay could force a fallback by dropping the first attempt.
+
 ## Without a key restore (S2, M14)
 
 When the passkey has no `largeBlob`, or a holder answers `invite` (an older member that cannot read or approve a
@@ -51,7 +62,8 @@ must not reach this endpoint.
 
 The web app offers restore (the Settings row and the join screen's entry) only in a build made with
 `VITE_PASSKEY_RESTORE=1`. A cleared app knows no relay until it reads the passkey, and probing the route would spend the
-source's budget, so the deployment declares the route instead: set the flag only once the relay it ships with serves it.
+source's budget, so the deployment declares the route instead: set the flag only once the relay it ships with serves it,
+and once the hosts it reaches answer restore handshake version 2.
 
 Before claiming support, verify on physical iOS devices that the intended provider syncs the discoverable credential
 and up-to-eight-holder `largeBlob` across devices. The Chromium fixture tests the protocol with simulated credential

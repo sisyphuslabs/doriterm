@@ -12,8 +12,11 @@ import type { VaultContext } from "./context.ts";
 import type { VaultDoc } from "./doc.ts";
 import { stateFor, TIER, type TierHandle } from "./keyholder.ts";
 import { pruneOlder, pruneOutsiders, STRANGER_GRACE_MS } from "./prune.ts";
-import { readDevice, readTier, recordId, type SignedWrap, signRecord, wrapDigest } from "./records.ts";
+import { hybridIdOf, hybridKeyOf, joinRecipient, splitRecipient } from "./recipient.ts";
+import { retireClassicalWraps } from "./rewrap.ts";
+import { type DeviceBody, readDevice, readTier, recordId, type SignedWrap, signRecord, wrapDigest } from "./records.ts";
 import {
+  hybridHoldersOf,
   memberWraps,
   openersOf,
   type ResolvedTier,
@@ -134,43 +137,54 @@ export async function writeEntry(
 async function announce(doc: VaultDoc, ctx: VaultContext): Promise<VaultDoc> {
   const held = doc.devices[ctx.self.signPub];
   const current = held === undefined ? undefined : readDevice(held, ctx.mesh);
-  if (current?.recipient === ctx.key.recipient && current.protection === ctx.key.protection) return doc;
-  const { recipient, protection } = ctx.key;
+  const { protection } = ctx.key;
+  if (current !== undefined && joinRecipient(current) === ctx.key.recipient && current.protection === protection)
+    return doc;
+  const { recipient, hybrid } = splitRecipient(ctx.key.recipient);
   const body = {
     v: 1,
     type: "vault-device",
     mesh: ctx.mesh,
     signPub: ctx.self.signPub,
     recipient,
+    hybrid,
     protection,
     at: ctx.now(),
   } as const;
   return { ...doc, devices: { ...doc.devices, [ctx.self.signPub]: await signRecord(body, ctx.self) } };
 }
 
-/** The tier key sealed to each device, each wrap signed by this member: who sealed it, for whom, to which key. */
+/**
+ * The tier key sealed to each device's hybrid key, each wrap signed by this member: who sealed it, for whom, to which key.
+ * Only version 2 wraps are written (#3404): a device that announced no hybrid key yet gets one once it updates.
+ */
 async function signedWraps(
   ctx: VaultContext,
   tierId: string,
   handle: TierHandle,
   devices: ResolvedVault["devices"],
 ): Promise<VaultDoc["wraps"][string]> {
+  const sealedTo = async (holder: string, device: DeviceBody, hybrid: string) => {
+    const wrap = toBase64(await handle.wrapFor(joinRecipient(device)));
+    const body = {
+      v: 1,
+      type: "vault-wrap",
+      mesh: ctx.mesh,
+      tier: tierId,
+      holder,
+      recipient: device.recipient,
+      hybrid: hybridIdOf(hybrid),
+      digest: wrapDigest(wrap),
+      by: ctx.self.signPub,
+      at: ctx.now(),
+    } as const;
+    const signed: SignedWrap = { ...(await signRecord(body, ctx.self)), wrap };
+    return [holder, { [ctx.self.signPub]: signed }] as const;
+  };
   const sealed = await Promise.all(
-    [...devices].map(async ([holder, device]) => {
-      const wrap = toBase64(await handle.wrapFor(device.recipient));
-      const body = {
-        v: 1,
-        type: "vault-wrap",
-        mesh: ctx.mesh,
-        tier: tierId,
-        holder,
-        recipient: device.recipient,
-        digest: wrapDigest(wrap),
-        by: ctx.self.signPub,
-        at: ctx.now(),
-      } as const;
-      const signed: SignedWrap = { ...(await signRecord(body, ctx.self)), wrap };
-      return [holder, { [ctx.self.signPub]: signed }] as const;
+    [...devices].flatMap(([holder, device]) => {
+      const { hybrid } = device;
+      return hybrid === undefined || hybridKeyOf(hybrid) === undefined ? [] : [sealedTo(holder, device, hybrid)];
     }),
   );
   return Object.fromEntries(sealed);
@@ -218,8 +232,9 @@ async function newGeneration(doc: VaultDoc, ctx: VaultContext, resolved: Resolve
 /**
  * One device's share of keeping the vault: announce this device's key; start a generation when there is no trusted one
  * (never over a stale copy), after dropping what only keys outside the mesh produced; with the current key in hand, rotate when a device that is no longer a member was ever
- * seen holding a member-signed wrap of it (in this copy or remembered on this device: it saw the key), and otherwise wrap the key to every announced member whose current key has no
- * member-signed wrap. Without the key, it starts a new generation only when no current member's announced key has a
+ * seen holding a member-signed wrap of it (in this copy or remembered on this device: it saw the key), and otherwise wrap the key to every announced member whose current hybrid
+ * key has no member-signed wrap, which is also how a vault written before version 2 is re-wrapped: on the first unlock by
+ * an updated device, never by starting over (#3404). Without the key, it starts a new generation only when no current member's announced key has a
  * wrap at all (nobody can open it any more); otherwise it waits for a device that can.
  */
 /**
@@ -253,11 +268,12 @@ export async function maintain(doc: VaultDoc, ctx: VaultContext): Promise<VaultD
   ctx.memory.remember(tier.id, wraps.keys());
   if ([...ctx.memory.holders(tier.id)].some((holder) => !ctx.members.has(holder)))
     return newGeneration(kept, ctx, resolved, await openAll(kept, tier, handle));
-  const missing = new Map([...devices].filter(([holder]) => !openers.has(holder)));
-  if (missing.size === 0) return kept;
+  const hybridHolders = hybridHoldersOf(announced, ctx, resolved);
+  const missing = new Map([...devices].filter(([holder]) => !hybridHolders.has(holder)));
+  if (missing.size === 0) return retireClassicalWraps(kept, ctx, tier);
   const added = await signedWraps(ctx, tier.id, handle, missing);
   ctx.memory.remember(tier.id, Object.keys(added));
   const merged = { ...kept.wraps[tier.id] };
   for (const [holder, bySigner] of Object.entries(added)) merged[holder] = { ...merged[holder], ...bySigner };
-  return { ...kept, wraps: { ...kept.wraps, [tier.id]: merged } };
+  return retireClassicalWraps({ ...kept, wraps: { ...kept.wraps, [tier.id]: merged } }, ctx, tier);
 }

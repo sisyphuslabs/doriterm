@@ -2,6 +2,7 @@ import { fromBase64, type PublicKey } from "typevault/core";
 import type { VaultContext } from "./context.ts";
 import type { VaultDoc } from "./doc.ts";
 import { TIER, type TierHandle } from "./keyholder.ts";
+import { hybridIdOf, joinRecipient, splitRecipient } from "./recipient.ts";
 import { type DeviceBody, readDevice, readTier, readWrap, recordId, type TierBody, type WrapBody } from "./records.ts";
 
 export const TIER_MARK = `tier:${TIER}`;
@@ -34,9 +35,10 @@ export function resolveVault(doc: VaultDoc, ctx: VaultContext): ResolvedVault {
       devices.set(signPub, body);
       continue;
     }
-    const recipient = ctx.pins.pinned(signPub, body.recipient);
-    ctx.pins.propose(signPub, body.recipient);
-    devices.set(signPub, recipient === body.recipient ? body : { ...body, recipient });
+    const offered = joinRecipient(body);
+    const pinned = ctx.pins.pinned(signPub, offered);
+    ctx.pins.propose(signPub, offered);
+    devices.set(signPub, pinned === offered ? body : { ...body, ...splitRecipient(pinned) });
   }
   let tier: (TierBody & { readonly id: string }) | undefined;
   let highestGen = 0;
@@ -90,8 +92,8 @@ export function memberWraps(
   return out;
 }
 
-/** The first byte of each wrap format this build opens: age's header starts with the letter "a". */
-const READABLE_FORMATS: ReadonlySet<number | undefined> = new Set([0x61]);
+/** The first byte of each wrap format this build opens: age's header starts with the letter "a", a hybrid wrap with 2. */
+const READABLE_FORMATS: ReadonlySet<number | undefined> = new Set([0x61, 2]);
 
 /**
  * Whether a current member sealed the tier key in a format this build does not know (#3404): then no other device can
@@ -110,6 +112,19 @@ export function openersOf(doc: VaultDoc, ctx: VaultContext, resolved: ResolvedVa
   return new Set(
     [...resolved.devices].flatMap(([holder, device]) =>
       (wraps.get(holder) ?? []).some((item) => item.body.recipient === device.recipient) ? [holder] : [],
+    ),
+  );
+}
+
+/** Members with a version 2 wrap of the current tier, sealed to their current hybrid key and signed by a member. */
+export function hybridHoldersOf(doc: VaultDoc, ctx: VaultContext, resolved: ResolvedVault): ReadonlySet<string> {
+  if (resolved.tier === undefined) return new Set();
+  const wraps = memberWraps(doc, ctx, resolved.tier.id);
+  return new Set(
+    [...resolved.devices].flatMap(([holder, { hybrid }]) =>
+      hybrid !== undefined && (wraps.get(holder) ?? []).some((item) => item.body.hybrid === hybridIdOf(hybrid))
+        ? [holder]
+        : [],
     ),
   );
 }

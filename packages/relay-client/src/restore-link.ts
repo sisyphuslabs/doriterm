@@ -38,16 +38,17 @@ export async function restoreLink(
   }
 }
 
-/** Subscribe before writing so a fast peer cannot race the reply. */
+/** The next message, of the one length expected or one of several. Subscribe before writing so a fast peer cannot race the reply. */
 export async function readRestoreMessage(
   link: ByteLink,
-  expected: number,
+  expected: number | readonly number[],
   send?: () => void | Promise<void>,
 ): Promise<Uint8Array> {
   const { promise, resolve, reject } = Promise.withResolvers<Uint8Array>();
+  const lengths = typeof expected === "number" ? [expected] : expected;
   const timer = setTimeout(() => reject(new Error("restore request timed out")), 10_000);
   const offData = link.onData((data) => {
-    if (data.byteLength !== expected) reject(new RangeError("invalid restore message length"));
+    if (!lengths.includes(data.byteLength)) reject(new RangeError("invalid restore message length"));
     else resolve(data);
   });
   const offClose = link.onClose(() => reject(new Error("the restore link closed")));
