@@ -216,7 +216,10 @@ async function startPrevious(app: string): Promise<Seen> {
   spawnSync("open", [copy]);
   const back = await within(90_000, () => mainPids(app).length > 0);
   const ms = Date.now() - start;
-  await within(15_000, () => mainPids(copy).length === 0);
+  screen("previous-sign");
+  // Its sign stays until the app has shown its page, a minute at most.
+  await within(75_000, () => mainPids(copy).length === 0);
+  const sign = Date.now() - start;
   const beside = mainPids(copy).length > 0;
   await sleep(6_000);
   screen("previous-opened");
@@ -225,7 +228,7 @@ async function startPrevious(app: string): Promise<Seen> {
   await within(15_000, () => mainPids(app).length === 0);
   const kept = await settings(app);
   return {
-    seen: `opened the previous version: the app ${back ? `runs after ${ms} ms` : "does not run"} | ${now} | its page loaded, ${kept}`,
+    seen: `opened the previous version: the app ${back ? `runs after ${ms} ms` : "does not run"}, the sign went after ${sign} ms | ${now} | its page loaded, ${kept}`,
     wrong: [
       !back && "the app did not come back",
       !runs && "it did not keep running",
