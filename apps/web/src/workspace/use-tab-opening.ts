@@ -46,6 +46,9 @@ let placing: "in view" | "behind" | null = null;
 /** Whether a started terminal is being placed now: what that shows is the start's doing, not a pick of the person's. */
 export const placingStart = (): boolean => placing !== null;
 
+/** Whether it is placed behind what the person went to since. */
+export const placingBehind = (): boolean => placing === "behind";
+
 /**
  * Runs `place` for a terminal whose run has answered. A run can answer long after it was asked: once the person has
  * gone to something else since (`behind`), that stays on screen and the terminal's tab opens behind it.
@@ -100,7 +103,7 @@ export function useTabOpening({
     ): Promise<unknown> => {
       const machine = machineOf(address) ?? null;
       const layout = layoutNow(machine);
-      const inView = select && placing !== "behind";
+      const inView = select && !placingBehind();
       const writable = layout !== undefined && layout.readOnly === null;
       // A tab placed by its terminal's labels never takes the transient tab with it: that one keeps a space of its own.
       const transient = keepTransient(active, address, writable);

@@ -9,6 +9,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { type PhoneNavigation, usePhoneRoute } from "./use-phone-route.ts";
+import { placeStarted } from "./use-tab-opening.ts";
 
 function NoFrame(): void {}
 
@@ -199,5 +200,74 @@ describe("usePhoneRoute single-pop guarantees (#3593)", () => {
     expect(h.getNav().sheet).toBe(false);
     expect(h.getNav().open).toBeNull();
     expect(h.getNav().space).toBe("spc-web");
+  });
+});
+
+describe("a terminal whose start answers late", () => {
+  let harness: Harness | null = null;
+
+  beforeEach(async () => {
+    harness = await mountPhoneRoute();
+  });
+
+  afterEach(async () => {
+    await harness?.unmount();
+    for (const key of GLOBALS) Reflect.deleteProperty(globalThis, key);
+  });
+
+  const page = (): Harness => {
+    if (harness === null) throw new Error("the phone did not mount");
+    return harness;
+  };
+  const step = (work: (nav: PhoneNavigation) => void): Promise<void> =>
+    act(async () => {
+      work(page().getNav());
+      await Promise.resolve();
+    });
+  /** Places the terminal as its run's answer does (use-machine-runs.ts), given the moves counted when it was asked for. */
+  const answer = (address: string, askedAt: number): Promise<void> =>
+    step((nav) => placeStarted(() => nav.show(address), nav.moves() !== askedAt));
+
+  test("opens its screen while the person waited where they asked for it", async () => {
+    await step((nav) => nav.showSpace("spc-web"));
+    const askedAt = page().getNav().moves();
+    await answer("local/tb-1", askedAt);
+    expect(page().getNav().open).toBe("local/tb-1");
+  });
+
+  test("leaves the person on the screen they went to meanwhile", async () => {
+    await step((nav) => nav.showSpace("spc-web"));
+    const askedAt = page().getNav().moves();
+    await step((nav) => nav.showSpace("spc-api"));
+    await answer("local/tb-1", askedAt);
+    expect(page().getNav().open).toBeNull();
+    expect(page().getNav().space).toBe("spc-api");
+  });
+
+  test("counts Back as going elsewhere", async () => {
+    await step((nav) => nav.showSpace("spc-web"));
+    const askedAt = page().getNav().moves();
+    await step((nav) => nav.back());
+    await answer("local/tb-1", askedAt);
+    expect(page().getNav().open).toBeNull();
+  });
+
+  test("shows the second of two asked for from one screen, the first one's screen being no move of theirs", async () => {
+    await step((nav) => nav.showSpace("spc-web"));
+    const askedAt = page().getNav().moves();
+    await answer("local/tb-1", askedAt);
+    await answer("local/tb-2", askedAt);
+    expect(page().getNav().open).toBe("local/tb-2");
+  });
+
+  test("opens from the switch sheet, which closes under it", async () => {
+    await step((nav) => nav.showSpace("spc-web"));
+    await step((nav) => nav.show("local/tb-1"));
+    await step((nav) => nav.showSheet(true));
+    const askedAt = page().getNav().moves();
+    await step((nav) => nav.showSheet(false));
+    await answer("local/tb-2", askedAt);
+    expect(page().getNav().sheet).toBe(false);
+    expect(page().getNav().open).toBe("local/tb-2");
   });
 });
