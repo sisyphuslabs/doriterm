@@ -444,6 +444,68 @@ for (const [name, act] of [
   // oxlint-disable-next-line no-await-in-loop -- as above
   await sleep(2_000);
 }
+const step = (run: () => unknown): string => {
+  const begun = performance.now();
+  run();
+  return `${Math.round(performance.now() - begun)} ms`;
+};
+/** Where the time goes between opening the previous version and the page of the app it puts back; the app is gone. */
+async function timeSteps(folder: string): Promise<string> {
+  const app = fresh(withCure ?? "", folder);
+  const copy = previousOf(app);
+  const out = join(temporary, "previous.txt");
+  rmSync(out, { force: true });
+  const copied = step(() => macBundles.copy(app, copy));
+  macBundles.remove(app);
+  const printed = (what: string): boolean => existsSync(out) && readFileSync(out, "utf8").includes(what);
+  const start = performance.now();
+  const seen: string[] = [];
+  const asked = spawnSync("open", ["--stdout", out, "--stderr", out, copy], { encoding: "utf8" });
+  seen.push(`open answered ${asked.status === 0 ? "" : asked.stderr}at ${Math.round(performance.now() - start)}`);
+  for (const [what, holds] of [
+    ["its process is there", () => mainPids(copy).length > 0 || printed("previous version")],
+    ["our first line", () => printed("previous version: opens")],
+    ["the app is put back", () => printed("previous version: put")],
+    ["the app's process is there", () => mainPids(app).length > 0],
+    ["its page has loaded", () => mainPids(app).length > 0 && !existsSync(copy)],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one step after the other
+    const came = await within(180_000, holds);
+    seen.push(`${what} ${came ? `at ${Math.round(performance.now() - start)}` : "NOT IN 180 s"}`);
+  }
+  const line = existsSync(out)
+    ? (/previous version: put .* in (\d+) ms/.exec(readFileSync(out, "utf8"))?.[1] ?? "?")
+    : "?";
+  end(app);
+  await within(15_000, () => mainPids(app).length === 0);
+  const checks = [1, 2].map(() => step(() => macBundles.whole(app))).join(", ");
+  const open = performance.now();
+  spawnSync("open", [app]);
+  const again = await within(120_000, () => mainPids(app).length > 0);
+  const second = `${again ? Math.round(performance.now() - open) : "over 120000"} ms`;
+  end(app);
+  await within(15_000, () => mainPids(app).length === 0);
+  return `the copy at quit ${copied} | after opening, in ms: ${seen.join(", ")} | putting back took ${line} ms | checking the app twice: ${checks} | opening it once more: ${second}`;
+}
+if (only.test("how long the previous version takes")) {
+  const second = disk("ProofTimes", 4_000);
+  for (const [name, folder] of [
+    ["first disk", HOME],
+    ["another disk", second],
+    ["first disk, again", HOME],
+    ["another disk, again", second],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one Mac, one measurement after the other
+    const steps = await timeSteps(folder).catch((error: unknown) => String(error));
+    record(`how long the previous version takes, ${name}`, steps);
+    const ask =
+      '(process == "syspolicyd" OR process == "XprotectService" OR process == "amfid") AND eventMessage CONTAINS "Doriterm"';
+    const heard = text("log", "show", "--last", "4m", "--style", "compact", "--predicate", ask).split("\n");
+    say(`  macOS' own checks named Doriterm in ${heard.length - 1} lines; the first and last:`);
+    for (const line of [...heard.slice(1, 9), "...", ...heard.slice(-8)]) say(`  check: ${line.slice(0, 230)}`);
+  }
+  spawnSync("hdiutil", ["detach", "-force", second]);
+}
 execFileSync("launchctl", ["unsetenv", "DORITERM_UPDATES"]);
 feed.close();
 finish();

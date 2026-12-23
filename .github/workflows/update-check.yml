@@ -12,7 +12,7 @@ on:
       only:
         description: The long run's cases whose name this pattern matches
         type: string
-        default: "^without the cure|^on another disk: the installer"
+        default: "^how long|^the installer stopped"
 
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
       DORITERM_E2E_RELEASE_KEYS: "1"
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # The parent of the cure.
-      WITHOUT: dd72a67c0c93a4112e25bea720507d1ac05cfb13
+      WITHOUT: 7e3cc9d1ed646f0e6900fcebd7eb059f11160229
       PROOF_ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
