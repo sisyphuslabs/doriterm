@@ -51,8 +51,7 @@ function Counts({ file }: { readonly file: ChangesFile }) {
 const AGENT_GRANT_COPY = {
   checked:
     "Agents can't commit, switch branches, discard changes or remove worktrees here without your OK. They can still run git in a terminal.",
-  unchecked:
-    "Agents can use git here without asking you, as in a terminal. Permission checks and live changes need a newer herdr-core.",
+  unchecked: "Agents can change this repository without asking you. Permission checks need a newer herdr-core.",
 };
 
 export function GrantNote({ connection }: { readonly connection: HcConnection }) {

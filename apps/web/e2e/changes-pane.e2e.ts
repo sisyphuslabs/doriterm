@@ -203,7 +203,7 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   // The pinned core, a real one, does not check what agents do with git, so the panel promises nothing (#5052).
   await expect(page.getByText("without your OK")).toHaveCount(0);
   await expect(page.locator('[data-slot="agent-grants"]')).toHaveText(
-    "Agents can use git here without asking you, as in a terminal. Permission checks and live changes need a newer herdr-core.",
+    "Agents can change this repository without asking you. Permission checks need a newer herdr-core.",
   );
   const commit = page.getByRole("button", { name: "Commit 3 files" });
   await expect(commit).toBeDisabled();

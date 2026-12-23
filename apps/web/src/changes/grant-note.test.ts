@@ -12,5 +12,7 @@ const note = (...features: string[]) =>
 test("only a core that checks what agents do with git makes the panel promise it (#5052)", () => {
   expect(note("git")).toContain("without your OK");
   expect(note()).not.toContain("without your OK");
-  expect(note()).toContain("Agents can use git here without asking you");
+  expect(note()).toContain(
+    "Agents can change this repository without asking you. Permission checks need a newer herdr-core.",
+  );
 });
