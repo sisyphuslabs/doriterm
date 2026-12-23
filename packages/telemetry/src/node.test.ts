@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DiskTelemetryQueue, FileInstallIdStore, FilePreferencesStore } from "./node.ts";
@@ -34,6 +34,7 @@ describe("Node filesystem telemetry stores", () => {
       expect(rotated).toMatch(/^[0-9a-f]{64}$/);
       expect(rotated).not.toBe(created);
       expect(store.read()).toBe(rotated);
+      if (process.platform !== "win32") expect(statSync(store.filePath).mode & 0o777).toBe(0o600);
 
       store.remove();
       expect(store.read()).toBeUndefined();
@@ -52,6 +53,11 @@ describe("Node filesystem telemetry stores", () => {
         });
       }
       expect(queue.size()).toBe(3);
+      if (process.platform !== "win32") {
+        const files = readdirSync(queue.queueDir);
+        expect(files.map((name) => statSync(join(queue.queueDir, name)).mode & 0o777)).toEqual([0o600, 0o600, 0o600]);
+        expect(statSync(queue.queueDir).mode & 0o777).toBe(0o700);
+      }
       const batch = queue.peekBatch(10);
       expect(batch.map((r) => r.id)).toEqual(["rec-3", "rec-4", "rec-5"]);
 
