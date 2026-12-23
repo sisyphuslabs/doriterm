@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## v0.1.147 - 2026-12-24
+
+### Terminal
+
+- A `localhost` link of another machine opens a small menu that names the machine, with **Open on this device anyway** and **Copy link**.
+- On a phone, the menu of a link stays above the key bar.
+
+### Workspace
+
+- Renaming a tab that shows its agent's title starts with that title, selected, instead of an empty field. Left unchanged, it
+  is not saved, so the tab goes on following its agent. Thanks to @jidankim for the report. (#5026)
+- A split or a closed tab is no longer lost when you make it just as a longer connection drop ends and the layout is being read again. "The layout was not saved" no longer appears then either, also when you changed nothing. (#5098)
+
+### Web app
+
+- With Copy on selection on, double-clicking a Korean word in a terminal no longer empties the clipboard, and a double-click always copies the whole word that is highlighted. Paths, addresses, names with a hyphen and mixed text used to be cut short. (#5103)
+- When the connection drops while a file is being sent to a terminal, the warning now says the file may have arrived. It used to say the file was not sent, which could be wrong.
+
+### Reliability
+
+- In the agent SDK, a `dt.bunshin` task that edited a file can be driven again: the edit answers its stored outcome. (#4968)
+- In the agent SDK, the folder limit of a task's capability token covers every file operation.
+- Sending a file to a terminal through the relay no longer fails or reconnects when something was sent shortly before.
+  (#5062)
+- A terminal stays open when the relay connection drops while you type or while output is on its way. Before, the app sometimes had to open it again. Large files, or many at once, can still fail when the connection drops while they are being sent. (#5089)
+
+### Desktop app
+
+- Windows: a first install that does not fit on the disk is refused before anything is changed, as an update already was. It needs about 1.3 GB of free space while it installs. Before, it stopped half way and left a folder behind.
+
+### Browser
+
+- A `localhost` link opens on the machine it belongs to; otherwise the browser pane names that machine.
+
 ## v0.1.146 - 2026-12-23
 
 ### Workspace
