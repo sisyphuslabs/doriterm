@@ -266,7 +266,7 @@ function createWindow(path: string): BrowserWindow {
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
   window.webContents.once("did-finish-load", () => appImageKeeper?.started());
-  const recovery = pageRecovery(window.webContents, () => performance.now());
+  const recovery = pageRecovery(window.webContents, () => performance.now(), realTimer);
   showPage = recovery.shown;
   window.webContents.on("render-process-gone", (_event, { reason, exitCode }) => {
     if (reason === "clean-exit") return;
@@ -276,6 +276,7 @@ function createWindow(path: string): BrowserWindow {
   // A page reload or crash drops the panes it drew; their views go with them.
   window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
+    recovery.closed();
     browserViews.closeAll();
     dropForwards();
     if (mainWindow === window) mainWindow = undefined;
