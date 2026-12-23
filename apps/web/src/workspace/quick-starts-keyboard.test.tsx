@@ -162,6 +162,12 @@ async function openPage() {
     if (layout === undefined) throw new Error("the page did not render");
     return layout;
   };
+  const pick = (address: string): Promise<void> => {
+    const { focusPane, tabs } = now();
+    const tab = tabs.find((each) => each.panes.some((pane) => pane.address === address));
+    const pane = tab?.panes.find((each) => each.address === address);
+    return step(() => focusPane(tab?.key ?? "", pane?.id ?? ""));
+  };
   await draw();
   await step(() => now().openTerminal("t1"));
   return {
@@ -184,12 +190,13 @@ async function openPage() {
     /** That terminal's view has loaded. */
     ready: (address: string): Promise<void> => step(() => up.add(address)),
     leave: (): Promise<void> => step(() => document.querySelector<HTMLElement>('[aria-label="Elsewhere"]')?.focus()),
-    pick: (address: string): Promise<void> => {
-      const { focusPane, tabs } = now();
-      const tab = tabs.find((each) => each.panes.some((pane) => pane.address === address));
-      const pane = tab?.panes.find((each) => each.address === address);
-      return step(() => focusPane(tab?.key ?? "", pane?.id ?? ""));
+    /** The person clicks into that terminal's pane: its input takes the keyboard, and the pane reports the pick. */
+    click: async (address: string): Promise<void> => {
+      await step(() => document.querySelector<HTMLElement>(`[data-terminal="${address}"] textarea`)?.focus());
+      if (now().focused?.address !== address) await pick(address);
     },
+    pick,
+    close: (address: string): Promise<void> => step(() => now().dropPane(address)),
     focused: (): string | null => now().focused?.address ?? null,
     keyboard: (): string | null => {
       const active = document.activeElement;
@@ -283,4 +290,41 @@ test.each<[string, readonly Act[]]>([
   await page.split();
   await inTurn(page, after);
   expect(page.keyboard()).toBe("t2");
+});
+
+const twoPanes: readonly Act[] = [split, answer(0, "t2"), ready("t2")];
+const click =
+  (address: string): Act =>
+  (page) =>
+    page.click(address);
+
+test.each<[string, string, readonly Act[]]>([
+  ["another pane", "t1", [newTab, click("t1"), answer(1, "t3"), ready("t3")]],
+  ["another pane, picked by key", "t1", [newTab, (page) => page.pick("t1"), answer(1, "t3"), ready("t3")]],
+  ["the pane that had the focus", "t2", [newTab, click("t2"), answer(1, "t3"), ready("t3")]],
+  [
+    "the pane left by the one it was to split",
+    "t1",
+    [split, (page) => page.close("t2"), click("t1"), answer(1, "t3"), ready("t3")],
+  ],
+])("a new tab that starts late opens behind the pane the person went to: %s", async (_name, there, order) => {
+  const page = await openPage();
+  await inTurn(page, [...twoPanes, ...order]);
+  expect(page.focused()).toBe(there);
+  expect(page.keyboard()).toBe(there);
+});
+
+test.each<[string, string, readonly Act[]]>([
+  ["the person stayed", "t3", [newTab, answer(1, "t3"), ready("t3")]],
+  ["it was asked for after they went to a pane", "t3", [click("t1"), newTab, answer(1, "t3"), ready("t3")]],
+  [
+    "they went to a pane, then asked for another",
+    "t4",
+    [newTab, click("t1"), newTab, answer(1, "t3"), ready("t3"), answer(2, "t4"), ready("t4")],
+  ],
+])("a new tab comes into view with the keyboard when %s", async (_name, last, order) => {
+  const page = await openPage();
+  await inTurn(page, [...twoPanes, ...order]);
+  expect(page.focused()).toBe(last);
+  expect(page.keyboard()).toBe(last);
 });

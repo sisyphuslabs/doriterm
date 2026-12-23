@@ -426,7 +426,7 @@ export function useLayout(
   // the tab it was asked from (`asked`, null once that tab closed too): a tab picked meanwhile stays in view (#1763).
   const tabInstead = useCallback(
     (address: string, asked: LayoutTab | null, how: Showing): void => {
-      const select = asked !== null && stillInView(asked, activeNow.current);
+      const select = how.select && asked !== null && stillInView(asked, activeNow.current);
       void addTab(address, false, undefined, undefined, { ...how, select });
       told("The pane you split had closed, so the new terminal opened in a new tab.");
     },

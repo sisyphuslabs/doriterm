@@ -58,6 +58,7 @@ const SESSIONS = "doriterm.sessions";
 const typeAhead = (stays: boolean): TypeAhead => ({
   hold: () => 1,
   holds: () => stays,
+  left: () => false,
   deliver: quiet,
   release: quiet,
   catcher: { current: null },

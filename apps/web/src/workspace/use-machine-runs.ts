@@ -105,7 +105,7 @@ export function useMachineRuns(
           return typeAhead.release(hold);
         }
         const saving = place(address, () => ({
-          select: picks() === askedAt,
+          select: picks() === askedAt && !typeAhead.left(hold, address),
           claims: typeAhead.holds(hold, address),
           picked: false,
         }));

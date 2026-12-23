@@ -23,6 +23,12 @@ export interface TypeAhead {
    * False once the person has moved on (a menu, a dialog, another terminal), which a late answer must leave alone (#360).
    */
   readonly holds: (hold: number, address: string) => boolean;
+  /**
+   * Whether the person went to a pane since the hold was taken, other than the one of the terminal at `address`: they
+   * moved the keyboard into it or, where a hold leaves the keyboard alone, typed into it. A tab that opens now would hide
+   * that pane and take the keyboard along.
+   */
+  readonly left: (hold: number, address: string) => boolean;
   /** The element that holds the keyboard meanwhile; render it once, with `CATCHER_ATTRIBUTES`. */
   readonly catcher: React.RefObject<HTMLTextAreaElement | null>;
 }
@@ -42,6 +48,16 @@ function keyboardStayed(catcher: HTMLTextAreaElement | null, address: string): b
   const active = document.activeElement;
   if (active === null || active === document.body || active === catcher) return true;
   return active.closest(`[data-terminal="${CSS.escape(address)}"]`) !== null;
+}
+
+/** What a person does in a pane when they type there, whichever keyboard they have. */
+const TYPING = ["keydown", "beforeinput", "paste"] as const;
+
+/** The pane `target` is in, by its terminal's address; "" for a pane that shows something else, null outside any. */
+function paneOf(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  const address = target.closest("[data-terminal]")?.getAttribute("data-terminal");
+  return address ?? (target.closest("[data-pane-kind]") === null ? null : "");
 }
 
 const awake = (input: HTMLTextAreaElement | null, on: boolean): void => {
@@ -80,6 +96,8 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
   const waits = useRef(new Map<number, () => void>());
   const next = useRef(0);
   const newest = useRef<number | null>(null);
+  /** The panes the person went to, each with the newest hold at that time. */
+  const went = useRef(new Map<string, number>());
   const report = useCommittedRef(dropped);
   const onTaken = useCommittedRef(taken);
 
@@ -116,6 +134,24 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
       pending.clear();
     };
   }, []);
+
+  useEffect(() => {
+    const note = ({ target }: Event): void => {
+      const pane = paneOf(target);
+      if (pane !== null) went.current.set(pane, next.current);
+    };
+    // A hold that takes the keyboard moves it out of every pane, so focus coming back into one is the person's. Without
+    // that a view may focus itself, and only typing tells.
+    const onFocusIn = (event: FocusEvent): void => {
+      if (taking.current) note(event);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    for (const type of TYPING) document.addEventListener(type, note, true);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      for (const type of TYPING) document.removeEventListener(type, note, true);
+    };
+  }, [taking]);
 
   const hold = useCallback((): number => {
     next.current += 1;
@@ -186,5 +222,10 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
     [],
   );
 
-  return useMemo(() => ({ hold, deliver, release, holds, catcher }), [hold, deliver, release, holds]);
+  const left = useCallback(
+    (id: number, address: string): boolean => [...went.current].some(([pane, at]) => pane !== address && at >= id),
+    [],
+  );
+
+  return useMemo(() => ({ hold, deliver, release, holds, left, catcher }), [hold, deliver, release, holds, left]);
 }
