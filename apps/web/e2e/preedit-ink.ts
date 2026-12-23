@@ -50,16 +50,18 @@ export async function inkOf(page: Page, cells: Cells): Promise<Ink> {
   const snap = (at: number, round: (value: number) => number): number => round(at * ratio) / ratio;
   const left = snap(cells.x + 1, Math.ceil);
   const top = snap(cells.y + 1, Math.ceil);
-  const clip = {
-    x: left,
-    y: top,
-    width: snap(cells.x + cells.width - 1, Math.floor) - left,
-    height: snap(cells.y + cells.height - 1, Math.floor) - top,
-  };
+  const right = snap(cells.x + cells.width - 1, Math.floor);
+  const bottom = snap(cells.y + cells.height - 1, Math.floor);
+  // WebKit rounds the screenshot clip in CSS pixels. Capture the enclosing
+  // rectangle and crop the bitmap on the requested device pixels instead.
+  const clipX = Math.floor(left);
+  const clipY = Math.floor(top);
+  const clip = { x: clipX, y: clipY, width: Math.ceil(right) - clipX, height: Math.ceil(bottom) - clipY };
   const png = (await page.screenshot({ clip })).toString("base64");
   return page.evaluate(
-    async ({ data, width, dx, dy }) => {
-      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    async ({ data, scale, dx, dy, crop }) => {
+      const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
+      const bitmap = await createImageBitmap(blob, crop.x, crop.y, crop.width, crop.height);
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const context = canvas.getContext("2d");
       if (context === null) throw new Error("no 2d context");
@@ -77,7 +79,6 @@ export async function inkOf(page: Page, cells: Cells): Promise<Ink> {
         Math.abs((pixels[at + 2] ?? 0) - (ground & 255));
       let most = 0;
       for (let at = 0; at < pixels.length; at += 4) most = Math.max(most, away(at));
-      const scale = bitmap.width / width;
       const ink = { x: 0, y: 0, left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity, mass: 0 };
       for (let y = 0; y < bitmap.height; y += 1)
         for (let x = 0; x < bitmap.width; x += 1) {
@@ -103,7 +104,18 @@ export async function inkOf(page: Page, cells: Cells): Promise<Ink> {
     },
     // From the cells' origin on its device pixel, where both the page and the atlas start a glyph: two cells at different
     // fractions of a pixel (the row's end and the next row's start) are then measured alike.
-    { data: png, width: clip.width, dx: left - snap(cells.x, Math.round), dy: top - snap(cells.y, Math.round) },
+    {
+      data: png,
+      scale: ratio,
+      dx: left - snap(cells.x, Math.round),
+      dy: top - snap(cells.y, Math.round),
+      crop: {
+        x: Math.round((left - clipX) * ratio),
+        y: Math.round((top - clipY) * ratio),
+        width: Math.round((right - left) * ratio),
+        height: Math.round((bottom - top) * ratio),
+      },
+    },
   );
 }
 

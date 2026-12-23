@@ -3593,7 +3593,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      destroy(): void;
  }
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae99f6129df 100644
+index 581372e9dc3fe2213fac13e8de8d4dd975fad059..8ca8e0808b0a0a4d0ebda8b7455965e2a0d4c371 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,7 +13,28 @@ import { SearchController, } from "./search.js";
@@ -4487,7 +4487,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          const row = document.createElement("div");
          row.className = "term-row";
          row.style.visibility = "hidden";
-@@ -1500,23 +1961,67 @@ export class WTerm {
+@@ -1500,23 +1961,74 @@ export class WTerm {
          block.style.letterSpacing = "0";
          block.textContent = "\u2580";
          row.appendChild(block);
@@ -4495,7 +4495,14 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
 -        const charWidth = probe.getBoundingClientRect().width;
 +        // Measure on this.element rather than .term-grid so fit-to-width scaling never distorts cell metrics (#3406).
 +        this.element.appendChild(row);
-+        const measuredWidth = snapLayoutUnit(probe.getBoundingClientRect().width);
++        const layoutWidth = snapLayoutUnit(probe.getBoundingClientRect().width);
++        // WebKit lays a spaced glyph out in 1/64 CSS px steps. A native device pixel
++        // at 3x cannot fit that grid. Use the same advance as the atlas when the
++        // difference is only rounding, never a stale width after a font change.
++        const native = parseFloat(this.element.style.getPropertyValue("--term-native-cell-width"));
++        const measuredWidth = layoutWidth > 0 && native > 0 && Math.abs(layoutWidth - native) <= 1 / 64
++            ? native
++            : layoutWidth;
 -        const blockWidth = block.getBoundingClientRect().width;
 +        const blockWidth = snapLayoutUnit(block.getBoundingClientRect().width);
 -        const rowHeight = row.getBoundingClientRect().height;
@@ -4564,7 +4571,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      }
      _setupResizeObserver() {
          // This probe survives grid rebuilds and changes size when a web font loads
-@@ -1526,20 +2031,12 @@ export class WTerm {
+@@ -1526,20 +2038,12 @@ export class WTerm {
          probe.setAttribute("aria-hidden", "true");
          probe.textContent = "W";
          this.element.appendChild(probe);
@@ -4591,7 +4598,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          // A software keyboard shrinks the visual viewport without resizing the
          // element, so rows behind it would stay in the grid and hide the cursor.
          const viewport = this.element.ownerDocument.defaultView?.visualViewport;
-@@ -1549,6 +2046,24 @@ export class WTerm {
+@@ -1549,6 +2053,24 @@ export class WTerm {
              viewport.addEventListener("scroll", this._onVisualViewportChange);
          }
      }
@@ -4616,7 +4623,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      /**
       * Height of the element's content box not hidden by a software keyboard: the
       * band between the visual viewport's bottom and the layout viewport's bottom.
-@@ -1587,24 +2102,31 @@ export class WTerm {
+@@ -1587,24 +2109,31 @@ export class WTerm {
          }
          this._keyboardSpacer.style.height = `${px}px`;
      }
@@ -4655,7 +4662,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      }
      destroy() {
          this._destroyed = true;
-@@ -1625,10 +2147,17 @@ export class WTerm {
+@@ -1625,10 +2154,17 @@ export class WTerm {
          if (this._textSyncTimer !== null)
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
@@ -4677,7 +4684,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          if (this._visualViewportFrame)
              cancelAnimationFrame(this._visualViewportFrame);
          this._visualViewport?.removeEventListener("resize", this._onVisualViewportChange);
-@@ -1641,6 +2170,16 @@ export class WTerm {
+@@ -1641,6 +2177,16 @@ export class WTerm {
          this.element.removeEventListener("click", this._onClickFocus);
          this.element.removeEventListener("click", this._onMouseSelect);
          this.element.removeEventListener("scroll", this._onScroll);
