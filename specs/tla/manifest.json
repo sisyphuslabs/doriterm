@@ -70,10 +70,22 @@
       "description": "Single-owner attach/detach epoch fence for relay viewer lifecycle"
     },
     {
+      "id": "session-resumer",
+      "spec": "specs/tla/session-resumer.tla.ts",
+      "watch": ["apps/web/src/connection/session-resume.ts"],
+      "description": "A session resume ends once, never gives up behind a hidden page, and every wait on a visible page ends"
+    },
+    {
       "id": "output-pacer-credit",
       "spec": "specs/tla/output-pacer-credit.tla.ts",
       "watch": ["apps/web/src/terminal/output-pacer.ts"],
       "description": "Ordinary PTY output stays ordered across frames, visibility changes and drains, with credit only for written bytes"
+    },
+    {
+      "id": "history-backfill",
+      "spec": "specs/tla/history-backfill.tla.ts",
+      "watch": ["apps/web/src/terminal/history-backfill.ts"],
+      "description": "A reattach adds exactly the rows that left the screen while the line was down, though the program prints during the read"
     },
     {
       "id": "remote-copy",
