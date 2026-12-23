@@ -208,9 +208,6 @@
   "apps/web/src/approval/use-approval.ts": {
     "eslint/no-restricted-imports": 1
   },
-  "apps/web/src/build/csp-sentry-origin.ts": {
-    "eslint/no-restricted-imports": 1
-  },
   "apps/web/src/connection/direct-budget.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
-import { ingestOrigin } from "../../../../packages/sentry/src/ingest-origin.ts";
+import { ingestOrigin } from "@doriface/sentry/ingest-origin";
 
 /** The page policy's connect-src in _headers, up to the `;` that ends it. */
 const CONNECT_SRC = /^(  Content-Security-Policy: .*connect-src [^;]*)(;)/gm;
