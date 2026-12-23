@@ -40,14 +40,14 @@ function build(app: string, version: string): void {
   const script = join(temporary, "applet.applescript");
   writeFileSync(
     script,
-    `on note(what)
+    `on writeDown(what)
   do shell script "echo " & quoted form of (what & " " & (POSIX path of (path to me))) & " >> ${HEARD}"
-end note
+end writeDown
 on run
-  note("${version} started")
+  writeDown("${version} started")
 end run
-on open location given
-  note("${version} link " & given)
+on open location theLink
+  writeDown("${version} link " & theLink)
 end open location
 `,
   );
