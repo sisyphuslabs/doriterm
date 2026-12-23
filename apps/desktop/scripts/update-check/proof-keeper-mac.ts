@@ -56,7 +56,7 @@ const versionOf = (app: string): string =>
       ? "HALF"
       : "GONE";
 const exe = (app: string): string => join(app, "Contents", "MacOS", "Doriterm");
-const escaped = (path: string): string => path.replaceAll(/[()]/g, "\\$&");
+const escaped = (path: string): string => path.replaceAll(/[().]/g, "\\$&");
 const mainPids = (app: string): number[] => pids(`^${escaped(exe(app))}( |$)`);
 const screen = (name: string): void => void spawnSync("screencapture", ["-x", join(SHOTS, `${name}.png`)]);
 const waits = (): boolean => updateWaits(join(homedir(), "Library", "Caches"), ID);
@@ -87,7 +87,7 @@ function fresh(from: string, folder: string): string {
     join(homedir(), "Library", "Application Support", "doriface"),
   ])
     rmSync(path, { recursive: true, force: true });
-  execFileSync("/bin/cp", ["-cRp", from, app]);
+  macBundles.copy(from, app);
   forgetKey();
   return app;
 }
@@ -245,7 +245,7 @@ await scenario(
     const runsNow = (): string =>
       [mainPids(app).length > 0 && "the app", mainPids(previousOf(app)).length > 0 && "the previous version"]
         .filter(Boolean)
-        .join(" and ") || "nothing";
+        .join(" and ") || `neither (${text("pgrep", "-fl", "Contents/MacOS/Doriterm") || "no Doriterm at all"})`;
     const asked: string[] = [];
     // The previous version itself last: the first of them that opens the app also removes it.
     for (const what of [
@@ -253,7 +253,7 @@ await scenario(
       ["-g", "-b", ID],
       ["-g", previousOf(app)],
     ]) {
-      if (!existsSync(previousOf(app))) execFileSync("/bin/cp", ["-cRp", withCure, previousOf(app)]);
+      if (!existsSync(previousOf(app))) macBundles.copy(withCure, previousOf(app));
       spawnSync("open", what);
       // oxlint-disable-next-line no-await-in-loop -- one Mac, one question after the other
       const opens = await within(40_000, () => mainPids(app).length > 0);
@@ -286,7 +286,7 @@ await scenario(
   async (app) => {
     await openApp(exe(app));
     const before = mainPids(app);
-    execFileSync("/bin/cp", ["-cRp", withCure, previousOf(app)]);
+    macBundles.copy(withCure, previousOf(app));
     spawnSync("open", [previousOf(app)]);
     const started = await within(15_000, () => mainPids(previousOf(app)).length > 0);
     const ended = await within(30_000, () => mainPids(previousOf(app)).length === 0);

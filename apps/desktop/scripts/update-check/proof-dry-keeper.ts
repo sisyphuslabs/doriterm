@@ -30,17 +30,22 @@ const SCHEME = "keeperproof";
 const ID = "proof.keeper";
 
 const run = (program: string, args: readonly string[]) => {
-  const { status, stdout, stderr } = spawnSync(program, args, { encoding: "utf8", timeout: 60_000 });
+  const { status, stdout, stderr } = spawnSync(program, args, {
+    encoding: "utf8",
+    timeout: 60_000,
+    maxBuffer: 512 * 1024 ** 2,
+  });
   return { status, text: `${stdout ?? ""}${stderr ?? ""}`.trim() };
 };
 const heard = (): string[] => (existsSync(HEARD) ? readFileSync(HEARD, "utf8").split("\n").filter(Boolean) : []);
-const running = (app: string): boolean => run("/usr/bin/pgrep", ["-f", `${app}/Contents/MacOS/`]).status === 0;
+/** pgrep takes a pattern, and the previous version's name has parentheses. */
+const pidsOf = (app: string): string[] =>
+  run("/usr/bin/pgrep", ["-f", `${app.replaceAll(/[().]/g, "\\$&")}/Contents/MacOS/`])
+    .text.split("\n")
+    .filter(Boolean);
+const running = (app: string): boolean => pidsOf(app).length > 0;
 function endAll(): void {
-  for (const app of [APP, COPY])
-    for (const pid of run("/usr/bin/pgrep", ["-f", `${app}/Contents/MacOS/`])
-      .text.split("\n")
-      .filter(Boolean))
-      run("/bin/kill", ["-9", pid]);
+  for (const pid of [...pidsOf(APP), ...pidsOf(COPY)]) run("/bin/kill", ["-9", pid]);
 }
 
 /** An applet that stays open and writes its own path, its version and what it was given. */
@@ -196,36 +201,36 @@ await proofCase("dry run: a rename never replaces an app that is there", async (
   return { seen: said, wrong: [said === "it replaced the app" && said, !macBundles.whole(APP) && "the app is broken"] };
 });
 
-// About as large as Doriterm, and built the same way.
-const chrome = "/Applications/Google Chrome.app";
-const large = existsSync(chrome) ? chrome : "/Applications/Safari.app";
-await proofCase("dry run: how long the copy takes, on this disk and on one that cannot clone", async () => {
-  const [from, to] = [join(temporary, "Large.app"), join(temporary, "Large copy.app")];
-  execFileSync("/bin/cp", ["-cRp", large, from]);
-  const time = (target: string): string => {
-    const start = performance.now();
-    macBundles.copy(from, target);
-    return `${Math.round(performance.now() - start)} ms`;
-  };
-  const size = Math.round(macBundles.size(from) / 1024 ** 2);
-  const apfs = time(to);
-  const image = join(temporary, "hfs.dmg");
-  execFileSync("/usr/bin/hdiutil", ["create", "-quiet", "-size", "3g", "-fs", "HFS+", "-volname", "ProofHFS", image]);
-  execFileSync("/usr/bin/hdiutil", ["attach", "-quiet", "-nobrowse", image]);
-  mkdirSync("/Volumes/ProofHFS/Applications", { recursive: true });
-  const across = time("/Volumes/ProofHFS/Applications/Large.app");
+const timeCopy = (source: string, target: string): string => {
   const start = performance.now();
-  execFileSync("/bin/cp", [
-    "-cRp",
-    "/Volumes/ProofHFS/Applications/Large.app",
-    "/Volumes/ProofHFS/Applications/Copy.app",
-  ]);
-  const hfs = `${Math.round(performance.now() - start)} ms`;
+  macBundles.copy(source, target);
+  return `${Math.round(performance.now() - start)} ms`;
+};
+
+// About as large as Doriterm. An app of the system itself has files that nobody may copy as they are.
+const LARGE = ["Google Chrome", "Firefox", "Microsoft Edge"].map((name) => `/Applications/${name}.app`);
+await proofCase("dry run: how long the copy takes, on this disk and on one that cannot clone", async () => {
+  const large = LARGE.find((app) => existsSync(app));
+  if (large === undefined) throw new Error("MISSED: no large app on this Mac");
+  const from = join(temporary, "Large.app");
+  const first = timeCopy(large, from);
+  const size = Math.round(macBundles.size(from) / 1024 ** 2);
+  const apfs = timeCopy(from, join(temporary, "Large copy.app"));
+  const image = join(temporary, "hfs.sparseimage");
+  const room = `${size * 2 + 1024}m`;
+  const disk = ["-type", "SPARSE", "-size", room, "-fs", "HFS+", "-volname", "ProofHFS"];
+  const made = run("/usr/bin/hdiutil", ["create", ...disk, image]);
+  const attached = run("/usr/bin/hdiutil", ["attach", "-nobrowse", image]);
+  if (attached.status !== 0) throw new Error(`MISSED: no second disk: ${made.text} / ${attached.text}`);
+  const other = "/Volumes/ProofHFS/Applications";
+  mkdirSync(other, { recursive: true });
+  const across = timeCopy(from, join(other, "Large.app"));
+  const inside = timeCopy(join(other, "Large.app"), join(other, "Large copy.app"));
   run("/usr/bin/hdiutil", ["detach", "-force", "/Volumes/ProofHFS"]);
-  for (const app of [from, to]) rmSync(app, { recursive: true, force: true });
+  for (const app of [from, join(temporary, "Large copy.app")]) rmSync(app, { recursive: true, force: true });
   return {
-    seen: `${size} MB (${large}) | APFS: ${apfs} | onto HFS+: ${across} | within HFS+: ${hfs}`,
-    wrong: [size < 1 && "nothing was copied"],
+    seen: `${size} MB (${large}) | first copy: ${first} | APFS: ${apfs} | onto HFS+: ${across} | within HFS+: ${inside}`,
+    wrong: [size < 100 && "too small to tell"],
   };
 });
 for (const app of [APP, COPY]) rmSync(app, { recursive: true, force: true });

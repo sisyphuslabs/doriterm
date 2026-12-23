@@ -97,6 +97,8 @@ jobs:
           done
           mkdir dist/next
           ditto -ck --keepParent dist/9.0.2/mac-arm64/Doriterm.app dist/next/Doriterm-9.0.2-arm64-mac.zip
+          # macOS gives links to the newest app it knows, which must be the installed one.
+          rm -rf dist/9.0.2/mac-arm64
           bun -e '
             const name = "Doriterm-9.0.2-arm64-mac.zip";
             const file = Bun.file(`dist/next/${name}`);
