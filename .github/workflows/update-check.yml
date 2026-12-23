@@ -1,61 +1,18 @@
 name: Update check
 
-# Run by hand once a release is published and mirrored. On every Windows and Linux package it installs the new release on
-# a clean machine and starts it five times, and on another machine it does the same after updating the release before it
-# from inside the app (apps/desktop/scripts/update-check/check.ts). It is red wherever the new version does not open this
-# computer's own terminal, Windows on ARM included (#4744).
-#
-# On Windows it also connects the installed app to another computer once: a Linux machine runs the new release's host and
-# makes a pairing link, which works once and for 10 minutes, and the app opens a terminal there
-# (apps/desktop/scripts/update-check/remote.ts).
+# Throwaway, never merged (#5076): the running version is kept through an update on the Mac. Every package is built here,
+# trusts only the e2e release key and updates from a feed on the runner. The certificate is made and deleted here.
 on:
   workflow_dispatch:
-    inputs:
-      old:
-        description: The release to start from, such as 0.1.135
-        required: true
-      new:
-        description: The release the app must update to, the newest one on get.doriterm.com
-        required: true
 
 permissions:
   contents: read
 
 jobs:
-  update:
-    name: ${{ matrix.package.name }}, ${{ matrix.from == 'old' && 'updated' || 'first install' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        from: [new, old]
-        package:
-          - { name: Windows x64, kind: nsis, runner: windows-2025, file: Doriterm-VERSION-x64-setup.exe }
-          - { name: Windows arm64, kind: nsis, runner: windows-11-arm, file: Doriterm-VERSION-arm64-setup.exe }
-          - { name: Windows x64 app on ARM, kind: nsis, runner: windows-11-arm, file: Doriterm-VERSION-x64-setup.exe }
-          - { name: Linux x64 AppImage, kind: appimage, runner: ubuntu-24.04, file: Doriterm-VERSION-x86_64.AppImage }
-          - {
-              name: Linux arm64 AppImage,
-              kind: appimage,
-              runner: ubuntu-24.04-arm,
-              file: Doriterm-VERSION-arm64.AppImage,
-            }
-          - { name: Linux x64 deb, kind: deb, runner: ubuntu-24.04, file: Doriterm_VERSION_amd64.deb }
-          - { name: Linux arm64 deb, kind: deb, runner: ubuntu-24.04-arm, file: Doriterm_VERSION_arm64.deb }
-    runs-on: ${{ matrix.package.runner }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-        working-directory: apps/desktop
-    env:
-      KIND: ${{ matrix.package.kind }}
-      FILE: ${{ matrix.package.file }}
-      OLD: ${{ inputs.old }}
-      NEW: ${{ inputs.new }}
-      INSTALL: ${{ matrix.from == 'old' && inputs.old || inputs.new }}
-      RELEASES: https://github.com/sisyphuslabs/doriterm/releases/download
-      # Git Bash would turn the installer's /S flag into a path.
-      MSYS2_ARG_CONV_EXCL: "*"
+  macos-dry:
+    name: macOS arm64, dry run
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,168 +20,17 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-          # setup-bun's cache restore on windows-11-arm comes back without bun.exe (ci.yml's windows-private-state)
-          no-cache: ${{ matrix.package.runner == 'windows-11-arm' }}
+      - name: Make a certificate for this run and sign one small file with it
+        timeout-minutes: 3
+        run: bash apps/desktop/scripts/update-check/proof-certificate.sh
       - run: bun install --frozen-lockfile
-        working-directory: .
-      - name: Install the release
-        run: |
-          sum() { curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$1/SHA256SUMS.txt" | grep " [ *]${FILE/VERSION/$1}$" | cut -d ' ' -f 1; }
-          mkdir "$RUNNER_TEMP/app"
-          cd "$RUNNER_TEMP/app"
-          setup="${FILE/VERSION/$INSTALL}"
-          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$INSTALL/$setup"
-          echo "$(sum "$INSTALL")  $setup" | sha256sum --check
-          case "$KIND" in
-            nsis)
-              "./$setup" /S
-              # The one-click installer returns before it is done; on ARM it takes minutes.
-              for _ in $(seq 1 300); do
-                app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1)
-                [ -n "$app" ] && break
-                sleep 2
-              done
-              test -n "$app"
-              sleep 8
-              app=$(cygpath -w "$app")
-              ;;
-            appimage)
-              chmod +x "$setup"
-              app="$PWD/$setup"
-              ldconfig -p | grep -q libfuse.so.2 || { sudo apt-get update -q; sudo apt-get install -yq libfuse2t64; }
-              echo "OLD_SHA256=$(sum "$OLD")" >> "$GITHUB_ENV"
-              echo "NEW_SHA256=$(sum "$NEW")" >> "$GITHUB_ENV"
-              ;;
-            deb)
-              sudo apt-get update -q
-              sudo apt-get install -yq "./$setup" pkexec polkitd
-              app=/opt/Doriterm/Doriterm
-              # A deb update asks for an administrator's password; nobody is here to type it, so a rule answers.
-              echo 'polkit.addRule(function (action) { if (action.id == "org.freedesktop.policykit.exec") return polkit.Result.YES; });' |
-                sudo tee /etc/polkit-1/rules.d/49-update-check.rules > /dev/null
-              sudo systemctl restart polkit
-              ;;
-          esac
-          echo "APP=$app" >> "$GITHUB_ENV"
-      - name: Update it from inside the app where it is the old one, then start it five times
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            command -v xvfb-run || sudo apt-get install -yq xvfb
-            xvfb-run --auto-servernum bun scripts/update-check/check.ts "$APP"
-          else
-            bun scripts/update-check/check.ts "$APP"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: update-check-${{ strategy.job-index }}
-          path: apps/desktop/shots
-          if-no-files-found: ignore
-          retention-days: 7
-
-  other-computer:
-    name: The other computer for ${{ matrix.app }}
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [Windows x64, Windows arm64, Windows x64 app on ARM]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
-      PARTNER: ${{ matrix.app }}, other computer
-      RELEASE: https://github.com/sisyphuslabs/doriterm/releases/download/v${{ inputs.new }}
-    steps:
-      - name: Start the released host
-        run: |
-          curl --retry 5 --retry-all-errors -fsSLO "$RELEASE/doriface-host-linux-x64"
-          curl --retry 5 --retry-all-errors -fsSL "$RELEASE/SHA256SUMS.txt" | grep ' [ *]doriface-host-linux-x64$' | sha256sum --check
-          chmod +x doriface-host-linux-x64
-          ./doriface-host-linux-x64 --install-hc
-          export PATH="$HOME/.local/bin:$PATH"
-          nohup ./doriface-host-linux-x64 --relay-traffic test > host.log 2>&1 &
-      - name: Make the pairing link once the app is installed
-        run: |
-          until gh api "$JOBS" --jq '.jobs[] | select(.name == env.PARTNER) | .steps[] | select(.name == "Install the release") | .conclusion' | grep -q .; do sleep 10; done
-          ./doriface-host-linux-x64 pair --no-qr --wait-host 60 > pair.txt
-          grep -o 'doriface://pair#[^ ]*' pair.txt > link.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: link-${{ strategy.job-index }}
-          path: link.txt
-          retention-days: 1
-      - name: Stay reachable until the app is done
-        run: until gh api "$JOBS" --jq '.jobs[] | select(.name == env.PARTNER) | .status' | grep -q completed; do sleep 10; done
-      - if: always()
-        run: tail -40 host.log
-
-  connect:
-    name: ${{ matrix.package.name }}, other computer
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - { name: Windows x64, runner: windows-2025, file: Doriterm-VERSION-x64-setup.exe }
-          - { name: Windows arm64, runner: windows-11-arm, file: Doriterm-VERSION-arm64-setup.exe }
-          - { name: Windows x64 app on ARM, runner: windows-11-arm, file: Doriterm-VERSION-x64-setup.exe }
-    runs-on: ${{ matrix.package.runner }}
-    timeout-minutes: 45
-    permissions:
-      actions: read
-      contents: read
-    defaults:
-      run:
-        shell: bash
+      - name: Two apps of one id, and our steps on them
         working-directory: apps/desktop
-    env:
-      FILE: ${{ matrix.package.file }}
-      NEW: ${{ inputs.new }}
-      RELEASES: https://github.com/sisyphuslabs/doriterm/releases/download
-      MSYS2_ARG_CONV_EXCL: "*"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-          # setup-bun's cache restore on windows-11-arm comes back without bun.exe (ci.yml's windows-private-state)
-          no-cache: ${{ matrix.package.runner == 'windows-11-arm' }}
-      - run: bun install --frozen-lockfile
-        working-directory: .
-      - name: Install the release
-        run: |
-          mkdir "$RUNNER_TEMP/app"
-          cd "$RUNNER_TEMP/app"
-          setup="${FILE/VERSION/$NEW}"
-          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$NEW/$setup"
-          curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$setup$" | sha256sum --check
-          "./$setup" /S
-          # The one-click installer returns before it is done; on ARM it takes minutes.
-          for _ in $(seq 1 300); do
-            app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1)
-            [ -n "$app" ] && break
-            sleep 2
-          done
-          test -n "$app"
-          sleep 8
-          echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
-      - name: Connect to the other computer and run a command there
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for _ in $(seq 1 40); do
-            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "link-${{ strategy.job-index }}" --dir link && break
-            sleep 8
-          done
-          bun scripts/update-check/remote.ts "$APP" link/link.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        run: bun scripts/update-check/proof-dry-keeper.ts
+      - name: Delete the certificate
         if: always()
-        with:
-          name: remote-${{ strategy.job-index }}
-          path: apps/desktop/shots
-          if-no-files-found: ignore
-          retention-days: 7
+        timeout-minutes: 3
+        run: |
+          sudo security remove-trusted-cert -d "$RUNNER_TEMP/certificate/cert.pem" || true
+          security delete-keychain "$RUNNER_TEMP/proof.keychain-db" || true
+          rm -rf "$RUNNER_TEMP/certificate"

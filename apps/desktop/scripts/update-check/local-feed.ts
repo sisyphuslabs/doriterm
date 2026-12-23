@@ -54,7 +54,8 @@ export async function localFeed(image: string, version: string, sha256: string, 
   const name = basename(image);
   const sums = Buffer.from(`${sha256}  ${name}\n`);
   // As the get Worker composes it: the file's path starts with its version.
-  const list = process.arch === "arm64" ? "latest-linux-arm64.yml" : "latest-linux.yml";
+  const linux = process.arch === "arm64" ? "latest-linux-arm64.yml" : "latest-linux.yml";
+  const list = process.platform === "win32" ? "latest.yml" : process.platform === "darwin" ? "latest-mac.yml" : linux;
   const feed = readFileSync(join(image, "..", list), "utf8").replaceAll(/(url|path): (?=Doriterm)/g, `$1: ${version}/`);
   const texts: Readonly<Record<string, string | Buffer>> = {
     [`/desktop/stable/${list}`]: feed,
@@ -92,7 +93,8 @@ export async function localFeed(image: string, version: string, sha256: string, 
   const at = `http://127.0.0.1:${await listen(proxy)}`;
   return {
     env: { https_proxy: at, http_proxy: at, HTTPS_PROXY: at, HTTP_PROXY: at, no_proxy: "127.0.0.1,localhost" },
-    args: ["--ignore-certificate-errors"],
+    // Chromium reads the proxy from the environment on Linux only.
+    args: ["--ignore-certificate-errors", `--proxy-server=${at}`],
     asked,
     refused,
     close: () => {
