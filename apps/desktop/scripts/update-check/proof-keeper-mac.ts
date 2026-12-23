@@ -87,7 +87,8 @@ function fresh(from: string, folder: string): string {
     join(homedir(), "Library", "Application Support", "doriface"),
   ])
     rmSync(path, { recursive: true, force: true });
-  macBundles.copy(from, app);
+  // Onto another disk too, where the cure itself never copies.
+  execFileSync("/bin/cp", ["-Rp", from, app]);
   forgetKey();
   return app;
 }
