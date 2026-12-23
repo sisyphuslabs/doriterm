@@ -340,7 +340,7 @@ export const MULTI_PROMPT: ApprovalPrompt = {
   context: ["● I can add several checks to CI."],
   multi: true,
   options: [
-    row("1", "Lint", { detail: "oxlint over the repo", checked: true }),
+    row("1", "Lint", { detail: "bun run lint", checked: true }),
     row("2", "Typecheck", { detail: "tsc -b", checked: false }),
     row("3", "Unit tests", { detail: "bun test", checked: false }),
     row("5", "Chat about this"),
