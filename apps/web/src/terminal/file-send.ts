@@ -1,6 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { HcRpcError } from "@doriface/protocol";
-import { machineOf } from "../workspace/model.ts";
+import { HcRpcError, machineOf } from "@doriface/protocol";
 import {
   decide,
   type FilePlan,

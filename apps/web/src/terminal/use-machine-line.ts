@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
+import { machineOf } from "@doriface/protocol";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { machineOf } from "../workspace/model.ts";
 import { type MachineLines, machineLines } from "./machine-lines.ts";
 
 /**

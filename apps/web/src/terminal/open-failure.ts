@@ -1,9 +1,8 @@
-import { HcRpcError } from "@doriface/protocol";
+import { HcRpcError, machineOf } from "@doriface/protocol";
 
 /** Why a terminal could not be attached, in plain words: hc's message names its dialer and its error class. */
 export function openFailure(address: string, cause: unknown): string {
-  const slash = address.indexOf("/");
-  const machine = slash === -1 ? undefined : address.slice(0, slash);
+  const machine = machineOf(address);
   if (
     cause instanceof HcRpcError &&
     machine !== undefined &&

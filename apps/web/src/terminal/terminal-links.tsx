@@ -1,5 +1,6 @@
 import { MenuCaption, MenuItem, PointMenu, useCommittedRef } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
+import { machineOf } from "@doriface/protocol";
 import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink, FileText } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
@@ -11,7 +12,6 @@ import { trackFeatureUsed } from "../telemetry/track.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { linkKind, linkTargetStore, usableTarget } from "../links/link-targets.ts";
 import { isFile } from "../viewer/read-file.ts";
-import { machineOf } from "../workspace/model.ts";
 import { useMachinesContext } from "../roster/use-machines.ts";
 import { LiveTerminalsContext } from "../workspace/use-shown.ts";
 import { isBrowsing } from "./browse-mode.ts";

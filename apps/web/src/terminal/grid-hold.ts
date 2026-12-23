@@ -1,8 +1,8 @@
 import type { TerminalStream } from "@doriface/client";
+import { machineOf } from "@doriface/protocol";
 import { Renderer } from "@wterm/dom";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useState } from "react";
-import { machineOf } from "../workspace/model.ts";
 import { fitGrid, type HostSize } from "./host-size.ts";
 import { ResizeVeilState } from "./resize-veil-state.ts";
 
