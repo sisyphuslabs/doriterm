@@ -5,7 +5,7 @@ import { fallbacks } from "@doriface/mesh";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
 import { machinesOf } from "./mesh-view.ts";
-import { type AddReservation, BUDGET_REFUSAL, reservedAdd } from "./line-grants.ts";
+import { type AddReservation, BUDGET_REFUSAL, reservedAdd, SETTLE_REFUSAL } from "./line-grants.ts";
 import { meshHostOf, meshVia } from "./via.ts";
 import { renameToMeshName } from "./line-names.ts";
 import { replacedOf } from "./replaced.ts";
@@ -248,8 +248,14 @@ export class Reconciler {
       const { refused, message } = refusal;
       this.status.set(member.hostId, { state: "retrying", reason: `${refused}: ${message}` });
       this.#options.log(`mesh: adding machine ${name} failed (${refused}): ${message}; retrying`);
-      this.#retries.later(member.hostId, !message.includes(BUDGET_REFUSAL));
+      this.#retryAfter(member.hostId, message);
     }
+  }
+
+  /** What ends the wait after a refusal: the settle's or the budget's own event, else the probe backoff. */
+  #retryAfter(hostId: string, reason: string): void {
+    if (reason.includes(SETTLE_REFUSAL)) this.#retries.deferred(hostId);
+    else this.#retries.later(hostId, !reason.includes(BUDGET_REFUSAL));
   }
 
   /**
@@ -289,7 +295,7 @@ export class Reconciler {
     if (done.kind === "copied") return this.#stick(member, attempt.key, copied);
     this.status.set(member.hostId, { state: "retrying", reason: done.reason });
     log(`mesh: replacing machine ${old.name} with ${tried}'s mesh line is retried: ${done.reason}`);
-    this.#retries.later(member.hostId, !done.reason.includes(BUDGET_REFUSAL));
+    this.#retryAfter(member.hostId, done.reason);
   }
 
   #stick(member: MemberEntry, key: string, reason: string): void {

@@ -34,6 +34,11 @@ export class ProbeBackoff {
     this.#during.set(hostId, { budget: false, present: false });
   }
 
+  /** This host held the add back: no probe ran, so earlier failures keep their count and their wait. */
+  deferred(hostId: string): void {
+    this.#during.delete(hostId);
+  }
+
   /** The member's add was refused: `reach` for a reachability refusal, false for the dial budget's. */
   later(hostId: string, reach = true): void {
     const previous = this.#retries.get(hostId);

@@ -282,10 +282,13 @@ export class DialPolicy {
    */
   uplinkReturned(members: () => readonly string[], downSince: number): void {
     const delay = uniform(this.#random, this.#limits.settleMinMs, this.#limits.settleMaxMs);
-    this.#settleUntil = this.#clock.now() + delay;
+    const until = this.#clock.now() + delay;
+    this.#settleUntil = until;
     this.#present.clear();
     this.#members.forgetSince(downSince);
     this.#clock.after(delay, () => {
+      // A timer rounds down to whole milliseconds, so this wake can come just before `until`: it ends the settle itself.
+      if (this.#settleUntil === until) this.#settleUntil = Number.NEGATIVE_INFINITY;
       for (const member of members()) if (!this.#present.has(member)) this.#onDue(member, "settle");
     });
   }

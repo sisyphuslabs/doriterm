@@ -64,6 +64,17 @@
       "description": "Workspace opacity follows the last slider choice across document loads and pending CSS insertions"
     },
     {
+      "id": "mesh-settle-add",
+      "spec": "specs/tla/mesh-settle-add.tla.ts",
+      "watch": [
+        "apps/host/src/mesh/dial-policy.ts",
+        "apps/host/src/mesh/line-grants.ts",
+        "apps/host/src/mesh/probe-backoff.ts",
+        "apps/host/src/mesh/reconciler.ts"
+      ],
+      "description": "A member's add held back by this host's settle always has a wake left and never counts as a failed probe"
+    },
+    {
       "id": "mesh-stop-retry",
       "spec": "specs/tla/mesh-stop-retry.tla.ts",
       "watch": ["apps/host/src/mesh/reconciler.ts", "apps/host/src/mesh/runtime.ts"],

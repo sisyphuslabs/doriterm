@@ -12,6 +12,9 @@ import { tapHelloCore } from "./line-hello.ts";
 /** The bridge's refusal when no dial token freed in time; the reconciler re-adds on the budget's due, not a backoff. */
 export const BUDGET_REFUSAL = "waiting for the dial budget";
 
+/** The refusal of a line this host's own settle holds back; the reconciler re-adds when the settle ends (#4576). */
+export const SETTLE_REFUSAL = "the mesh settles for";
+
 const REVOKED = "revoked from the mesh";
 
 export type LineGrant =
@@ -94,7 +97,8 @@ export class LineGrants {
    * Takes both upgrades of a `machine.add` of `hostId` ahead (herdr's probe and the line, section 8.2), so its next two
    * grants spend them: the add starts only when the window has room for both, and a refusal spends nothing (#106,
    * M-E3). What herdr does not ask for within ADD_RESERVATION_MS is dropped; its charge leaves the window as any does.
-   * A gated or settling member reserves nothing, and its add goes ahead for herdr's grant to refuse, as before.
+   * A settling member is refused here, before herdr is asked: the settle is this host's, and ends on its own wake
+   * (#4576). A gated member reserves nothing, and its add goes ahead for herdr's grant to refuse.
    */
   async reserveAdd(hostId: string): Promise<AddReservation> {
     const member = this.#member(hostId);
@@ -105,9 +109,11 @@ export class LineGrants {
       return { ok: true, failed: () => this.#dropReserved(member.signPub) };
     }
     const grant = await this.#options.policy.acquireAdd(member.signPub);
-    // Only the budget holds an add back: a gated or settling member is left to herdr's own grant, refused as before.
-    if (!grant.ok)
-      return grant.reason === "budget" ? this.#refused(member, grant) : { ok: true, failed: () => undefined };
+    // The budget and the settle hold an add back: a gated member is left to herdr's own grant, refused as before.
+    if (!grant.ok) {
+      const waits = grant.reason === "budget" || grant.reason === "settling";
+      return waits ? this.#refused(member, grant) : { ok: true, failed: () => undefined };
+    }
     this.#reserved.set(member.signPub, {
       left: ADD_UPGRADES,
       until: this.#now() + ADD_RESERVATION_MS,
@@ -206,7 +212,7 @@ export class LineGrants {
       return {
         ok: false,
         code: 4404,
-        reason: `${member.name}: the mesh settles for ${next} s after this host reconnected`,
+        reason: `${member.name}: ${SETTLE_REFUSAL} ${next} s after this host reconnected`,
       };
     if (grant.reason === "rate-limited") {
       const reason = `${member.name}: the relay is rate limiting this host (4429); next try in ${next} s`;
