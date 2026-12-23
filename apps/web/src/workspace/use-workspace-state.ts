@@ -117,6 +117,7 @@ export function useWorkspaceState(connection: HcConnection) {
   const newDisabled = newWait !== null;
   return {
     connection,
+    linkUp,
     attachedName,
     fed,
     roster,

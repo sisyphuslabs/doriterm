@@ -61,6 +61,7 @@ const typeAhead = (stays: boolean): TypeAhead => ({
   left: () => false,
   deliver: quiet,
   release: quiet,
+  pause: quiet,
   catcher: { current: null },
 });
 

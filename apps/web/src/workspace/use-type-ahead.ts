@@ -1,12 +1,13 @@
 import { useCommittedRef } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMouseOnly } from "../terminal/keyboard-inset.ts";
+import { HOLDS_KEYBOARD } from "../terminal/may-take-focus.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
-import { focusedInput } from "./focus-targets.ts";
+import { focusedInput, focusInPlace } from "./focus-targets.ts";
 import { type HeldInput, keyInit, replay, terminalInput } from "./type-ahead.ts";
 
-/** Why held input was given up: the terminal did not start, or its view did not mount in time. */
-export type DropReason = "failed" | "slow";
+/** Why input was not sent: the terminal did not start, its view did not mount in time, or it is gone. */
+export type DropReason = "failed" | "slow" | "closed";
 
 export interface TypeAhead {
   /** Takes the keyboard for a terminal being started, before its address is known; returns the hold. */
@@ -29,6 +30,12 @@ export interface TypeAhead {
    * that pane and take the keyboard along.
    */
   readonly left: (hold: number, address: string) => boolean;
+  /**
+   * The terminal in view is gone, and not by the person's doing: keeps the keyboard from the one that comes into view, until the person
+   * clicks it or has not typed for {@link PAUSE_MS}. What they type meanwhile was meant for the closed one, so it goes
+   * nowhere and is reported.
+   */
+  readonly pause: () => void;
   /** The element that holds the keyboard meanwhile; render it once, with `CATCHER_ATTRIBUTES`. */
   readonly catcher: React.RefObject<HTMLTextAreaElement | null>;
 }
@@ -37,10 +44,24 @@ export interface TypeAhead {
 export const TYPE_AHEAD_ATTRIBUTE = "data-type-ahead";
 
 /** While no terminal is being started the holding input is out of the page: unfocusable and not announced. */
-export const CATCHER_ATTRIBUTES = { [TYPE_AHEAD_ATTRIBUTE]: "", inert: true, "aria-hidden": true } as const;
+export const CATCHER_ATTRIBUTES = {
+  [TYPE_AHEAD_ATTRIBUTE]: "",
+  "aria-label": "New terminal starting: what you type goes to it",
+  inert: true,
+  "aria-hidden": true,
+} as const;
+
+/** What the holding input is called while it holds the keyboard, for a screen reader. */
+const STARTING = CATCHER_ATTRIBUTES["aria-label"];
+const CLOSED = "Terminal gone: what you type goes nowhere until you pause";
 
 /** How long a started terminal's view may take to mount before its held input is given up. */
 export const MOUNT_BUDGET_MS = 15_000;
+/**
+ * Long enough to stop at a thought in the middle of a command, or to see the notice: the rest of a command must not run in
+ * the terminal that came into view (#5151).
+ */
+export const PAUSE_MS = 2_000;
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
 /** Whether the keyboard sits where a hold left it for the terminal at `address`. */
@@ -98,13 +119,52 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
   const newest = useRef<number | null>(null);
   /** The panes the person went to, each with the newest hold at that time. */
   const went = useRef(new Map<string, number>());
+  /** Set while the keyboard is kept from the terminal in view (`pause`): whether something was typed, and its timer. */
+  const paused = useRef<{ typed: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
   const report = useCommittedRef(dropped);
   const onTaken = useCommittedRef(taken);
+
+  /** The pause is over: the person stopped typing (`handOver`), or moved the keyboard themselves. */
+  const resume = useCallback(
+    (handOver: boolean): void => {
+      const was = paused.current;
+      if (was === null) return;
+      paused.current = null;
+      clearTimeout(was.timer);
+      catcher.current?.removeAttribute(HOLDS_KEYBOARD);
+      if (newest.current === null) awake(catcher.current, false);
+      if (handOver && document.activeElement === catcher.current) {
+        catcher.current?.blur();
+        focusInPlace(focusedInput());
+      }
+      if (was.typed) report.current("closed");
+    },
+    [report],
+  );
+  const pause = useCallback((): void => {
+    const input = catcher.current;
+    if (input === null || !taking.current || newest.current !== null) return;
+    resume(false);
+    input.setAttribute("aria-label", CLOSED);
+    // No view takes the keyboard from it, not even one that was asked for (may-take-focus.ts).
+    input.setAttribute(HOLDS_KEYBOARD, "");
+    awake(input, true);
+    paused.current = { typed: false, timer: setTimeout(() => resume(true), PAUSE_MS) };
+    input.focus({ preventScroll: true });
+  }, [resume, taking]);
 
   useEffect(() => {
     const input = catcher.current;
     if (input === null) return undefined;
+    /** A key typed during a pause goes nowhere and makes it last longer. */
+    const intoPause = (): boolean => {
+      if (paused.current === null) return false;
+      clearTimeout(paused.current.timer);
+      paused.current = { typed: true, timer: setTimeout(() => resume(true), PAUSE_MS) };
+      return true;
+    };
     const into = (each: HeldInput): void => {
+      if (intoPause()) return;
       if (newest.current !== null) held.current.get(newest.current)?.push(each);
     };
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -125,15 +185,22 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
     input.addEventListener("keydown", onKeyDown);
     input.addEventListener("compositionend", onCompositionEnd);
     input.addEventListener("paste", onPaste);
+    // The window losing focus is no move of the keyboard: the page's own focus stays here.
+    const onBlur = (): void => {
+      if (document.hasFocus()) resume(false);
+    };
+    input.addEventListener("blur", onBlur);
     const pending = waits.current;
     return () => {
+      input.removeEventListener("blur", onBlur);
+      if (paused.current !== null) clearTimeout(paused.current.timer);
       input.removeEventListener("keydown", onKeyDown);
       input.removeEventListener("compositionend", onCompositionEnd);
       input.removeEventListener("paste", onPaste);
       for (const stop of pending.values()) stop();
       pending.clear();
     };
-  }, []);
+  }, [resume]);
 
   useEffect(() => {
     const note = ({ target }: Event): void => {
@@ -161,11 +228,13 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
     newest.current = id;
     if (taking.current) {
       onTaken.current();
+      resume(false);
+      catcher.current?.setAttribute("aria-label", STARTING);
       awake(catcher.current, true);
       catcher.current?.focus({ preventScroll: true });
     }
     return id;
-  }, [onTaken, taking]);
+  }, [onTaken, resume, taking]);
 
   const finish = useCallback((id: number): HeldInput[] => {
     const queue = held.current.get(id) ?? [];
@@ -227,5 +296,8 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
     [],
   );
 
-  return useMemo(() => ({ hold, deliver, release, holds, left, catcher }), [hold, deliver, release, holds, left]);
+  return useMemo(
+    () => ({ hold, deliver, release, holds, left, pause, catcher }),
+    [hold, deliver, release, holds, left, pause],
+  );
 }
