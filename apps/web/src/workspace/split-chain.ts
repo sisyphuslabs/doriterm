@@ -73,9 +73,9 @@ export interface SplitRequest {
 export function chainedSplit(
   chain: SplitChain,
   request: SplitRequest,
-  start: (place: (address: string, how: Showing) => void, fail: () => void) => void,
+  start: (place: (address: string, how: () => Showing) => void, fail: () => void) => void,
   split: (address: string, from: string, made: string, how: Showing) => void,
 ): void {
   const link = chain.next(request.tab, request.focused, request.source);
-  start((address, how) => link.place((from) => split(address, from, link.pane, how)), link.fail);
+  start((address, how) => link.place((from) => split(address, from, link.pane, how())), link.fail);
 }

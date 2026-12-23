@@ -20,7 +20,8 @@ export function useWorkspaceLaunch(
   const { terminals, refresh } = roster;
   const { openTerminal: openInLayout } = layout;
   const opened = useCallback(
-    (address: string, how?: Showing): Promise<unknown> => {
+    (address: string, asked: () => Showing = () => PICKED): Promise<unknown> => {
+      const how = asked();
       const saving = openInLayout(address, false, undefined, how);
       showOnPhone(address, how);
       return saving;
@@ -39,7 +40,7 @@ export function useWorkspaceLaunch(
       }),
     [toasts],
   );
-  const typeAhead = useTypeAhead(notSent);
+  const typeAhead = useTypeAhead(notSent, layout.yieldKeyboard);
   // The phone shows one screen by its address, a desktop the layout's tab in view.
   const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals, narrow ? phone.moves : layout.picks);
   const [splits] = useState(() => new SplitChain());
@@ -103,7 +104,7 @@ export function terminalCommands(
     layout.selectSpace(key, { ...PICKED, claims: false });
     runs.start(runParamsFor(near, startSpace(key)), (address, how) => {
       guideStore.opened(address, ids);
-      return openInSpace(address, key, how);
+      return openInSpace(address, key, how());
     });
   };
   const split = (axis: Axis, target?: PaneTarget): void => {
@@ -115,7 +116,7 @@ export function terminalCommands(
     const tab = target === undefined ? layout.active : layout.tabs.find((each) => each.key === target.tab);
     const focused = layout.focused?.id;
     if (tab === undefined || tab === null || tab.transient || focused === undefined) {
-      return runs.start(runParamsFor(near), (address, how) => layout.split(axis, address, target, undefined, how));
+      return runs.start(runParamsFor(near), (address, how) => layout.split(axis, address, target, undefined, how()));
     }
     return chainedSplit(
       splits,

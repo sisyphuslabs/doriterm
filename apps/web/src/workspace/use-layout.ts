@@ -98,6 +98,11 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * starts. A pane only another device's layout edit brought or moved here is not one (#332).
    */
   readonly claimed: string | null;
+  /**
+   * Gives up the claim: the keyboard is held for a terminal asked for since. A pane whose view was still loading then
+   * would take it back, and the one asked for last would be left without it, as if the person had gone elsewhere.
+   */
+  readonly yieldKeyboard: () => void;
   /** Moves a tab so it ends at index `to` of `shown`, in its space's document; panes and focus stay as they are. */
   readonly moveTab: (key: string, to: number) => void;
   /**
@@ -544,6 +549,7 @@ export function useLayout(
   });
   const selectTab = useCallback((key: string): void => show(key, null), [show]);
   const focusPane = useCallback((tab: string, pane: string): void => show(tab, pane), [show]);
+  const yieldKeyboard = useCallback((): void => setClaimed(null), []);
   const { moveTab, lastMove } = useTabMoves(shown, layoutOf);
   const renameTab = useCallback(
     async (key: string, name: string): Promise<void> => {
@@ -602,6 +608,7 @@ export function useLayout(
     closeTab,
     fresh,
     claimed,
+    yieldKeyboard,
     seen,
     remember,
     ...moves,

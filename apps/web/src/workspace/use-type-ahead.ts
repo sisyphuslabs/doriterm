@@ -2,6 +2,7 @@ import { useCommittedRef } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useMouseOnly } from "../terminal/keyboard-inset.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
+import { focusedInput } from "./focus-targets.ts";
 import { type HeldInput, keyInit, replay, terminalInput } from "./type-ahead.ts";
 
 /** Why held input was given up: the terminal did not start, or its view did not mount in time. */
@@ -64,7 +65,8 @@ function waitForInput(address: string, hand: (input: HTMLTextAreaElement) => voi
   };
 }
 
-export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
+/** `taken` runs as a hold takes the keyboard: a terminal asked for before may no longer take it once its view is up. */
+export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () => void): TypeAhead {
   const narrow = useWidthTier() === "compact";
   const mouseOnly = useMouseOnly();
   // Below the desktop layout's width on a device with a soft keyboard, the hold waits for the terminal without taking
@@ -79,6 +81,7 @@ export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
   const next = useRef(0);
   const newest = useRef<number | null>(null);
   const report = useCommittedRef(dropped);
+  const onTaken = useCommittedRef(taken);
 
   useEffect(() => {
     const input = catcher.current;
@@ -121,11 +124,12 @@ export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
     before.current.set(id, document.activeElement);
     newest.current = id;
     if (taking.current) {
+      onTaken.current();
       awake(catcher.current, true);
       catcher.current?.focus({ preventScroll: true });
     }
     return id;
-  }, [taking]);
+  }, [onTaken, taking]);
 
   const finish = useCallback((id: number): HeldInput[] => {
     const queue = held.current.get(id) ?? [];
@@ -145,7 +149,12 @@ export function useTypeAhead(dropped: (reason: DropReason) => void): TypeAhead {
       const was = before.current.get(id) ?? null;
       const focusHere = newest.current === id && document.activeElement === catcher.current;
       const queue = finish(id);
-      if (focusHere && was instanceof HTMLElement && was.isConnected) was.focus({ preventScroll: true });
+      // Asked for while an earlier terminal was starting: the keyboard was held for that one, which has its pane by now.
+      const back = was === catcher.current ? focusedInput() : was;
+      if (focusHere) {
+        catcher.current?.blur();
+        if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
+      }
       if (queue.length > 0) report.current(reason);
     },
     [finish, report],

@@ -30,7 +30,8 @@ export function useWorkspaceDevices(
   useResumeEnds(connection, machinesListed ? views : undefined);
   // The sidebar's runs are its New space buttons: each terminal they start is the first tab of a new space (#404).
   const inNewSpace = useCallback(
-    (address: string, how: Showing): Promise<unknown> => {
+    (address: string, asked: () => Showing): Promise<unknown> => {
+      const how = asked();
       const saving = openInLayout(address, true, undefined, how);
       showOnPhone(address, how);
       return saving;

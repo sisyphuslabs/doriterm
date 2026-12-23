@@ -133,7 +133,7 @@ async function openPage(keyboardStays = false) {
     const { openTerminal, picks } = layout;
     runs = useMachineRuns(
       connection,
-      (address, how) => openTerminal(address, false, undefined, how),
+      (address, how) => openTerminal(address, false, undefined, how()),
       quiet,
       keys,
       listed,
@@ -161,7 +161,7 @@ async function openPage(keyboardStays = false) {
     /** Asks for a terminal; the n-th one asked for is answered by `answer(n, …)`. */
     ask: (params: TerminalRunParams = {}, newSpace = false): Promise<void> => {
       const { openTerminal } = now();
-      return step(() => runs?.start(params, (address, how) => openTerminal(address, newSpace, undefined, how)));
+      return step(() => runs?.start(params, (address, how) => openTerminal(address, newSpace, undefined, how())));
     },
     /** Splits the pane in view as the split key does; `answer` answers its run too. */
     split: (): Promise<void> =>

@@ -12,8 +12,11 @@ import { failureNotice, startTerminal } from "./start-on.ts";
 import type { Showing } from "./showing.ts";
 import type { TypeAhead } from "./use-type-ahead.ts";
 
-/** Places a started terminal, shown as its run's answer finds the person; a promise settles once the write has. */
-export type Place = (address: string, how: Showing) => unknown;
+/**
+ * Places a started terminal; a promise settles once the write has. `how` is asked as the terminal is placed, which for a
+ * split waits for the split before it: the person may go elsewhere between the run's answer and that.
+ */
+export type Place = (address: string, how: () => Showing) => unknown;
 
 export interface MachineRuns {
   readonly newTerminalOn: (machine: string) => void;
@@ -101,8 +104,11 @@ export function useMachineRuns(
           settle(opening?.name);
           return typeAhead.release(hold);
         }
-        const claims = typeAhead.holds(hold, address);
-        const saving = place(address, { select: picks() === askedAt, claims, picked: false });
+        const saving = place(address, () => ({
+          select: picks() === askedAt,
+          claims: typeAhead.holds(hold, address),
+          picked: false,
+        }));
         typeAhead.deliver(hold, address);
         void Promise.resolve(saving).finally(() => settle(opening?.name));
       };

@@ -92,7 +92,7 @@ describe("a split that landed before the screen shows its pane focused (#326)", 
 describe("the workspace's split, through the chain", () => {
   test("two keys back to back: the second terminal starting first still splits the pane the first one makes", async () => {
     const chain = new SplitChain();
-    const starts: { place: (address: string, how: Showing) => void }[] = [];
+    const starts: { place: (address: string, how: () => Showing) => void }[] = [];
     const splits: [string, string, string][] = [];
     const { promise: bothLanded, resolve } = Promise.withResolvers<void>();
     const press = () =>
@@ -107,8 +107,8 @@ describe("the workspace's split, through the chain", () => {
       );
     press();
     press();
-    starts[1]?.place("t-down", PICKED);
-    starts[0]?.place("t-right", PICKED);
+    starts[1]?.place("t-down", () => PICKED);
+    starts[0]?.place("t-right", () => PICKED);
     await bothLanded;
     const [first, second] = splits;
     if (first === undefined || second === undefined) throw new Error("two splits were expected");
