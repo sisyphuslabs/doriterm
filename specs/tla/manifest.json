@@ -70,10 +70,22 @@
       "description": "A stopped reconciler cannot rearm a stuck retry or restore a view from a due callback"
     },
     {
+      "id": "terminal-attach-owner",
+      "spec": "specs/tla/terminal-attach-owner.tla.ts",
+      "watch": ["apps/web/src/terminal/use-terminal-attach.ts"],
+      "description": "Only the latest attach of a mounted view holds a viewer and draws, however late an earlier one is answered"
+    },
+    {
       "id": "relay-attach-lifecycle",
       "spec": "specs/tla/relay-attach-lifecycle.tla.ts",
       "watch": ["packages/relay-client/**/*.ts", "packages/mesh/**/*.ts"],
       "description": "Single-owner attach/detach epoch fence for relay viewer lifecycle"
+    },
+    {
+      "id": "output-delivery",
+      "spec": "specs/tla/output-delivery.tla.ts",
+      "watch": ["apps/web/src/terminal/output-delivery.ts", "apps/web/src/terminal/use-terminal-attach.ts"],
+      "description": "A reattach draws its history, repaint, size notices and live output in order, and returns each byte's credit once"
     },
     {
       "id": "output-pacer-credit",
@@ -84,7 +96,11 @@
     {
       "id": "remote-copy",
       "spec": "specs/tla/remote-copy.tla.ts",
-      "watch": ["apps/web/src/terminal/remote-copy.ts", "apps/web/src/terminal/use-terminal-attach.ts"],
+      "watch": [
+        "apps/web/src/terminal/remote-copy.ts",
+        "apps/web/src/terminal/output-delivery.ts",
+        "apps/web/src/terminal/use-terminal-attach.ts"
+      ],
       "description": "Only a requesting viewer may accept a live OSC 52 write, once per gesture"
     },
     {
