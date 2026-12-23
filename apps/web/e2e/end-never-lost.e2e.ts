@@ -73,10 +73,13 @@ test("an End whose removal is held still removes the terminal when the user goes
   const ask = page.getByRole("dialog", { name: `End ${name}?` });
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toHaveCount(0);
-  // Back to the list, or there already: the screen leaves by itself once the session is gone.
-  const back = page.getByRole("button", { name: "Back to agents" });
-  if ((await back.count()) > 0) await back.click();
-  await expect(agentsList(page)).toBeVisible();
+  // Back to the list, or there already: the screen leaves by itself once the session is gone, even in the middle of the
+  // click, whose button then never comes back.
+  await expect(async () => {
+    if (!(await agentsList(page).isVisible()))
+      await page.getByRole("button", { name: "Back to agents" }).click({ timeout: 2_000 });
+    await expect(agentsList(page)).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await page.close();
   await expect.poll(() => onCore(address), { timeout: 15_000, message: `${address} still on the core` }).toBe(false);
 });
