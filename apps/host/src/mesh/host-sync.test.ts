@@ -9,7 +9,7 @@ import { viewOf } from "@doriface/mesh";
 import { MeshStore } from "../state/mesh.ts";
 import { CLIENT_ADMISSION_FORMAT, READY } from "./format-readiness.ts";
 import { HostSync } from "./host-sync.ts";
-import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
+import { FakeClock, seededRandom, settle } from "./testing/fake-clock.ts";
 import { meshOf, type Peer, peer, storeOf } from "./testing/mesh-peers.ts";
 
 /** A host's own sync over `store`, where every dial is recorded and fails: what matters is what it reads of the mesh. */
@@ -89,6 +89,92 @@ describe("a join's kept session (section 4.4, M-D1)", () => {
     await clock.advance(1);
     expect(dialed.filter((url) => url.includes(a.hostId))).toEqual([]);
     sync.stop();
+  });
+});
+
+/** b in a mesh with a, whose store then holds the mesh it joins next, with c. */
+function leavingHost() {
+  const [a, b, c] = [peer("a"), peer("b"), peer("c")];
+  const next = storeOf(b, meshOf([b, c]).records);
+  let current: MeshStore | undefined = storeOf(b, meshOf([a, b]).records);
+  const store = new MeshStore(mkdtempSync(join(tmpdir(), "dh-leaving-")), { log: () => undefined, durable: false });
+  store.read = () => current?.read();
+  store.transact = (run) => (current ?? next).transact(run);
+  store.authorizeIndex = () => current?.authorizeIndex();
+  const { sync } = hostSyncOver(b, store);
+  sync.changed();
+  const meshOfSync = (): string | undefined => sync.runtime?.gossip.meshId;
+  return {
+    c,
+    sync,
+    meshOfSync,
+    nextMesh: next.read()?.meshId,
+    left: () => (current = undefined),
+    joined: () => (current = next),
+  };
+}
+
+describe("a join after this host left its mesh (#4840)", () => {
+  test("starts sync for the new mesh, over the join's session", async () => {
+    const { c, sync, meshOfSync, nextMesh, left, joined } = leavingHost();
+    left();
+    await sync.leave(() => Promise.resolve());
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    expect(meshOfSync()).toBe(nextMesh);
+    expect(sync.gossip?.session(c.signPub)).toBeDefined();
+    await sync.stop();
+  });
+
+  test("waits while the old mesh's machines are removed, which would take the new ones too", async () => {
+    const { c, sync, meshOfSync, nextMesh, left, joined } = leavingHost();
+    const removed = Promise.withResolvers<void>();
+    left();
+    const leaving = sync.leave(() => removed.promise);
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    expect(meshOfSync()).toBeUndefined();
+    removed.reject(new Error("herdr kept one"));
+    await expect(leaving).rejects.toThrow("herdr kept one");
+    expect(meshOfSync()).toBe(nextMesh);
+    expect(sync.gossip?.session(c.signPub)).toBeDefined();
+    await sync.stop();
+  });
+
+  test("waits for the first leave's removal even when that mesh was joined and left meanwhile", async () => {
+    const { c, sync, meshOfSync, nextMesh, left, joined } = leavingHost();
+    const removed = Promise.withResolvers<void>();
+    const order: string[] = [];
+    left();
+    const first = sync.leave(() => removed.promise.then(() => void order.push("first removal")));
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    left();
+    const second = sync.leave(() => Promise.resolve(void order.push("second removal")));
+    await settle();
+    joined();
+    sync.adopt(keptSession(c.machine.identity.noise.publicKey, false));
+    await settle();
+    expect(meshOfSync()).toBeUndefined();
+    removed.resolve();
+    await Promise.all([first, second]);
+    expect(order).toEqual(["first removal", "second removal"]);
+    expect(meshOfSync()).toBe(nextMesh);
+    expect(sync.gossip?.session(c.signPub)).toBeDefined();
+    await sync.stop();
+  });
+
+  test("starts nothing once the host stops", async () => {
+    const { sync, meshOfSync, left, joined } = leavingHost();
+    const removed = Promise.withResolvers<void>();
+    left();
+    const leaving = sync.leave(() => removed.promise);
+    joined();
+    sync.changed();
+    const stopping = sync.stop();
+    removed.resolve();
+    await Promise.all([leaving, stopping]);
+    expect(meshOfSync()).toBeUndefined();
   });
 });
 

@@ -18,7 +18,8 @@ export interface SyncHandle {
       }
     | undefined;
   changed(): void;
-  stop(): void | Promise<void>;
+  /** Runs `remove`, then ends what ran for the mesh this host left; see `HostSync.leave`. */
+  leave(remove: () => Promise<void>): Promise<void>;
   /** Whether every machine member reads the format a client admission needs; see `MeshHooks.formatReady`. */
   formatReady(records?: readonly Signed[], view?: View): Readiness;
   /** The running mesh's live facts. */
@@ -60,18 +61,16 @@ export function syncHooks(sync: SyncHandle, clock: Clock, pending: () => readonl
       const still = owed();
       return expected.filter((key) => !still.has(key));
     },
-    async left() {
+    left() {
       const runtime = sync.runtime;
-      try {
+      return sync.leave(async () => {
         if (runtime === undefined) return;
         runtime.gossip.stop();
         // The reconciler logs a failed run and resolves, so what is still in the core is read back.
         await runtime.reconciler.reconcile(NO_MEMBERS);
         const kept = await runtime.reconciler.remaining();
         if (kept.length > 0) throw new Error(`${kept.map((name) => JSON.stringify(name)).join(", ")} still in herdr`);
-      } finally {
-        await sync.stop();
-      }
+      });
     },
     live: () => ({ ...sync.live(), pending: pending() }),
     refreshLines: () => sync.runtime?.reconciler.refreshLines() ?? Promise.resolve(),

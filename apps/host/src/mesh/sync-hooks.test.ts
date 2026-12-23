@@ -37,7 +37,7 @@ function threeMembers(closeRevokedOnMerge = false) {
     gossip: atA.gossip,
     runtime: undefined,
     changed: () => undefined,
-    stop: () => atA.gossip.stop(),
+    leave: () => Promise.resolve(atA.gossip.stop()),
     formatReady: () => NOT_ASKED,
     live: () => NOT_RUNNING,
   };
@@ -156,10 +156,7 @@ async function coreWithMachines(machines: FakeMachines) {
     changed: () => undefined,
     formatReady: () => NOT_ASKED,
     live: () => NOT_RUNNING,
-    stop: () => {
-      stopped.push("sync");
-      return Promise.resolve();
-    },
+    leave: (remove: () => Promise<void>) => remove().finally(() => stopped.push("sync")),
   };
   return { left: () => syncHooks(sync, clock, () => []).left(), stopped };
 }
@@ -200,7 +197,7 @@ test("the mesh hooks forward the records and the transaction's view to sync's fo
     gossip: undefined,
     runtime: undefined,
     changed: () => undefined,
-    stop: () => undefined,
+    leave: () => Promise.resolve(),
     formatReady: (...args: unknown[]) => {
       seen.push(args);
       return READY;

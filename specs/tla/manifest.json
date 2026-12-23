@@ -115,6 +115,12 @@
       "description": "Every TLA-ts run ends with one outcome per model, a time-out blamed on the model that was running"
     },
     {
+      "id": "mesh-leave-join",
+      "spec": "specs/tla/mesh-leave-join.tla.ts",
+      "watch": ["apps/host/src/mesh/host-sync.ts", "apps/host/src/mesh/sync-hooks.ts"],
+      "description": "A join after or during a leave runs the new mesh, and the old mesh's removal never touches it"
+    },
+    {
       "id": "mesh-invite",
       "spec": "specs/tla/mesh-invite.tla.ts",
       "watch": ["skills/doriterm/scripts/src/mesh-pairing.ts", "skills/doriterm/scripts/src/mesh.ts"],
