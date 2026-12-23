@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { hostCore, setCoreDoc } from "./core-doc.ts";
+import { coreDoc, hostCore, setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -64,22 +64,33 @@ for (const { width, scheme } of cases) {
   });
 }
 
-/** The desktop app's bridge, as a pane of it needs it: which address each native view was made at, and no page of its own. */
+/** The desktop app's bridge, as a pane of it needs it: which addresses its native views went to, each reported as loaded. */
 async function desktopApp(page: Page): Promise<() => Promise<readonly string[]>> {
   await page.addInitScript(() => {
     const made: string[] = [];
     const views = new Set<string>();
+    const listeners = new Set<(state: object) => void>();
+    const goTo = (id: string, url: string): void => {
+      made.push(url);
+      const state = { id, url, title: "", loading: false, canGoBack: false, canGoForward: false };
+      queueMicrotask(() => listeners.forEach((listener) => listener(state)));
+    };
     Reflect.set(window, "__madeViews", made);
     Reflect.set(window, "doriface", {
       browser: {
         show: async (id: string, url: string) => {
-          if (!views.has(id)) made.push(url);
+          if (!views.has(id)) goTo(id, url);
           views.add(id);
         },
         hide: async () => undefined,
         close: async (id: string) => void views.delete(id),
-        command: async () => undefined,
-        onState: () => () => undefined,
+        command: async (id: string, command: { readonly kind: string; readonly url?: string }) => {
+          if (command.kind === "navigate" && command.url !== undefined) goTo(id, command.url);
+        },
+        onState: (listener: (state: object) => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
       },
     });
   });
@@ -175,12 +186,109 @@ for (const [link, home, name] of [
     await address.fill("127.0.0.1:3000");
     await address.press("Enter");
     await expect(pane.getByRole("heading", { name: `localhost:3000 on ${name}` })).toBeVisible();
-    // A public page opens, and leaves the pane that computer's: a localhost typed after it is still not this one's.
-    await address.fill("https://example.com/");
-    await address.press("Enter");
-    await expect.poll(made).toEqual(["https://example.com/"]);
-    await address.fill("localhost:8080");
-    await address.press("Enter");
-    await expect(pane.getByRole("heading", { name: `localhost:8080 on ${name}` })).toBeVisible();
-    expect(await made()).toEqual(["https://example.com/"]);
+    expect(await made()).toEqual([]);
   });
+
+/** The desktop app on the computer whose core is `computer` (null: one that never answers), showing the one browser pane. */
+async function onComputer(page: Page, computer: string | null) {
+  const made = await desktopApp(page);
+  await page.addInitScript((core) => {
+    Object.assign(Reflect.get(window, "doriface"), {
+      loopbackSupport: () => (core === null ? new Promise(() => undefined) : Promise.resolve({ core, net: false })),
+      forwardLoopback: async () => ({ refused: "unknown method" }),
+    });
+  }, computer);
+  await page.goto("/");
+  const pane = page.locator('[data-slot="browser"]');
+  const address = pane.getByRole("textbox", { name: "Address" });
+  await expect(address).toBeVisible({ timeout: 15_000 });
+  const type = async (text: string): Promise<void> => {
+    await address.fill(text);
+    await address.press("Enter");
+  };
+  return { page, made, pane, type };
+}
+
+test("a localhost address typed into a pane of its own is the typing computer's, in every window that shows it (#5143)", async ({
+  page,
+  context,
+}) => {
+  setCoreDoc("herdr-app", docWith({ url: "" }));
+  const laptop = await onComputer(page, "laptop-core");
+  const desk = await onComputer(await context.newPage(), "desk-core");
+  await laptop.type("localhost:5173");
+  await expect.poll(laptop.made).toEqual(["http://localhost:5173/"]);
+  await expect(desk.pane.getByRole("heading", { name: "localhost:5173 on another computer" })).toBeVisible();
+  expect(await desk.made()).toEqual([]);
+  // Kept with the pane: after a reload each window still knows whose it is.
+  await Promise.all([laptop.page.reload(), desk.page.reload()]);
+  await expect.poll(laptop.made).toEqual(["http://localhost:5173/"]);
+  await expect(desk.pane.getByRole("heading", { name: "localhost:5173 on another computer" })).toBeVisible();
+  expect(await desk.made()).toEqual([]);
+});
+
+test("one typed into a pane of a link stays the link's computer's, whichever window it is typed in (#5143)", async ({
+  page,
+  context,
+}) => {
+  setCoreDoc("herdr-app", docWith({ url: "http://localhost:5173/", core: "desk-core" }));
+  const laptop = await onComputer(page, "laptop-core");
+  const desk = await onComputer(await context.newPage(), "desk-core");
+  await laptop.type("localhost:3000");
+  await expect(laptop.pane.getByRole("heading", { name: "localhost:3000 on another computer" })).toBeVisible();
+  // A window with a page of its own open keeps it; opened again, it shows the pane as it was saved.
+  await desk.page.reload();
+  await expect.poll(desk.made).toEqual(["http://localhost:3000/"]);
+  expect(await laptop.made()).toEqual([]);
+});
+
+test("looking at a localhost address saved without a computer does not make it the looking computer's (#5143)", async ({
+  page,
+}) => {
+  setCoreDoc("herdr-app", docWith({ url: "http://localhost:5173/" }));
+  const { made } = await onComputer(page, "laptop-core");
+  await expect.poll(made).toEqual(["http://localhost:5173/"]);
+  expect(JSON.stringify(coreDoc("herdr-app"))).not.toContain("laptop-core");
+});
+
+for (const [from, props] of [
+  ["a link", { url: "http://localhost:5173/", core: "desk-core" }],
+  ["an added machine's link", { url: "http://localhost:5173/", via: "build-box" }],
+] as const)
+  test(`one typed after a public page is the typing computer's, though the pane was opened from ${from} (#5143)`, async ({
+    page,
+    context,
+  }) => {
+    setCoreDoc("herdr-app", docWith(props));
+    const laptop = await onComputer(page, "laptop-core");
+    const desk = await onComputer(await context.newPage(), "desk-core");
+    await laptop.type("https://example.com/");
+    await expect.poll(laptop.made).toEqual(["https://example.com/"]);
+    await laptop.type("localhost:8080");
+    await expect.poll(laptop.made).toEqual(["https://example.com/", "http://localhost:8080/"]);
+    await expect(laptop.pane.locator('[data-slot="browser-view"]')).toBeVisible();
+    await desk.page.reload();
+    await expect(desk.pane.getByRole("heading", { name: "localhost:8080 on another computer" })).toBeVisible();
+    expect(await desk.made()).toEqual([]);
+  });
+
+test("a localhost address still opens where the computer's core never says its name (#5143)", async ({ page }) => {
+  setCoreDoc("herdr-app", docWith({ url: "" }));
+  const { made, type } = await onComputer(page, null);
+  await type("localhost:5173");
+  await expect.poll(made).toEqual(["http://localhost:5173/"]);
+});
+
+test("an address typed while an earlier one waits for the computer's name is the one that opens (#5143)", async ({
+  page,
+}) => {
+  setCoreDoc("herdr-app", docWith({ url: "" }));
+  const { made, pane, type } = await onComputer(page, null);
+  await type("localhost:5173");
+  await type("https://example.com/");
+  await expect.poll(made).toEqual(["https://example.com/"]);
+  await type("localhost:3000");
+  await type("localhost:4000");
+  await expect.poll(made).toEqual(["https://example.com/", "http://localhost:4000/"]);
+  await expect(pane.getByRole("textbox", { name: "Address" })).toHaveValue("localhost:4000");
+});

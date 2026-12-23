@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserRoute, forwardedUrl, homeOf, paneBody } from "./browser-route.ts";
+import { browserRoute, forwardedUrl, homeOf, paneBody, typedProps } from "./browser-route.ts";
 
 test("a page from this machine, or a public page, loads straight from this computer", () => {
   expect(browserRoute("http://localhost:5173/", null)).toEqual({ kind: "direct" });
@@ -53,4 +53,16 @@ test("a pane opened with no address loads nothing until one is typed, here or in
 test("a granted forward rewrites only the remote loopback authority", () => {
   expect(forwardedUrl("http://localhost:5173/path?q=1", "build-box", 49152)).toBe("http://127.0.0.1:49152/path?q=1");
   expect(forwardedUrl("https://example.com/", "build-box", 49152)).toBeNull();
+});
+
+test("a typed address names its computer, and empties an owner only where the block has one (#5143)", () => {
+  const url = "http://localhost:5173/";
+  expect(typedProps({ url: "" }, url, "core-1")).toEqual({ url, core: "core-1" });
+  expect(typedProps({ url: "" }, url, null)).toEqual({ url });
+  expect(typedProps(null, url, "core-1")).toEqual({ url, core: "core-1" });
+  expect(typedProps({ url: "", via: "build-box" }, url, "core-1")).toEqual({ url, via: "", core: "core-1" });
+  expect(typedProps({ url: "", core: "core-2" }, url, "core-1")).toEqual({ url, core: "core-1" });
+  expect(typedProps({ url: "", core: "core-2" }, url, null)).toEqual({ url, core: "" });
+  // An address that names nobody's localhost leaves whatever owner the block has.
+  expect(typedProps({ url: "", via: "build-box" }, "https://example.com/")).toEqual({ url: "https://example.com/" });
 });

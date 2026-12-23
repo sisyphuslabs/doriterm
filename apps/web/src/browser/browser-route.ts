@@ -28,6 +28,21 @@ export function homeOf(
   return on === null ? { core } : { via: on };
 }
 
+/**
+ * What a pane with these props saves for an address typed into it: with `home`, whose localhost it is now (a core's id, or
+ * null for nobody's). Props merge into the block, so an owner that is gone is written empty; one the block never had is
+ * left out, since a window on an older version takes an empty name for a machine's.
+ */
+export function typedProps(
+  props: Readonly<Record<string, unknown>> | null,
+  url: string,
+  home?: string | null,
+): Record<string, string> {
+  if (home === undefined) return { url };
+  const gone = (key: "core" | "via") => (props?.[key] === undefined ? {} : { [key]: "" });
+  return { url, ...gone("via"), ...(home === null ? gone("core") : { core: home }) };
+}
+
 /** The host and port of a page on some machine's localhost; null for any other page. */
 export const localhostOf = (url: string): string | null => loopbackPage(url)?.host ?? null;
 

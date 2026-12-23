@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, t
 import { type ForwardSupport, openTerminalLink, remoteForwardBridge } from "../desktop/bridge.ts";
 import { BrowserBar } from "./browser-bar.tsx";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
-import { browserRoute, forwardedUrl, paneBody, type PaneBody } from "./browser-route.ts";
+import { browserRoute, forwardedUrl, localhostOf, paneBody, type PaneBody } from "./browser-route.ts";
 import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
 import { isPaneResizing, onPaneResizing, usePaneResizing } from "../layout/pane-resizing.ts";
 import { placementOf, ViewPlacer } from "./view-placement.ts";
@@ -145,7 +145,8 @@ export function BrowserPane({
   /** The page zoom the pane's props carry (#3272), or null for 100%. */
   readonly zoom?: number | null;
   readonly shown: boolean;
-  readonly onNavigated: (url: string) => void;
+  /** Keeps the page's address; with `home`, also whose localhost it is now: a core's id, or null for nobody's. */
+  readonly onNavigated: (url: string, home?: string | null) => void;
   readonly onFocus?: () => void;
   /** The page zoom a zoom key asks for (#3449), kept in the pane's props as `zoom`. */
   readonly onZoom?: (factor: number) => void;
@@ -158,7 +159,7 @@ export function BrowserPane({
   const [typed, setTyped] = useState(() => shownAddress(url));
   const [forwarded, setForwarded] = useState<{ readonly remote: string; readonly local: string } | null>(null);
   const current = page?.url ?? url;
-  const owner = useOwner(home);
+  const { owner, typedHere } = useOwner(home);
   const via = added ?? (owner?.kind === "other" ? owner.name : null);
   const route = browserRoute(current, via);
   const loadUrl = forwarded?.remote === current ? forwarded.local : null;
@@ -190,11 +191,24 @@ export function BrowserPane({
   const keys = useBrowserKeys(browser, id, loads, zoom, onZoom);
   usePageKeys(loads ? browser : null, id, onFocus, keys.run);
   useEffect(() => () => void browser?.close(id), [browser, id]);
-  const go = (event: FormEvent): void => {
+  /** Counts what was submitted: an address that waited gives way to one submitted after it. */
+  const submits = useRef(0);
+  const go = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     const next = addressToUrl(typed);
     if (next === null) return;
-    if (loads && browserRoute(next, via).kind === "direct") void browser.command(id, { kind: "navigate", url: next });
+    const turn = (submits.current += 1);
+    // From a localhost another port is still its owner's; from any other page it is the computer's it is typed on. That
+    // is known before the address is saved: another computer showing this pane would open its own meanwhile.
+    const owned = home !== null || added !== null;
+    const mine = localhostOf(next) !== null && !(owned && localhostOf(current) !== null);
+    if (mine) {
+      const here = await typedHere();
+      if (turn !== submits.current) return;
+      if (here !== null || owned) onNavigated(next, here);
+    }
+    const direct = mine || browserRoute(next, via).kind === "direct";
+    if (loads && direct) void browser.command(id, { kind: "navigate", url: next });
     else onNavigated(next);
   };
   const forwards = useForwards(body.kind === "needs-forward", core);
@@ -238,7 +252,7 @@ export function BrowserPane({
         focusAddress={url === ""}
         addressRef={keys.address}
         onAddress={setTyped}
-        onSubmit={go}
+        onSubmit={(event) => void go(event)}
         onCommand={(kind) => void browser?.command(id, { kind })}
       />
       {keys.find === null ? null : (
@@ -279,11 +293,21 @@ export function BrowserPane({
   );
 }
 
+/** How long a typed address waits for this computer's core to name itself; past it the address names no computer. */
+const OWN_CORE_MS = 1_000;
+
 type Owner = { readonly kind: "here" } | { readonly kind: "other"; readonly name: string };
 const HERE: Owner = { kind: "here" };
 
-/** Whether the core `home` runs on this computer, and else its machine's name; null until this computer has said. */
-function useOwner(home: string | null): Owner | null {
+/**
+ * `owner`: whether the core `home` runs on this computer, and else its machine's name; null until this computer has
+ * said. `typedHere`: this computer's core, for an address typed on it to name; null where none can be told (a browser
+ * tab, no core running), so that address names no computer, as those saved before did (#5143).
+ */
+function useOwner(home: string | null): {
+  readonly owner: Owner | null;
+  readonly typedHere: () => Promise<string | null>;
+} {
   const { entries } = useMachinesContext();
   const [asked, setAsked] = useState<{ readonly home: string; readonly here: boolean } | null>(null);
   useEffect(() => {
@@ -298,11 +322,20 @@ function useOwner(home: string | null): Owner | null {
       live = false;
     };
   }, [home]);
-  if (home === null) return HERE;
-  if (asked?.home !== home) return null;
-  return asked.here
-    ? HERE
-    : { kind: "other", name: entries.find((machine) => machine.core === home)?.name ?? "another computer" };
+  const typedHere = async (): Promise<string | null> => {
+    const asking = remoteForwardBridge()?.computer() ?? Promise.resolve(null);
+    const late = Promise.withResolvers<null>();
+    const timer = setTimeout(() => late.resolve(null), OWN_CORE_MS);
+    const core = (await Promise.race([asking.catch(() => null), late.promise])) ?? null;
+    clearTimeout(timer);
+    // Answered already for the pane this address is about to be saved in, so its page is not taken down to ask again.
+    if (core !== null) setAsked({ home: core, here: true });
+    return core;
+  };
+  if (home === null) return { owner: HERE, typedHere };
+  if (asked?.home !== home) return { owner: null, typedHere };
+  const other = entries.find((machine) => machine.core === home)?.name ?? "another computer";
+  return { owner: asked.here ? HERE : { kind: "other", name: other }, typedHere };
 }
 
 /** What the pane says instead of offering `Open through mesh`. */
