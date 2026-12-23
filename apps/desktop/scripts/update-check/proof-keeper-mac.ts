@@ -214,7 +214,11 @@ async function startPrevious(app: string): Promise<Seen> {
   if (!existsSync(copy)) return { seen: "there is no previous version to open", wrong: ["nothing to start"] };
   const start = Date.now();
   spawnSync("open", [copy]);
-  const back = await within(90_000, () => mainPids(app).length > 0);
+  let shots = 0;
+  const back = await within(90_000, () => {
+    if (mainPids(copy).length > 0 && shots < 15) screen(`previous-sign-${++shots}`);
+    return mainPids(app).length > 0;
+  });
   const ms = Date.now() - start;
   screen("previous-sign");
   // Its sign stays until the app has shown its page, a minute at most.
@@ -233,6 +237,7 @@ async function startPrevious(app: string): Promise<Seen> {
       !back && "the app did not come back",
       !runs && "it did not keep running",
       beside && "both run",
+      sign > ms + 45_000 && "the sign outstayed the app's page",
       !macBundles.whole(app) && "the app is not whole",
       kept !== "settings kept" && kept,
     ],
