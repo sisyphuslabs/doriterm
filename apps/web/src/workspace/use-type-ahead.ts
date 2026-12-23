@@ -143,8 +143,10 @@ export function useTypeAhead(dropped: (reason: DropReason) => void, taken: () =>
   );
   const pause = useCallback((): void => {
     const input = catcher.current;
-    if (input === null || !taking.current || newest.current !== null) return;
+    if (input === null || !taking.current) return;
     resume(false);
+    // A terminal still starting keeps what was typed for it, but the person has left it: it has no claim to the rest.
+    newest.current = null;
     input.setAttribute("aria-label", CLOSED);
     // No view takes the keyboard from it, not even one that was asked for (may-take-focus.ts).
     input.setAttribute(HOLDS_KEYBOARD, "");
