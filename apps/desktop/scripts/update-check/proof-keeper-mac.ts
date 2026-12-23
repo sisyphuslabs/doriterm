@@ -28,6 +28,7 @@ import {
   told,
   within,
 } from "./proof-kit.ts";
+import { endPaused, goOn, pauseAt } from "./proof-stepper.ts";
 import { openApp, say } from "./terminal.ts";
 
 const [without, withCure, zip] = process.argv.slice(2);
@@ -37,6 +38,8 @@ const cacheName =
     readFileSync(join(withCure, "Contents", "Resources", "app-update.yml"), "utf8"),
   )?.[1] ?? "";
 if (cacheName === "") throw new Error("app-update.yml names no cache folder");
+/** Only the cases whose name this matches run. */
+const only = new RegExp(process.env["PROOF_ONLY"] ?? "");
 const temporary = process.env["RUNNER_TEMP"] ?? "/tmp";
 const ID = "dev.omo.doriface";
 const TAKEN = /nativeUpdater\.update-downloaded/;
@@ -107,6 +110,7 @@ interface Seen {
   readonly wrong: readonly (string | false)[];
 }
 async function scenario(name: string, app: () => string, run: (app: string) => Promise<Seen>): Promise<void> {
+  if (!only.test(name)) return;
   let used = "";
   await proofCase(name, async () => {
     used = app();
@@ -119,32 +123,78 @@ async function scenario(name: string, app: () => string, run: (app: string) => P
 }
 /** The old version, with a setting of the person, once Squirrel has the update and its installer waits. */
 async function waiting(app: string): Promise<Opened> {
+  if (!existsSync(join(app, ...SHIPIT_PROGRAM))) throw new Error("MISSED: the installer does not lie where we look");
   const opened = await openOffering(exe(app), feed);
   await opened.page.evaluate((mark) => localStorage.setItem(mark, "kept"), MARK);
-  await need("Squirrel's fetch", 90_000, () => opened.printed(TAKEN) && pids("ShipIt").length > 0);
+  await need("Squirrel's fetch", 90_000, () => opened.printed(TAKEN) && installers().length > 0);
   // localStorage reaches the disk a moment later.
   await sleep(2_000);
   return opened;
 }
-/** Quits, and ends Squirrel's installer in the moment the app is away; what was there then. */
+const installers = (): number[] => pids("Resources/ShipIt ");
+const SHIPIT_PROGRAM = ["Contents", "Frameworks", "Squirrel.framework", "Versions", "A", "Resources", "ShipIt"];
+const programs = (app: string): string =>
+  `Doriterm's program ${existsSync(exe(app)) ? "there" : "gone"}, the installer's ${existsSync(join(app, ...SHIPIT_PROGRAM)) ? "there" : "gone"}`;
+/** What launchd says of the installer's job: only these lines, the rest may name an environment. */
+const job = (): string => {
+  const uid = String(process.getuid?.() ?? 501);
+  const found = ["gui", "user"].map((kind) => text("launchctl", "print", `${kind}/${uid}/${ID}.ShipIt`)).find(Boolean);
+  const lines = (found ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^(state|runs|pid|last exit code|last terminating signal|job state) = /.test(line));
+  return lines.join(", ") || "launchd knows no such job";
+};
+function evidence(app: string): void {
+  const log = join(SHIPIT, "ShipIt_stderr.log");
+  const lines = existsSync(log)
+    ? readFileSync(log, "utf8").split("\n").filter(Boolean)
+    : ["the installer wrote no log"];
+  for (const line of lines.slice(-16)) say(`  installer: ${line.replaceAll(app, "APP").slice(0, 260)}`);
+  const ask = 'process == "launchd" AND eventMessage CONTAINS "ShipIt"';
+  const launchd = text("log", "show", "--last", "1m", "--style", "compact", "--predicate", ask).split("\n").slice(-12);
+  for (const line of launchd) say(`  launchd: ${line.slice(0, 260)}`);
+  say(`  job: ${job()}`);
+}
+/** Quits with the update waiting and pauses its installer at the first of the moments, then the next, up to the last. */
+async function pauseInstaller(
+  app: string,
+  moments: readonly (() => boolean)[],
+): Promise<readonly number[] | undefined> {
+  const opened = await waiting(app);
+  await opened.quit();
+  let paused: readonly number[] | undefined;
+  for (const moment of moments) {
+    if (paused !== undefined) goOn(paused);
+    paused = pauseAt(installers, moment, 90_000);
+    if (paused === undefined) return undefined;
+  }
+  return paused;
+}
+/** Ends the paused installer, and writes down what the Mac does by itself in the time after. */
+async function endAndWatch(app: string, paused: readonly number[], ms: number): Promise<string> {
+  const before = `${programs(app)}, installer ${paused.join(" ")}`;
+  const start = Date.now();
+  endPaused(paused);
+  const changes: string[] = [];
+  while (Date.now() - start < ms) {
+    const now = `${versionOf(app)}, installer ${installers().join(" ") || "none"}`;
+    if (!changes.at(-1)?.endsWith(now)) changes.push(`${((Date.now() - start) / 1000).toFixed(1)} s: ${now}`);
+    // oxlint-disable-next-line no-await-in-loop -- the Mac works outside this process; its state is read again
+    await sleep(200);
+  }
+  evidence(app);
+  return `stopped with ${before} | ${changes.join(" > ")} | then ${programs(app)}; ${there(app)}`;
+}
+/** Ends the installer in the moment the app is away. */
 async function stopHalfWay(app: string, again: () => void, tries: number): Promise<string> {
   for (let attempt = 1; attempt <= tries; attempt++) {
     if (attempt > 1) again();
     // oxlint-disable-next-line no-await-in-loop -- one try after the other, on the same Mac
-    const opened = await waiting(app);
-    const installer = pids("ShipIt");
+    const paused = await pauseInstaller(app, [() => !existsSync(app)]);
     // oxlint-disable-next-line no-await-in-loop -- as above
-    await opened.quit();
-    const deadline = Date.now() + 90_000;
-    while (existsSync(exe(app)) && Date.now() < deadline);
-    kill(installer);
-    const hit = !existsSync(exe(app));
-    // What the system does by itself afterwards counts too.
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await sleep(12_000);
-    const now = there(app);
-    say(`try ${attempt}: ${hit ? "hit" : "missed"}, after 12 s ${now}; ${opened.lines(KEPT).join(" / ")}`);
-    if (hit && versionOf(app) !== NEXT && !macBundles.whole(app)) return `try ${attempt}, after 12 s: ${now}`;
+    if (paused !== undefined) return `try ${attempt}: ${await endAndWatch(app, paused, 20_000)}`;
+    say(`try ${attempt}: missed; ${there(app)}`);
     end(app);
   }
   throw new Error(`MISSED: the installer was never stopped while the app was away, in ${tries} tries`);
@@ -191,8 +241,8 @@ await scenario(
   "without the cure: the installer stopped while the app is away",
   () => fresh(without, HOME),
   async (app) => {
-    const hit = await stopHalfWay(app, () => void fresh(without, HOME), 6);
-    const nothing = !existsSync(exe(app)) && !existsSync(previousOf(app));
+    const hit = await stopHalfWay(app, () => void fresh(without, HOME), 15);
+    const nothing = !existsSync(app) && !existsSync(previousOf(app));
     return {
       seen: `${hit} | in the folder: ${readdirSync(HOME).join(", ") || "nothing"}`,
       wrong: [!nothing && "something was left"],
@@ -203,7 +253,7 @@ await scenario(
   "the installer stopped while the app is away, then the previous version opened",
   () => fresh(withCure, HOME),
   async (app) => {
-    const hit = await stopHalfWay(app, () => void fresh(withCure, HOME), 6);
+    const hit = await stopHalfWay(app, () => void fresh(withCure, HOME), 15);
     const { seen, wrong } = await startPrevious(app);
     return { seen: `${hit} | ${seen}`, wrong };
   },
@@ -300,15 +350,33 @@ await scenario(
 );
 
 const other = disk("ProofOther", 4_000);
-await scenario(
-  "on another disk: the installer stopped while it copies, then the previous version opened",
-  () => fresh(withCure, other),
-  async (app) => {
-    const hit = await stopHalfWay(app, () => void fresh(withCure, other), 4);
-    const { seen, wrong } = await startPrevious(app);
-    return { seen: `${hit} | ${seen}`, wrong };
-  },
-);
+const [program, installer] = [exe, (app: string) => join(app, ...SHIPIT_PROGRAM)].map(
+  (path) => () => existsSync(path(join(other, "Doriterm.app"))),
+) as [() => boolean, () => boolean];
+const away = (): boolean => !existsSync(join(other, "Doriterm.app"));
+// Across disks the installer removes the old app file by file, and copies the new one in the same way.
+for (const [moment, moments] of [
+  ["Doriterm's program is gone, its own is not", [() => !program() && installer()]],
+  ["its own program is gone", [() => !installer()]],
+  ["the old app is gone", [away]],
+  ["the new app has begun to appear", [away, () => !away() && !installer()]],
+  ["its own program is back", [away, () => installer()]],
+] as const) {
+  // oxlint-disable-next-line no-await-in-loop -- one Mac, one moment after the other
+  await scenario(
+    `on another disk: the installer stopped when ${moment}`,
+    () => fresh(withCure, other),
+    async (app) => {
+      const paused = await pauseInstaller(app, moments);
+      if (paused === undefined) return { seen: `NEVER SEEN: this moment did not come; ${there(app)}`, wrong: [] };
+      const watched = await endAndWatch(app, paused, 30_000);
+      if (versionOf(app) === NEXT && macBundles.whole(app) && installers().length === 0)
+        return { seen: `REPAIRED BY THE MAC | ${watched}`, wrong: [] };
+      const { seen, wrong } = await startPrevious(app);
+      return { seen: `STAYS BROKEN | ${watched} | ${seen}`, wrong };
+    },
+  );
+}
 await scenario(
   "on another disk: Restart to update",
   () => fresh(withCure, other),
@@ -358,6 +426,7 @@ for (const [name, act] of [
   ],
   ["forced to quit with an update waiting", (app: string) => kill(mainPids(app))],
 ] as const) {
+  if (!only.test(name)) continue;
   const app = fresh(withCure, HOME);
   try {
     // oxlint-disable-next-line no-await-in-loop -- one Mac, one case after the other

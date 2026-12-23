@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { macBundles, partOf, previousOf } from "../../src/main/mac-bundles.ts";
 import { openWithMacOS } from "../../src/main/mac-previous-app.ts";
 import { finish, proofCase, record, sleep, within } from "./proof-kit.ts";
+import { endPaused, pauseAt } from "./proof-stepper.ts";
 
 const temporary = process.env["RUNNER_TEMP"] ?? "/tmp";
 const CHAIN = join(temporary, "proof.keychain-db");
@@ -89,6 +90,29 @@ async function listen(act: () => unknown): Promise<string> {
 const open = (...args: string[]) => run("/usr/bin/open", args);
 
 const requirement = (app: string) => /designated => (.+)/.exec(run("/usr/bin/codesign", ["-d", "-r-", app]).text)?.[1];
+
+await proofCase("dry run: a process is stopped in a gap of two milliseconds", async () => {
+  const folder = join(temporary, "gap");
+  const [here, old, next] = ["app", "old", "next"].map((name) => join(folder, name)) as [string, string, string];
+  const mover = `const { renameSync } = require("node:fs"); const wait = (ms) => { const end = performance.now() + ms; while (performance.now() < end); }; wait(400); renameSync(process.argv[1], process.argv[2]); wait(2); renameSync(process.argv[3], process.argv[1]); wait(200);`;
+  let hits = 0;
+  for (let i = 0; i < 10; i++) {
+    rmSync(folder, { recursive: true, force: true });
+    for (const path of [here, next]) mkdirSync(path, { recursive: true });
+    const moving = Bun.spawn(["node", "-e", mover, here, old, next]);
+    const paused = pauseAt(
+      () => [moving.pid],
+      () => !existsSync(here),
+      10_000,
+    );
+    if (paused !== undefined) endPaused(paused);
+    // oxlint-disable-next-line no-await-in-loop -- one try after the other
+    await moving.exited;
+    if (!existsSync(here)) hits++;
+  }
+  rmSync(folder, { recursive: true, force: true });
+  return { seen: `${hits} of 10`, wrong: [hits < 5 && "too seldom"] };
+});
 
 rmSync(HEARD, { force: true });
 build(APP, "1.0.0");

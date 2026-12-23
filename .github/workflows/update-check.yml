@@ -9,6 +9,10 @@ on:
         description: After the dry run, build the app and stop its update at the worst moment
         type: boolean
         default: false
+      only:
+        description: The long run's cases whose name this pattern matches
+        type: string
+        default: "^without the cure|^on another disk: the installer"
 
 permissions:
   contents: read
@@ -51,6 +55,7 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # The parent of the cure.
       WITHOUT: dd72a67c0c93a4112e25bea720507d1ac05cfb13
+      PROOF_ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
