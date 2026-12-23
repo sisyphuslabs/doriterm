@@ -1,6 +1,5 @@
 import type { JsonObject } from "@doriface/protocol";
 import {
-  addTab,
   docSpaces,
   editTab,
   freshId,
@@ -28,14 +27,14 @@ import { tabKey } from "../layout/view.ts";
 import { type TelemetryFeature, trackFeatureUsed } from "../telemetry/track.ts";
 import { VIEWER_MODS } from "../viewer/viewer-kind.ts";
 import { localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "../workspace/layout-model.ts";
-import { transientSplitWrite, written } from "../workspace/pane-writes.ts";
+import { newTabWrite, transientSplitWrite, written } from "../workspace/pane-writes.ts";
 import type { MachineLayout } from "../workspace/use-layout-docs.ts";
 
 export interface PanelDeps {
   readonly active: LayoutTab | null;
   readonly tabs: readonly LayoutTab[];
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
-  readonly show: (key: string, pane: string | null, select?: boolean) => void;
+  readonly show: (key: string, pane: string | null) => void;
   /** The focused pane of the active tab, the one a panel opened `beside` splits. */
   readonly focused: LayoutPane | null;
 }
@@ -145,10 +144,20 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
         name,
         root: { children: [modBlock(paneId, mod, props)], id: freshId("s"), type: "row" },
       };
-      const near = active !== null && !active.transient && active.machine === null ? active : null;
-      const first = layout.doc === null ? undefined : docSpaces(layout.doc)[0];
-      const space = { id: near?.space ?? first?.id ?? freshId("spc"), folder: first?.folder ?? "" };
-      const saving = layout.edit((doc) => addTab(doc, space, tab));
+      const here = active !== null && active.machine === null ? active : null;
+      const near = here?.transient === false ? here : null;
+      // A terminal shown before any tab of the document holds it is saved with the panel, in one space: written alone, the
+      // panel would start a space of its own, and the terminal's own write another.
+      const kept =
+        here?.transient === true
+          ? { terminal: localOf(here.panes[0]?.address ?? ""), tab: written(here), follows: true }
+          : null;
+      const made = freshId("spc");
+      const saving = layout.edit((doc) => {
+        const first = doc === null ? undefined : docSpaces(doc)[0];
+        const space = { id: near?.space ?? first?.id ?? made, folder: first?.folder ?? "" };
+        return newTabWrite(doc, "", tab, space, kept).doc;
+      });
       show(tabKey(layout.machineId, id), paneId);
       return saving;
     },

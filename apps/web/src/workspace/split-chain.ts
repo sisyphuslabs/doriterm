@@ -1,4 +1,5 @@
 import { freshId } from "@doriface/protocol/layout";
+import type { Showing } from "./showing.ts";
 
 export interface SplitLink {
   readonly pane: string;
@@ -72,9 +73,9 @@ export interface SplitRequest {
 export function chainedSplit(
   chain: SplitChain,
   request: SplitRequest,
-  start: (place: (address: string) => void, fail: () => void) => void,
-  split: (address: string, from: string, made: string) => void,
+  start: (place: (address: string, how: Showing) => void, fail: () => void) => void,
+  split: (address: string, from: string, made: string, how: Showing) => void,
 ): void {
   const link = chain.next(request.tab, request.focused, request.source);
-  start((address) => link.place((from) => split(address, from, link.pane)), link.fail);
+  start((address, how) => link.place((from) => split(address, from, link.pane, how)), link.fail);
 }

@@ -8,6 +8,12 @@
       "description": "A layout edit caught by a lost link is applied once, whether its session resumes or a new one opens"
     },
     {
+      "id": "layout-lost-answer",
+      "spec": "specs/tla/layout-lost-answer.tla.ts",
+      "watch": ["packages/protocol/src/layout/sync.ts", "packages/protocol/src/layout/sent-write.ts"],
+      "description": "A layout edit whose answer was lost is never applied twice, also with another device writing"
+    },
+    {
       "id": "usage-day",
       "spec": "specs/tla/usage-day.tla.ts",
       "watch": ["apps/web/src/telemetry/usage-day.ts"],
@@ -18,6 +24,16 @@
       "spec": "specs/tla/paste-completion.tla.ts",
       "watch": ["apps/web/perf/typing.ts"],
       "description": "The paste probe accepts a printed marker across rows, never the command echo, and settles once"
+    },
+    {
+      "id": "layout-first-view",
+      "spec": "specs/tla/layout-first-view.tla.ts",
+      "watch": [
+        "apps/web/src/workspace/use-machine-runs.ts",
+        "apps/web/src/panels/use-panels.ts",
+        "apps/web/src/workspace/use-tab-opening.ts"
+      ],
+      "description": "A view opened before the first terminal's run answers shares its space and stays in view"
     },
     {
       "id": "roster-display",
