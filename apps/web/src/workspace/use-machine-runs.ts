@@ -10,6 +10,7 @@ import { type OpeningSeen, placeable, watchOpenings } from "./opening-watch.ts";
 import { endingNow } from "./session-actions.ts";
 import { failureNotice, startTerminal } from "./start-on.ts";
 import { withoutClaim } from "./use-layout.ts";
+import { placeStarted } from "./use-tab-opening.ts";
 import type { TypeAhead } from "./use-type-ahead.ts";
 
 export interface MachineRuns {
@@ -42,6 +43,8 @@ export function useMachineRuns(
   refresh: () => void,
   typeAhead: TypeAhead,
   terminals: readonly Terminal[],
+  /** Counts the person's moves to something else (`Layout.picks`); one since the start was asked for keeps the view. */
+  picks: () => number,
 ): MachineRuns {
   const toasts = useToastManager();
   // Read when a run answers, not when it was asked: the feed may list its terminal in between.
@@ -84,6 +87,7 @@ export function useMachineRuns(
   const start = useCallback(
     (params: TerminalRunParams, place: (address: string) => unknown = openedNow.current, failed?: () => void): void => {
       const core = machineName(connection);
+      const askedAt = picks();
       const hold = typeAhead.hold();
       const display = readDisplay(document.documentElement);
       const opening = openingTerminal(params);
@@ -97,8 +101,11 @@ export function useMachineRuns(
           return typeAhead.release(hold);
         }
         let saving: unknown;
-        if (typeAhead.holds(hold, address)) saving = place(address);
-        else withoutClaim(() => (saving = place(address)));
+        const claims = typeAhead.holds(hold, address);
+        placeStarted(() => {
+          if (claims) saving = place(address);
+          else withoutClaim(() => (saving = place(address)));
+        }, picks() !== askedAt);
         typeAhead.deliver(hold, address);
         void Promise.resolve(saving).finally(() => settle(opening?.name));
       };
@@ -118,7 +125,7 @@ export function useMachineRuns(
         return refresh();
       });
     },
-    [connection, fed, live, openedNow, refresh, settle, toasts, typeAhead],
+    [connection, fed, live, openedNow, picks, refresh, settle, toasts, typeAhead],
   );
   const newTerminalOn = useCallback((machine: string): void => start({ on: machine }), [start]);
   const opening = useCallback(

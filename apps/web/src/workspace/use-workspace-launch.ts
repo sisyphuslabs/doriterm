@@ -14,7 +14,7 @@ import type { ListedSpace } from "./model.ts";
 /** New terminals and splits share one placement queue and the keyboard catcher. */
 export function useWorkspaceLaunch(
   { connection, roster, layout, toasts, narrow }: WorkspaceState,
-  { showOnPhone, phoneOpen }: WorkspaceRoute,
+  { phone, showOnPhone, phoneOpen }: WorkspaceRoute,
 ) {
   const { terminals, refresh } = roster;
   const { openTerminal: openInLayout } = layout;
@@ -39,7 +39,8 @@ export function useWorkspaceLaunch(
     [toasts],
   );
   const typeAhead = useTypeAhead(notSent);
-  const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals);
+  // The phone shows one screen by its address, a desktop the layout's tab in view.
+  const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals, narrow ? phone.moves : layout.picks);
   const [splits] = useState(() => new SplitChain());
   // A split key reads focus from the last render; the chain hands a landed split's pane on until this render shows it.
   const shownTab = layout.active?.key;

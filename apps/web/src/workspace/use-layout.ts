@@ -37,7 +37,7 @@ import { splitLanding } from "./split-landing.ts";
 import type { TabMove } from "./tab-order.ts";
 import type { Leaving } from "./use-drop-pane.ts";
 import { useTabClose } from "./use-tab-close.ts";
-import { useTabOpening } from "./use-tab-opening.ts";
+import { placingStart, useTabOpening } from "./use-tab-opening.ts";
 import { type Panels, usePanels } from "../panels/use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
@@ -55,6 +55,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
   readonly zoomed: string | null;
   readonly selectTab: (key: string) => void;
   readonly focusPane: (tab: string, pane: string) => void;
+  /** Counts the times the person went to another tab of this window; a start compares it with when it was asked for. */
+  readonly picks: () => number;
   /**
    * Focuses the pane that shows the terminal, or appends a new tab to the selected space,
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
@@ -332,6 +334,8 @@ export function useLayout(
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
   const picked = useCommittedRef({ tabs, focused: view.focused });
+  const pickCount = useRef(0);
+  const picks = useCallback((): number => pickCount.current, []);
   const show = useCallback(
     (key: string, pane: string | null, select = true): void => {
       // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
@@ -340,6 +344,7 @@ export function useLayout(
       const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
       const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
       const selected = tab === undefined ? key : selectionOf(tab);
+      if (select && !placingStart() && key !== activeNow.current?.key) pickCount.current += 1;
       if (select && landing !== null && !placingQuietly) setClaimed(landing);
       if (pane !== null) {
         const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
@@ -357,7 +362,15 @@ export function useLayout(
         };
       });
     },
-    [picked],
+    [activeNow, picked],
+  );
+  // Opening a panel is a choice also when it lands in the tab in view.
+  const showPanel = useCallback(
+    (key: string, pane: string | null, select?: boolean): void => {
+      pickCount.current += 1;
+      show(key, pane, select);
+    },
+    [show],
   );
 
   /**
@@ -381,9 +394,9 @@ export function useLayout(
 
   /** A tab of this screen's own for a terminal its machine's layout could not take. */
   const keepHere = useCallback(
-    (address: string): void => {
+    (address: string, select = true): void => {
       setLoose((prev) => (prev.includes(address) ? prev : [...prev, address]));
-      show(looseKey(address, idsNow.current), TRANSIENT);
+      show(looseKey(address, idsNow.current), TRANSIENT, select);
     },
     [idsNow, setLoose, show],
   );
@@ -398,7 +411,7 @@ export function useLayout(
     keepHere,
     setLoose,
   });
-  const panels = usePanels({ active, tabs, layoutOf, show, focused });
+  const panels = usePanels({ active, tabs, layoutOf, show: showPanel, focused });
   // A split whose pane closed while its terminal started opens it in a new tab, in view only while the person is still on
   // the tab it was asked from (`asked`, null once that tab closed too): a tab picked meanwhile stays in view (#1763).
   const tabInstead = useCallback(
@@ -573,6 +586,7 @@ export function useLayout(
     zoomed,
     selectTab,
     focusPane,
+    picks,
     openTerminal,
     placeTerminal,
     ...panels,
