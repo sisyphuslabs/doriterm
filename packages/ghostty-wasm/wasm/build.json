@@ -45,6 +45,10 @@
       "sha256": "a09e85885841703ac7f62e32114b825bdfc064b5b8cc76fd9bc6117c33bf5616"
     },
     {
+      "path": "patches/ghostty/0010-keep-unplaced-kitty-images-through-a-clear.patch",
+      "sha256": "ef677d7ea3571f82255e226e40fb2e02632dbfb1f95e0c17a76d07d4aa505386"
+    },
+    {
       "path": "patches/wterm/0001-port-to-zig-0.17-and-ghostty-1.4.patch",
       "sha256": "5eec00033d6caebf09fafa6a222a9f6abcc9ae08ae40273cecf9af7a1310e30b"
     },
@@ -65,6 +69,6 @@
       "sha256": "9c870eccaf2e0f090a020f1941968151e13e1ed0a8ad4c8d11ea8ced8efc94d3"
     }
   ],
-  "sha256": "e4f25a25f6ded579316c80511872697d8d56c0af74e695575414a0468473c5ba",
-  "bytes": 671102
+  "sha256": "5445bfb47f86827de74512c473df10a66292600550cceb357ad8a9f7d65564f3",
+  "bytes": 671129
 }
