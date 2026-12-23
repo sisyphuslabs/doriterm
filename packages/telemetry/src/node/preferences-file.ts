@@ -1,14 +1,15 @@
-import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DEFAULT_TELEMETRY_PREFERENCES,
+  isConsentState,
   isRecord,
   type PreferencesStore,
   type TelemetryConsentState,
   type TelemetryPreferences,
 } from "../types.ts";
 import { TELEMETRY_SUBDIR } from "./install-id-file.ts";
+import { writeAtomicPrivate } from "./private-file.ts";
 
 export const PREFERENCES_FILENAME = "preferences.json";
 
@@ -20,12 +21,9 @@ interface PersistedPreferencesDocument {
   readonly headlessNoticeShown?: boolean | undefined;
 }
 
-const isConsent = (value: unknown): value is TelemetryConsentState =>
-  value === "unset" || value === "accepted" || value === "declined";
-
 function parseDocument(raw: unknown): PersistedPreferencesDocument {
   if (!isRecord(raw)) return { ...DEFAULT_TELEMETRY_PREFERENCES };
-  const consent = isConsent(raw["consent"]) ? raw["consent"] : "unset";
+  const consent = isConsentState(raw["consent"]) ? raw["consent"] : "unset";
   const analyticsEnabled = typeof raw["analyticsEnabled"] === "boolean" ? raw["analyticsEnabled"] : false;
   const crashReportingEnabled =
     typeof raw["crashReportingEnabled"] === "boolean" ? raw["crashReportingEnabled"] : false;
@@ -40,20 +38,8 @@ function parseDocument(raw: unknown): PersistedPreferencesDocument {
   };
 }
 
-function writeAtomicJson(path: string, doc: PersistedPreferencesDocument): void {
-  const dir = dirname(path);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") chmodSync(dir, 0o700);
-  const tmp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`, { flag: "wx", mode: 0o600 });
-  if (process.platform !== "win32") chmodSync(tmp, 0o600);
-  try {
-    renameSync(tmp, path);
-  } catch (error) {
-    rmSync(tmp, { force: true });
-    throw error;
-  }
-}
+const writeDocument = (path: string, doc: PersistedPreferencesDocument): void =>
+  writeAtomicPrivate(path, `${JSON.stringify(doc, null, 2)}\n`);
 
 export class FilePreferencesStore implements PreferencesStore {
   readonly filePath: string;
@@ -74,7 +60,7 @@ export class FilePreferencesStore implements PreferencesStore {
 
   write(preferences: TelemetryPreferences): void {
     const existing = this.#readDocument();
-    writeAtomicJson(this.filePath, {
+    writeDocument(this.filePath, {
       ...preferences,
       ...(existing.headlessNoticeShown === true ? { headlessNoticeShown: true } : {}),
     });
@@ -87,7 +73,7 @@ export class FilePreferencesStore implements PreferencesStore {
   markHeadlessNoticeShown(): void {
     const existing = this.#readDocument();
     if (existing.headlessNoticeShown === true) return;
-    writeAtomicJson(this.filePath, { ...existing, headlessNoticeShown: true });
+    writeDocument(this.filePath, { ...existing, headlessNoticeShown: true });
   }
 
   #readDocument(): PersistedPreferencesDocument {

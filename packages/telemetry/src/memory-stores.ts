@@ -1,12 +1,7 @@
+import { randomHex } from "./resource-builder.ts";
 import type { InstallIdStore, QueuedTelemetryRecord, TelemetryQueue } from "./types.ts";
 
 const DEFAULT_MAX_MEMORY_QUEUE = 500;
-
-function randomHex32(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 export class MemoryInstallIdStore implements InstallIdStore {
   #id: string | undefined;
@@ -16,7 +11,7 @@ export class MemoryInstallIdStore implements InstallIdStore {
   }
 
   readOrCreate(): string {
-    this.#id ??= randomHex32();
+    this.#id ??= randomHex(32);
     return this.#id;
   }
 
@@ -25,7 +20,7 @@ export class MemoryInstallIdStore implements InstallIdStore {
   }
 
   rotate(): string {
-    this.#id = randomHex32();
+    this.#id = randomHex(32);
     return this.#id;
   }
 }

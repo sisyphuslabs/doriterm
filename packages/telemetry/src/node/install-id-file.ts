@@ -1,31 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type InstallIdStore, isInstallId } from "../types.ts";
+import { ensurePrivateDir, writeAtomicPrivate } from "./private-file.ts";
 
 export const TELEMETRY_SUBDIR = "telemetry";
 export const INSTALL_ID_FILENAME = "install-id";
 
 export function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
-}
-
-function ensurePrivateDir(dir: string): void {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") chmodSync(dir, 0o700);
-}
-
-function writeAtomicPrivate(path: string, text: string): void {
-  ensurePrivateDir(dirname(path));
-  const tmp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
-  if (process.platform !== "win32") chmodSync(tmp, 0o600);
-  try {
-    renameSync(tmp, path);
-  } catch (error) {
-    rmSync(tmp, { force: true });
-    throw error;
-  }
 }
 
 /**

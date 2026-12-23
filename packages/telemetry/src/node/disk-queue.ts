@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord, type QueuedTelemetryRecord, type TelemetryAttributes, type TelemetryQueue } from "../types.ts";
 import { TELEMETRY_SUBDIR } from "./install-id-file.ts";
+import { writeAtomicPrivate } from "./private-file.ts";
 
 export interface DiskQueueOptions {
   readonly maxRecords?: number | undefined;
@@ -11,11 +12,6 @@ export interface DiskQueueOptions {
 
 const DEFAULT_MAX_RECORDS = 500;
 const DEFAULT_MAX_BYTES = 512 * 1024;
-
-function ensurePrivateDir(dir: string): void {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") chmodSync(dir, 0o700);
-}
 
 function parseAttributes(raw: unknown): TelemetryAttributes | undefined {
   if (!isRecord(raw)) return undefined;
@@ -61,22 +57,12 @@ export class DiskTelemetryQueue implements TelemetryQueue {
   }
 
   enqueue(record: QueuedTelemetryRecord): void {
-    ensurePrivateDir(this.queueDir);
     this.#seq += 1;
     const stamp = String(Math.max(0, Math.trunc(record.timeMs))).padStart(16, "0");
     const seq = String(this.#seq).padStart(6, "0");
     const safeId = record.id.replace(/[^a-zA-Z0-9_-]/gu, "").slice(0, 64) || randomBytes(8).toString("hex");
     const filename = `${stamp}-${seq}-${safeId}.json`;
-    const target = join(this.queueDir, filename);
-    const tmp = `${target}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(record)}\n`, { flag: "wx", mode: 0o600 });
-    if (process.platform !== "win32") chmodSync(tmp, 0o600);
-    try {
-      renameSync(tmp, target);
-    } catch (error) {
-      rmSync(tmp, { force: true });
-      throw error;
-    }
+    writeAtomicPrivate(join(this.queueDir, filename), `${JSON.stringify(record)}\n`);
     this.#enforceBounds();
   }
 

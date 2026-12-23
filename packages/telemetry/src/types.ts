@@ -4,6 +4,8 @@ export type TelemetryPrimitive = string | number | boolean;
 export type TelemetryAttributes = Readonly<Record<string, TelemetryPrimitive>>;
 
 export type TelemetryConsentState = "unset" | "accepted" | "declined";
+export const isConsentState = (value: unknown): value is TelemetryConsentState =>
+  value === "unset" || value === "accepted" || value === "declined";
 export type TelemetrySurface = DoritermSurface;
 export type TelemetryTrafficClass = DoritermTrafficClass;
 export type TelemetryOsType = "darwin" | "linux" | "windows" | "ios" | "android" | "other";

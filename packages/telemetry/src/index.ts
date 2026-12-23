@@ -49,6 +49,7 @@ export {
 export {
   DEFAULT_TELEMETRY_PREFERENCES,
   INSTALL_ID_PATTERN,
+  isConsentState,
   isInstallId,
   isRecord,
   type ClientForgetResult,

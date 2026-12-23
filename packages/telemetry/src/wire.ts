@@ -1,14 +1,11 @@
 import {
   type ClientForgetResult,
+  isConsentState,
   isRecord,
-  type TelemetryConsentState,
   type TelemetryGateReason,
   type TelemetryPreferences,
   type TelemetryStatus,
 } from "./types.ts";
-
-const isConsent = (value: unknown): value is TelemetryConsentState =>
-  value === "unset" || value === "accepted" || value === "declined";
 
 const GATE_REASONS: readonly TelemetryGateReason[] = [
   "allowed",
@@ -25,7 +22,7 @@ const isGateReason = (value: unknown): value is TelemetryGateReason => GATE_REAS
 export function parseTelemetryPreferences(body: unknown): TelemetryPreferences | undefined {
   if (!isRecord(body)) return undefined;
   const { consent, analyticsEnabled, crashReportingEnabled, updatedAt } = body;
-  if (!isConsent(consent) || typeof analyticsEnabled !== "boolean" || typeof crashReportingEnabled !== "boolean") {
+  if (!isConsentState(consent) || typeof analyticsEnabled !== "boolean" || typeof crashReportingEnabled !== "boolean") {
     return undefined;
   }
   if (updatedAt !== undefined && typeof updatedAt !== "string") return undefined;
