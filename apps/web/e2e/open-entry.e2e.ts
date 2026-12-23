@@ -3,7 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { expect, openNewTerminal, pressNewTab, terminalCount, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
+import { clearLayout } from "./layout-doc.ts";
+import { endOwnTerminals } from "./own-terminals.ts";
+
+endOwnTerminals();
 
 test.use({ serviceWorkers: "block" });
 
@@ -124,6 +129,40 @@ for (const [item, kind] of [
     });
   });
 }
+
+// The feed can list a terminal before its run answers. With nothing saved yet the terminal is then shown in a tab of no
+// document, and a view opened there got a space of its own, which the run's answer took off the screen.
+test("Sessions opened before the first terminal's run answers stays in view, in the terminal's space", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  clearLayout();
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const count = await terminalCount(page);
+  const releaseAnswer = link.holdFromHost('"result":{"address"');
+  await pressNewTab(
+    page
+      .getByRole("button", { name: "New tab" })
+      .or(page.getByRole("button", { name: "New terminal" }))
+      .first(),
+  );
+  await count.grown();
+  await expect(page.locator("#tab-panel-transient")).toBeVisible({ timeout: 15_000 });
+  await plus(page).click();
+  await page
+    .getByRole("menu")
+    .getByRole("menuitem", { name: /^Sessions/ })
+    .click();
+  const sessions = page.locator('[role="tabpanel"]:not([hidden]) section[data-pane-kind="sessions"]');
+  await expect(sessions).toBeVisible({ timeout: 15_000 });
+
+  releaseAnswer();
+  // The start settles once its terminal is placed, which puts the box that held its keys away.
+  await expect(page.locator("[data-type-ahead]")).toHaveAttribute("inert", "");
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(sessions).toBeVisible();
+});
 
 test("Open file from the palette does the same as the menu's File (#3201)", async ({ page }) => {
   const dir = folder();

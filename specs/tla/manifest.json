@@ -20,6 +20,16 @@
       "description": "The paste probe accepts a printed marker across rows, never the command echo, and settles once"
     },
     {
+      "id": "layout-first-view",
+      "spec": "specs/tla/layout-first-view.tla.ts",
+      "watch": [
+        "apps/web/src/workspace/use-machine-runs.ts",
+        "apps/web/src/panels/use-panels.ts",
+        "apps/web/src/workspace/use-tab-opening.ts"
+      ],
+      "description": "A view opened before the first terminal's run answers shares its space and stays in view"
+    },
+    {
       "id": "roster-display",
       "spec": "specs/tla/roster-display.tla.ts",
       "watch": [
