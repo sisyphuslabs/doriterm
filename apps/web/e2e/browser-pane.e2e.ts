@@ -134,3 +134,53 @@ test("in the desktop app, a site typed over another machine's localhost opens as
   await address.press("Enter");
   await expect.poll(made).toEqual(["https://docs.test/"]);
 });
+
+/** The same document with one browser pane of these props. */
+const docWith = (props: Readonly<Record<string, string>>) => {
+  const copy = structuredClone(doc);
+  Object.assign(copy.spaces[0]?.tabs[0]?.root.children[0]?.content ?? {}, { props });
+  return copy;
+};
+
+test("in the desktop app, a localhost address typed into a pane of its own is this computer's", async ({ page }) => {
+  setCoreDoc("herdr-app", docWith({ url: "" }));
+  const made = await desktopApp(page);
+  await page.goto("/");
+  const address = page.locator('[data-slot="browser"]').getByRole("textbox", { name: "Address" });
+  await address.fill("localhost:5173", { timeout: 15_000 });
+  await address.press("Enter");
+  await expect.poll(made).toEqual(["http://localhost:5173/"]);
+});
+
+for (const [link, home, name] of [
+  ["the connected core's link", () => ({ core: hostCore().id }), "studio"],
+  ["an added machine's link", () => ({ via: "build-box" }), "build-box"],
+] as const)
+  test(`in the desktop app, a localhost address typed into a pane opened from ${link} stays that computer's`, async ({
+    page,
+  }) => {
+    setCoreDoc("herdr-app", docWith({ url: "http://localhost:5173/", ...home() }));
+    const made = await desktopApp(page);
+    await page.addInitScript(() => {
+      Object.assign(Reflect.get(window, "doriface"), {
+        // This computer runs a core of its own, another than the one the page is connected to.
+        loopbackSupport: async () => ({ core: "another-computer", net: false }),
+        forwardLoopback: async () => ({ refused: "unknown method" }),
+      });
+    });
+    await page.goto("/");
+    const pane = page.locator('[data-slot="browser"]');
+    const address = pane.getByRole("textbox", { name: "Address" });
+    await expect(pane.getByRole("heading", { name: `localhost:5173 on ${name}` })).toBeVisible({ timeout: 15_000 });
+    await address.fill("127.0.0.1:3000");
+    await address.press("Enter");
+    await expect(pane.getByRole("heading", { name: `localhost:3000 on ${name}` })).toBeVisible();
+    // A public page opens, and leaves the pane that computer's: a localhost typed after it is still not this one's.
+    await address.fill("https://example.com/");
+    await address.press("Enter");
+    await expect.poll(made).toEqual(["https://example.com/"]);
+    await address.fill("localhost:8080");
+    await address.press("Enter");
+    await expect(pane.getByRole("heading", { name: `localhost:8080 on ${name}` })).toBeVisible();
+    expect(await made()).toEqual(["https://example.com/"]);
+  });
