@@ -1,5 +1,6 @@
 // What every notifications spec shares: a test push service, a stubbed PushManager with the notification permission
 // granted, and no subscription or agent left behind on either e2e host.
+import { runAddress } from "./run-address.ts";
 import type { Page } from "@playwright/test";
 import { endAgent } from "./agents.ts";
 import { E2E_LAYOUT_PORT } from "./config.ts";
@@ -104,7 +105,7 @@ export function finishingAgent(name: string, endAfterTest: (end: () => void) => 
     "; ",
   );
   const out = hcOn("host", ["run", "--bg", "--name", name, "--label", "space=push", "--", "sh", "-c", script]);
-  const address = String(Reflect.get(JSON.parse(out), "address"));
+  const address = runAddress(out);
   endAfterTest(() => endAgent("host", address));
   return address;
 }

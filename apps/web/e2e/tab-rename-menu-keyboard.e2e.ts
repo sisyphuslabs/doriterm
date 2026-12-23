@@ -1,6 +1,7 @@
 // A tab's menu hands the keyboard to the question its item opened, and never takes it back: #590's own case lives in
 // tabs-parity.e2e.ts beside the rename it broke, and this one holds the ordering that case cannot: the question's first
 // paint landing after the menu's exit, as a loaded host produces.
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +25,7 @@ const spaceRow = (page: Page, name: string) =>
 /** A plain shell started straight on the core in `cwd`, named, so its tab reads that name. */
 function shellIn(cwd: string, name: string): string {
   const out = hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
-  return String((JSON.parse(out) as { address: string }).address);
+  return runAddress(out);
 }
 
 /** One space of two tabs, each one shell started in the space's folder. */

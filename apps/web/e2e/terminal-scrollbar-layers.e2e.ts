@@ -1,3 +1,4 @@
+import { runAddress } from "./run-address.ts";
 import type { CDPSession } from "@playwright/test";
 import { gridTree } from "../bench/render-stats.ts";
 import { expect, test } from "./fixtures.ts";
@@ -64,7 +65,7 @@ test("50 panes' scrollbars composite no more than their own area past the termin
       "-c",
       "seq 1 400; exec sleep 3600",
     ]);
-    started.push(String((JSON.parse(out) as { address: string }).address));
+    started.push(runAddress(out));
   }
   seedLayout([{ id: "tb-layers", name: "layers", root: gridTree(started) }]);
   await page.goto("/");

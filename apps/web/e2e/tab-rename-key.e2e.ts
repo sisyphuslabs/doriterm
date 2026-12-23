@@ -1,4 +1,5 @@
 // Cmd+Shift+R (Ctrl+Shift+R off macOS) renames the tab in view (#702), beside herdr-app's F2, from a focused terminal.
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ const tabBar = (page: Page) => page.getByRole("tablist", { name: "Tabs" }).getBy
 function oneTab(name: string): string {
   const folder = mkdtempSync(join(tmpdir(), "tab-rename-key-"));
   const out = hcOn("host", ["run", "--bg", "--name", `${name}-sh`, "--cwd", folder, "--", "env", "PS1=$ ", "sh"]);
-  const terminal = String((JSON.parse(out) as { address: string }).address);
+  const terminal = runAddress(out);
   seedSpaces([{ id: `spc-${name}`, name: `space-${name}`, folder, tabs: [{ id: `tb-${name}`, name, terminal }] }]);
   return terminal;
 }

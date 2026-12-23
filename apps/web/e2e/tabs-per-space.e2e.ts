@@ -1,6 +1,7 @@
 // Tabs belong to a space, as in herdr-app (#404): the tab bar shows the selected space's tabs, a space remembers the tab
 // it showed, "+" and a split stay in the space and tab they were made in, and a live terminal in no tab is adopted into
 // the space whose folder holds it, else into its machine's Home space.
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,7 +29,7 @@ test.afterEach(() => {
 /** A plain shell started straight on the core in `cwd`, in no tab. */
 function shellIn(cwd: string, name: string): string {
   const out = hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
-  const address = String((JSON.parse(out) as { address: string }).address);
+  const address = runAddress(out);
   started.push(address);
   return address;
 }

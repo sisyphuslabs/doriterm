@@ -1,3 +1,4 @@
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -135,7 +136,7 @@ for (const width of [390, 320]) {
     const folder = mkdtempSync(join(tmpdir(), "rows-header-"));
     const shells = [1, 2, 3].map((n) => {
       const out = hcOn("host", ["run", "--bg", "--name", `rows-${width}-${n}`, "--cwd", folder, "--", ...IDLE_SHELL]);
-      return String((JSON.parse(out) as { address: string }).address);
+      return runAddress(out);
     });
     const blocked = startAgent("host", `rows-wait-${width}`, "blocked");
     try {

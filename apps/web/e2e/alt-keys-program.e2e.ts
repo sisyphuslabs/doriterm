@@ -1,5 +1,6 @@
 // On Linux and Windows an Alt chord is the program's (#1302, #1942) unless it is one of herdr-app's own families that
 // `ALT_KEPT` lists: Alt+1-9 there switch the space even from a focused terminal (#1925). This pins both halves at once.
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ function twoSpaces(): string[] {
   const spaces = [1, 2].map((place) => {
     const folder = mkdtempSync(join(root, `s${place}-`));
     const out = hcOn("host", ["run", "--bg", "--name", `alt-${place}`, "--cwd", folder, "--", "env", "PS1=$ ", "sh"]);
-    return { place, folder, terminal: String((JSON.parse(out) as { address: string }).address) };
+    return { place, folder, terminal: runAddress(out) };
   });
   seedSpaces(
     spaces.map(({ place, folder, terminal }) => ({

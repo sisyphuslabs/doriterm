@@ -1,5 +1,6 @@
 // A machine's mute is a choice about that machine, not about the host the page goes through (#2567): a mute made
 // through this worker's host holds once the page goes through the muted machine's own host instead.
+import { runAddress } from "./run-address.ts";
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { endAgent } from "./agents.ts";
@@ -32,7 +33,7 @@ const osc = (fields: string): string => `printf '\\033]7501;${fields}\\033\\\\'`
 function finishing(core: "host" | "machine", name: string): string {
   const script = [osc("state=working:app=claude"), "read go", osc("state=done:app=claude"), "exec sleep 600"];
   const out = hcOn(core, ["run", "--bg", "--name", name, "--label", "space=push", "--", "sh", "-c", script.join("; ")]);
-  const address = String(Reflect.get(JSON.parse(out), "address"));
+  const address = runAddress(out);
   suite.endAfterTest(() => endAgent(core, address));
   return address;
 }

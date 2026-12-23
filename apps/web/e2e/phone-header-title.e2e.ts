@@ -1,5 +1,6 @@
 // #479: on a phone the terminal screen's title is the one thing that names it; the status chip and the controls beside
 // it must leave it a readable share of the header, with the whole title still available.
+import { runAddress } from "./run-address.ts";
 import { devices, type Page } from "@playwright/test";
 import { endAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
@@ -31,7 +32,7 @@ function startNamed(name: string, title: string): string {
     "-c",
     report,
   ]);
-  return String(Reflect.get(JSON.parse(out) as object, "address"));
+  return runAddress(out);
 }
 
 /** How many characters of the title the heading shows, laid out wholly inside its box (an ellipsis is not one). */

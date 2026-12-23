@@ -2,6 +2,7 @@
 // the pinned side when moved, and every device reads the pin from the machine's pins document, which survives herdr-app
 // rewriting its layout document; "Close tabs to the right" and
 // "Close other tabs" close exactly those tabs and never a pinned one.
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,7 +52,7 @@ const menu = (page: Page) => page.getByRole("menu");
 
 function shellIn(cwd: string): string {
   const out = hcOn("host", ["run", "--bg", "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
-  return String((JSON.parse(out) as { address: string }).address);
+  return runAddress(out);
 }
 
 /** One space of four named tabs, each a shell at its prompt (nothing to confirm on close). */

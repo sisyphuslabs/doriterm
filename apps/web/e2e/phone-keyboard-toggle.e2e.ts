@@ -1,3 +1,4 @@
+import { runAddress } from "./run-address.ts";
 import { devices, type Page } from "@playwright/test";
 import { endAgent, startIdleShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
@@ -108,7 +109,7 @@ test("Show keyboard on a field focused for typing outside a tap still asks for t
   // lists it (#3408), and keeps its -c argv in front with no exec, as startAgent does (#2710).
   const report = "stty -echo; printf '\\033]7501;state=idle\\033\\\\reporting\\n\\033[?1004h'; cat -v";
   const out = hcOn("host", ["run", "--bg", "--name", "keysfocus", "--label", "space=api", "--", "sh", "-c", report]);
-  const address = String((JSON.parse(out) as { address: string }).address);
+  const address = runAddress(out);
   try {
     // A keyboard that no focus raises by itself, as on iOS: a field can keep the focus in text mode with no keyboard up.
     await fakeSoftKeyboard(page, { raiseOnFocus: false });

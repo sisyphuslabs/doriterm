@@ -1,6 +1,7 @@
 // herdr-app's space number chords are global key bindings, matched before its terminal view sees the key, so they act
 // from a focused terminal as anywhere else (#1922): Ctrl+1-9 on a Mac, Alt+1-9 elsewhere. Plain Ctrl+letter stays the
 // program's, as herdr-app leaves it (its keys.rs: "plain ctrl+letter always stays with the program").
+import { runAddress } from "./run-address.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +26,7 @@ function nineSpaces(): string[] {
   const spaces = PLACES.map((place) => {
     const folder = mkdtempSync(join(root, `s${place}-`));
     const out = hcOn("host", ["run", "--bg", "--name", `nine-${place}`, "--cwd", folder, "--", "env", "PS1=$ ", "sh"]);
-    return { place, folder, terminal: String((JSON.parse(out) as { address: string }).address) };
+    return { place, folder, terminal: runAddress(out) };
   });
   seedSpaces(
     spaces.map(({ place, folder, terminal }) => ({
