@@ -39,6 +39,9 @@ function pemBody(pem: string): Uint8Array<ArrayBuffer> {
   return new Uint8Array(base64urlDecode(base64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")));
 }
 
+const signingKey = (pem: string, algorithm: Parameters<SubtleCrypto["importKey"]>[2]): Promise<CryptoKey> =>
+  crypto.subtle.importKey("pkcs8", pemBody(pem), algorithm, false, ["sign"]);
+
 async function sign(key: CryptoKey, algorithm: Parameters<SubtleCrypto["sign"]>[0], input: string): Promise<string> {
   return base64urlEncode(new Uint8Array(await crypto.subtle.sign(algorithm, key, utf8(input))));
 }
@@ -81,13 +84,7 @@ export class ApnsSender {
     this.#fetch = fetch;
     let key: Promise<CryptoKey> | undefined;
     this.#token = new Cached(async (now) => {
-      key ??= crypto.subtle.importKey(
-        "pkcs8",
-        pemBody(credentials.privateKey),
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["sign"],
-      );
+      key ??= signingKey(credentials.privateKey, { name: "ECDSA", namedCurve: "P-256" });
       const input = `${jsonPart({ alg: "ES256", kid: credentials.keyId })}.${jsonPart({ iss: credentials.teamId, iat: Math.floor(now / 1000) })}`;
       const token = `${input}.${await sign(await key, { name: "ECDSA", hash: "SHA-256" }, input)}`;
       return { token, until: now + APNS_TOKEN_REUSE_MS };
@@ -151,13 +148,7 @@ export class FcmSender {
     this.#fetch = fetch;
     let key: Promise<CryptoKey> | undefined;
     this.#token = new Cached(async (now) => {
-      key ??= crypto.subtle.importKey(
-        "pkcs8",
-        pemBody(credentials.privateKey),
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["sign"],
-      );
+      key ??= signingKey(credentials.privateKey, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" });
       const iat = Math.floor(now / 1000);
       const claims = {
         iss: credentials.clientEmail,
