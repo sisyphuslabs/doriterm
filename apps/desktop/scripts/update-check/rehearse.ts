@@ -5,7 +5,7 @@
  * presses Restart to update, and comes back by itself with its settings. A second AppImage has its installer's move broken
  * after the old file is gone: that app must still be there.
  *
- *   bun run pack:rehearsal && xvfb-run bun run rehearse dist/rehearsal/9.0.1/*.AppImage dist/rehearsal/9.0.2/*.AppImage
+ *   bun run pack:rehearsal AppImage && xvfb-run bun run rehearse dist/rehearsal/9.0.1/*.AppImage dist/rehearsal/9.0.2/*.AppImage
  *
  * A deb must be installed already, by somebody who may update it without a password. update-check.yml does the same with
  * two published releases.

@@ -279,13 +279,14 @@ export interface PairedDevice {
   readonly pairedAt: string;
 }
 
-/** What `pairOffer` answers: the offer to show, the device that used it, or why this app cannot ask its host
- * (`unavailable`, which is never a transient offer state).
+/**
+ * What `pairOffer` answers: the offer to show, the device that used it, or why this app cannot ask its host
+ * (`unavailable`, which is never a transient offer state). `approval`: an agent redeemed an agent offer and waits for an
+ * owner's approval (#2939).
  */
 export type PairOfferAnswer =
   | { readonly state: "pending"; readonly offer: PairOffer }
   | { readonly state: "paired"; readonly device: PairedDevice | null }
-  /** An agent redeemed an agent offer and waits for an owner's approval (#2939). */
   | { readonly state: "approval" }
   | { readonly state: "expired" }
   | { readonly state: "none" }
@@ -370,11 +371,12 @@ export function isRevokeDeviceAnswer(value: unknown): value is RevokeDeviceAnswe
   return state === "not-found";
 }
 
-export function isPairOfferAnswer(value: unknown): value is PairOfferAnswer {
-  if (typeof value !== "object" || value === null) return false;
-  const state: unknown = Reflect.get(value, "state");
-  if (state === "pending") {
-    const offer: unknown = Reflect.get(value, "offer");
+const always = (): boolean => true;
+
+/** What each state must carry to be shown. A state the type gains has to be added here before this compiles. */
+const PAIR_OFFER_ANSWERS: Readonly<Record<PairOfferAnswer["state"], (answer: object) => boolean>> = {
+  pending: (answer) => {
+    const offer: unknown = Reflect.get(answer, "offer");
     return (
       typeof offer === "object" &&
       offer !== null &&
@@ -383,9 +385,19 @@ export function isPairOfferAnswer(value: unknown): value is PairOfferAnswer {
       typeof Reflect.get(offer, "fingerprint") === "string" &&
       typeof Reflect.get(offer, "expiresAt") === "number"
     );
-  }
-  if (state === "unavailable") return typeof Reflect.get(value, "reason") === "string";
-  return state === "none" || state === "expired" || state === "paired";
+  },
+  paired: always,
+  approval: always,
+  expired: always,
+  none: always,
+  unavailable: (answer) => typeof Reflect.get(answer, "reason") === "string",
+};
+
+export function isPairOfferAnswer(value: unknown): value is PairOfferAnswer {
+  if (typeof value !== "object" || value === null) return false;
+  const state: unknown = Reflect.get(value, "state");
+  if (typeof state !== "string" || !Object.hasOwn(PAIR_OFFER_ANSWERS, state)) return false;
+  return PAIR_OFFER_ANSWERS[state as PairOfferAnswer["state"]](value);
 }
 
 /**

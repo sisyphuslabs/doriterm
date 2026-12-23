@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v0.1.148 - 2026-12-24
+
+### Web app
+
+- A page opened just before or during a release keeps working, instead of showing "Doriterm stopped drawing" when it needs a part of the app that the release replaced.
+
+### Desktop updates
+
+- Switching between stable and beta while Doriterm is already checking for an update now checks the channel you picked.
+- A finished update download is kept when the network drops just before it is checked, instead of being downloaded again.
+- Linux and macOS: when an update cannot be installed, Restart to update now says so and works again when you retry. On Linux that happens, for example, to an AppImage in a folder you cannot write to. Before, it did nothing until the next launch.
+
+### Reliability
+
+- In the agent SDK, a message with a `key` that was refused because the program was still starting is typed when it is
+  sent again. It used to be answered as a `duplicate` and never typed. The error is now `busy` / `still_starting`, not
+  `unreachable`. (#5104)
+
+### Desktop app
+
+- Connect a device, AI agent: once the agent has used its invite, the dialog says that it waits for your approval. Before, it said that this computer's host did not answer.
+- Windows: when an update that installs without a window, such as when you quit, did not fit on the disk, Doriterm says so once at its next start, with the space it needs and the space that was free. Before, it was refused without a word.
+
 ## v0.1.147 - 2026-12-24
 
 ### Terminal

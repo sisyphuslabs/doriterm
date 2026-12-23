@@ -6,7 +6,7 @@
 // As in 6.8.11, downloading a release other than the one in the cache empties the cache first, and quitAndInstall
 // installs the file downloaded last. The stall timer and each verify promise are fakes the model holds: a verification
 // settles in its own step, after whatever ran meanwhile, which is the await in #downloaded split into its two halves,
-// and one that fails deletes the file it checked, as update-verify.ts does.
+// and one that fails deletes the file it checked, unless the checksum list never arrived, as update-verify.ts does.
 import { UpdateWatch, isBelow, type AvailableUpdate, type Updater } from "../../apps/desktop/src/main/updater.ts";
 
 type Floor = "none" | "older" | "newer";
@@ -47,12 +47,19 @@ let verifications: (Settle & { readonly release: Release })[] = [];
 let staged = false;
 let installs = 0;
 let downloadedBelowFloor = false;
+// The channel the check in flight reads, and the one the last answer came from.
+let askedChannel = "stable";
+let answeredChannel = "stable";
+let downloadedOtherChannel = false;
 // The update cache: the files on disk, those that passed their check, and the one quitAndInstall installs.
 let onDisk: readonly Release[] = [];
 let passed: readonly Release[] = [];
 let installer: Release | undefined = undefined;
 let installedUnverified = false;
 let installedMissing = false;
+// Whether the system refuses the next install, as it does for an app in a folder the user may not write to.
+let refuses: "no" | "by its event" | "by a throw" = "no";
+let deadButton = false;
 
 const inFlight = (): InFlight => {
   let settle: Settle = { resolve: () => undefined, reject: () => undefined };
@@ -78,11 +85,13 @@ let updater: Updater = {
     if (check === undefined) {
       check = inFlight();
       checksAsked += 1;
+      askedChannel = watch.channel;
     }
     return check.promise;
   },
   downloadUpdate: () => {
     if (offered === "newer") downloadedBelowFloor = true;
+    if (answeredChannel !== watch.channel) downloadedOtherChannel = true;
     if (transfer === undefined) {
       const release = offeredRelease;
       transfer = { ...inFlight(), release };
@@ -92,6 +101,11 @@ let updater: Updater = {
     return transfer.promise;
   },
   quitAndInstall: () => {
+    if (refuses === "by a throw") throw new Error("refused");
+    if (refuses === "by its event") {
+      heard.error?.(new Error("refused"));
+      return;
+    }
     installs += 1;
     if (installer === undefined || !onDisk.includes(installer)) installedMissing = true;
     else if (!passed.includes(installer)) installedUnverified = true;
@@ -124,6 +138,7 @@ watch.start();
 const answered = (answer: () => void, fails: boolean) => {
   const asked = check;
   if (asked === undefined) return;
+  answeredChannel = askedChannel;
   answer();
   check = undefined;
   if (fails) asked.reject(new Error("check"));
@@ -186,6 +201,12 @@ export const verifyFails = () => {
   passed = passed.filter((held) => held !== first.release);
   first.reject(new Error("checksum"));
 };
+export const listUnreachable = () => {
+  const first = verifications[0];
+  if (first === undefined) return;
+  verifications = verifications.slice(1);
+  first.reject(new Error("offline"));
+};
 export const recheck = () => {
   if (checksAsked < MAX_CHECKS) watch.check();
 };
@@ -193,7 +214,12 @@ export const switchChannel = () => {
   if (checksAsked < MAX_CHECKS) watch.setChannel(watch.channel === "stable" ? "beta" : "stable");
 };
 export const restartToUpdate = () => {
-  watch.install();
+  const askable = watch.ready !== null && installs === 0 && refuses === "no";
+  if (!watch.install() && askable) deadButton = true;
+};
+// What the system refuses matters only once a release is offered, so nothing is explored for it before that.
+export const systemRefuses = (now: typeof refuses) => {
+  if (watch.ready !== null) refuses = now;
 };
 // AutoInstall's restart after time away (apps/desktop/src/main/auto-install.ts): the same entry, asked to be quiet.
 export const autoRestart = () => {
@@ -220,6 +246,8 @@ export const readyOnlyWhenStaged = () => state() !== "ready" || staged;
 export const stagedReleaseStaysOffered = () => !staged || state() === "ready";
 // electron-updater installs on quit whenever autoInstallOnAppQuit is set: only a verified, staged release may be.
 export const quitInstallsOnlyStaged = () => !updater.autoInstallOnAppQuit || staged;
+export const anOfferedReleaseCanAlwaysBeAskedFor = () => !deadButton;
+export const anAnswerCountsForItsOwnChannel = () => !downloadedOtherChannel;
 export const neverDownloadsBelowFloor = () => !downloadedBelowFloor;
 export const stallTimerOnlyWhileDownloading = () =>
   stallTimers.length === 0 || (stallTimers.length === 1 && state() === "downloading");

@@ -28,6 +28,8 @@ interface Computer {
   readonly freeTemp?: number;
   readonly silent?: boolean;
   readonly forceRun?: boolean;
+  /** Whether the app has been used here, so that its settings folder is there. */
+  readonly settings?: boolean;
 }
 interface Outcome {
   readonly exitCode?: number;
@@ -49,6 +51,7 @@ function run(pc: Computer): Outcome {
     "${Silent}": pc.silent === true,
     "${isForceRun}": pc.forceRun === true,
     "${Errors}": false,
+    '${FileExists} "$APPDATA\\doriface\\*.*"': pc.settings === true,
     '${FileExists} "$INSTDIR\\${UNINSTALL_FILENAME}"': pc.old > 0,
     '${FileExists} "$INSTDIR\\${APP_EXECUTABLE_FILENAME}"': pc.old > 0,
   };
@@ -81,7 +84,10 @@ function run(pc: Computer): Outcome {
       } else throw new Error(`unmodelled macro ${line}`);
     } else if (word === "FileSeek") values[rest.at(-1) ?? ""] = String(pc.packed * 1048576 - 1);
     else if (word === "${GetSize}") values["$2"] = String(pc.old);
-    else if (word === "StrCpy") values[rest[0] ?? ""] = get(rest[1] ?? "").replaceAll('"', "");
+    else if (word === "StrCpy")
+      values[rest[0] ?? ""] = get(rest[1] ?? "")
+        .replaceAll('"', "")
+        .slice(0, rest[2] === undefined ? undefined : Number(rest[2]));
     else if (word === "IntOp") {
       const [to = "", left = "", sign, right = ""] = rest;
       const [a, b] = [Number(get(left)), Number(get(right))];
@@ -90,7 +96,8 @@ function run(pc: Computer): Outcome {
       const answer = answers[sign ?? ""];
       if (answer === undefined) throw new Error(`unmodelled operation ${line}`);
       values[to] = String(answer);
-    } else if (word === "MessageBox") message = get(/"(.*)"$/.exec(arg)?.[1] ?? "");
+    } else if (word === "FileWrite") done.push(`tell ${get(/'(.*)'/.exec(arg)?.[1] ?? "")}`);
+    else if (word === "MessageBox") message = get(/"(.*)"$/.exec(arg)?.[1] ?? "");
     else if (word === "${StdUtils.ExecShellAsUser}") done.push("start the old app");
     else if (word === "RMDir") done.push(`remove ${arg} if empty`);
     else if (word === "SetErrorLevel") exitCode = Number(arg);
@@ -145,6 +152,20 @@ describe("the Windows setup's space check (#5077)", () => {
 
   test("an app that installs when it quits is not started again", () => {
     expect(run({ ...APP, free: 500, silent: true }).done).toEqual([REMOVE]);
+  });
+
+  test("a silent refusal is written down for the app, only where it has been used before (#5070)", () => {
+    const written = expect.stringMatching(/^tell \{"version":".*","needsMb":7\d\d,"freeMb":500,"drive":"C:"\}$/);
+    const refused = { ...APP, free: 500, settings: true };
+    expect(run({ ...refused, silent: true }).done).toEqual([written, REMOVE]);
+    // The old app may start again by itself, so the file has to be there before it does.
+    expect(run({ ...refused, silent: true, forceRun: true }).done).toEqual([written, "start the old app", REMOVE]);
+    // After Restart to update the person has just read the installer's own window.
+    const shown = run({ ...refused, forceRun: true });
+    expect(shown.message).toContain("500 MB are free");
+    expect(shown.done).toEqual(["start the old app", REMOVE]);
+    expect(run({ ...APP, old: 0, free: 500, silent: true }).done).toEqual([REMOVE]);
+    expect(run({ ...APP, free: 800, settings: true }).done).toEqual([]);
   });
 
   test("with the temporary folder on another drive, each drive needs only its own part", () => {

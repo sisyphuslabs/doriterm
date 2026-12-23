@@ -116,6 +116,15 @@ doriterm_arch_supported:
     StrCpy $7 $8
   ${EndIf}
   ${If} $7 < $3
+    # The app that is there reads this at its next start and says it once (src/main/update-no-space.ts, #5070).
+    # With the window below, the person has just read it.
+    ${If} ${Silent}
+    ${AndIf} ${FileExists} "$APPDATA\doriface\*.*"
+      StrCpy $6 $5 2
+      FileOpen $9 "$APPDATA\doriface\update-no-space.json" w
+      FileWrite $9 '{"version":"${VERSION}","needsMb":$3,"freeMb":$7,"drive":"$6"}'
+      FileClose $9
+    ${EndIf}
     ${IfNot} ${Silent}
       MessageBox MB_OK|MB_ICONSTOP "Doriterm ${VERSION} needs $3 MB of free space on $5 to install, and $7 MB are free. Nothing was changed. Free some space and try again."
     ${EndIf}

@@ -330,6 +330,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ORIGIN: https://staging.app.doriterm.com
         run: bun .github/scripts/deploy-web-rollback.ts before
+      # A page of the build before is still open somewhere, and the edge can hand it out for a moment longer (#4995).
+      - name: Keep the files of the builds before this one
+        if: steps.fresh.outputs.deploy == 'true'
+        run: bun .github/scripts/keep-assets.ts https://staging.app.doriterm.com
       # GitHub shows a deployment only for a deploy that runs: a waiting job replaced by a newer commit records none (#4019).
       - name: Record the staging deployment
         id: record
@@ -480,6 +484,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ORIGIN: https://app.doriterm.com
         run: bun .github/scripts/deploy-web-rollback.ts before
+      # A page of the build before is still open somewhere, and the edge can hand it out for a moment longer (#4995).
+      - name: Keep the files of the builds before this one
+        if: steps.recheck.outputs.production == 'true'
+        run: bun .github/scripts/keep-assets.ts https://app.doriterm.com
       # GitHub shows a deployment only for a deploy that runs: a waiting job replaced by a newer commit records none (#4019).
       - name: Record the production deployment
         id: record

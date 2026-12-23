@@ -60,7 +60,7 @@ test("a list that names the file but whose signature does not verify fails and r
   expect(existsSync(r.file)).toBe(false);
 });
 
-test("a fetch that throws fails the check and removes the file", async () => {
+test("a fetch that throws fails the check and keeps the file for the next one", async () => {
   const r = release({});
   const offline = verifyDownloadedUpdate({
     origin: ORIGIN,
@@ -71,13 +71,31 @@ test("a fetch that throws fails the check and removes the file", async () => {
     trustedKeys: TRUSTED,
   });
   await expect(offline).rejects.toThrow("net::ERR_INTERNET_DISCONNECTED");
+  expect(existsSync(r.file)).toBe(true);
+});
+
+test("a kept file that was altered before the list arrives is hashed as it is then, fails and is removed", async () => {
+  const r = release(signed(`${sha256("the build")}  ${NAME}\n`));
+  const offline = verifyDownloadedUpdate({
+    origin: ORIGIN,
+    update: { version: "0.1.17", file: r.file },
+    fetcher: async () => {
+      throw new Error("net::ERR_INTERNET_DISCONNECTED");
+    },
+    trustedKeys: TRUSTED,
+  });
+  await expect(offline).rejects.toThrow("net::ERR_INTERNET_DISCONNECTED");
+  expect(existsSync(r.file)).toBe(true);
+  writeFileSync(r.file, "another build");
+  await expect(r.verify()).rejects.toThrow(`sha256 checksum mismatch for ${NAME}`);
   expect(existsSync(r.file)).toBe(false);
 });
 
-test("a missing list, or one that does not name the file, fails and removes it", async () => {
+test("a missing list fails and keeps the file; one that does not name the file fails and removes it", async () => {
   const missing = release({});
   await expect(missing.verify()).rejects.toThrow("answered HTTP 404");
-  expect(existsSync(missing.file)).toBe(false);
+  expect(existsSync(missing.file)).toBe(true);
   const unlisted = release(signed(`${sha256("the build")}  Doriterm-0.1.17-arm64.AppImage\n`));
   await expect(unlisted.verify()).rejects.toThrow(`SHA256SUMS.txt for 0.1.17 does not list ${NAME}`);
+  expect(existsSync(unlisted.file)).toBe(false);
 });

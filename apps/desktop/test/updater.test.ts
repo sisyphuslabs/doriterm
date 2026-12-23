@@ -77,12 +77,14 @@ function watch(
   const waiting: { state: string; resolve: () => void }[] = [];
   const entered = (state: UpdateStatus["state"]) => new Promise<void>((resolve) => waiting.push({ state, resolve }));
   const ready: unknown[] = [];
+  const refused: unknown[] = [];
   const logged: string[] = [];
   const reports: string[] = [];
   const updates = new UpdateWatch(fake.updater, {
     currentVersion: version,
     channel: "stable",
     onReady: (staged) => ready.push(staged),
+    onRefused: (release) => refused.push(release),
     onStatus: (status) => {
       statuses.push(status);
       for (const wait of waiting.filter((entry) => entry.state === status.state)) wait.resolve();
@@ -97,7 +99,7 @@ function watch(
     ...(stage === undefined ? {} : { stage }),
     keeper,
   });
-  return { ...fake, timer, statuses, ready, logged, reports, updates, verified, entered };
+  return { ...fake, timer, statuses, ready, refused, logged, reports, updates, verified, entered };
 }
 
 const DOWNLOADED = { version: "0.1.17", downloadedFile: "/cache/pending/Doriterm-0.1.17-x86_64.AppImage" };
@@ -175,6 +177,60 @@ describe("UpdateWatch", () => {
     expect(w.reports.filter((report) => report.endsWith("installed"))).toEqual(["stable installed"]);
   });
 
+  test("an install the system refuses says why and can be asked for again, by the button and on quit", async () => {
+    const w = watch();
+    const quitAndInstall = w.updater.quitAndInstall.bind(w.updater);
+    let refusing = true;
+    w.updater.quitAndInstall = (...args) => {
+      quitAndInstall(...args);
+      // electron-updater's own answer to an AppImage in a folder it may not write to: the event, and no quit.
+      if (refusing) w.emit("error", new Error("EACCES: permission denied"));
+    };
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect(w.updates.install()).toBe(false);
+    expect(w.refused).toEqual([{ version: "0.1.17", message: "EACCES: permission denied" }]);
+    expect(w.updates.ready).toEqual({ version: "0.1.17" });
+    expect(w.reports.filter((report) => report.includes("installed"))).toEqual([]);
+    w.updates.quitting(0);
+    refusing = false;
+    expect(w.updates.install()).toBe(true);
+    expect(w.calls.installs).toBe(3);
+  });
+
+  test("an install that throws is refused once with its message, and later errors and requests are heard as before", async () => {
+    const w = watch();
+    const quitAndInstall = w.updater.quitAndInstall.bind(w.updater);
+    let fault: "throw" | "event and throw" | undefined = "throw";
+    w.updater.quitAndInstall = (...args) => {
+      quitAndInstall(...args);
+      if (fault === "event and throw") w.emit("error", new Error("spawn EACCES"));
+      if (fault !== undefined) throw new Error("spawn EACCES");
+    };
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect(w.updates.install()).toBe(false);
+    expect(w.refused).toEqual([{ version: "0.1.17", message: "spawn EACCES" }]);
+    // An error that comes after it, from a check that was still out, is not another refusal.
+    w.emit("error", new Error("late"));
+    expect(w.refused).toHaveLength(1);
+    fault = "event and throw";
+    expect(w.updates.install(true)).toBe(false);
+    expect(w.refused).toHaveLength(2);
+    fault = "throw";
+    expect(() => w.updates.quitting(0)).not.toThrow();
+    fault = undefined;
+    expect(w.updates.install()).toBe(true);
+    expect(w.calls.installs).toBe(4);
+    expect(w.reports.filter((report) => report.includes("installed"))).toEqual(["stable installed"]);
+  });
+
   test("the installed app is kept before the installer runs and put back when it refuses; one that cannot be kept is not installed (#5055)", async () => {
     const steps: string[] = [];
     let room = true;
@@ -203,12 +259,59 @@ describe("UpdateWatch", () => {
     room = false;
     expect(w.updates.install()).toBe(false);
     expect(steps.splice(0)).toEqual([kept, "restore"]);
-    expect(w.logged.at(-1)).toBe("update install: The update needs 200 MB free in /apps.");
-    expect(w.updates.ready).toEqual({ version: "0.1.17" });
+    expect(w.refused.at(-1)).toEqual({ version: "0.1.17", message: "The update needs 200 MB free in /apps." });
     room = true;
     refusing = false;
     w.updates.quitting(0);
     expect(steps).toEqual([kept, "install"]);
+  });
+
+  test("on a Mac a release Squirrel failed to take is handed over again by Restart to update", async () => {
+    const w = watch("0.1.16", undefined, undefined, () => undefined);
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    w.updates.stageFailed("Squirrel could not read the update");
+    // electron-updater's MacUpdater starts Squirrel's fetch from quitAndInstall only while this is off.
+    expect([w.updates.status.state, w.updater.autoInstallOnAppQuit]).toEqual(["ready", false]);
+    expect(w.updates.install()).toBe(true);
+    // The button waits for that fetch; when it fails too, the person hears it and can ask again.
+    w.updates.stageFailed("Squirrel could not read the update");
+    expect(w.refused).toEqual([{ version: "0.1.17", message: "Squirrel could not read the update" }]);
+    expect(w.updates.install()).toBe(true);
+  });
+
+  test("on a Mac a first fetch that fails tells nobody, and the next good download installs on quit again", async () => {
+    let fetches = 0;
+    const w = watch("0.1.16", undefined, undefined, () => {
+      fetches += 1;
+    });
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const first = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await first;
+    w.updates.stageFailed("the fetch failed");
+    expect([w.refused, w.updates.ready]).toEqual([[], { version: "0.1.17" }]);
+    const second = w.entered("ready");
+    w.emit("update-downloaded", { version: "0.1.18", downloadedFile: "/cache/Doriterm-0.1.18-mac.zip" });
+    await second;
+    expect([w.updates.ready, w.updater.autoInstallOnAppQuit, fetches]).toEqual([{ version: "0.1.18" }, true, 2]);
+  });
+
+  test("an error that arrives after the install started does not start a second one", async () => {
+    const w = watch();
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect(w.updates.install()).toBe(true);
+    w.emit("error", new Error("a check that was still out failed"));
+    w.updates.quitting(0);
+    expect([w.updates.install(), w.calls.installs, w.refused]).toEqual([false, 1, []]);
   });
 
   test("a check that fails has its own line, once, and the next check runs again", async () => {
@@ -380,7 +483,8 @@ describe("UpdateWatch", () => {
           w.updater.autoInstallOnAppQuit,
           w.calls.installs,
         ]).toEqual([name, "failed", [], 0, false, 0]);
-        expect(existsSync(file)).toBe(false);
+        // A list that never arrived says nothing about the file; the next check verifies it again without a download.
+        expect([name, existsSync(file)]).toEqual([name, name === "none"]);
       }
       const nameless = watch();
       nameless.updates.start();
@@ -404,6 +508,25 @@ describe("UpdateWatch", () => {
     expect(w.calls.feeds.at(-1)).toBe("generic https://get.doriterm.com/desktop/beta");
     expect(w.calls.checks).toBe(2);
   });
+
+  test.each(["update-not-available", "update-available", "error"])(
+    "a channel chosen while a check is out is checked next, and the old channel's %s changes nothing",
+    async (answer) => {
+      const checks = [Promise.withResolvers<unknown>(), Promise.withResolvers<unknown>()];
+      let asked = 0;
+      const w = watch("0.1.16", () => checks[asked++]?.promise ?? Promise.resolve());
+      w.updates.start();
+      w.updates.setChannel("beta");
+      const again = w.entered("checking");
+      w.emit(answer, answer === "error" ? new Error("offline") : { version: "0.1.17" });
+      if (answer === "error") checks[0]?.reject(new Error("offline"));
+      else checks[0]?.resolve(null);
+      await again;
+      expect([w.calls.checks, w.calls.downloads, w.updates.status]).toEqual([2, 0, { state: "checking" }]);
+      w.emit("update-not-available");
+      expect(w.updates.status).toEqual({ state: "current" });
+    },
+  );
 });
 
 test("a version is below a floor by its numbers, and a prerelease is below its own release", () => {

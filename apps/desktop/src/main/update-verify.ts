@@ -40,12 +40,12 @@ async function sha256File(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-async function check({ origin, update, fetcher, trustedKeys = RELEASE_PUBLIC_KEYS }: VerifyOptions): Promise<void> {
-  const base = `${origin}/v/${update.version}`;
-  const [sums, signature] = await Promise.all([
-    bytes(fetcher, `${base}/SHA256SUMS.txt`),
-    bytes(fetcher, `${base}/SHA256SUMS.txt.sig`),
-  ]);
+async function check(
+  update: DownloadedUpdate,
+  sums: Uint8Array,
+  signature: Uint8Array,
+  trustedKeys: readonly string[],
+): Promise<void> {
   if (!verifyRelease(sums, new TextDecoder().decode(signature), trustedKeys)) {
     throw new Error(`SHA256SUMS.txt for ${update.version} is not signed by a Doriterm release key`);
   }
@@ -57,14 +57,25 @@ async function check({ origin, update, fetcher, trustedKeys = RELEASE_PUBLIC_KEY
 
 /**
  * Resolves only when the downloaded file's sha256 is the one its release's SHA256SUMS.txt lists for its name, and that
- * file carries a release-key signature (#1969), the same list install.sh checks. Anything else removes the file, so
- * the next check downloads it again, and rejects with the reason.
+ * file carries a release-key signature (#1969), the same list install.sh checks. Anything else rejects with the reason
+ * and removes the file, so the next check downloads it again. A list that could not be fetched says nothing about the
+ * file: that rejects too, but the file stays, and the next check verifies it without downloading it again.
  */
-export async function verifyDownloadedUpdate(options: VerifyOptions): Promise<void> {
+export async function verifyDownloadedUpdate({
+  origin,
+  update,
+  fetcher,
+  trustedKeys = RELEASE_PUBLIC_KEYS,
+}: VerifyOptions): Promise<void> {
+  const base = `${origin}/v/${update.version}`;
+  const [sums, signature] = await Promise.all([
+    bytes(fetcher, `${base}/SHA256SUMS.txt`),
+    bytes(fetcher, `${base}/SHA256SUMS.txt.sig`),
+  ]);
   try {
-    await check(options);
+    await check(update, sums, signature, trustedKeys);
   } catch (error) {
-    await rm(options.update.file, { force: true });
+    await rm(update.file, { force: true });
     throw error;
   }
 }

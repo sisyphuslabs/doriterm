@@ -244,7 +244,7 @@ test("production deploys only from dev, from its own build once its Check passed
   ]);
   expect([staging.env?.["DEPLOY_ENV"], production.env?.["DEPLOY_ENV"]]).toEqual(["staging", ""]);
   expect(production.env?.["DEPLOY_HOSTS"]).toBe("app.doriterm.com doriface.omo.dev");
-  expect(runs(production).slice(4, -3)).toEqual([
+  expect(runs(production).slice(5, -3)).toEqual([
     "bun .github/scripts/deploy-wrangler.ts deploy",
     "bun .github/scripts/probe-web.ts https://app.doriterm.com",
     "bun .github/scripts/probe-web.ts https://doriface.omo.dev",
@@ -652,4 +652,21 @@ test("a commit's newer run takes over its older runs' gate, check and build; oth
   // The deploys themselves are never cancelled by it.
   for (const name of ["staging", "production"])
     expect(workflow.jobs[name]?.concurrency?.["cancel-in-progress"], name).toBe(false);
+});
+
+// #4995: a page of the build before keeps its files, so they join this build's after its bytes were checked and before
+// wrangler reads the folder, under the lock that lets one deploy at a time read what is live.
+test("staging and production keep the files of the builds before, read from the host they deploy", () => {
+  for (const [id, origin] of [
+    ["staging", "https://staging.app.doriterm.com"],
+    ["production", "https://app.doriterm.com"],
+  ] as const) {
+    const steps = workflow.jobs[id]?.steps ?? [];
+    const at = (run: string): number => steps.findIndex((step) => step.run === run);
+    const keep = at(`bun .github/scripts/keep-assets.ts ${origin}`);
+    const deploy = at("bun .github/scripts/deploy-wrangler.ts deploy");
+    expect(keep).toBeGreaterThan(steps.findIndex((step) => step.name === "The build job's bytes, and nothing else"));
+    expect(keep).toBeLessThan(deploy);
+    expect(steps[keep]?.if).toBe(steps[deploy]?.if);
+  }
 });

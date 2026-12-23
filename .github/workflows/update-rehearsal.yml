@@ -52,7 +52,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Package the version to update from and the one to update to
         working-directory: apps/desktop
-        run: bun run pack:rehearsal
+        run: bun run pack:rehearsal ${{ matrix.package }}
       # The app then starts with its sandbox on, as on most systems.
       - name: Allow the Chromium sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
