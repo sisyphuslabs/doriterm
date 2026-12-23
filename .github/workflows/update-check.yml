@@ -4,6 +4,11 @@ name: Update check
 # trusts only the e2e release key and updates from a feed on the runner. The certificate is made and deleted here.
 on:
   workflow_dispatch:
+    inputs:
+      long:
+        description: After the dry run, build the app and stop its update at the worst moment
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,3 +39,87 @@ jobs:
           sudo security remove-trusted-cert -d "$RUNNER_TEMP/certificate/cert.pem" || true
           security delete-keychain "$RUNNER_TEMP/proof.keychain-db" || true
           rm -rf "$RUNNER_TEMP/certificate"
+
+  macos:
+    name: macOS arm64, updates stopped half way
+    needs: macos-dry
+    if: inputs.long
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DORITERM_E2E_RELEASE_KEYS: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # The parent of the cure.
+      WITHOUT: dd72a67c0c93a4112e25bea720507d1ac05cfb13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Make a certificate for this run and sign one small file with it
+        timeout-minutes: 3
+        run: bash apps/desktop/scripts/update-check/proof-certificate.sh
+      - run: bun install --frozen-lockfile
+      - name: Build the old version without and with the cure, and the new one, unsigned
+        working-directory: apps/desktop
+        run: |
+          package() {
+            bun x electron-builder --mac zip --arm64 --publish never -c.mac.identity=null \
+              "-c.extraMetadata.version=$2" "-c.directories.output=dist/$1"
+            test -f "dist/$1/mac-arm64/Doriterm.app/Contents/Resources/app-update.yml"
+          }
+          bun run build:web
+          bun run build:host mac-arm64
+          git fetch --quiet --depth 1 origin "$WITHOUT"
+          git checkout --quiet FETCH_HEAD -- src
+          rm src/main/mac-app-keeper.ts src/main/mac-bundles.ts src/main/mac-previous-app.ts
+          bun run build
+          package without 9.0.1
+          git checkout --quiet HEAD -- src
+          grep -q MacAppKeeper src/main/main.ts
+          bun run build
+          package 9.0.1 9.0.1
+          package 9.0.2 9.0.2
+      - name: Sign all three
+        working-directory: apps/desktop
+        run: |
+          chain=$RUNNER_TEMP/proof.keychain-db
+          for version in without 9.0.1 9.0.2; do
+            app=dist/$version/mac-arm64/Doriterm.app
+            codesign --force --deep --keychain "$chain" --sign "Doriterm proof" "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --requirements - "$app"
+          done
+          mkdir dist/next
+          ditto -ck --keepParent dist/9.0.2/mac-arm64/Doriterm.app dist/next/Doriterm-9.0.2-arm64-mac.zip
+          bun -e '
+            const name = "Doriterm-9.0.2-arm64-mac.zip";
+            const file = Bun.file(`dist/next/${name}`);
+            const sha512 = new Bun.CryptoHasher("sha512").update(await file.arrayBuffer()).digest("base64");
+            await Bun.write("dist/next/latest-mac.yml", `version: 9.0.2\nfiles:\n  - url: ${name}\n    sha512: ${sha512}\n    size: ${file.size}\npath: ${name}\nsha512: ${sha512}\nreleaseDate: "2026-12-23T00:00:00.000Z"\n`);
+          '
+          cat dist/next/latest-mac.yml
+      - name: Stop the update half way, and start Doriterm
+        working-directory: apps/desktop
+        run: |
+          bun scripts/update-check/proof-keeper-mac.ts dist/without/mac-arm64/Doriterm.app dist/9.0.1/mac-arm64/Doriterm.app \
+            dist/next/Doriterm-9.0.2-arm64-mac.zip
+      - name: Delete the certificate
+        if: always()
+        timeout-minutes: 3
+        run: |
+          sudo security remove-trusted-cert -d "$RUNNER_TEMP/certificate/cert.pem" || true
+          security delete-keychain "$RUNNER_TEMP/proof.keychain-db" || true
+          rm -rf "$RUNNER_TEMP/certificate"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: keeper-macos
+          path: apps/desktop/shots
+          if-no-files-found: ignore
+          retention-days: 7

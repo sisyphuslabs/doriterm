@@ -4,7 +4,16 @@
  * Doriterm to be built (#5076). The apps are tiny ones that write down when they are started or given a link.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { macBundles, partOf, previousOf } from "../../src/main/mac-bundles.ts";
 import { openWithMacOS } from "../../src/main/mac-previous-app.ts";
@@ -132,12 +141,12 @@ record(
 await proofCase("dry run: an app is opened by its path while one of the same id runs", async () => {
   const copyRuns = await listen(() => execFileSync("/usr/bin/open", ["-n", COPY]));
   if (!running(COPY)) throw new Error(`MISSED: the copy does not run: ${copyRuns}`);
-  const plain = await listen(() => openWithMacOS(APP, []));
+  const plain = await listen(() => openWithMacOS(APP));
   const both = running(APP);
   endAll();
   await sleep(1_000);
   await listen(() => execFileSync("/usr/bin/open", ["-n", COPY]));
-  const link = await listen(() => openWithMacOS(APP, [`${SCHEME}://two`]));
+  const link = await listen(() => open("-a", APP, `${SCHEME}://two`));
   endAll();
   return {
     seen: `the copy runs: ${copyRuns} | open APP: ${plain}, it runs: ${both} | open APP with a link: ${link}`,
@@ -160,14 +169,15 @@ await proofCase("dry run: half an app, and one a person changed", async () => {
   const noProgram = judge(() => rmSync(join(half, "Contents", "MacOS"), { recursive: true }));
   const noResource = judge(() => rmSync(join(half, "Contents", "Resources", "Scripts"), { recursive: true }));
   const noSeal = judge(() => rmSync(join(half, "Contents", "_CodeSignature"), { recursive: true }));
+  const cut = judge(() => truncateSync(join(half, "Contents", "Resources", "Scripts", "main.scpt"), 10));
   const icon = judge(() => writeFileSync(join(half, "Icon\r"), ""));
   const added = judge(() => writeFileSync(join(half, "Contents", "Resources", "mine.txt"), "x"));
   rmSync(half, { recursive: true, force: true });
   return {
-    seen: `untouched ${untouched} | no program ${noProgram} | a resource gone ${noResource} | no seal ${noSeal} | own icon ${icon} | own file ${added}`,
+    seen: `untouched ${untouched} | no program ${noProgram} | a resource gone ${noResource} | no seal ${noSeal} | a file cut short ${cut} | own icon ${icon} | own file ${added}`,
     wrong: [
       !untouched.startsWith("true") && "a whole app is refused",
-      [noProgram, noResource, noSeal].some((answer) => answer.startsWith("true")) && "half an app passes",
+      [noProgram, noResource, noSeal, cut].some((answer) => answer.startsWith("true")) && "half an app passes",
       [icon, added].some((answer) => answer.startsWith("false")) && "a changed app counts as half",
     ],
   };
