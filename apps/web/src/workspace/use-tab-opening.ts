@@ -23,7 +23,7 @@ export interface TabOpeningDeps {
     there: PaneAt,
     back: string | null,
   ) => void;
-  readonly keepHere: (address: string) => void;
+  readonly keepHere: (address: string, select: boolean) => void;
   readonly setLoose: (change: SetStateAction<readonly string[]>) => void;
 }
 
@@ -38,6 +38,25 @@ export interface TabOpening {
   /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
   readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
   readonly placeTerminal: (address: string) => Promise<unknown>;
+}
+
+/** Set while a started terminal is placed (see `placeStarted`). */
+let placing: "in view" | "behind" | null = null;
+
+/** Whether a started terminal is being placed now: what that shows is the start's doing, not a pick of the person's. */
+export const placingStart = (): boolean => placing !== null;
+
+/**
+ * Runs `place` for a terminal whose run has answered. A run can answer long after it was asked: once the person has
+ * gone to something else since (`behind`), that stays on screen and the terminal's tab opens behind it.
+ */
+export function placeStarted(place: () => void, behind: boolean): void {
+  placing = behind ? "behind" : "in view";
+  try {
+    place();
+  } finally {
+    placing = null;
+  }
 }
 
 /** Opening a terminal in a tab: appended to the space in view, a named space, or where its labels place it. */
@@ -81,13 +100,14 @@ export function useTabOpening({
     ): Promise<unknown> => {
       const machine = machineOf(address) ?? null;
       const layout = layoutNow(machine);
+      const inView = select && placing !== "behind";
       const writable = layout !== undefined && layout.readOnly === null;
       // A tab placed by its terminal's labels never takes the transient tab with it: that one keeps a space of its own.
       const transient = keepTransient(active, address, writable);
       const fate = placed !== undefined && transient !== null ? "apart" : transient;
       if (fate === "apart" && active !== null) keepApart(active);
       if (layout === undefined || layout.readOnly !== null) {
-        keepHere(address);
+        keepHere(address, inView);
         return Promise.resolve();
       }
       const id = freshId("tb");
@@ -144,7 +164,7 @@ export function useTabOpening({
           goInstead(layout.machineId, { key: asked, pane }, there, null);
           return saved;
         });
-      show(asked, pane, select);
+      show(asked, pane, inView);
       return saving;
     },
     [active, goInstead, keepApart, keepHere, layoutNow, setLoose, show],

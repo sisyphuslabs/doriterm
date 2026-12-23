@@ -11,6 +11,8 @@ import { type DropReason, useTypeAhead } from "./use-type-ahead.ts";
 import type { WorkspaceState, WorkspaceRoute } from "./use-workspace-state.ts";
 import type { ListedSpace } from "./model.ts";
 
+const unpicked = (): number => 0;
+
 /** New terminals and splits share one placement queue and the keyboard catcher. */
 export function useWorkspaceLaunch(
   { connection, roster, layout, toasts, narrow }: WorkspaceState,
@@ -39,7 +41,8 @@ export function useWorkspaceLaunch(
     [toasts],
   );
   const typeAhead = useTypeAhead(notSent);
-  const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals);
+  // The phone shows one screen by its address, not the layout's tab in view, so its picks are not counted here.
+  const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals, narrow ? unpicked : layout.picks);
   const [splits] = useState(() => new SplitChain());
   // A split key reads focus from the last render; the chain hands a landed split's pane on until this render shows it.
   const shownTab = layout.active?.key;
