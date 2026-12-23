@@ -3,6 +3,7 @@ import { useCommittedRef } from "@doriface/ui";
 import { useCallback, useMemo, useState } from "react";
 import type { ConnectDeviceTab } from "./connect-device-dialog.tsx";
 import { useResumeEnds } from "./resume-ends.ts";
+import type { Showing } from "./showing.ts";
 import { useOpenPanes } from "./use-open-panes.ts";
 import type { WorkspaceState, WorkspaceRoute } from "./use-workspace-state.ts";
 import type { MachineRuns } from "./use-machine-runs.ts";
@@ -29,9 +30,9 @@ export function useWorkspaceDevices(
   useResumeEnds(connection, machinesListed ? views : undefined);
   // The sidebar's runs are its New space buttons: each terminal they start is the first tab of a new space (#404).
   const inNewSpace = useCallback(
-    (address: string): Promise<unknown> => {
-      const saving = openInLayout(address, true);
-      showOnPhone(address);
+    (address: string, how: Showing): Promise<unknown> => {
+      const saving = openInLayout(address, true, undefined, how);
+      showOnPhone(address, how);
       return saving;
     },
     [openInLayout, showOnPhone],

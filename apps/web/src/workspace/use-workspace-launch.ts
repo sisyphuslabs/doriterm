@@ -4,7 +4,8 @@ import { useShareFocusedPanel } from "./focused-panel.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
 import { runParamsFor, type StartSpace } from "./new-terminal.ts";
-import { withoutClaim, type PaneTarget } from "./use-layout.ts";
+import { PICKED, type Showing } from "./showing.ts";
+import type { PaneTarget } from "./use-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
 import { type DropReason, useTypeAhead } from "./use-type-ahead.ts";
@@ -19,9 +20,9 @@ export function useWorkspaceLaunch(
   const { terminals, refresh } = roster;
   const { openTerminal: openInLayout } = layout;
   const opened = useCallback(
-    (address: string): Promise<unknown> => {
-      const saving = openInLayout(address);
-      showOnPhone(address);
+    (address: string, how?: Showing): Promise<unknown> => {
+      const saving = openInLayout(address, false, undefined, how);
+      showOnPhone(address, how);
       return saving;
     },
     [openInLayout, showOnPhone],
@@ -52,9 +53,9 @@ export function useWorkspaceLaunch(
   const inView = narrow ? phoneOpen : (layout.focused?.address ?? null);
   // The latest `opened`, into a named space: a tab started from a space screen goes after that space's selected tab once
   // it is the selected one (addTab's `near`), and into that space even when it has no tab to select.
-  const openInSpace = useStableCallback((address: string, key: string) => {
-    const saving = openInLayout(address, false, key);
-    showOnPhone(address);
+  const openInSpace = useStableCallback((address: string, key: string, how: Showing) => {
+    const saving = openInLayout(address, false, key, how);
+    showOnPhone(address, how);
     return saving;
   });
   return { typeAhead, runs, opened, splits, inView, openInSpace };
@@ -76,9 +77,9 @@ export function terminalCommands(
         ...(template === undefined ? {} : { argv: [template], name: template }),
       },
       // The first run's agent step completes once the terminal really started, not when it was asked for (#668).
-      (address) => {
+      (address, how) => {
         guideStore.opened(address, ids);
-        return opened(address);
+        return opened(address, how);
       },
     );
   };
@@ -99,10 +100,10 @@ export function terminalCommands(
     const addresses = new Set(space?.addresses);
     const near = terminals.find((terminal) => terminal.state === "live" && addresses.has(terminal.address));
     // The terminal being started holds the keyboard (use-type-ahead): the space's tab in view must not claim it.
-    withoutClaim(() => layout.selectSpace(key));
-    runs.start(runParamsFor(near, startSpace(key)), (address) => {
+    layout.selectSpace(key, { ...PICKED, claims: false });
+    runs.start(runParamsFor(near, startSpace(key)), (address, how) => {
       guideStore.opened(address, ids);
-      return openInSpace(address, key);
+      return openInSpace(address, key, how);
     });
   };
   const split = (axis: Axis, target?: PaneTarget): void => {
@@ -114,13 +115,13 @@ export function terminalCommands(
     const tab = target === undefined ? layout.active : layout.tabs.find((each) => each.key === target.tab);
     const focused = layout.focused?.id;
     if (tab === undefined || tab === null || tab.transient || focused === undefined) {
-      return runs.start(runParamsFor(near), (address) => layout.split(axis, address, target));
+      return runs.start(runParamsFor(near), (address, how) => layout.split(axis, address, target, undefined, how));
     }
     return chainedSplit(
       splits,
       { tab: tab.key, focused, source: target?.pane ?? null },
       (place, fail) => runs.start(runParamsFor(near), place, fail),
-      (address, pane, made) => layout.split(axis, address, { tab: tab.key, pane }, made),
+      (address, pane, made, how) => layout.split(axis, address, { tab: tab.key, pane }, made, how),
     );
   };
   // The phone header's split: a new terminal under the open one, in the pane's own tab.

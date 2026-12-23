@@ -6,6 +6,7 @@ import { findTerminal, keepTransient, localOf, type LayoutTab } from "./layout-m
 import { machineOf } from "./model.ts";
 import { apartWrite, newTabWrite, type PaneAt, terminalRow, written } from "./pane-writes.ts";
 import { guessedSpace, placeOf } from "./placement.ts";
+import { PICKED, type Showing } from "./showing.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
 
@@ -16,14 +17,14 @@ export interface TabOpeningDeps {
   readonly terminals: readonly Terminal[];
   /** Each callback reads the latest one: see `layoutNow` in useTabOpening. */
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
-  readonly show: (key: string, pane: string | null, select?: boolean) => void;
+  readonly show: (key: string, pane: string | null, how?: Showing) => void;
   readonly goInstead: (
     machineId: string | null,
     asked: { readonly key: string; readonly pane: string },
     there: PaneAt,
     back: string | null,
   ) => void;
-  readonly keepHere: (address: string, select: boolean) => void;
+  readonly keepHere: (address: string, how: Showing) => void;
   readonly setLoose: (change: SetStateAction<readonly string[]>) => void;
 }
 
@@ -33,33 +34,11 @@ export interface TabOpening {
     newSpace?: boolean,
     into?: string,
     placed?: (doc: JsonObject | null, makeId: (prefix: "spc") => string) => NewSpace,
-    select?: boolean,
+    how?: Showing,
   ) => Promise<unknown>;
   /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
-  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
+  readonly openTerminal: (address: string, newSpace?: boolean, space?: string, how?: Showing) => Promise<unknown>;
   readonly placeTerminal: (address: string) => Promise<unknown>;
-}
-
-/** Set while a started terminal is placed (see `placeStarted`). */
-let placing: "in view" | "behind" | null = null;
-
-/** Whether a started terminal is being placed now: what that shows is the start's doing, not a pick of the person's. */
-export const placingStart = (): boolean => placing !== null;
-
-/** Whether it is placed behind what the person went to since. */
-export const placingBehind = (): boolean => placing === "behind";
-
-/**
- * Runs `place` for a terminal whose run has answered. A run can answer long after it was asked: once the person has
- * gone to something else since (`behind`), that stays on screen and the terminal's tab opens behind it.
- */
-export function placeStarted(place: () => void, behind: boolean): void {
-  placing = behind ? "behind" : "in view";
-  try {
-    place();
-  } finally {
-    placing = null;
-  }
 }
 
 /** Opening a terminal in a tab: appended to the space in view, a named space, or where its labels place it. */
@@ -99,18 +78,17 @@ export function useTabOpening({
       newSpace = false,
       into?: string,
       placed?: (doc: JsonObject | null, makeId: (prefix: "spc") => string) => NewSpace,
-      select = true,
+      how = PICKED,
     ): Promise<unknown> => {
       const machine = machineOf(address) ?? null;
       const layout = layoutNow(machine);
-      const inView = select && !placingBehind();
       const writable = layout !== undefined && layout.readOnly === null;
       // A tab placed by its terminal's labels never takes the transient tab with it: that one keeps a space of its own.
       const transient = keepTransient(active, address, writable);
       const fate = placed !== undefined && transient !== null ? "apart" : transient;
       if (fate === "apart" && active !== null) keepApart(active);
       if (layout === undefined || layout.readOnly !== null) {
-        keepHere(address, inView);
+        keepHere(address, how);
         return Promise.resolve();
       }
       const id = freshId("tb");
@@ -167,17 +145,17 @@ export function useTabOpening({
           goInstead(layout.machineId, { key: asked, pane }, there, null);
           return saved;
         });
-      show(asked, pane, inView);
+      show(asked, pane, how);
       return saving;
     },
     [active, goInstead, keepApart, keepHere, layoutNow, setLoose, show],
   );
 
   const openTerminal = useCallback(
-    (address: string, newSpace = false, space?: string): Promise<unknown> => {
+    (address: string, newSpace = false, space?: string, how?: Showing): Promise<unknown> => {
       const found = findTerminal(tabs, address);
-      if (found === null) return addTab(address, newSpace, space);
-      show(found.tab.key, found.pane.id);
+      if (found === null) return addTab(address, newSpace, space, undefined, how);
+      show(found.tab.key, found.pane.id, how);
       return Promise.resolve();
     },
     [addTab, show, tabs],

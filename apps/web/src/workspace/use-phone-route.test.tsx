@@ -9,7 +9,6 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { type PhoneNavigation, usePhoneRoute } from "./use-phone-route.ts";
-import { placeStarted } from "./use-tab-opening.ts";
 
 function NoFrame(): void {}
 
@@ -226,7 +225,7 @@ describe("a terminal whose start answers late", () => {
     });
   /** Places the terminal as its run's answer does (use-machine-runs.ts), given the moves counted when it was asked for. */
   const answer = (address: string, askedAt: number): Promise<void> =>
-    step((nav) => placeStarted(() => nav.show(address), nav.moves() !== askedAt));
+    step((nav) => nav.show(address, { select: nav.moves() === askedAt, claims: true, picked: false }));
 
   test("opens its screen while the person waited where they asked for it", async () => {
     await step((nav) => nav.showSpace("spc-web"));

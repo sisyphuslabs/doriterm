@@ -16,7 +16,7 @@ import {
 } from "./phone-route.ts";
 import { type SpaceTab, lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
 import { type MachineIds, storedTerminalKey, tabAddress, tabKey } from "../layout/tab-keys.ts";
-import { placingBehind, placingStart } from "./use-tab-opening.ts";
+import { PICKED, type Showing } from "./showing.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
 export interface PhoneNavigation {
@@ -29,7 +29,7 @@ export interface PhoneNavigation {
   /** Shows a section's list: the bottom tab bar's tabs. */
   readonly showSection: (section: PhoneSection) => void;
   /** Opens a terminal full screen: from a list or a space screen it is one entry more, a switch replaces the entry. */
-  readonly show: (address: string) => void;
+  readonly show: (address: string, how?: Showing) => void;
   /** Opens a space's screen, one entry over the list. */
   readonly showSpace: (key: string) => void;
   /** The Files folder shown over the space screen (`/` for the space's own folder); null when Files is not open. */
@@ -200,16 +200,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
     [back, go, listed],
   );
   const show = useCallback(
-    (address: string) => {
+    (address: string, { select, picked }: Showing = PICKED) => {
       // Opening a terminal is what the first-run guide is waiting for (#668); this stays even when no entry is pushed.
       guideStore.opened(address, ids);
       trackFeatureUsed("terminal_open");
       // A desktop keeps no history entries of its own: its New tab and its notices are not navigations, and pushing one
       // made Back step through no-op entries and a landing run close the screen behind it.
-      if (!narrow || placingBehind()) return;
+      if (!narrow || !select) return;
       // The address names the terminal by its permanent key, so a load through another core finds it (#2532).
       const terminal = storedTerminalKey(tabKey(address, ids), ids.core ?? "");
-      if (placingStart()) openedByStart.current = phoneHref({ ...listed, terminal, sheet: false });
+      if (!picked) openedByStart.current = phoneHref({ ...listed, terminal, sheet: false });
       // From the sheet: its entry goes first, so the switch replaces the terminal's own entry, not the sheet's.
       if (sheetOn) {
         afterSheet.current = address;

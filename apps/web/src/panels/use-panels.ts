@@ -34,7 +34,7 @@ export interface PanelDeps {
   readonly active: LayoutTab | null;
   readonly tabs: readonly LayoutTab[];
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
-  readonly show: (key: string, pane: string | null, select?: boolean) => void;
+  readonly show: (key: string, pane: string | null) => void;
   /** The focused pane of the active tab, the one a panel opened `beside` splits. */
   readonly focused: LayoutPane | null;
 }

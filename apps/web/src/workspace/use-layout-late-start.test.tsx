@@ -10,6 +10,7 @@ import { noteViewSize } from "../terminal/opening-attach.ts";
 import { adoptLoose } from "./layout-model.ts";
 import { type Layout, useLayout } from "./use-layout.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
+import { chainedSplit, SplitChain } from "./split-chain.ts";
 import { type MachineRuns, useMachineRuns } from "./use-machine-runs.ts";
 import type { TypeAhead } from "./use-type-ahead.ts";
 
@@ -53,14 +54,14 @@ const live = (address: string): Terminal => ({
 });
 const quiet = (): void => undefined;
 const SESSIONS = "doriterm.sessions";
-/** The keyboard has left the new terminal's hold, as it has once the person opened something else. */
-const noKeys: TypeAhead = {
+/** The hold on the keyboard for a terminal being started: `stays` until its run answers, or left for something else. */
+const typeAhead = (stays: boolean): TypeAhead => ({
   hold: () => 1,
-  holds: () => false,
+  holds: () => stays,
   deliver: quiet,
   release: quiet,
   catcher: { current: null },
-};
+});
 
 /** One machine's layout document, empty at first, on a core that answers at once. */
 async function emptyLayout() {
@@ -91,7 +92,7 @@ async function emptyLayout() {
 }
 
 /** This core and the added machine box, both with nothing saved, and the page that shows them. */
-async function openPage() {
+async function openPage(keyboardStays = false) {
   const [here, box] = [await emptyLayout(), await emptyLayout()];
   const asked: PromiseWithResolvers<{ readonly address: string }>[] = [];
   const connection = {
@@ -105,6 +106,8 @@ async function openPage() {
     // No view here takes the attach a run sends along, so it stays unanswered.
     attach: () => Promise.withResolvers<TerminalStream>().promise,
   } as unknown as HcConnection;
+  const keys = typeAhead(keyboardStays);
+  const splits = new SplitChain();
   let listed: readonly Terminal[] = [];
   let layout: Layout | undefined;
   let runs: MachineRuns | undefined;
@@ -127,7 +130,15 @@ async function openPage() {
       quiet,
       quiet,
     );
-    runs = useMachineRuns(connection, layout.openTerminal, quiet, noKeys, listed, layout.picks);
+    const { openTerminal, picks } = layout;
+    runs = useMachineRuns(
+      connection,
+      (address, how) => openTerminal(address, false, undefined, how),
+      quiet,
+      keys,
+      listed,
+      picks,
+    );
     return null;
   }
   const draw = (): Promise<void> =>
@@ -150,8 +161,21 @@ async function openPage() {
     /** Asks for a terminal; the n-th one asked for is answered by `answer(n, …)`. */
     ask: (params: TerminalRunParams = {}, newSpace = false): Promise<void> => {
       const { openTerminal } = now();
-      return step(() => runs?.start(params, (address) => openTerminal(address, newSpace)));
+      return step(() => runs?.start(params, (address, how) => openTerminal(address, newSpace, undefined, how)));
     },
+    /** Splits the pane in view as the split key does; `answer` answers its run too. */
+    split: (): Promise<void> =>
+      step(() => {
+        const { active, focused, split } = now();
+        if (active === null || focused === null) throw new Error("nothing to split");
+        const tab = active.key;
+        chainedSplit(
+          splits,
+          { tab, focused: focused.id, source: null },
+          (place, fail) => runs?.start({}, place, fail),
+          (address, pane, made, how) => split("row", address, { tab, pane }, made, how),
+        );
+      }),
     answer: (run: number, address: string): Promise<void> => step(() => asked[run]?.resolve({ address })),
     /** The feed lists these terminals. */
     list: (...addresses: string[]): Promise<void> => {
@@ -245,5 +269,31 @@ describe("a run that answers while the person waited for it", () => {
     await page.answer(0, "t1");
     await page.answer(1, "t2");
     expect(page.inView()).toBe("t2");
+  });
+});
+
+describe("the keyboard, when a run answers", () => {
+  const starts = [
+    ["new tab", (page: Awaited<ReturnType<typeof openPage>>) => page.ask()],
+    ["split", (page: Awaited<ReturnType<typeof openPage>>) => page.split()],
+  ] as const;
+
+  test.each(starts)("goes to a %s the person waited for", async (_name, start) => {
+    const page = await openPage(true);
+    await page.step(() => page.now().openTerminal("t1"));
+    await start(page);
+    await page.answer(0, "t2");
+    expect(page.inView()).toBe("t2");
+    expect(page.now().claimed).toBe(page.now().focused?.id ?? null);
+  });
+
+  test.each(starts)("stays where the person turned to while a %s was starting", async (_name, start) => {
+    const page = await openPage();
+    await page.step(() => page.now().openTerminal("t1"));
+    const { claimed } = page.now();
+    await start(page);
+    await page.answer(0, "t2");
+    expect(page.inView()).toBe("t2");
+    expect(page.now().claimed).toBe(claimed);
   });
 });
