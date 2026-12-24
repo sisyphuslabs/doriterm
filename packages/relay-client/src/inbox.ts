@@ -54,11 +54,13 @@ export class Inbox {
   }
 
   async #deliver(): Promise<void> {
-    const chunk = this.#listeners.size === 0 ? undefined : this.#chunks.shift();
-    if (chunk === undefined) return;
-    await Promise.all([...this.#listeners].map((listener) => listener(chunk)));
-    this.#onConsumed(chunk);
-    return this.#deliver();
+    while (this.#listeners.size > 0) {
+      const chunk = this.#chunks.shift();
+      if (chunk === undefined) return;
+      // oxlint-disable-next-line no-await-in-loop -- delivers chunks strictly in order after every listener settles
+      await Promise.all([...this.#listeners].map((listener) => listener(chunk)));
+      this.#onConsumed(chunk);
+    }
   }
 }
 

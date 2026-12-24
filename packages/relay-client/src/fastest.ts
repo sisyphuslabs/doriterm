@@ -62,8 +62,9 @@ function cancelledBy(signal: AbortSignal): Error {
  * first entrant's error.
  */
 export function raceFastest<T>(entrants: readonly Entrant<T>[], options: RaceOptions): Promise<T> {
-  const clock = options.clock ?? realClock;
   const { signal } = options;
+  if (signal?.aborted === true) return Promise.reject(cancelledBy(signal));
+  const clock = options.clock ?? realClock;
   const standings: Standing<T>[] = entrants.map(() => ({ kind: "opening" }));
   let decided = false;
   let firstAnswerAt: number | undefined;
@@ -114,10 +115,7 @@ export function raceFastest<T>(entrants: readonly Entrant<T>[], options: RaceOpt
       if (nextCheck <= now || nextCheck === Number.POSITIVE_INFINITY) return finish(leader);
       cancelTimer = clock.after(nextCheck - now, decide);
     }
-    if (signal?.aborted === true) {
-      reject(cancelledBy(signal));
-      decided = true;
-    } else signal?.addEventListener("abort", onAbort, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
     async function run(entrant: Entrant<T>, i: number): Promise<void> {
       let value: T;
       try {

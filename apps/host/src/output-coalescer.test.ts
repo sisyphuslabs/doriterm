@@ -643,4 +643,44 @@ describe("Hard QA Gate 3: E2EE FrameDecoder boundary errors = 0", () => {
     expect(maxActive).toBe(1);
     expect([...concat(emitted)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
+
+  test("drains thousands of maxBytes slices iteratively without growing a recursive promise chain", async () => {
+    const clock = new VirtualClock();
+    const sliceCount = 8_000;
+    const maxBytes = 4;
+    let active = 0;
+    let maxActive = 0;
+    let receivedSlices = 0;
+    let outOfOrder = 0;
+
+    const coalescer = new OutputCoalescer(
+      async (bytes) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        const seq = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
+        if (seq !== receivedSlices) outOfOrder += 1;
+        receivedSlices += 1;
+        await Promise.resolve();
+        active -= 1;
+      },
+      { maxBytes, now: clock.now, schedule: clock.schedule, cancel: clock.cancel },
+    );
+
+    // Leading-edge chunk enters interactive window; next big chunk triggers #drainFull across sliceCount - 1 slices.
+    const leading = new Uint8Array(maxBytes);
+    new DataView(leading.buffer).setUint32(0, 0, true);
+    await coalescer.push(leading);
+
+    const bulk = new Uint8Array((sliceCount - 1) * maxBytes);
+    const bulkView = new DataView(bulk.buffer);
+    for (let i = 1; i < sliceCount; i += 1) bulkView.setUint32((i - 1) * maxBytes, i, true);
+    clock.nowMs += 1;
+    await coalescer.push(bulk);
+    await coalescer.flush();
+
+    expect(maxActive).toBe(1);
+    expect(receivedSlices).toBe(sliceCount);
+    expect(outOfOrder).toBe(0);
+    expect(coalescer.bufferedBytes).toBe(0);
+  });
 });

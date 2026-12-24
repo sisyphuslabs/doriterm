@@ -1,5 +1,12 @@
-import { base64urlDecode, fingerprintOf, generateX25519, type SecureLink, SessionKind } from "@doriface/crypto";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  base64urlDecode,
+  base64urlEncode,
+  fingerprintOf,
+  generateX25519,
+  type SecureLink,
+  SessionKind,
+} from "@doriface/crypto";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,5 +136,30 @@ describe("devices file", () => {
   test("an unknown version is refused rather than rewritten", () => {
     writeFileSync(join(dir, "devices.json"), JSON.stringify({ version: 2, devices: [] }));
     expect(() => new DeviceStore(dir).list()).toThrow("unsupported format");
+  });
+
+  test("pairedKeys returns a shared empty set without reading disk when devices.json is absent, and updates once created", () => {
+    const devices = new DeviceStore(dir);
+    const listSpy = spyOn(devices, "list");
+
+    const first = devices.pairedKeys();
+    const second = devices.pairedKeys();
+    expect(first.size).toBe(0);
+    expect(second).toBe(first);
+    expect(listSpy).not.toHaveBeenCalled();
+
+    const key = generateX25519().publicKey;
+    devices.add(key, "phone");
+    listSpy.mockClear();
+
+    const populated = devices.pairedKeys();
+    expect(populated.has(base64urlEncode(key))).toBe(true);
+    expect(devices.pairedKeys()).toBe(populated);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+
+    rmSync(join(dir, "devices.json"));
+    listSpy.mockClear();
+    expect(devices.pairedKeys()).toBe(first);
+    expect(listSpy).not.toHaveBeenCalled();
   });
 });

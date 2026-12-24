@@ -255,4 +255,75 @@ describe("a dial that remembers the last winner on this network", () => {
     now += DIAL_MEMORY_MAX_AGE_MS;
     expect(await dialWith(relay, memory)).toHaveLength(3);
   });
+
+  test("aborting during the hedged first dial rejects without incrementing fallbacks or opening extra sockets", async () => {
+    const silent = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+    const memory = createDialMemory();
+    memory.remember("https://relay.example", 0);
+    const cancelled = new AbortController();
+    const firstOpened = Promise.withResolvers<void>();
+    let socketsCreated = 0;
+
+    try {
+      const dialing = connectRelayClient({
+        dialMemory: memory,
+        relayUrl: "https://relay.example",
+        hostId,
+        signal: cancelled.signal,
+        createSocket: () => {
+          socketsCreated += 1;
+          if (socketsCreated === 1) firstOpened.resolve();
+          return new WebSocket(`ws://127.0.0.1:${silent.port}/`);
+        },
+      }).catch((error: unknown) => error);
+
+      await firstOpened.promise;
+      cancelled.abort(new Error("caller gave up"));
+      expect(String(await dialing)).toBe("Error: caller gave up");
+      expect(socketsCreated).toBe(1);
+      expect(memory.takeFallbacks()).toBe(0);
+    } finally {
+      silent.stop(true);
+    }
+  });
+
+  test("passing an already-aborted signal creates 0 sockets in connectRelayClient", async () => {
+    const cancelled = new AbortController();
+    cancelled.abort(new Error("already cancelled"));
+    const memory = createDialMemory();
+    memory.remember("https://relay.example", 0);
+    let socketsCreated = 0;
+    const createSocket = (url: string): WebSocket => {
+      socketsCreated += 1;
+      return new WebSocket(url);
+    };
+
+    const hedgedError = await connectRelayClient({
+      dialMemory: memory,
+      relayUrl: "https://relay.example",
+      hostId,
+      signal: cancelled.signal,
+      createSocket,
+    }).catch((error: unknown) => error);
+    const raceError = await connectRelayClient({
+      dialMemory: createDialMemory(),
+      relayUrl: "https://relay.example",
+      hostId,
+      signal: cancelled.signal,
+      createSocket,
+    }).catch((error: unknown) => error);
+    const singleError = await connectRelayClient({
+      relayUrl: "https://relay.example",
+      hostId,
+      bestOf: 1,
+      signal: cancelled.signal,
+      createSocket,
+    }).catch((error: unknown) => error);
+
+    expect(String(hedgedError)).toBe("Error: already cancelled");
+    expect(String(raceError)).toBe("Error: already cancelled");
+    expect(String(singleError)).toBe("Error: already cancelled");
+    expect(socketsCreated).toBe(0);
+    expect(memory.takeFallbacks()).toBe(0);
+  });
 });

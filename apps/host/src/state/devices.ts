@@ -5,6 +5,7 @@ import { withStateLock } from "./lock.ts";
 
 const FILE = "devices.json";
 export const DEVICES_FILE = FILE;
+const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 export interface PairedDevice {
   /** base64url of the device's X25519 static public key. */
@@ -58,9 +59,13 @@ export class DeviceStore {
    */
   pairedKeys(): ReadonlySet<string> {
     const stamp = fileStamp(this.#path);
-    if (stamp !== undefined && this.#paired?.stamp === stamp) return this.#paired.keys;
+    if (stamp === undefined) {
+      this.#paired = undefined;
+      return EMPTY_KEYS;
+    }
+    if (this.#paired?.stamp === stamp) return this.#paired.keys;
     const keys = new Set(this.list().map((device) => device.clientStaticPub));
-    this.#paired = stamp === undefined ? undefined : { stamp, keys };
+    this.#paired = { stamp, keys };
     return keys;
   }
 

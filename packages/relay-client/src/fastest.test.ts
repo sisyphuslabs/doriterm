@@ -231,4 +231,37 @@ describe("best-of-N relay dial: picking the socket nearest the Room", () => {
     await clock.advanceTo(10_000);
     expect(sockets.map((socket) => socket.closed)).toEqual([true, true, true]);
   });
+
+  test("passing an already-aborted signal rejects immediately and touches 0 entrants", async () => {
+    const clock = new ManualClock();
+    const cancelled = new AbortController();
+    cancelled.abort(new Error("already cancelled"));
+    let openedReads = 0;
+    let roundTripCalls = 0;
+    let discardCalls = 0;
+    const makeEntrant = (): Entrant<string> => ({
+      get opened(): Promise<string> {
+        openedReads += 1;
+        return Promise.resolve("never");
+      },
+      roundTrip: () => {
+        roundTripCalls += 1;
+        return Promise.resolve(1);
+      },
+      discard: () => {
+        discardCalls += 1;
+      },
+    });
+
+    const error = await raceFastest([makeEntrant(), makeEntrant(), makeEntrant()], {
+      graceMs: 150,
+      clock,
+      signal: cancelled.signal,
+    }).catch((caught: unknown) => caught);
+
+    expect(String(error)).toBe("Error: already cancelled");
+    expect(openedReads).toBe(0);
+    expect(roundTripCalls).toBe(0);
+    expect(discardCalls).toBe(0);
+  });
 });

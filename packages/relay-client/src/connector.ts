@@ -73,6 +73,10 @@ function cancelledBy(signal: AbortSignal): Error {
   return reason instanceof Error ? reason : new Error("the relay session was cancelled");
 }
 
+function abortError(signal: AbortSignal | undefined): Error | undefined {
+  return signal?.aborted === true ? cancelledBy(signal) : undefined;
+}
+
 /** A relay reached by loopback or an address literal is one route: there is no other ingress for a second socket to find. */
 function isSingleRoute(relayUrl: string): boolean {
   if (!URL.canParse(relayUrl)) return true;
@@ -104,7 +108,8 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
   if (!HOST_ID_PATTERN.test(hostId)) throw new Error(`invalid hostId ${hostId}`);
   if (pairSlot !== undefined && !PAIR_SLOT_PATTERN.test(pairSlot)) throw new Error(`invalid pairing slot ${pairSlot}`);
   const { signal } = options;
-  if (signal?.aborted === true) throw cancelledBy(signal);
+  const aborted = abortError(signal);
+  if (aborted !== undefined) throw aborted;
   const count = clientSocketCount(options);
   if (count === 1) return openSocket(options).opened;
   const memory = options.dialMemory ?? (defaultMemory ??= pageDialMemory());
@@ -125,6 +130,11 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
     }),
   ]);
   clearTimeout(timer);
+  const abortedAfterHedge = abortError(signal);
+  if (abortedAfterHedge !== undefined) {
+    if (hedge.kind === "open") hedge.link.close();
+    throw abortedAfterHedge;
+  }
   if (hedge.kind === "open") return hedge.link;
   memory.fellBack();
   return race(options, count, memory, hedge.kind === "slow" ? new Map([[remembered, first]]) : new Map());
@@ -155,6 +165,8 @@ async function race(
   memory: DialMemory,
   started: ReadonlyMap<number, Entrant>,
 ): Promise<WebSocketLink> {
+  const aborted = abortError(options.signal);
+  if (aborted !== undefined) throw aborted;
   const entrants = Array.from({ length: count }, (_, index) => started.get(index) ?? entrant(options, index));
   // Each socket names itself once open; the race keeps one of them, and that one's index is what the next dial tries.
   const indexOf = new Map<WebSocketLink, number>();
@@ -190,6 +202,8 @@ function openSocket(
   readonly opened: Promise<WebSocketLink>;
 } {
   const { hostId, pairSlot, signal } = options;
+  const aborted = abortError(signal);
+  if (aborted !== undefined) throw aborted;
   const relayUrl = socketRelayUrl(options.relayUrl, index);
   const query = new URLSearchParams(pairSlot === undefined ? [] : [["pair", pairSlot]]);
   query.set(...CREDIT_QUERY);
@@ -230,6 +244,11 @@ function openSocket(
     }
     function onAbort(): void {
       if (signal !== undefined) fail(cancelledBy(signal));
+    }
+    const abortedDuringCreate = abortError(signal);
+    if (abortedDuringCreate !== undefined) {
+      fail(abortedDuringCreate);
+      return;
     }
     timer = setTimeout(() => fail(new Error(`relay socket to ${path} did not open within ${timeoutMs} ms`)), timeoutMs);
     signal?.addEventListener("abort", onAbort, { once: true });

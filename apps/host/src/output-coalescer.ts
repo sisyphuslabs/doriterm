@@ -143,16 +143,18 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
   }
 
   async #drainFull(): Promise<void> {
-    if (this.#closed || this.#buffered < this.#maxBytes) return;
-    this.#clearTimer();
-    await this.#deliver(this.#take(this.#maxBytes));
-    return this.#drainFull();
+    while (!this.#closed && this.#buffered >= this.#maxBytes) {
+      this.#clearTimer();
+      // oxlint-disable-next-line no-await-in-loop -- preserves strict byte order and serial backpressure
+      await this.#deliver(this.#take(this.#maxBytes));
+    }
   }
 
   async #drainAll(): Promise<void> {
-    if (this.#closed || this.#buffered === 0) return;
-    await this.#deliver(this.#take(this.#maxBytes));
-    return this.#drainAll();
+    while (!this.#closed && this.#buffered > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- preserves strict byte order and serial backpressure
+      await this.#deliver(this.#take(this.#maxBytes));
+    }
   }
 
   async #onTimer(): Promise<void> {
@@ -169,10 +171,11 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
   }
 
   async #waitInFlight(swallow = false): Promise<void> {
-    const pending = this.#inFlight;
-    if (pending === undefined) return;
-    await (swallow ? pending.catch(() => undefined) : pending);
-    return this.#waitInFlight(swallow);
+    while (this.#inFlight !== undefined) {
+      const pending = this.#inFlight;
+      // oxlint-disable-next-line no-await-in-loop -- waits until any chained in-flight delivery finishes
+      await (swallow ? pending.catch(() => undefined) : pending);
+    }
   }
 
   #deliver(bytes: Uint8Array): Promise<void> {
