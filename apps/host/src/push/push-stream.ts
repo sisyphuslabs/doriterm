@@ -68,8 +68,11 @@ async function reply(
  */
 export function servePushStream(link: PushLink, owner: string, service: PushService): void {
   const presence = service.presence(owner);
-  link.onClose(() => presence.leave());
-  servePushLines(link, (line) => reply(line, owner, service, presence.focus));
+  servePushLines(
+    link,
+    (line) => reply(line, owner, service, presence.focus),
+    () => presence.leave(),
+  );
 }
 
 /**
@@ -83,15 +86,43 @@ export function servePushRefusal(link: PushLink, reason: string): void {
 function servePushLines(
   link: PushLink,
   answerLine: (line: PushClientLine | { readonly t: "unknown" }) => Promise<PushHostLine>,
+  onClosed?: () => void,
 ): void {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
-  let buffer = "";
+  let pending: Uint8Array | undefined;
+  let length = 0;
   let replies = Promise.resolve();
   let closed = false;
-  const refuse = (reason: string): void => {
+  const markClosed = (): void => {
     closed = true;
+    pending = undefined;
+    length = 0;
+  };
+  const refuse = (reason: string): void => {
+    if (closed) return;
+    markClosed();
     link.close(CloseCode.CryptoFailure, reason);
+  };
+  link.onClose(() => {
+    markClosed();
+    onClosed?.();
+  });
+  /** A failing reply (a state file that cannot be written) is answered as an error; later lines still get theirs. */
+  const answer = async (line: PushClientLine | { readonly t: "unknown" }): Promise<PushHostLine> => {
+    try {
+      return await answerLine(line);
+    } catch (failure) {
+      return error(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+  const write = async (line: PushHostLine): Promise<void> => {
+    if (closed) return;
+    try {
+      await link.send(encoder.encode(encodePushLine(line)));
+    } catch {
+      markClosed();
+    }
   };
   const take = (text: string): void => {
     let line: PushClientLine | { readonly t: "unknown" };
@@ -101,34 +132,39 @@ function servePushLines(
       refuse(`a push line: ${failure instanceof Error ? failure.message : String(failure)}`);
       return;
     }
-    replies = replies.then(() => answer(line)).then(write);
-  };
-  /** A failing reply (a state file that cannot be written) is answered as an error; later lines still get theirs. */
-  const answer = async (line: PushClientLine | { readonly t: "unknown" }): Promise<PushHostLine> => {
-    try {
-      return await answerLine(line);
-    } catch (failure) {
-      return error(failure instanceof Error ? failure.message : String(failure));
-    }
-  };
-  const write = (line: PushHostLine): void => {
-    if (!closed) link.send(encoder.encode(encodePushLine(line)));
+    replies = replies.then(async () => {
+      if (closed) return undefined;
+      await write(await answer(line));
+      return undefined;
+    });
   };
   link.onData((bytes) => {
-    if (closed) return;
-    try {
-      buffer += decoder.decode(bytes, { stream: true });
-    } catch {
-      refuse("a push line is not UTF-8");
-      return;
-    }
-    let end = buffer.indexOf("\n");
-    while (end !== -1) {
-      take(buffer.slice(0, end));
+    for (let start = 0; start < bytes.length;) {
       if (closed) return;
-      buffer = buffer.slice(end + 1);
-      end = buffer.indexOf("\n");
+      const lf = bytes.indexOf(0x0a, start);
+      const part = bytes.subarray(start, lf === -1 ? bytes.length : lf);
+      if (length + part.length >= MAX_PUSH_LINE) {
+        refuse("a push line is too long");
+        return;
+      }
+      if (lf === -1 || length > 0) {
+        pending ??= new Uint8Array(MAX_PUSH_LINE - 1);
+        pending.set(part, length);
+        length += part.length;
+      }
+      if (lf === -1) break;
+      const lineBytes = length > 0 ? (pending?.subarray(0, length) ?? part) : part;
+      length = 0;
+      start = lf + 1;
+      let text: string;
+      try {
+        text = decoder.decode(lineBytes);
+      } catch {
+        refuse("a push line is not UTF-8");
+        return;
+      }
+      take(text);
     }
-    if (encoder.encode(buffer).byteLength >= MAX_PUSH_LINE) refuse("a push line is too long");
+    return closed ? undefined : replies;
   });
 }

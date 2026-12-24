@@ -12,6 +12,7 @@ export interface HcCliTarget {
   readonly hc: string;
   readonly session?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly killGraceMs?: number | undefined;
 }
 
 export type RunHcCli = (
@@ -19,9 +20,48 @@ export type RunHcCli = (
   options: { readonly stdin?: string | undefined; readonly timeoutMs: number; readonly signal: AbortSignal },
 ) => Promise<CliResult>;
 
-const STDOUT_LIMIT = 160 * 1024;
-const STDERR_LIMIT = 16 * 1024;
-const KILL_GRACE_MS = 2000;
+export const STDOUT_LIMIT = 160 * 1024;
+export const STDERR_LIMIT = 16 * 1024;
+export const KILL_GRACE_MS = 2000;
+
+/** Reads a stream retaining at most `limit` bytes in memory, draining any excess so the child never stalls on pipes. */
+async function readBounded(
+  stream: ReadableStream<Uint8Array>,
+  limit: number,
+): Promise<{ readonly text: string; readonly truncated: boolean }> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let kept = 0;
+  let truncated = false;
+  try {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- stream chunks arrive sequentially from one reader
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (truncated || value.byteLength === 0) continue;
+      const remaining = limit - kept;
+      if (value.byteLength <= remaining) {
+        chunks.push(value);
+        kept += value.byteLength;
+      } else {
+        if (remaining > 0) {
+          chunks.push(value.subarray(0, remaining));
+          kept = limit;
+        }
+        truncated = true;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(kept);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { text: new TextDecoder().decode(merged), truncated };
+}
 
 /** A reply carries the result twice (content text and structuredContent); escapes and non-ASCII grow it more. */
 const lineBytes = (result: CliResult): number =>
@@ -66,6 +106,7 @@ export function hcCli(target: HcCliTarget): RunHcCli {
       detached: true,
     });
     let timedOut = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
     // A program that ignores SIGTERM is killed outright a moment later, so a call never outlives its deadline.
     // The command runs in its own process group, so whatever it started ends with it and cannot hold the pipes open.
     const signalGroup = (kill: NodeJS.Signals): void => {
@@ -75,9 +116,13 @@ export function hcCli(target: HcCliTarget): RunHcCli {
         child.kill(kill);
       }
     };
+    const graceMs = target.killGraceMs ?? KILL_GRACE_MS;
     const end = (): void => {
       signalGroup("SIGTERM");
-      setTimeout(() => signalGroup("SIGKILL"), KILL_GRACE_MS).unref();
+      if (killTimer === undefined) {
+        killTimer = setTimeout(() => signalGroup("SIGKILL"), graceMs);
+        killTimer.unref();
+      }
     };
     const timer = setTimeout(() => {
       timedOut = true;
@@ -87,14 +132,20 @@ export function hcCli(target: HcCliTarget): RunHcCli {
     signal.addEventListener("abort", stop, { once: true });
     try {
       const [out, err, exitCode] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
+        readBounded(child.stdout, STDOUT_LIMIT),
+        readBounded(child.stderr, STDERR_LIMIT),
         child.exited,
       ]);
-      const truncated = out.length > STDOUT_LIMIT || err.length > STDERR_LIMIT;
-      return { exitCode, stdout: out.slice(0, STDOUT_LIMIT), stderr: err.slice(0, STDERR_LIMIT), truncated, timedOut };
+      return {
+        exitCode,
+        stdout: out.text,
+        stderr: err.text,
+        truncated: out.truncated || err.truncated,
+        timedOut,
+      };
     } finally {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       signal.removeEventListener("abort", stop);
     }
   };

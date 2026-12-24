@@ -2,10 +2,11 @@ import { LinkClosedError } from "@doriface/client";
 import { type ByteLink, CloseCode, SecureLinkError, type Unsubscribe } from "@doriface/crypto";
 import type { MachineView } from "@doriface/protocol";
 import { isRecord } from "../state/files.ts";
+import { MAX_EARLY_BYTES } from "./line-socket.ts";
 import { shellQuote } from "./via.ts";
 
 /** The first line of an attached line, `{"v":1,"name":"…"}`: anything longer is not one. */
-const MAX_NAME_LINE = 128;
+export const MAX_NAME_LINE = 128;
 
 /** herdr's own options for a machine it reaches over ssh: never ask, fail a dead link within a minute. */
 const SSH_OPTIONS = [
@@ -75,6 +76,7 @@ export function serveAttached(secure: ByteLink, from: string, options: AttachedS
   let reach: ByteLink | undefined;
   let open = true;
   const early: Uint8Array[] = [];
+  let earlyBytes = 0;
   const subscriptions: Unsubscribe[] = [];
   const track = (off: Unsubscribe): void => {
     if (open) subscriptions.push(off);
@@ -85,6 +87,7 @@ export function serveAttached(secure: ByteLink, from: string, options: AttachedS
     open = false;
     for (const off of subscriptions.splice(0)) off();
     early.length = 0;
+    earlyBytes = 0;
     head = undefined;
     reach?.close();
   };
@@ -103,6 +106,12 @@ export function serveAttached(secure: ByteLink, from: string, options: AttachedS
     options.log(`mesh: close code=4404 source=attached-line from=${from}: ${reason}`);
     finish();
     secure.close(CloseCode.HostOffline, reason);
+  };
+  const holdEarly = (bytes: Uint8Array): void => {
+    if (bytes.byteLength === 0) return;
+    earlyBytes += bytes.byteLength;
+    if (earlyBytes > MAX_EARLY_BYTES) return refuse("too many bytes ahead of the attached line");
+    early.push(bytes);
   };
   const start = async (name: string): Promise<void> => {
     let machines: readonly MachineView[];
@@ -129,6 +138,7 @@ export function serveAttached(secure: ByteLink, from: string, options: AttachedS
       }),
     );
     track(link.onData((bytes) => forward(secure, bytes)));
+    earlyBytes = 0;
     for (const bytes of early.splice(0)) forward(link, bytes);
   };
   track(secure.onClose(finish));
@@ -136,17 +146,20 @@ export function serveAttached(secure: ByteLink, from: string, options: AttachedS
     secure.onData((bytes) => {
       if (!open) return;
       if (reach !== undefined) return forward(reach, bytes);
-      if (head === undefined) return void early.push(bytes);
+      if (head === undefined) return holdEarly(bytes);
       head = concat(head, bytes);
       const end = head.indexOf(0x0a);
       if (end === -1) {
         if (head.byteLength > MAX_NAME_LINE) refuse("an attached line starts with one JSON line {v:1,name}");
         return;
       }
+      if (end > MAX_NAME_LINE) return refuse("an attached line starts with one JSON line {v:1,name}");
       const name = nameOf(head.subarray(0, end));
-      early.push(head.slice(end + 1));
+      const rest = head.slice(end + 1);
       head = undefined;
       if (name === undefined) return refuse("an attached line starts with one JSON line {v:1,name}");
+      holdEarly(rest);
+      if (!open) return;
       void start(name);
     }),
   );

@@ -88,11 +88,13 @@ export class DialPolicy {
    * fallback makes it due anyway after the first probe wait, in case no new pass ever comes.
    */
   readonly #passRefused = new Map<string, () => void>();
+  readonly #pending = new Set<() => void>();
   #budgetWake: (() => void) | undefined;
   #halvedUntil = Number.NEGATIVE_INFINITY;
   #settleUntil = Number.NEGATIVE_INFINITY;
   #seq = 0;
   #wake: (() => void) | undefined;
+  #stopped = false;
 
   constructor(options: DialPolicyOptions) {
     this.#clock = options.clock;
@@ -189,7 +191,7 @@ export class DialPolicy {
   }
 
   #armBudgetWake(): void {
-    if (this.#budgetWake !== undefined || this.#budgetRefused.size === 0) return;
+    if (this.#stopped || this.#budgetWake !== undefined || this.#budgetRefused.size === 0) return;
     const now = this.#clock.now();
     const need = Math.max(...this.#budgetRefused.values());
     const used = this.#used();
@@ -240,7 +242,7 @@ export class DialPolicy {
       return;
     }
     if (outcome === 4412) {
-      if (this.#passRefused.has(member)) return;
+      if (this.#stopped || this.#passRefused.has(member)) return;
       const fallback = this.#clock.after(this.#limits.probeFirstMs, () => {
         if (this.#passRefused.delete(member)) this.#onDue(member, "pass");
       });
@@ -273,7 +275,7 @@ export class DialPolicy {
   presence(member: string): void {
     this.#members.reached(member);
     this.#present.add(member);
-    this.#clock.after(uniform(this.#random, 0, this.#limits.presenceJitterMs), () => this.#onDue(member, "presence"));
+    this.#after(uniform(this.#random, 0, this.#limits.presenceJitterMs), () => this.#onDue(member, "presence"));
   }
 
   /**
@@ -287,7 +289,7 @@ export class DialPolicy {
 
   /** A newly admitted member is added after 0-5 s. */
   added(member: string): void {
-    this.#clock.after(uniform(this.#random, 0, this.#limits.addJitterMs), () => this.#onDue(member, "added"));
+    this.#after(uniform(this.#random, 0, this.#limits.addJitterMs), () => this.#onDue(member, "added"));
   }
 
   /**
@@ -301,9 +303,41 @@ export class DialPolicy {
     this.#settleUntil = this.#clock.now() + delay;
     this.#present.clear();
     this.#members.forgetSince(downSince);
-    this.#clock.after(delay, () => {
+    this.#after(delay, () => {
       for (const member of members()) if (!this.#present.has(member)) this.#onDue(member, "settle");
     });
+  }
+
+  /** Cancels every scheduled timer owned by this policy and rejects pending waiters with a budget refusal. */
+  stop(): void {
+    if (this.#stopped) return;
+    this.#stopped = true;
+    this.#wake?.();
+    this.#wake = undefined;
+    this.#budgetWake?.();
+    this.#budgetWake = undefined;
+    for (const cancel of this.#passRefused.values()) cancel();
+    this.#passRefused.clear();
+    for (const cancel of this.#pending) cancel();
+    this.#pending.clear();
+    for (const waiter of this.#waiters.splice(0)) {
+      waiter.cancel();
+      waiter.resolve({ ok: false, reason: "budget" });
+    }
+    this.#budgetRefused.clear();
+    this.#members.stop();
+  }
+
+  #after(ms: number, run: () => void): void {
+    if (this.#stopped) return;
+    let fired = false;
+    let cancel: (() => void) | undefined;
+    cancel = this.#clock.after(ms, () => {
+      fired = true;
+      if (cancel !== undefined) this.#pending.delete(cancel);
+      if (!this.#stopped) run();
+    });
+    if (!fired) this.#pending.add(cancel);
   }
 
   #used(): number {
@@ -321,6 +355,7 @@ export class DialPolicy {
   }
 
   #take(priority: number, waitMs: number | undefined, need = 1): Promise<Grant> {
+    if (this.#stopped) return Promise.resolve({ ok: false, reason: "budget" });
     if (this.#waiters.length === 0 && this.#used() + need <= this.budget) {
       // One reading of the clock: release() finds the charge by this exact value, and a monotonic clock never repeats.
       const chargedAt = this.#clock.now();
@@ -363,7 +398,7 @@ export class DialPolicy {
   }
 
   #schedule(): void {
-    if (this.#waiters.length === 0 || this.#wake !== undefined) return;
+    if (this.#stopped || this.#waiters.length === 0 || this.#wake !== undefined) return;
     const oldest = this.#charged[0] ?? this.#clock.now();
     const at = Math.max(0, oldest + this.#limits.windowMs - this.#clock.now());
     this.#wake = this.#clock.after(at, () => this.#serve());

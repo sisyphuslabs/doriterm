@@ -72,6 +72,11 @@ export class FakeClock implements Clock {
     return this.#now;
   }
 
+  /** Number of pending timers currently scheduled on this virtual clock. */
+  get pendingTimers(): number {
+    return this.#timers.length;
+  }
+
   after(ms: number, run: () => void): () => void {
     const timer = { at: this.#now + Math.max(0, ms), seq: this.#seq++, run };
     this.#timers.push(timer);

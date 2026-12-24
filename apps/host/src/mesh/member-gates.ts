@@ -46,10 +46,12 @@ export class MemberGates {
   readonly #limits: GateLimits;
   readonly #onProbeDue: (member: string) => void;
   readonly #gates = new Map<string, Gate>();
+  readonly #timers = new Map<string, () => void>();
   /** Each member's first miss since it was last reached: the evidence section 8.6's 7-day unreachable flag reads. */
   readonly #firstMiss = new Map<string, number>();
   /** Members a dial or a session reached and no dial has since found offline. */
   readonly #reached = new Set<string>();
+  #stopped = false;
 
   constructor(clock: Clock, limits: GateLimits, onProbeDue: (member: string) => void) {
     this.#clock = clock;
@@ -67,6 +69,7 @@ export class MemberGates {
   }
 
   reached(member: string): void {
+    this.#clearTimer(member);
     this.#gates.delete(member);
     this.#firstMiss.delete(member);
     this.#reached.add(member);
@@ -135,14 +138,38 @@ export class MemberGates {
 
   /** This host was itself offline since `downSince`: what its dials met meanwhile says nothing about the members. */
   forgetSince(downSince: number): void {
-    for (const [member, gate] of this.#gates) if (gate.lastMissAt >= downSince) this.#gates.delete(member);
+    for (const [member, gate] of this.#gates) {
+      if (gate.lastMissAt >= downSince) {
+        this.#clearTimer(member);
+        this.#gates.delete(member);
+      }
+    }
     for (const [member, at] of this.#firstMiss) if (at >= downSince) this.#firstMiss.delete(member);
   }
 
+  /** Cancels every pending probe timer and prevents future timers from being armed. */
+  stop(): void {
+    this.#stopped = true;
+    for (const cancel of this.#timers.values()) cancel();
+    this.#timers.clear();
+  }
+
+  #clearTimer(member: string): void {
+    this.#timers.get(member)?.();
+    this.#timers.delete(member);
+  }
+
   #set(member: string, gate: Gate): void {
+    this.#clearTimer(member);
     this.#gates.set(member, gate);
-    this.#clock.after(gate.nextAt - this.#clock.now(), () => {
-      if (this.#gates.get(member) === gate) this.#onProbeDue(member);
+    if (this.#stopped) return;
+    let fired = false;
+    let cancel: (() => void) | undefined;
+    cancel = this.#clock.after(gate.nextAt - this.#clock.now(), () => {
+      fired = true;
+      if (cancel !== undefined && this.#timers.get(member) === cancel) this.#timers.delete(member);
+      if (!this.#stopped && this.#gates.get(member) === gate) this.#onProbeDue(member);
     });
+    if (!fired) this.#timers.set(member, cancel);
   }
 }

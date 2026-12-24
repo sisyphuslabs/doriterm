@@ -1,7 +1,14 @@
 import { CloseCode } from "@doriface/crypto";
-import { DEFAULT_PUSH_PREFS, encodePushLine, parsePushHostLine, type PushHostLine } from "@doriface/protocol";
+import {
+  DEFAULT_PUSH_PREFS,
+  encodePushLine,
+  MAX_PUSH_LINE,
+  parsePushHostLine,
+  type PushHostLine,
+} from "@doriface/protocol";
 import { afterEach, describe, expect, test } from "bun:test";
-import { servePushStream } from "./push-stream.ts";
+import { settle } from "../mesh/testing/fake-clock.ts";
+import { servePushRefusal, servePushStream } from "./push-stream.ts";
 import { CLAUDE_QUESTION_SCREEN } from "../../../../packages/protocol/src/testing/prompt-screens.ts";
 import { ENDPOINT, type Rig, rig, statusEvent, terminal } from "../testing/push-rig.ts";
 
@@ -203,5 +210,161 @@ describe("what a notice is about, on the push stream (#1908)", () => {
       kind: "error",
       context: { machine: "build-box" },
     });
+  });
+});
+
+describe("push stream reliability: close race, send errors, backpressure and line bounds", () => {
+  test("a link closing while a reply is pending skips send and raises no unhandled rejection", async () => {
+    const r = await opened();
+    const gate = Promise.withResolvers<void>();
+    const origSubscribe = r.service.subscribe.bind(r.service);
+    r.service.subscribe = async (...args) => {
+      await gate.promise;
+      return origSubscribe(...args);
+    };
+    const sent: Uint8Array[] = [];
+    let onData: ((bytes: Uint8Array) => unknown) | undefined;
+    let onClose: (() => void) | undefined;
+    servePushStream(
+      {
+        send: (bytes) => {
+          sent.push(bytes);
+          throw new Error("should not send after close");
+        },
+        onData: (handler) => (onData = handler),
+        onClose: (handler) => (onClose = handler),
+        close: () => onClose?.(),
+      },
+      "device-a",
+      r.service,
+    );
+    const seen: unknown[] = [];
+    const onRejection = (reason: unknown): void => void seen.push(reason);
+    process.on("unhandledRejection", onRejection);
+    try {
+      const subscription = { endpoint: ENDPOINT, p256dh: r.keys.p256dh, auth: r.keys.auth };
+      const pending = onData?.(
+        new TextEncoder().encode(encodePushLine({ t: "subscribe", subscription, prefs: DEFAULT_PUSH_PREFS })),
+      );
+      onClose?.();
+      gate.resolve();
+      await pending;
+      await settle();
+      expect(sent).toEqual([]);
+      expect(seen).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
+  });
+
+  test.each(["sync", "async"] as const)(
+    "a %s link.send failure closes without poisoning replies or triggering unhandled rejections",
+    async (mode) => {
+      let sendCalls = 0;
+      let onData: ((bytes: Uint8Array) => unknown) | undefined;
+      servePushRefusal(
+        {
+          send: () => {
+            sendCalls += 1;
+            if (mode === "sync") throw new Error("link closed synchronously");
+            return Promise.reject(new Error("link closed asynchronously"));
+          },
+          onData: (handler) => (onData = handler),
+          onClose: () => undefined,
+          close: () => undefined,
+        },
+        "local only",
+      );
+      const seen: unknown[] = [];
+      const onRejection = (reason: unknown): void => void seen.push(reason);
+      process.on("unhandledRejection", onRejection);
+      try {
+        const line = encodePushLine({ t: "hello" });
+        await onData?.(new TextEncoder().encode(line + line));
+        await settle();
+        expect(sendCalls).toBe(1);
+        expect(seen).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    },
+  );
+
+  test("onData returns the replies promise so callers get backpressure until send settles", async () => {
+    const sendGate = Promise.withResolvers<void>();
+    let onData: ((bytes: Uint8Array) => unknown) | undefined;
+    servePushRefusal(
+      {
+        send: () => sendGate.promise,
+        onData: (handler) => (onData = handler),
+        onClose: () => undefined,
+        close: () => undefined,
+      },
+      "local only",
+    );
+    let done = false;
+    const result = onData?.(new TextEncoder().encode(encodePushLine({ t: "hello" })));
+    expect(result).toBeInstanceOf(Promise);
+    void Promise.resolve(result).then(() => {
+      done = true;
+      return undefined;
+    });
+    await settle();
+    expect(done).toBe(false);
+    sendGate.resolve();
+    await result;
+    expect(done).toBe(true);
+  });
+
+  test("enforces exact MAX_PUSH_LINE (LF-inclusive) and decodes split multi-byte UTF-8 and rejects invalid UTF-8", async () => {
+    const r = await opened();
+    const s = stream(r);
+    const exactBase = '{"t":"hello"}';
+    const exactLine = `${" ".repeat(MAX_PUSH_LINE - 1 - exactBase.length)}${exactBase}\n`;
+    expect(Buffer.byteLength(exactLine)).toBe(MAX_PUSH_LINE);
+    expect(await s.say(exactLine)).toMatchObject({ t: "ready" });
+    expect(s.closed.code).toBeUndefined();
+
+    // Split a 3-byte UTF-8 character across two chunks.
+    const utf8 = new TextEncoder().encode(encodePushLine({ t: "focus", terminal: "한글" }));
+    const split = utf8.indexOf(0xed) + 1;
+    const replyPromise = new Promise<PushHostLine>((resolve) => {
+      let onData: ((bytes: Uint8Array) => unknown) | undefined;
+      servePushStream(
+        {
+          send: (bytes) => resolve(parsePushHostLine(new TextDecoder().decode(bytes).trimEnd())),
+          onData: (handler) => (onData = handler),
+          onClose: () => undefined,
+          close: () => undefined,
+        },
+        "device-a",
+        r.service,
+      );
+      onData?.(utf8.subarray(0, split));
+      onData?.(utf8.subarray(split));
+    });
+    expect(await replyPromise).toEqual({ t: "ok" });
+
+    // One byte over MAX_PUSH_LINE (LF-inclusive) closes 4400.
+    const over = stream(r);
+    over.send(`${" ".repeat(MAX_PUSH_LINE - exactBase.length)}${exactBase}\n`);
+    expect(over.closed.code).toBe(CloseCode.CryptoFailure);
+
+    // Invalid UTF-8 inside a JSON line closes 4400.
+    let badCode: number | undefined;
+    let onBadData: ((bytes: Uint8Array) => unknown) | undefined;
+    servePushRefusal(
+      {
+        send: () => undefined,
+        onData: (handler) => (onBadData = handler),
+        onClose: () => undefined,
+        close: (code) => {
+          badCode = code;
+        },
+      },
+      "local only",
+    );
+    onBadData?.(new Uint8Array([0x7b, 0x22, 0x74, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d, 0x0a]));
+    expect(badCode).toBe(CloseCode.CryptoFailure);
   });
 });

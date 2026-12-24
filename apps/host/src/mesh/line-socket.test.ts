@@ -145,3 +145,50 @@ describe("line.sock belongs to one running host", () => {
     server.stop();
   });
 });
+
+describe("line.sock handles link.send errors cleanly", () => {
+  test("a link.send failure while flushing early bytes closes the link and socket without throwing", async () => {
+    const path = socketPath();
+    const link = feedLink();
+    link.send = () => {
+      throw new Error("link closed during early flush");
+    };
+    const grantGate = Promise.withResolvers<LineGrant>();
+    const grantAsked = Promise.withResolvers<void>();
+    const server = await listenLineSocket({
+      path,
+      grant: () => {
+        grantAsked.resolve();
+        return grantGate.promise;
+      },
+      log: () => undefined,
+    });
+    const client = await connect(path);
+    client.send(`{"v":1,"hostId":"b"}\nearly-payload`);
+    await grantAsked.promise;
+    grantGate.resolve({ ok: true, link });
+    await client.closed;
+    expect(link.closes.length).toBeGreaterThan(0);
+    server.stop();
+  });
+
+  test("a link.send failure during live data forwarding closes the link and socket without throwing", async () => {
+    const path = socketPath();
+    const link = feedLink();
+    link.send = () => {
+      throw new Error("link closed during live data");
+    };
+    const server = await listenLineSocket({
+      path,
+      grant: () => Promise.resolve({ ok: true, link }),
+      log: () => undefined,
+    });
+    const client = await connect(path);
+    client.send(`{"v":1,"hostId":"b"}\n`);
+    await client.answered;
+    client.send("payload-after-grant");
+    await client.closed;
+    expect(link.closes.length).toBeGreaterThan(0);
+    server.stop();
+  });
+});

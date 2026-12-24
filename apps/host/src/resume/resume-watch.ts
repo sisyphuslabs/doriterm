@@ -53,6 +53,8 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
   const uid = process.getuid?.() ?? -1;
   const store = ResumeStore.open(join(options.stateDir, "resume"));
   const streams = new Map<string, TerminalStream>();
+  /** Terminals whose observe attach is currently in flight, preventing duplicate streams on concurrent observe calls. */
+  const attaching = new Set<string>();
   /** Each live terminal's first process, so a report's pid can be placed inside it. */
   const roots = new Map<string, number | undefined>();
   /** Reports are taken one after another per terminal: a later one never overtakes an earlier one. */
@@ -73,32 +75,51 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
     streams.get(address)?.close();
     streams.delete(address);
     roots.delete(address);
+    queues.delete(address);
     gone.delete(address);
     store.forget(address);
   };
 
   const observe = async (connection: HcConnection, terminal: Terminal): Promise<void> => {
     const { address } = terminal;
-    if (streams.has(address) || store.entry(address) === undefined) return;
+    if (
+      stopped ||
+      connection.closed ||
+      streams.has(address) ||
+      attaching.has(address) ||
+      store.entry(address) === undefined
+    ) {
+      return;
+    }
+    attaching.add(address);
+    let stream: TerminalStream;
+    try {
+      stream = await connection.attach({
+        terminal: address,
+        cols: terminal.cols,
+        rows: terminal.rows,
+        observe: true,
+      });
+    } finally {
+      attaching.delete(address);
+    }
+    if (stopped || connection.closed || store.entry(address) === undefined || streams.has(address)) {
+      stream.close();
+      return;
+    }
     roots.set(address, terminal.pid ?? undefined);
-    const stream = await connection.attach({
-      terminal: address,
-      cols: terminal.cols,
-      rows: terminal.rows,
-      observe: true,
-    });
     streams.set(address, stream);
     const scanner = new Osc7577Scanner();
     stream.onData((bytes) => {
       for (const body of scanner.feed(bytes)) {
         const deps = { store, factsOf, nowS: () => Math.floor(Date.now() / 1000), uid, log };
-        const next = (queues.get(address) ?? Promise.resolve()).then(() =>
-          takeReport(deps, address, roots.get(address), body),
-        );
-        queues.set(
-          address,
-          next.catch((error: unknown) => log(`resume: ${address}: ${String(error)}`)),
-        );
+        const next = (queues.get(address) ?? Promise.resolve())
+          .then(() => takeReport(deps, address, roots.get(address), body))
+          .catch((error: unknown) => log(`resume: ${address}: ${String(error)}`));
+        const tracked = next.finally(() => {
+          if (queues.get(address) === tracked) queues.delete(address);
+        });
+        queues.set(address, tracked);
       }
     });
     stream.onClose(() => {
@@ -267,6 +288,8 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
       stopping.abort(new Error("the host is stopping"));
       clearInterval(timer);
       for (const stream of streams.values()) stream.close();
+      streams.clear();
+      queues.clear();
       (await watching)?.close();
       await exited;
     },

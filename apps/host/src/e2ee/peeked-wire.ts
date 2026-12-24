@@ -29,8 +29,13 @@ export class PeekedWire implements E2eeWire {
       this.#held.push(bytes);
       if (first) this.#settle(bytes);
     });
-    inner.onClose(() => this.#first.reject(new Error("the link closed before its first message")));
+    inner.onClose(() => {
+      clearTimeout(this.#timer);
+      this.#timer = undefined;
+      this.#first.reject(new Error("the link closed before its first message"));
+    });
     this.#timer = setTimeout(() => {
+      this.#timer = undefined;
       inner.close(IDLE_CLOSE, "no first message in time");
       this.#first.reject(new Error("no first message in time"));
     }, timeoutMs);
@@ -85,6 +90,7 @@ export class PeekedWire implements E2eeWire {
 
   close(code?: number, reason?: string): void {
     clearTimeout(this.#timer);
+    this.#timer = undefined;
     this.#inner.close(code, reason);
   }
 

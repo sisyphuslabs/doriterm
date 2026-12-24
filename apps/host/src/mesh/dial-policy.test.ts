@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DIAL_LIMITS, DialPolicy, type DueReason, type Grant } from "./dial-policy.ts";
+import { MemberGates } from "./member-gates.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
 
 function policy(): { clock: FakeClock; dials: DialPolicy; due: { member: string; reason: DueReason; at: number }[] } {
@@ -270,5 +271,66 @@ describe("a revoked member that refuses the handshake (#2449)", () => {
     expect(dials.gate("m")?.cause).toBe("refused");
     dials.presence("m");
     expect(dials.gate("m")).toBeUndefined();
+  });
+});
+
+describe("timer cancellation and stop()", () => {
+  test("MemberGates cancels superseded timers on re-set, reached, forgetSince, and stop", async () => {
+    const clock = new FakeClock();
+    const fired: string[] = [];
+    const gates = new MemberGates(clock, DIAL_LIMITS, (member) => fired.push(member));
+
+    // Repeated gates for the same member keep at most one live timer.
+    gates.refused("m1");
+    expect(clock.pendingTimers).toBe(1);
+    gates.refused("m1");
+    gates.missed("m1");
+    gates.rateLimited("m1");
+    gates.full("m1");
+    expect(clock.pendingTimers).toBe(1);
+
+    // Reaching the member cancels its pending timer immediately.
+    gates.reached("m1");
+    expect(clock.pendingTimers).toBe(0);
+
+    // forgetSince cancels timers for gates set during an outage.
+    gates.refused("m2");
+    expect(clock.pendingTimers).toBe(1);
+    gates.forgetSince(0);
+    expect(clock.pendingTimers).toBe(0);
+
+    // stop() cancels remaining long-lived (6-hour) timers and suppresses firing.
+    gates.refused("m3");
+    gates.refused("m3");
+    gates.refused("m3");
+    expect(clock.pendingTimers).toBe(1);
+    gates.stop();
+    expect(clock.pendingTimers).toBe(0);
+    await clock.advance(DIAL_LIMITS.refusedMaxMs * 2);
+    expect(fired).toEqual([]);
+  });
+
+  test("DialPolicy.stop() cancels wake, budgetWake, passRefused, member, presence, added, settle and waiter timers", async () => {
+    const { clock, dials, due } = policy();
+    await fill(dials, DIAL_LIMITS.budget);
+    // Arms a waiter timer + #wake timer.
+    const waiting = dials.acquire("w1", "push", { waitMs: 5_000 });
+    // Arms a budgetRefused + #budgetWake timer (via a timed-out line acquire).
+    const lineRefused = dials.acquire("b1", "line", { waitMs: 1_000 });
+    await clock.advance(1_000);
+    expect(await lineRefused).toEqual({ ok: false, reason: "budget" });
+    // Arms #passRefused, 6h refused gate, presence, added, and uplinkReturned settle timers.
+    dials.report("p1", 4412);
+    dials.report("r1", "refused");
+    dials.presence("u1");
+    dials.added("a1");
+    dials.uplinkReturned(() => ["s1"], 0);
+    expect(clock.pendingTimers).toBeGreaterThan(0);
+
+    dials.stop();
+    expect(clock.pendingTimers).toBe(0);
+    expect(await waiting).toEqual({ ok: false, reason: "budget" });
+    await clock.advance(DIAL_LIMITS.refusedMaxMs * 2);
+    expect(due).toEqual([]);
   });
 });

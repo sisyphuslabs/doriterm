@@ -102,6 +102,7 @@ export class MeshRuntime {
     this.gossip.stop();
     this.reconciler.stop();
     this.attached?.stop();
+    this.policy.stop();
   }
 
   /** A member's line to a machine attached to this core (#2997); the session's key is a current machine member's. */

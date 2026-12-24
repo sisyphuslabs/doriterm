@@ -1,9 +1,10 @@
 import { HcRpcError, MESH_APPROVAL_DOC, MESH_OFFER_DOC } from "@doriface/protocol";
 import { expect, test } from "bun:test";
+import { settle } from "../mesh/testing/fake-clock.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import type { CliResult } from "./hc-cli.ts";
 import type { Scope } from "./one-tool.ts";
-import { type HcCaller, serveMcpLines } from "./serve.ts";
+import { type HcCaller, MAX_ACTIVE_CALLS, serveMcpLines } from "./serve.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const SKILL = [
@@ -276,4 +277,45 @@ test("ending the session aborts calls in flight", async () => {
   await reached;
   r.endSession();
   expect(r.calls[0]?.signal.aborted).toBe(true);
+});
+
+test("a duplicate in-flight request id is rejected with -32600 without starting a second call", async () => {
+  const r = rig();
+  const reached = r.coreCall();
+  r.run(20, ["doc", "get", "first"]);
+  await reached;
+  r.run(20, ["doc", "get", "second"]);
+  expect(r.calls).toHaveLength(1);
+  expect(r.replies).toEqual([{ jsonrpc: "2.0", id: 20, error: { code: -32600, message: "Request id is in use" } }]);
+
+  // Cancelling id 20 still aborts the original call, and once settled the id can be reused.
+  r.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 20 } });
+  expect(r.calls[0]?.signal.aborted).toBe(true);
+  await settle();
+  const reused = r.coreCall();
+  r.run(20, ["doc", "get", "third"]);
+  await reused;
+  expect(r.calls).toHaveLength(2);
+});
+
+test("concurrent in-flight calls past MAX_ACTIVE_CALLS are rejected with -32000", async () => {
+  const r = rig();
+  const reached = Array.from({ length: MAX_ACTIVE_CALLS }, () => r.coreCall());
+  for (let id = 1; id <= MAX_ACTIVE_CALLS; id += 1) r.run(id, ["doc", "get", `k${id}`]);
+  await Promise.all(reached);
+  expect(r.calls).toHaveLength(MAX_ACTIVE_CALLS);
+
+  r.run(MAX_ACTIVE_CALLS + 1, ["doc", "get", "overflow"]);
+  expect(r.calls).toHaveLength(MAX_ACTIVE_CALLS);
+  expect(r.replies).toEqual([
+    { jsonrpc: "2.0", id: MAX_ACTIVE_CALLS + 1, error: { code: -32000, message: "Too many concurrent MCP requests" } },
+  ]);
+
+  const settled = r.reply();
+  r.calls[0]?.answer.resolve({ text: "ok" });
+  await settled;
+  const admitted = r.coreCall();
+  r.run(MAX_ACTIVE_CALLS + 2, ["doc", "get", "after-free"]);
+  await admitted;
+  expect(r.calls).toHaveLength(MAX_ACTIVE_CALLS + 1);
 });

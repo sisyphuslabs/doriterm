@@ -74,6 +74,23 @@ function overflow(socket: Socket<Connection>, reason: string): void {
   socket.end();
 }
 
+/** Forwards bytes to the granted link, closing both sides cleanly if `link.send` throws. */
+function safeSend(socket: Socket<Connection>, link: ByteLink, bytes: Uint8Array): boolean {
+  const state = socket.data;
+  if (state.closed) return false;
+  try {
+    link.send(bytes);
+    return true;
+  } catch {
+    state.closed = true;
+    state.out.clear();
+    state.early.length = 0;
+    link.close();
+    socket.end();
+    return false;
+  }
+}
+
 /** Keeps what the bridge sends before its grant, up to MAX_EARLY_BYTES. */
 function hold(socket: Socket<Connection>, chunk: Uint8Array): void {
   const state = socket.data;
@@ -120,7 +137,9 @@ async function respond(
   link.onData((bytes) => send(socket, bytes));
   link.onClose(() => socket.end());
   socket.data.link = link;
-  for (const bytes of socket.data.early.splice(0)) link.send(bytes);
+  for (const bytes of socket.data.early.splice(0)) {
+    if (!safeSend(socket, link, bytes)) return;
+  }
 }
 
 /**
@@ -152,7 +171,8 @@ export async function listenLineSocket(options: {
       },
       data(socket, chunk) {
         const state = socket.data;
-        if (state.link !== undefined) return state.link.send(chunk);
+        if (state.closed) return;
+        if (state.link !== undefined) return void safeSend(socket, state.link, chunk);
         if (state.requested) return hold(socket, chunk);
         state.request = concat(state.request, chunk);
         const end = state.request.indexOf(0x0a);
