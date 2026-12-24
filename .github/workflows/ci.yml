@@ -942,8 +942,9 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: bun install --frozen-lockfile
-      - name: Build the web app and copy it into the Android project
-        run: bun run --cwd apps/mobile sync:android
+      # Also builds the web app and copies it into the Android project. Nothing is signed or uploaded (#708).
+      - name: Release build, unsigned
+        run: bun apps/mobile/scripts/release-build.ts android
       - name: Debug APK and JVM tests
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
@@ -972,9 +973,10 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
         if: needs.macos-scope.outputs.ios == 'true'
-      - name: Build the web app and copy it into the iOS project
+      # Also builds the web app and copies it into the iOS project. Nothing is signed or uploaded (#708).
+      - name: Release build, unsigned
         if: needs.macos-scope.outputs.ios == 'true'
-        run: bun run --cwd apps/mobile sync:ios
+        run: bun apps/mobile/scripts/release-build.ts ios
       - name: Simulator build of the app and its extension
         if: needs.macos-scope.outputs.ios == 'true'
         working-directory: apps/mobile/ios/App
