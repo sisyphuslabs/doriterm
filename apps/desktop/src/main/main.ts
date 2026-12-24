@@ -80,6 +80,7 @@ import { applyMacTitlebar } from "./titlebar.ts";
 import { WINDOW_OPACITY, windowOpacity } from "../config/window-material.ts";
 import { applyWindowMaterial, systemMaterial } from "./material.ts";
 import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved } from "./window-state.ts";
+import { pageRecovery } from "./page-crash.ts";
 import { revealWhenReady } from "./window-reveal.ts";
 import { updatesOn } from "./update-mode.ts";
 import { takeNoSpaceNotice } from "./update-no-space.ts";
@@ -174,6 +175,7 @@ function showWindow(path = "/"): BrowserWindow {
   }
   const window = liveWindow();
   if (window === undefined) return createWindow(path);
+  showPage?.();
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
@@ -229,6 +231,8 @@ function updateOrigin(): string {
 
 /** Linux: the AppImage this app runs from, kept through its updates. */
 let appImageKeeper: AppImageKeeper | undefined;
+/** Reloads the window's page if it crashed and is still gone; set with each window. */
+let showPage: (() => void) | undefined;
 
 function createWindow(path: string): BrowserWindow {
   const placementFile = savedFile("window-placement.json");
@@ -262,9 +266,17 @@ function createWindow(path: string): BrowserWindow {
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
   window.webContents.once("did-finish-load", () => appImageKeeper?.started());
+  const recovery = pageRecovery(window.webContents, () => performance.now(), realTimer);
+  showPage = recovery.shown;
+  window.webContents.on("render-process-gone", (_event, { reason, exitCode }) => {
+    if (reason === "clean-exit") return;
+    console.error(`the window's page ended: ${reason}, exit code ${exitCode}`);
+    recovery.crashed();
+  });
   // A page reload or crash drops the panes it drew; their views go with them.
   window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
+    recovery.closed();
     browserViews.closeAll();
     dropForwards();
     if (mainWindow === window) mainWindow = undefined;
