@@ -34,6 +34,8 @@ export async function exchangeRoster(lines: MeshLines, context: RosterContext): 
     if (line.t === "refused") throw new JoinRefused(line.reason);
     if (line.t !== "done" || line.mesh !== offer.mesh) throw new JoinRefused("The roster ended for another mesh.");
     lines.expect();
+    // Nothing more to read for an identity that holds no records.
+    if (context.action === "leave" && context.bundle.snapshot().phase === "empty") return;
     const source = { ...context.source, mesh: offer.mesh, inviter: offer.inviter };
     if (context.bundle.snapshot().phase === "empty") await context.bundle.accept(records, source, context.relayUrl);
     else await context.bundle.refresh(records, source);

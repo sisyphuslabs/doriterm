@@ -43,8 +43,16 @@ async function mayWrite(storage: KeyValueStore, slot: string, key: string, keys:
 
 const views = new WeakMap<KeyValueStore, Map<string, KeyValueStore>>();
 
+const nameIn = (slot: string, key: string): string => (slot === DEFAULT_SLOT ? key : `${PREFIX}${slot}/${key}`);
+
+/** A slot's keys as an app release before #707 left them in the page's storage, whatever the app's key store holds. */
+export const pageKeys = (storage: KeyValueStore, slot: string): KeyValueStore => ({
+  get: (key) => storage.get(nameIn(slot, key)),
+  put: (key, value) => storage.put(nameIn(slot, key), value),
+});
+
 function rawSlot(storage: KeyValueStore, slot: string): KeyValueStore {
-  const nameOf = (key: string) => (slot === DEFAULT_SLOT ? key : `${PREFIX}${slot}/${key}`);
+  const nameOf = (key: string) => nameIn(slot, key);
   // In the iOS and Android apps the keys, and the probes made of them, are in the app's own key store (#707).
   const vaultFor = (key: string) => (KEY_MATERIAL.has(key) || SCRATCH.has(key) ? vaultOf(storage) : undefined);
   return {

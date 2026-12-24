@@ -5,6 +5,7 @@ import { JOIN_ANCHOR_KEY } from "../pair/join-anchor.ts";
 import { loadPushRoute, savePushRoute } from "../push/push-route.ts";
 import { deviceStore, type KeyValueStore } from "../storage/idb.ts";
 import { hasBrowserIdentity, resetBrowserIdentity } from "./identity.ts";
+import { setEarlierAside } from "./earlier-identity.ts";
 import { beginRetire, finishRetire, type RetireTarget, type RetiringClaim } from "./enrollment.ts";
 import { DEFAULT_SLOT, slotKeys } from "./identity-slots.ts";
 import { liveJoin } from "./join-locks.ts";
@@ -78,6 +79,11 @@ async function strangerAgain(storage: KeyValueStore, claim: RetiringClaim): Prom
   if (!reset) return;
   connectionStore.stop();
   view.dropAll();
+  withoutHosts();
+}
+
+/** The app as it starts with no saved machine. */
+function withoutHosts(): void {
   connectionStore.update({ ...DEFAULT_SETTINGS, relayUrl: connectionStore.settings.relayUrl });
 }
 
@@ -168,11 +174,9 @@ export function retryRestoreOnWake(): void {
 async function restoreHeld(): Promise<void> {
   const { memberships } = await currentRecord(deviceStore);
   const present = await Promise.all(memberships.map((held) => hasBrowserIdentity(slotKeys(deviceStore, held.keySlot))));
-  await Promise.all(
-    memberships
-      .filter((_, index) => present[index] !== true)
-      .map((held) => retireSlot(held.keySlot, deviceStore, { generation: held.generation })),
-  );
+  const lost = memberships.filter((_, index) => present[index] !== true);
+  await setEarlierAside(lost, connectionStore.settings, withoutHosts);
+  await Promise.all(lost.map((held) => retireSlot(held.keySlot, deviceStore, { generation: held.generation })));
   const kept = memberships.filter((_, index) => present[index] === true);
   const saved = await deviceStore.get(view.IN_VIEW_KEY);
   const shown = kept.find((held) => held.keySlot === saved) ?? kept[0];

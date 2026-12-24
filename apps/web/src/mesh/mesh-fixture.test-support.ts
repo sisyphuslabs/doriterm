@@ -59,8 +59,25 @@ export function meshFixture(
     relayUrl: "wss://relay.example",
     joinedAt: "2026-11-26T00:00:00.000Z",
   };
+  /** The founder's signed removal of the browser, which follows every record above. */
+  const removal = (): Signed => {
+    const prev = records.at(-1);
+    if (prev === undefined) throw new Error("no record to follow");
+    const subject = { signPubs: [pub(browser)], reason: "revoke" } as const;
+    const body = {
+      v: 2,
+      mesh,
+      type: "revoke",
+      by: pub(founder),
+      n: records.length + 1,
+      prev: [hashOf(prev)],
+      subject,
+    } as const;
+    return signRecord(body, founder.sign.secretKey);
+  };
   return {
     membership,
+    removal,
     hostIds: hosts.map((host) => host.hostId),
     keys: { signPub: pub(browser), devicePub: base64urlEncode(browser.noise.publicKey) },
     secrets: { sign: browser.sign.secretKey, device: browser.noise.secretKey },

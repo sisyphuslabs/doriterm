@@ -77,6 +77,11 @@ export class SubscriptionStore {
     this.#update((all) => all.filter((entry) => entry.owner !== owner || entry.endpoint !== endpoint));
   }
 
+  /** Every subscription of a device that took itself off this host. */
+  removeOwner(owner: string): void {
+    this.#update((all) => all.filter((entry) => entry.owner !== owner));
+  }
+
   /** The push service said the endpoint is gone (404 or 410). */
   removeEndpoint(endpoint: string): void {
     this.#update((all) => all.filter((entry) => entry.endpoint !== endpoint));

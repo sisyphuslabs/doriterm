@@ -45,7 +45,7 @@ export interface RosterDeps {
 }
 
 async function talkTo(member: MemberTarget, context: RosterContext): Promise<void> {
-  const relayUrl = connectionStore.settings.relayUrl;
+  const relayUrl = context.relayUrl ?? connectionStore.settings.relayUrl;
   const secure = await openRosterSession({ ...member, relayUrl }, context.identity);
   const lines = new MeshLines(secure, JOINER_EXPECTS);
   try {

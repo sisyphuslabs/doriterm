@@ -60,6 +60,8 @@ export interface HostMeshOptions {
   readonly sync?: ((session: SecureLink) => void) | undefined;
   /** Announces committed membership records without adopting a client's stream for machine sync. */
   readonly changed?: (() => void) | undefined;
+  /** Closes the sessions and drops the push subscriptions of a device that took itself off this host. */
+  readonly unpaired?: ((key: string) => void) | undefined;
   /** The highest claim a peer's `hello` holds on this host's counter (section 10.1): a join's admit waits for it. */
   readonly floor: () => CounterFloor | undefined;
   /** Records each join this host runs and each one it serves: the first admission founds its mesh. */
@@ -169,6 +171,7 @@ export class HostMesh {
       formatReady: (records, view) => this.#options.formatReady?.(records, view) ?? NOT_ASKED,
       changed: this.#options.changed,
       resume: (lines, key, nonce) => this.#resume(lines, key, nonce),
+      unpaired: this.#options.unpaired,
     };
   }
 

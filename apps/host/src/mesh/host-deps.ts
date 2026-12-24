@@ -2,6 +2,7 @@ import type { HostIdentity, SecureLink } from "@doriface/crypto";
 import type { PlanPolicy } from "@doriface/policy";
 import type { CreateSocket, RelayProofs, TrafficClass } from "@doriface/relay-client";
 import type { LiveSessions } from "../e2ee/sessions.ts";
+import { SubscriptionStore } from "../push/subscriptions.ts";
 import type { RelayUsage } from "../relay/relay-usage.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import { RestoreService } from "../restore/service.ts";
@@ -66,6 +67,10 @@ export function meshDeps(options: MeshDepsOptions) {
     relay,
     sync: (s) => sync.adopt(s),
     changed: () => sync.changed(),
+    unpaired: (key) => {
+      closeRevoked();
+      new SubscriptionStore(stateDir).removeOwner(key);
+    },
     floor: () => hooks.floor(),
     formatReady: (records, view) => hooks.formatReady(records, view),
     events,
