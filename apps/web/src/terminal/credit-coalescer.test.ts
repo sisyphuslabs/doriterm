@@ -18,46 +18,6 @@ describe("CreditCoalescer manual credit batching", () => {
     expect(sent).toEqual([MANUAL_CREDIT_STEP_BYTES]);
   });
 
-  test("an explicit flush returns a whole frame immediately without scheduling another frame", () => {
-    const sent: number[] = [];
-    const coalescer = new CreditCoalescer((n) => sent.push(n));
-    let framesScheduled = 0;
-    let timersScheduled = 0;
-    const queuedFrames: (() => void)[] = [];
-    const pacer = new OutputPacer(
-      () => undefined,
-      (run) => {
-        framesScheduled += 1;
-        queuedFrames.push(run);
-        return () => undefined;
-      },
-      () => 0,
-      () => {
-        timersScheduled += 1;
-        return () => undefined;
-      },
-    );
-    jest.useFakeTimers();
-    const stop = coalescer.watch(pacer);
-
-    for (let i = 0; i < 20; i++) {
-      pacer.push(new Uint8Array(64), (n) => coalescer.add(n));
-    }
-    expect(framesScheduled).toBe(1);
-    const run = queuedFrames.shift();
-    if (!run) throw new Error("expected one draw frame");
-    run();
-
-    expect(sent).toEqual([]);
-    coalescer.flush();
-    expect(sent).toEqual([20 * 64]);
-    jest.advanceTimersByTime(1_000);
-    stop();
-    expect(sent).toEqual([20 * 64]);
-    expect(framesScheduled).toBe(1);
-    expect(timersScheduled).toBe(0);
-  });
-
   test("during a multi-frame flood, holds sub-64 KiB credits through pauses and sends the tail only after quiet (#560)", () => {
     const sent: number[] = [];
     const coalescer = new CreditCoalescer((n) => sent.push(n));

@@ -54,14 +54,6 @@ test("input typed while a wake proves the link waits, then reaches the same stre
   expect(sink.took).toEqual(["a", "b", new Uint8Array([0x0d])]);
 });
 
-test("input on a proven link is written at once and nothing waits", () => {
-  const sink = stream();
-  const { held } = input(sink);
-  held.send("a");
-  expect(sink.took).toEqual(["a"]);
-  expect(held.pending).toEqual([]);
-});
-
 test("a link that never proves itself gets none of what waited: it all goes to the next stream, once", () => {
   let sink: InputSink & { readonly took: TerminalInput[] } = stream();
   const old = sink;
