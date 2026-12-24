@@ -102,10 +102,13 @@ function fresh(from: string, folder: string): string {
     SHIPIT,
     join(homedir(), "Library", "Caches", cacheName),
     join(homedir(), "Library", "Application Support", "doriface"),
+    join(homedir(), "Library", "Saved Application State", `${ID}.savedState`),
   ])
     rmSync(path, { recursive: true, force: true });
   // What Squirrel's installer remembers of an installation it has not finished.
   spawnSync("defaults", ["-currentHost", "delete", `${ID}.ShipIt`]);
+  // After some crashes macOS holds the next start with a question of its own, whether to open the windows again.
+  spawnSync("defaults", ["write", ID, "ApplePersistenceIgnoreState", "-bool", "YES"]);
   // Onto another disk too, where the cure itself never copies.
   execFileSync("/bin/cp", ["-Rp", from, app]);
   forgetKey();
@@ -141,7 +144,7 @@ async function scenario(name: string, app: () => string, run: (app: string) => P
     return { seen, wrong: [...wrong, passwordWindow() && "a password window stands on the screen"] };
   });
   screen(`${name.replaceAll(/[^a-z0-9]+/gi, "-")}-end`);
-  await evidence(began, changes);
+  await evidence(began, changes, used);
   watcher?.kill();
   if (used !== "") end(used);
   await within(15_000, () => used === "" || mainPids(used).length === 0);
@@ -197,8 +200,28 @@ function crash(path: string): string {
 }
 const short = (line: string): string => line.replaceAll(temporary, "TMP").slice(0, 330);
 const at = (part: number): string => String(part).padStart(2, "0");
+/** Whose windows stand on the screen, without their titles. */
+const windows = (): string =>
+  text(
+    "osascript",
+    "-l",
+    "JavaScript",
+    "-e",
+    `ObjC.import("CoreGraphics"); const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))); all.filter((w) => w.kCGWindowBounds.Width > 150 && w.kCGWindowBounds.Height > 100).map((w) => w.kCGWindowOwnerName + " " + w.kCGWindowOwnerPID + " layer " + w.kCGWindowLayer + " " + w.kCGWindowBounds.Width + "x" + w.kCGWindowBounds.Height).join(" | ")`,
+  ) || "none, or macOS did not say";
 /** Everything the Mac wrote down about the installer and the app since the case began. */
-async function evidence(began: Date, changes: string): Promise<void> {
+async function evidence(began: Date, changes: string, app: string): Promise<void> {
+  say(`  windows: ${windows()}`);
+  // An app that still runs here did not get to its end: what its main thread waits for.
+  for (const pid of app === "" ? [] : mainPids(app)) {
+    const stack = text("sample", String(pid), "1", "-mayDie").split("\n");
+    const main = stack.findIndex((line) => line.includes("main-thread"));
+    for (const line of stack
+      .slice(main, main + 40)
+      .filter((frame) => /AppKit|NSAlert|Persistent|HIServices|Electron|\+ \[|- \[|[-+]\[/.test(frame))
+      .slice(0, 14))
+      say(`  waits in: ${line.trim().slice(0, 200)}`);
+  }
   // macOS writes a crash report some seconds after the crash.
   await sleep(5_000);
   for (const line of existsSync(changes) ? readFileSync(changes, "utf8").split("\n").filter(Boolean) : [])
