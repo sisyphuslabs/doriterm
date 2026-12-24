@@ -13,18 +13,18 @@ test("an equal timing keeps the pending wait, but a new timing retires the old i
   const container = document.createElement("div");
   const root = createRoot(container);
   try {
-    await act(() => root.render(<Indicator active delayMs={10} />));
-    await act(() => dom.advanceMs(5));
-    await act(() => root.render(<Indicator active delayMs={10} />));
+    await act(async () => root.render(<Indicator active delayMs={10} />));
+    await act(async () => dom.advanceMs(5));
+    await act(async () => root.render(<Indicator active delayMs={10} />));
     expect(container.firstChild).toBeNull();
-    await act(() => dom.advanceMs(5));
+    await act(async () => dom.advanceMs(5));
     expect(container.firstChild).not.toBeNull();
 
-    await act(() => root.render(<Indicator active={false} delayMs={20} />));
-    await act(() => dom.advanceMs(20));
+    await act(async () => root.render(<Indicator active={false} delayMs={20} />));
+    await act(async () => dom.advanceMs(20));
     expect(container.firstChild).toBeNull();
   } finally {
-    await act(() => root.unmount());
+    await act(async () => root.unmount());
     dom.teardown();
   }
 });

@@ -1,9 +1,8 @@
-import type { HcConnection } from "@doriface/client";
 import type { GitMarks } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { emptyTree, followExpanded, toggled, type TreeState, withFolder } from "./file-tree.ts";
-import { readFolder, readMarks } from "./read-folder.ts";
+import { type FolderConnection, readFolder, readMarks } from "./read-folder.ts";
 
 const EMPTY_PATHS: readonly string[] = [];
 
@@ -11,7 +10,7 @@ const join = (root: string, path: string): string =>
   path === "" ? root : `${root.endsWith("/") ? root : `${root}/`}${path}`;
 
 interface TreeTarget {
-  readonly connection: HcConnection;
+  readonly connection: FolderConnection;
   readonly root: string;
   readonly on: string | null;
 }
@@ -41,7 +40,7 @@ export interface FileTree {
 
 /** A folder's lazy tree on its machine: the root reads at once, a folder when it is first opened. */
 export function useFileTree(
-  connection: HcConnection,
+  connection: FolderConnection,
   root: string,
   on: string | null,
   expanded: readonly string[] = EMPTY_PATHS,

@@ -35,22 +35,22 @@ test("the outage stays visible across a cleared first join; only the ready repla
     return null;
   }
   try {
-    await act(() => root.render(<Bar connection={old} uplink={stopped} />));
+    await act(async () => root.render(<Bar connection={old} uplink={stopped} />));
     expect(restarts).toBe(1);
     await act(async () => {
       ack.resolve();
       await ack.promise;
     });
-    await act(() => root.render(<Bar connection={old} />));
+    await act(async () => root.render(<Bar connection={old} />));
     expect(step).toBe("restarting");
-    await act(() => root.render(<Bar connection={next} />));
+    await act(async () => root.render(<Bar connection={next} />));
     expect(step).toBe("restarting");
-    await act(() => root.render(<Bar connection={next} uplink={stopped} />));
+    await act(async () => root.render(<Bar connection={next} uplink={stopped} />));
     expect(step).toBe("retry");
     expect(restarts).toBe(1);
   } finally {
-    await act(() => root.render(<Bar connection={next} uplink={up} />));
-    await act(() => root.unmount());
+    await act(async () => root.render(<Bar connection={next} uplink={up} />));
+    await act(async () => root.unmount());
     old.close();
     next.close();
   }
@@ -74,7 +74,7 @@ test("a late failure cannot settle the next outage or leak its error across a re
     return null;
   }
   const show = async (connection: HcConnection, uplink: MeshUplink, key = 0) => {
-    await act(() => root.render(<Bar key={key} connection={connection} uplink={uplink} />));
+    await act(async () => root.render(<Bar key={key} connection={connection} uplink={uplink} />));
     if (!current) throw new Error("Missing recovery state");
     return current;
   };
@@ -100,7 +100,7 @@ test("a late failure cannot settle the next outage or leak its error across a re
     expect(retried.step).toBe("restarting");
   } finally {
     await show(next, up);
-    await act(() => root.unmount());
+    await act(async () => root.unmount());
     old.close();
     next.close();
     last.close();
