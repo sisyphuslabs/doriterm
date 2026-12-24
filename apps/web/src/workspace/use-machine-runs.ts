@@ -9,14 +9,14 @@ import { machineOf } from "./model.ts";
 import { type OpeningSeen, placeable, watchOpenings } from "./opening-watch.ts";
 import { endingNow } from "./session-actions.ts";
 import { failureNotice, startTerminal } from "./start-on.ts";
-import { withoutClaim } from "./use-layout.ts";
+import type { Showing } from "./showing.ts";
 import type { TypeAhead } from "./use-type-ahead.ts";
 
 /**
- * Places a started terminal; a promise it returns settles once that placement's write has. `behind`: the person went to
- * a pane while it started, so a new tab leaves the tab in view (TypeAhead.left).
+ * Places a started terminal; a promise settles once the write has. `how` is asked as the terminal is placed, which for a
+ * split waits for the split before it: the person may go elsewhere between the run's answer and that.
  */
-export type Place = (address: string, behind: boolean) => unknown;
+export type Place = (address: string, how: () => Showing) => unknown;
 
 export interface MachineRuns {
   readonly newTerminalOn: (machine: string) => void;
@@ -47,6 +47,8 @@ export function useMachineRuns(
   refresh: () => void,
   typeAhead: TypeAhead,
   terminals: readonly Terminal[],
+  /** Counts the person's moves to something else (`Layout.picks`); one since the start was asked for keeps the view. */
+  picks: () => number,
 ): MachineRuns {
   const toasts = useToastManager();
   // Read when a run answers, not when it was asked: the feed may list its terminal in between.
@@ -89,6 +91,7 @@ export function useMachineRuns(
   const start = useCallback(
     (params: TerminalRunParams, place: Place = openedNow.current, failed?: () => void): void => {
       const core = machineName(connection);
+      const askedAt = picks();
       const hold = typeAhead.hold();
       const display = readDisplay(document.documentElement);
       const opening = openingTerminal(params);
@@ -101,10 +104,11 @@ export function useMachineRuns(
           settle(opening?.name);
           return typeAhead.release(hold);
         }
-        const behind = typeAhead.left(hold, address);
-        let saving: unknown;
-        if (typeAhead.holds(hold, address)) saving = place(address, behind);
-        else withoutClaim(() => (saving = place(address, behind)));
+        const saving = place(address, () => ({
+          select: picks() === askedAt && !typeAhead.left(hold, address),
+          claims: typeAhead.holds(hold, address),
+          picked: false,
+        }));
         typeAhead.deliver(hold, address);
         void Promise.resolve(saving).finally(() => settle(opening?.name));
       };
@@ -124,7 +128,7 @@ export function useMachineRuns(
         return refresh();
       });
     },
-    [connection, fed, live, openedNow, refresh, settle, toasts, typeAhead],
+    [connection, fed, live, openedNow, picks, refresh, settle, toasts, typeAhead],
   );
   const newTerminalOn = useCallback((machine: string): void => start({ on: machine }), [start]);
   const opening = useCallback(

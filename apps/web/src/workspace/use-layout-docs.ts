@@ -1,6 +1,13 @@
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject, MachineView } from "@doriface/protocol";
-import { type DocEdit, type DocState, type EditShown, type LayoutDoc, storedPins } from "@doriface/protocol/layout";
+import {
+  type DocEdit,
+  type DocState,
+  type EditShown,
+  type LayoutDoc,
+  type SentWrite,
+  storedPins,
+} from "@doriface/protocol/layout";
 import { readUiDoc, type UiDoc } from "@doriface/protocol/panels";
 import { docCalls } from "../roster/doc-calls.ts";
 import { useRoster } from "../roster/use-roster.ts";
@@ -27,7 +34,7 @@ export interface MachineLayout {
   readonly readOnly: string | null;
   /** No terminal can start there now (`layoutFreeze`); a reachable machine whose layout is frozen can (#2569). */
   readonly offline?: boolean;
-  readonly edit: (change: DocEdit, shown?: EditShown) => Promise<boolean>;
+  readonly edit: (change: DocEdit, shown?: EditShown, sent?: SentWrite) => Promise<boolean>;
   /** The ids of its pinned tabs (#1561), from the machine's own pins document, never from herdr-app's. */
   readonly pins?: ReadonlySet<string>;
   /** Edits the machine's pins document (`pinEdit`). */
@@ -81,9 +88,9 @@ export function noEditsWhy(id: string | null, shown: readonly MachineView[]): st
 export function docEdit(
   live: Pick<LayoutDoc, "edit"> | undefined,
   why: string = offlineReason(),
-): (change: DocEdit, shown?: EditShown) => Promise<boolean> {
+): MachineLayout["edit"] {
   if (live === undefined) return () => Promise.reject(new Error(`The layout cannot take changes now: ${why}`));
-  return (change, shown) => live.edit(change, shown);
+  return (change, shown, sent) => live.edit(change, shown, sent);
 }
 
 /**

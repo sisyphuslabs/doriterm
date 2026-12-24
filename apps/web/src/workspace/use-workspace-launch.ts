@@ -4,7 +4,8 @@ import { useShareFocusedPanel } from "./focused-panel.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
 import { runParamsFor, type StartSpace } from "./new-terminal.ts";
-import { withoutClaim, type PaneTarget } from "./use-layout.ts";
+import { PICKED, type Showing } from "./showing.ts";
+import type { PaneTarget } from "./use-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
 import { useClosedElsewhere } from "./use-closed-elsewhere.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
@@ -21,14 +22,15 @@ const NOT_SENT: Readonly<Record<DropReason, string>> = {
 /** New terminals and splits share one placement queue and the keyboard catcher. */
 export function useWorkspaceLaunch(
   { connection, roster, layout, linkUp, toasts, narrow }: WorkspaceState,
-  { showOnPhone, phoneOpen }: WorkspaceRoute,
+  { phone, showOnPhone, phoneOpen }: WorkspaceRoute,
 ) {
   const { terminals, refresh } = roster;
   const { openTerminal: openInLayout } = layout;
   const opened = useCallback(
-    (address: string, behind = false): Promise<unknown> => {
-      const saving = openInLayout(address, false, undefined, !behind);
-      if (!behind) showOnPhone(address);
+    (address: string, asked: () => Showing = () => PICKED): Promise<unknown> => {
+      const how = asked();
+      const saving = openInLayout(address, false, undefined, how);
+      showOnPhone(address, how);
       return saving;
     },
     [openInLayout, showOnPhone],
@@ -42,8 +44,9 @@ export function useWorkspaceLaunch(
       }),
     [toasts],
   );
-  const typeAhead = useTypeAhead(notSent);
-  const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals);
+  const typeAhead = useTypeAhead(notSent, layout.yieldKeyboard);
+  // The phone shows one screen by its address, a desktop the layout's tab in view.
+  const runs = useMachineRuns(connection, opened, refresh, typeAhead, terminals, narrow ? phone.moves : layout.picks);
   const [splits] = useState(() => new SplitChain());
   // A split key reads focus from the last render; the chain hands a landed split's pane on until this render shows it.
   const shownTab = layout.active?.key;
@@ -56,9 +59,9 @@ export function useWorkspaceLaunch(
   useClosedElsewhere(layout, linkUp && !narrow, terminals, typeAhead);
   // The latest `opened`, into a named space: a tab started from a space screen goes after that space's selected tab once
   // it is the selected one (addTab's `near`), and into that space even when it has no tab to select.
-  const openInSpace = useStableCallback((address: string, key: string, behind: boolean) => {
-    const saving = openInLayout(address, false, key, !behind);
-    if (!behind) showOnPhone(address);
+  const openInSpace = useStableCallback((address: string, key: string, how: Showing) => {
+    const saving = openInLayout(address, false, key, how);
+    showOnPhone(address, how);
     return saving;
   });
   return { typeAhead, runs, opened, splits, inView, openInSpace };
@@ -80,9 +83,9 @@ export function terminalCommands(
         ...(template === undefined ? {} : { argv: [template], name: template }),
       },
       // The first run's agent step completes once the terminal really started, not when it was asked for (#668).
-      (address, behind) => {
+      (address, how) => {
         guideStore.opened(address, ids);
-        return opened(address, behind);
+        return opened(address, how);
       },
     );
   };
@@ -103,10 +106,10 @@ export function terminalCommands(
     const addresses = new Set(space?.addresses);
     const near = terminals.find((terminal) => terminal.state === "live" && addresses.has(terminal.address));
     // The terminal being started holds the keyboard (use-type-ahead): the space's tab in view must not claim it.
-    withoutClaim(() => layout.selectSpace(key));
-    runs.start(runParamsFor(near, startSpace(key)), (address, behind) => {
+    layout.selectSpace(key, { ...PICKED, claims: false });
+    runs.start(runParamsFor(near, startSpace(key)), (address, how) => {
       guideStore.opened(address, ids);
-      return openInSpace(address, key, behind);
+      return openInSpace(address, key, how());
     });
   };
   const split = (axis: Axis, target?: PaneTarget): void => {
@@ -118,13 +121,13 @@ export function terminalCommands(
     const tab = target === undefined ? layout.active : layout.tabs.find((each) => each.key === target.tab);
     const focused = layout.focused?.id;
     if (tab === undefined || tab === null || tab.transient || focused === undefined) {
-      return runs.start(runParamsFor(near), (address) => layout.split(axis, address, target));
+      return runs.start(runParamsFor(near), (address, how) => layout.split(axis, address, target, undefined, how()));
     }
     return chainedSplit(
       splits,
       { tab: tab.key, focused, source: target?.pane ?? null },
       (place, fail) => runs.start(runParamsFor(near), place, fail),
-      (address, pane, made) => layout.split(axis, address, { tab: tab.key, pane }, made),
+      (address, pane, made, how) => layout.split(axis, address, { tab: tab.key, pane }, made, how),
     );
   };
   // The phone header's split: a new terminal under the open one, in the pane's own tab.

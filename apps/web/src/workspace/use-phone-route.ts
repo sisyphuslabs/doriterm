@@ -16,6 +16,7 @@ import {
 } from "./phone-route.ts";
 import { type SpaceTab, lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
 import { type MachineIds, storedTerminalKey, tabAddress, tabKey } from "../layout/tab-keys.ts";
+import { PICKED, type Showing } from "./showing.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
 export interface PhoneNavigation {
@@ -28,7 +29,7 @@ export interface PhoneNavigation {
   /** Shows a section's list: the bottom tab bar's tabs. */
   readonly showSection: (section: PhoneSection) => void;
   /** Opens a terminal full screen: from a list or a space screen it is one entry more, a switch replaces the entry. */
-  readonly show: (address: string) => void;
+  readonly show: (address: string, how?: Showing) => void;
   /** Opens a space's screen, one entry over the list. */
   readonly showSpace: (key: string) => void;
   /** The Files folder shown over the space screen (`/` for the space's own folder); null when Files is not open. */
@@ -69,6 +70,11 @@ export interface PhoneNavigation {
   readonly sheet: boolean;
   /** Opens the switch sheet (one entry over its terminal) or closes it (Back off that entry). */
   readonly showSheet: (open: boolean) => void;
+  /**
+   * Counts the times the person went to another screen; one a started terminal opened is not theirs. A start compares it
+   * with when it was asked for, as `Layout.picks` on a desktop.
+   */
+  readonly moves: () => number;
 }
 
 /**
@@ -169,6 +175,18 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
   /** Set while a Back off a space pops down to the space's own landing entry, which the list then replaces (#2200). */
   const listAfterPop = useRef(false);
   const sheetOn = narrow && path === "/" && listed.sheet;
+  // The switch sheet lies over its screen: opening or closing it goes nowhere else.
+  const place = phoneHref({ ...listed, sheet: false });
+  const wasAt = useRef(place);
+  const openedByStart = useRef<string | null>(null);
+  const moveCount = useRef(0);
+  const moves = useCallback((): number => moveCount.current, []);
+  useLayoutEffect(() => {
+    if (wasAt.current === place) return;
+    wasAt.current = place;
+    if (openedByStart.current !== place) moveCount.current += 1;
+    openedByStart.current = null;
+  }, [place]);
   const showSheet = useCallback(
     (opening: boolean) => {
       if (opening) {
@@ -182,13 +200,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
     [back, go, listed],
   );
   const show = useCallback(
-    (address: string) => {
+    (address: string, { select, picked }: Showing = PICKED) => {
       // Opening a terminal is what the first-run guide is waiting for (#668); this stays even when no entry is pushed.
       guideStore.opened(address, ids);
       trackFeatureUsed("terminal_open");
       // A desktop keeps no history entries of its own: its New tab and its notices are not navigations, and pushing one
       // made Back step through no-op entries and a landing run close the screen behind it.
-      if (!narrow) return;
+      if (!narrow || !select) return;
+      // The address names the terminal by its permanent key, so a load through another core finds it (#2532).
+      const terminal = storedTerminalKey(tabKey(address, ids), ids.core ?? "");
+      if (!picked) openedByStart.current = phoneHref({ ...listed, terminal, sheet: false });
       // From the sheet: its entry goes first, so the switch replaces the terminal's own entry, not the sheet's.
       if (sheetOn) {
         afterSheet.current = address;
@@ -196,8 +217,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
         return;
       }
       // Switching inside an open terminal replaces its entry, so one Back still leaves the terminal for where it came from.
-      // The address names the terminal by its permanent key, so a load through another core finds it (#2532).
-      go({ ...listed, terminal: storedTerminalKey(tabKey(address, ids), ids.core ?? "") }, listed.terminal !== null);
+      go({ ...listed, terminal }, listed.terminal !== null);
     },
     [go, ids, listed, narrow, sheetOn, showSheet],
   );
@@ -292,7 +312,6 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
   }, [back, listed]);
   // A cold start on the bare list (the home screen's icon) picks up where the phone was; an address that names a place, a
   // tapped notice, or a page that has already moved, wins. From then on every place the list route reaches is kept.
-  const place = phoneHref({ ...listed, sheet: false });
   const launchPending = useLaunchTapPending();
   useEffect(() => {
     if (!narrow || path !== "/") return;
@@ -351,6 +370,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds, core: string): P
     leave,
     sheet: sheetOn,
     showSheet,
+    moves,
   };
 }
 
