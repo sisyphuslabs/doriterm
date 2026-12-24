@@ -4,8 +4,8 @@
  * proof-keeper-mac.ts <old app without the cure> <old app with it> <new zip>. All are signed with one certificate made
  * on this computer.
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { updateWaits } from "../../src/main/mac-app-keeper.ts";
@@ -40,6 +40,8 @@ const cacheName =
 if (cacheName === "") throw new Error("app-update.yml names no cache folder");
 /** Only the cases whose name this matches run. */
 const only = new RegExp(process.env["PROOF_ONLY"] ?? "");
+/** How often each case on another disk runs. */
+const ROUNDS = Array.from({ length: Number(process.env["PROOF_ROUNDS"] ?? "1") || 1 }, (_, index) => index + 1);
 const temporary = process.env["RUNNER_TEMP"] ?? "/tmp";
 const ID = "dev.omo.doriface";
 const TAKEN = /nativeUpdater\.update-downloaded/;
@@ -72,7 +74,19 @@ function kill(found: readonly number[]): void {
     }
   }
 }
+const JOB = `gui/${String(process.getuid?.() ?? 501)}/${ID}.ShipIt`;
+/** launchd starts an installer again that was killed, so its job goes first: else one case works on in the next. */
+function takeJobAway(): void {
+  spawnSync("launchctl", ["bootout", JOB]);
+  const deadline = Date.now() + 10_000;
+  while (spawnSync("launchctl", ["print", JOB]).status === 0) {
+    if (Date.now() > deadline) throw new Error("MISSED: launchd keeps the installer's job");
+    Bun.sleepSync(100);
+  }
+}
 function end(app: string): void {
+  say(`  the proof ends all of it (${there(app)})`);
+  takeJobAway();
   kill([...pids(`${escaped(app)}/Contents/`), ...pids(`${escaped(previousOf(app))}/Contents/`), ...pids("ShipIt")]);
 }
 const there = (app: string): string =>
@@ -90,6 +104,8 @@ function fresh(from: string, folder: string): string {
     join(homedir(), "Library", "Application Support", "doriface"),
   ])
     rmSync(path, { recursive: true, force: true });
+  // What Squirrel's installer remembers of an installation it has not finished.
+  spawnSync("defaults", ["-currentHost", "delete", `${ID}.ShipIt`]);
   // Onto another disk too, where the cure itself never copies.
   execFileSync("/bin/cp", ["-Rp", from, app]);
   forgetKey();
@@ -112,12 +128,21 @@ interface Seen {
 async function scenario(name: string, app: () => string, run: (app: string) => Promise<Seen>): Promise<void> {
   if (!only.test(name)) return;
   let used = "";
+  let watcher: ReturnType<typeof spawn> | undefined;
+  const began = new Date();
+  const changes = join(temporary, "changes.txt");
+  rmSync(changes, { force: true });
   await proofCase(name, async () => {
     used = app();
+    watcher = spawn("bun", [join(import.meta.dir, "proof-watch.ts"), used, previousOf(used), changes], {
+      stdio: "ignore",
+    });
     const { seen, wrong } = await run(used);
     return { seen, wrong: [...wrong, passwordWindow() && "a password window stands on the screen"] };
   });
-  screen(`${name.replaceAll(/[^a-z]+/gi, "-")}-end`);
+  screen(`${name.replaceAll(/[^a-z0-9]+/gi, "-")}-end`);
+  await evidence(began, changes);
+  watcher?.kill();
   if (used !== "") end(used);
   await within(15_000, () => used === "" || mainPids(used).length === 0);
 }
@@ -145,16 +170,59 @@ const job = (): string => {
     .filter((line) => /^(state|runs|pid|last exit code|last terminating signal|job state) = /.test(line));
   return lines.join(", ") || "launchd knows no such job";
 };
-function evidence(app: string): void {
+/** The parts of a macOS crash report that say what ended the program, and nothing else of it. */
+function crash(path: string): string {
+  const [, ...body] = readFileSync(path, "utf8").split("\n");
+  interface Frame {
+    readonly imageIndex: number;
+    readonly symbol?: string;
+    readonly imageOffset: number;
+  }
+  const report = JSON.parse(body.join("\n")) as {
+    readonly captureTime?: string;
+    readonly pid?: number;
+    readonly exception?: object;
+    readonly termination?: object;
+    readonly faultingThread?: number;
+    readonly threads?: readonly { readonly frames?: readonly Frame[] }[];
+    readonly usedImages?: readonly { readonly name?: string }[];
+  };
+  const frames = (report.threads?.[report.faultingThread ?? 0]?.frames ?? [])
+    .slice(0, 12)
+    .map(
+      ({ imageIndex, symbol, imageOffset }) =>
+        `${report.usedImages?.[imageIndex]?.name ?? "?"} ${symbol ?? `+${imageOffset}`}`,
+    );
+  return `${report.captureTime} pid ${report.pid} | ${JSON.stringify(report.exception)} | ${JSON.stringify(report.termination)} | ${frames.join(" < ")}`;
+}
+const short = (line: string): string => line.replaceAll(temporary, "TMP").slice(0, 330);
+const at = (part: number): string => String(part).padStart(2, "0");
+/** Everything the Mac wrote down about the installer and the app since the case began. */
+async function evidence(began: Date, changes: string): Promise<void> {
+  // macOS writes a crash report some seconds after the crash.
+  await sleep(5_000);
+  for (const line of existsSync(changes) ? readFileSync(changes, "utf8").split("\n").filter(Boolean) : [])
+    say(`  change: ${line}`);
   const log = join(SHIPIT, "ShipIt_stderr.log");
-  const lines = existsSync(log)
-    ? readFileSync(log, "utf8").split("\n").filter(Boolean)
-    : ["the installer wrote no log"];
-  for (const line of lines.slice(-16)) say(`  installer: ${line.replaceAll(app, "APP").slice(0, 260)}`);
+  const written = existsSync(log) ? readFileSync(log, "utf8").split("\n") : ["the installer wrote no log"];
+  for (const line of written.filter((entry) => entry !== "" && !/Unrecognized attribute string/.test(entry)))
+    say(`  installer: ${short(line)}`);
+  const since = `${began.getFullYear()}-${at(began.getMonth() + 1)}-${at(began.getDate())} ${at(began.getHours())}:${at(began.getMinutes())}:${at(began.getSeconds())}`;
   const ask = 'process == "launchd" AND eventMessage CONTAINS "ShipIt"';
-  const launchd = text("log", "show", "--last", "1m", "--style", "compact", "--predicate", ask).split("\n").slice(-12);
-  for (const line of launchd) say(`  launchd: ${line.slice(0, 260)}`);
+  for (const line of text("log", "show", "--start", since, "--style", "compact", "--predicate", ask).split("\n"))
+    say(`  launchd: ${short(line)}`);
   say(`  job: ${job()}`);
+  const kept = text("defaults", "-currentHost", "read", `${ID}.ShipIt`).match(/SQRL\w+/g);
+  say(`  the installer remembers: ${kept?.join(", ") ?? "nothing"}`);
+  for (const folder of [join(homedir(), "Library", "Logs", "DiagnosticReports"), "/Library/Logs/DiagnosticReports"])
+    for (const name of existsSync(folder) ? readdirSync(folder) : []) {
+      if (!/^(Doriterm|ShipIt).*\.ips$/.test(name) || statSync(join(folder, name)).mtime < began) continue;
+      try {
+        say(`  crash ${name}: ${crash(join(folder, name))}`);
+      } catch (error) {
+        say(`  crash ${name}: not read, ${String(error)}`);
+      }
+    }
 }
 /** Quits with the update waiting and pauses its installer at the first of the moments, then the next, up to the last. */
 async function pauseInstaller(
@@ -183,7 +251,6 @@ async function endAndWatch(app: string, paused: readonly number[], ms: number): 
     // oxlint-disable-next-line no-await-in-loop -- the Mac works outside this process; its state is read again
     await sleep(200);
   }
-  evidence(app);
   return `stopped with ${before} | ${changes.join(" > ")} | then ${programs(app)}; ${there(app)}`;
 }
 /** Ends the installer in the moment the app is away. */
@@ -225,9 +292,13 @@ async function startPrevious(app: string): Promise<Seen> {
   await within(75_000, () => mainPids(copy).length === 0);
   const sign = Date.now() - start;
   const beside = mainPids(copy).length > 0;
-  await sleep(6_000);
+  // An installer that comes back does so within seconds.
+  const [first, opened] = [mainPids(app).join(), Date.now()];
+  const lost = await within(30_000, () => mainPids(app).join() !== first);
+  const after = Date.now() - opened;
   screen("previous-opened");
-  const [now, runs] = [there(app), mainPids(app).length > 0];
+  const now = there(app);
+  const runs = first !== "" && !lost;
   end(app);
   await within(15_000, () => mainPids(app).length === 0);
   const kept = await settings(app);
@@ -235,7 +306,7 @@ async function startPrevious(app: string): Promise<Seen> {
     seen: `opened the previous version: the app ${back ? `runs after ${ms} ms` : "does not run"}, the sign went after ${sign} ms | ${now} | its page loaded, ${kept}`,
     wrong: [
       !back && "the app did not come back",
-      !runs && "it did not keep running",
+      !runs && `it did not keep running (gone ${after} ms after the sign)`,
       beside && "both run",
       sign > ms + 45_000 && "the sign outstayed the app's page",
       !macBundles.whole(app) && "the app is not whole",
@@ -369,36 +440,71 @@ for (const [moment, moments] of [
   ["the old app is gone", [away]],
   ["the new app has begun to appear", [away, () => !away() && !installer()]],
   ["its own program is back", [away, () => installer()]],
-] as const) {
-  // oxlint-disable-next-line no-await-in-loop -- one Mac, one moment after the other
+] as const)
+  for (const round of ROUNDS)
+    // oxlint-disable-next-line no-await-in-loop -- one Mac, one moment after the other
+    await scenario(
+      `on another disk: the installer stopped when ${moment}, round ${round}`,
+      () => fresh(withCure, other),
+      async (app) => {
+        const paused = await pauseInstaller(app, moments);
+        if (paused === undefined) return { seen: `NEVER SEEN: this moment did not come; ${there(app)}`, wrong: [] };
+        const watched = await endAndWatch(app, paused, 30_000);
+        if (versionOf(app) === NEXT && macBundles.whole(app) && installers().length === 0)
+          return { seen: `REPAIRED BY THE MAC | ${watched}`, wrong: [] };
+        const { seen, wrong } = await startPrevious(app);
+        return { seen: `STAYS BROKEN | ${watched} | ${seen}`, wrong };
+      },
+    );
+// What the stopped installation leaves behind must not reach the next one: its installer starts while the app runs.
+for (const round of ROUNDS)
+  // oxlint-disable-next-line no-await-in-loop -- one Mac, one round after the other
   await scenario(
-    `on another disk: the installer stopped when ${moment}`,
+    `on another disk: the next update after the previous version was opened, round ${round}`,
     () => fresh(withCure, other),
     async (app) => {
-      const paused = await pauseInstaller(app, moments);
-      if (paused === undefined) return { seen: `NEVER SEEN: this moment did not come; ${there(app)}`, wrong: [] };
-      const watched = await endAndWatch(app, paused, 30_000);
-      if (versionOf(app) === NEXT && macBundles.whole(app) && installers().length === 0)
-        return { seen: `REPAIRED BY THE MAC | ${watched}`, wrong: [] };
-      const { seen, wrong } = await startPrevious(app);
-      return { seen: `STAYS BROKEN | ${watched} | ${seen}`, wrong };
+      const paused = await pauseInstaller(app, [away]);
+      if (paused === undefined)
+        return { seen: `NEVER SEEN: this moment did not come; ${there(app)}`, wrong: ["nothing was tried"] };
+      const watched = await endAndWatch(app, paused, 5_000);
+      const before = await startPrevious(app);
+      const offered = await waiting(app);
+      const first = mainPids(app).join();
+      const lost = await within(20_000, () => mainPids(app).join() !== first);
+      if (lost)
+        return {
+          seen: `${watched} | ${before.seen} | the next update was fetched: ${there(app)}`,
+          wrong: [...before.wrong, "the app that ran was ended"],
+        };
+      await press(offered.page);
+      const updated = await within(120_000, () => versionOf(app) === NEXT && macBundles.whole(app));
+      const removed = await within(90_000, () => updated && !existsSync(previousOf(app)));
+      return {
+        seen: `${watched} | ${before.seen} | the next update: ${there(app)}`,
+        wrong: [
+          ...before.wrong,
+          !updated && "the next update was not installed",
+          !removed && "the previous version is still there",
+        ],
+      };
     },
   );
-}
-await scenario(
-  "on another disk: Restart to update",
-  () => fresh(withCure, other),
-  async (app) => {
-    const opened = await waiting(app);
-    await press(opened.page);
-    const updated = await within(120_000, () => versionOf(app) === NEXT);
-    const removed = await within(90_000, () => updated && !existsSync(previousOf(app)));
-    return {
-      seen: `${opened.lines(KEPT).join(" / ")} | ${there(app)}`,
-      wrong: [!updated && "not installed", !removed && "the previous version is still there"],
-    };
-  },
-);
+for (const round of ROUNDS)
+  // oxlint-disable-next-line no-await-in-loop -- one Mac, one round after the other
+  await scenario(
+    `on another disk: Restart to update, round ${round}`,
+    () => fresh(withCure, other),
+    async (app) => {
+      const opened = await waiting(app);
+      await press(opened.page);
+      const updated = await within(120_000, () => versionOf(app) === NEXT);
+      const removed = await within(90_000, () => updated && !existsSync(previousOf(app)));
+      return {
+        seen: `${opened.lines(KEPT).join(" / ")} | ${there(app)}`,
+        wrong: [!updated && "not installed", !removed && "the previous version is still there"],
+      };
+    },
+  );
 spawnSync("hdiutil", ["detach", "-force", other]);
 
 const size = Math.round(macBundles.size(withCure) / 1024 ** 2);

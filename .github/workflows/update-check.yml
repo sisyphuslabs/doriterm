@@ -12,7 +12,11 @@ on:
       only:
         description: The long run's cases whose name this pattern matches
         type: string
-        default: "^how long|^the installer stopped"
+        default: "^on another disk"
+      rounds:
+        description: How often each case on another disk runs
+        type: string
+        default: "3"
 
 permissions:
   contents: read
@@ -49,13 +53,14 @@ jobs:
     needs: macos-dry
     if: inputs.long
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DORITERM_E2E_RELEASE_KEYS: "1"
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # dev as it is without the cure.
       WITHOUT: c61dd72d31cdd529b7b3a368b60b2f66cb37553f
       PROOF_ONLY: ${{ inputs.only }}
+      PROOF_ROUNDS: ${{ inputs.rounds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
