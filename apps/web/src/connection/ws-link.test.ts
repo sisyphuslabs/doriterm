@@ -72,8 +72,22 @@ test("an abort after the link opened closes it as link.close does, and its close
 test("an abort while the socket is still connecting closes it and rejects the attempt", async () => {
   sockets = fakeWebSockets();
   const cancelled = new AbortController();
+  const reason = new Error("woke");
   const opening = openWebSocketLink(URL, PROTOCOLS, { signal: cancelled.signal });
-  cancelled.abort();
-  await expect(opening).rejects.toBeInstanceOf(LinkAbortedError);
+  cancelled.abort(reason);
+  const error = await opening.catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(LinkAbortedError);
+  expect((error as Error).cause).toBe(reason);
   expect(sockets.created[0]?.closedWith).toBe(1005);
+});
+
+test("a pre-aborted signal preserves its reason on LinkAbortedError", async () => {
+  const cancelled = new AbortController();
+  const reason = new Error("already-woke");
+  cancelled.abort(reason);
+  const error = await openWebSocketLink(URL, PROTOCOLS, { signal: cancelled.signal }).catch(
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(LinkAbortedError);
+  expect((error as Error).cause).toBe(reason);
 });

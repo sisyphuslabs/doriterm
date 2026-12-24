@@ -23,13 +23,30 @@ function settle(outcome: { readonly result: unknown } | { readonly error: Error 
  * One database for the whole file, since the store caches its open: writes succeed as requests, and
  * `fake.commit` decides whether each transaction then completes or aborts.
  */
-const fake: { values: Map<string, unknown>; commit: "complete" | "abort"; abortCause: Error } = {
+const fake: {
+  values: Map<string, unknown>;
+  commit: "complete" | "abort";
+  abortCause: Error;
+  throwOnTransaction: Error | null;
+} = {
   values: new Map(),
   commit: "complete",
   abortCause: new Error("transaction aborted"),
+  throwOnTransaction: null,
 };
-const db = {
-  transaction: () => {
+
+class FakeDb extends EventTarget {
+  closed = false;
+  close(): void {
+    this.closed = true;
+  }
+  transaction() {
+    if (fake.throwOnTransaction !== null) {
+      const error = fake.throwOnTransaction;
+      fake.throwOnTransaction = null;
+      throw error;
+    }
+    if (this.closed) throw new DOMException("The database connection is closing.", "InvalidStateError");
     const tx: Fake = new EventTarget();
     const store = {
       get: (key: string) => settle({ result: fake.values.get(key) }),
@@ -52,8 +69,10 @@ const db = {
       },
     };
     return Object.assign(tx, { objectStore: () => store });
-  },
-};
+  }
+}
+
+let db = new FakeDb();
 
 const realIndexedDB = Reflect.get(globalThis, "indexedDB");
 Reflect.set(globalThis, "indexedDB", { open: () => settle({ result: db }) });
@@ -62,6 +81,7 @@ afterAll(() => Reflect.set(globalThis, "indexedDB", realIndexedDB));
 describe("deviceStore", () => {
   test("a failed open is retried on the next call", async () => {
     let opens = 0;
+    db = new FakeDb();
     fake.values = new Map([["k", "stored"]]);
     fake.commit = "complete";
     Reflect.set(globalThis, "indexedDB", {
@@ -73,6 +93,74 @@ describe("deviceStore", () => {
     await expect(deviceStore.get("k")).rejects.toThrow("blocked");
     expect(await deviceStore.get("k")).toBe("stored");
     expect(opens).toBe(2);
+  });
+
+  test("a close or versionchange event clears the cached connection so the next call reopens", async () => {
+    let opens = 0;
+    const openedDbs: FakeDb[] = [];
+    fake.values = new Map([["k", "v1"]]);
+    fake.commit = "complete";
+    Reflect.set(globalThis, "indexedDB", {
+      open: () => {
+        opens += 1;
+        const next = new FakeDb();
+        openedDbs.push(next);
+        return settle({ result: next });
+      },
+    });
+    // Force the previous cached db to close first so this test starts with a tracked handle.
+    db.dispatchEvent(new Event("close"));
+    expect(await deviceStore.get("k")).toBe("v1");
+    expect(opens).toBe(1);
+
+    // Safari fires "close" when suspending the tab; next read opens a new connection.
+    openedDbs[0]?.dispatchEvent(new Event("close"));
+    expect(await deviceStore.get("k")).toBe("v1");
+    expect(opens).toBe(2);
+
+    // Another tab triggers "versionchange"; old handle is closed and next write opens a fresh one.
+    openedDbs[1]?.dispatchEvent(new Event("versionchange"));
+    expect(openedDbs[1]?.closed).toBe(true);
+    await deviceStore.put("k", "v2");
+    expect(opens).toBe(3);
+    expect(fake.values.get("k")).toBe("v2");
+    db = openedDbs[2] ?? db;
+  });
+
+  test("InvalidStateError from db.transaction resets the connection and retries once for get and put", async () => {
+    let opens = 0;
+    const openedDbs: FakeDb[] = [];
+    fake.values = new Map([["k", "initial"]]);
+    fake.commit = "complete";
+    Reflect.set(globalThis, "indexedDB", {
+      open: () => {
+        opens += 1;
+        const next = new FakeDb();
+        openedDbs.push(next);
+        return settle({ result: next });
+      },
+    });
+    // Close the prior cached handle so this test owns a clean initial open.
+    db.dispatchEvent(new Event("close"));
+    expect(await deviceStore.get("k")).toBe("initial");
+    expect(opens).toBe(1);
+
+    // Next get hits InvalidStateError on the cached handle (no close event fired) and retries once.
+    fake.throwOnTransaction = new DOMException("The database connection is closing.", "InvalidStateError");
+    expect(await deviceStore.get("k")).toBe("initial");
+    expect(opens).toBe(2);
+
+    // Put hits InvalidStateError and retries once cleanly.
+    fake.throwOnTransaction = new DOMException("The database connection is closing.", "InvalidStateError");
+    await deviceStore.put("k", "updated");
+    expect(opens).toBe(3);
+    expect(fake.values.get("k")).toBe("updated");
+
+    // Non-InvalidStateError propagates immediately without reopening.
+    fake.throwOnTransaction = new DOMException("missing store", "NotFoundError");
+    await expect(deviceStore.get("k")).rejects.toThrow("missing store");
+    expect(opens).toBe(3);
+    db = openedDbs[2] ?? db;
   });
 
   test("a put rejects when its transaction aborts after the request succeeded", async () => {

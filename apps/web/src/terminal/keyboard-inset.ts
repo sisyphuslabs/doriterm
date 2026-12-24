@@ -34,7 +34,7 @@ export function keyboardHeight(layoutHeight: number, viewport: ViewportBox): num
  * A layout viewport this much shorter than its tallest at the same width may have a keyboard in it (a browser that
  * resizes the page for the keyboard instead of overlaying it): more than a toolbar collapsing, less than any keyboard.
  */
-const LAYOUT_KEYBOARD_MIN = 150;
+export const LAYOUT_KEYBOARD_MIN = 150;
 /** A keyboard comes up within this long of the tap or focus that asked for it; a later shrink is something else. */
 export const KEYBOARD_REQUEST_MS = 3000;
 
@@ -146,10 +146,12 @@ export function useSoftKeyboard(scope: HTMLElement | null): {
       // The layout viewport, which the keys are placed in: WebKit on iOS shrinks window.innerHeight with the visual
       // viewport over the keyboard, so measured from it the keyboard would take no room and hide the keys (#1409).
       const layoutHeight = document.documentElement.clientHeight;
+      const zoomed = viewport !== null && Math.abs(viewport.scale - 1) > 0.01;
       const inset = viewport === null ? 0 : keyboardInset(layoutHeight, viewport);
       const overlaid = viewport === null ? 0 : keyboardHeight(layoutHeight, viewport);
-      const open = layoutKeyboard.measure(window.innerWidth, layoutHeight, performance.now()) || overlaid > 0;
-      if (wasOpen && !open && typingIn(scope) && document.activeElement instanceof HTMLElement) {
+      const layoutOpen = layoutKeyboard.measure(window.innerWidth, layoutHeight, performance.now());
+      const open = zoomed ? wasOpen || layoutOpen : layoutOpen || overlaid >= LAYOUT_KEYBOARD_MIN;
+      if (!zoomed && wasOpen && !open && typingIn(scope) && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
       wasOpen = open;

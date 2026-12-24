@@ -12,6 +12,11 @@ function keepsSelection(event: KeyboardEvent): boolean {
   return copies(event);
 }
 
+/** Physical C key, falling back to `event.key` only for synthetic events with no `code`. */
+function isKeyC(event: KeyboardEvent): boolean {
+  return event.code === "KeyC" || (event.code === "" && event.key.toLowerCase() === "c");
+}
+
 /**
  * The chords WTerm itself reads as a copy while it has a selection: Cmd+C, or Ctrl+C where it is not the program's. On a
  * Mac Ctrl+C (with or without Shift) is always the program's, as in every macOS terminal, so a held selection never
@@ -19,7 +24,7 @@ function keepsSelection(event: KeyboardEvent): boolean {
  */
 function copies(event: KeyboardEvent): boolean {
   const copyKey = event.metaKey || (event.ctrlKey && currentPlatform() !== "mac");
-  return copyKey && !event.altKey && event.key.toLowerCase() === "c";
+  return copyKey && !event.altKey && isKeyC(event);
 }
 
 /**
@@ -64,15 +69,43 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
         return;
       drop();
     };
+    let copyingFallback = false;
+    let copyHandled = false;
     const copy = (event: ClipboardEvent): void => {
+      if (copyingFallback || !element.contains(document.activeElement)) return;
       const held = heldSelection(element);
       if (held === null || event.defaultPrevented || event.clipboardData === null) return;
       const selection = document.getSelection();
       if (selection !== null && !selection.isCollapsed) return;
       event.clipboardData.setData("text/plain", copiedText(held.text, trimCopy));
       event.preventDefault();
+      copyHandled = true;
+    };
+    const fallbackCopy = (text: string): void => {
+      if (typeof document.execCommand !== "function") return;
+      copyHandled = false;
+      const ok = document.execCommand("copy");
+      if (copyHandled || ok) return;
+      if (document.body === null) return;
+      const prev = document.activeElement;
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;";
+      copyingFallback = true;
+      try {
+        document.body.append(area);
+        area.focus({ preventScroll: true });
+        area.select();
+        document.execCommand("copy");
+      } finally {
+        area.remove();
+        if (prev instanceof HTMLElement && prev.isConnected) prev.focus({ preventScroll: true });
+        copyingFallback = false;
+      }
     };
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (!element.contains(document.activeElement)) return;
       if (!keepsSelection(event)) {
         drop();
         return;
@@ -87,7 +120,13 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       event.preventDefault();
       event.stopPropagation();
       const copied = copiedText(held.text, trimCopy);
-      if (copied !== "") void navigator.clipboard?.writeText(copied).catch(() => undefined);
+      if (copied === "") return;
+      const clipboard = navigator.clipboard;
+      if (typeof clipboard?.writeText === "function") {
+        void clipboard.writeText(copied).catch(() => fallbackCopy(copied));
+      } else {
+        fallbackCopy(copied);
+      }
     };
     // Text no key came with (dictated, picked, suggested) ends the selection as a typed key does, once it is committed:
     // what is still composing leaves it (#592).
@@ -98,6 +137,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       if (event.data !== "") drop();
     };
     const selectionChanged = (): void => {
+      if (copyingFallback) return;
       const selection = document.getSelection();
       if (selection !== null && !selection.isCollapsed) drop();
     };

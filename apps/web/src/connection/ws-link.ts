@@ -41,9 +41,14 @@ export function openWebSocketLink(
   options: LinkOptions = {},
 ): Promise<ByteLink> {
   const { timeoutMs = 10_000, signal, pingIntervalMs } = options;
+  const aborted = (): LinkAbortedError =>
+    new LinkAbortedError(
+      `the ${url} attempt was cancelled`,
+      signal?.reason !== undefined ? { cause: signal.reason } : undefined,
+    );
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) {
-      reject(new LinkAbortedError(`the ${url} attempt was cancelled`));
+      reject(aborted());
       return;
     }
     const socket = new WebSocket(url, [...protocols]);
@@ -72,7 +77,7 @@ export function openWebSocketLink(
       }
       ended = true;
       socket.close();
-      reject(new LinkAbortedError(`the ${url} attempt was cancelled`));
+      reject(aborted());
     };
     signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -96,7 +101,7 @@ export function openWebSocketLink(
       opened = true;
       if (signal?.aborted === true) {
         socket.close();
-        reject(new LinkAbortedError(`the ${url} attempt was cancelled`));
+        reject(aborted());
         return;
       }
       if (pingIntervalMs !== undefined)

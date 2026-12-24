@@ -67,11 +67,26 @@ test("when the last input may not have arrived, what waited after it is dropped 
 test("more than HOLD_BYTES typed while no stream is open is dropped at once", () => {
   jest.useFakeTimers();
   const { held, dropped } = droppedConnection();
+  expect(HOLD_BYTES).toBe(256 * 1024);
   held.send("a".repeat(HOLD_BYTES));
   expect(dropped).toEqual([]);
   held.send("b");
   expect(dropped).toEqual([["overflow", undefined]]);
   expect(held.pending).toEqual([]);
+});
+
+test("a large paste during a wake probe or reconnect is preserved in full up to 256 KiB", () => {
+  const links = new UnprovenLinks();
+  const { held, took, dropped } = droppedConnection(links, true);
+  links.start(link);
+  const largePaste = "x".repeat(64 * 1024);
+  held.send("ls\r");
+  held.send(largePaste);
+  expect(dropped).toEqual([]);
+  expect(took).toEqual([]);
+  links.settle(link, true);
+  expect(took).toEqual(["ls\r", largePaste]);
+  expect(dropped).toEqual([]);
 });
 
 test("keys typed while no stream is open reach the next stream in the order typed, Ctrl+C included (#2303)", () => {

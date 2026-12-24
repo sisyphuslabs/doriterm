@@ -1,7 +1,9 @@
-import { CloseCode } from "@doriface/crypto";
+import type { ByteLink } from "@doriface/client";
+import { CloseCode, type SecureSession } from "@doriface/crypto";
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { RESUME_BACKOFF_MS, ResumeAbandonedError, SessionResumer } from "./session-resume.ts";
-import { fakeSession, settle, turns } from "./session-resume.test-support.ts";
+import { RESUME_BACKOFF_MS, ResumeAbandonedError, type ResumableSession, SessionResumer } from "./session-resume.ts";
+import { fakeSession, link, settle, turns } from "./session-resume.test-support.ts";
+import { LinkAbortedError } from "./ws-link.ts";
 
 afterEach(() => jest.useRealTimers());
 
@@ -123,6 +125,126 @@ describe("SessionResumer", () => {
     await settle();
     expect(resuming).toEqual([true, false]);
     expect(calls.abandoned).toEqual([]);
+    expect(resumer.active).toBe(false);
+  });
+
+  test("waking while redial is in flight treats LinkAbortedError as a wake replacement with 0 ms delay", async () => {
+    jest.useFakeTimers();
+    let detached = true;
+    let redials = 0;
+    let resumes = 0;
+    const failures: string[] = [];
+    const logs: string[] = [];
+    const session: ResumableSession = {
+      secure: {
+        get detached() {
+          return detached;
+        },
+        get closed() {
+          return false;
+        },
+        resume: async () => {
+          resumes += 1;
+          detached = false;
+        },
+        abandon: () => {
+          throw new Error("should not abandon");
+        },
+      } as unknown as SecureSession,
+      redial: (signal) => {
+        redials += 1;
+        if (redials === 1) {
+          return new Promise<ByteLink>((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => reject(new LinkAbortedError("the attempt was cancelled", { cause: signal.reason })),
+              { once: true },
+            );
+          });
+        }
+        return Promise.resolve(link());
+      },
+    };
+    const resumer = new SessionResumer(session, {
+      resuming: () => undefined,
+      failed: (error) => failures.push(error.message),
+      log: (line) => logs.push(line),
+      hidden: () => false,
+    });
+    resumer.start(new Error("dropped"));
+    await turns();
+    expect(redials).toBe(1);
+    resumer.now();
+    await turns();
+    // Replaced immediately with zero timer advancement and zero failures logged.
+    expect(redials).toBe(2);
+    expect(resumes).toBe(1);
+    expect(failures).toEqual([]);
+    expect(logs.some((line) => line.includes("failed"))).toBe(false);
+    expect(resumer.active).toBe(false);
+  });
+
+  test("waking mid-resume handshake closes the stalled link and immediately restarts on a fresh socket", async () => {
+    jest.useFakeTimers();
+    let detached = true;
+    let redials = 0;
+    let resumes = 0;
+    const closedLinks: number[] = [];
+    const failures: string[] = [];
+    const session: ResumableSession = {
+      secure: {
+        get detached() {
+          return detached;
+        },
+        get closed() {
+          return false;
+        },
+        resume: (socket: ByteLink) => {
+          resumes += 1;
+          if (resumes === 1) {
+            return new Promise<void>((_resolve, reject) => {
+              socket.onClose(() => reject(new Error("link closed during handshake")));
+            });
+          }
+          detached = false;
+          return Promise.resolve();
+        },
+        abandon: () => {
+          throw new Error("should not abandon");
+        },
+      } as unknown as SecureSession,
+      redial: async () => {
+        redials += 1;
+        const id = redials;
+        const closeListeners: ((error?: Error) => void)[] = [];
+        return {
+          send() {},
+          onData: () => () => {},
+          onClose: (listener) => {
+            closeListeners.push(listener);
+            return () => undefined;
+          },
+          close: () => {
+            closedLinks.push(id);
+            for (const listener of closeListeners) listener(undefined);
+          },
+        };
+      },
+    };
+    const resumer = new SessionResumer(session, {
+      resuming: () => undefined,
+      failed: (error) => failures.push(error.message),
+      hidden: () => false,
+    });
+    resumer.start(new Error("dropped"));
+    await turns();
+    expect([redials, resumes, closedLinks]).toEqual([1, 1, []]);
+
+    // Waking mid-handshake closes link 1 and retries immediately with no backoff or failure.
+    resumer.now();
+    await turns();
+    expect([redials, resumes, closedLinks]).toEqual([2, 2, [1]]);
+    expect(failures).toEqual([]);
     expect(resumer.active).toBe(false);
   });
 });

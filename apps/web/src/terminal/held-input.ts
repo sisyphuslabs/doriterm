@@ -26,7 +26,7 @@ export interface HeldEntry {
 /** How long input waits for its stream, link or machine's line before it is dropped: never sent stale (#1489, #2003). */
 export const HOLD_MS = 10_000;
 /** The most input, in bytes, that waits; more is dropped rather than sent late (#1489, #2003). */
-export const HOLD_BYTES = 4096;
+export const HOLD_BYTES = 256 * 1024;
 
 /** Why input that waited was dropped. `unconfirmed`: what was written before it may not have arrived either. */
 export type Dropped = "expired" | "overflow" | "unconfirmed";

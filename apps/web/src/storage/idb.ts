@@ -39,29 +39,63 @@ function committed(transaction: IDBTransaction): Promise<void> {
 
 let opened: Promise<IDBDatabase> | null = null;
 
+function clearIfCurrent(target: Promise<IDBDatabase>): void {
+  if (opened === target) opened = null;
+}
+
 function open(): Promise<IDBDatabase> {
-  opened ??= new Promise((resolve, reject) => {
+  if (opened !== null) return opened;
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB, 1);
     req.addEventListener("upgradeneeded", () => req.result.createObjectStore(STORE));
-    req.addEventListener("success", () => resolve(req.result));
+    req.addEventListener("success", () => {
+      const db = req.result;
+      db.addEventListener("close", () => clearIfCurrent(pending), { once: true });
+      db.addEventListener(
+        "versionchange",
+        () => {
+          clearIfCurrent(pending);
+          db.close();
+        },
+        { once: true },
+      );
+      resolve(db);
+    });
     req.addEventListener("error", () => reject(req.error ?? new Error("cannot open IndexedDB")));
   });
+  opened = pending;
   // A failed open is not remembered: the next call opens again.
-  opened.catch(() => {
-    opened = null;
-  });
-  return opened;
+  pending.catch(() => clearIfCurrent(pending));
+  return pending;
+}
+
+function isInvalidState(cause: unknown): boolean {
+  return cause instanceof DOMException
+    ? cause.name === "InvalidStateError"
+    : cause instanceof Error && cause.name === "InvalidStateError";
+}
+
+async function openTransaction(mode: IDBTransactionMode): Promise<IDBTransaction> {
+  const first = open();
+  const db = await first;
+  try {
+    return db.transaction(STORE, mode);
+  } catch (cause) {
+    if (!isInvalidState(cause)) throw cause;
+    clearIfCurrent(first);
+    const fresh = await open();
+    return fresh.transaction(STORE, mode);
+  }
 }
 
 /** Per-device storage. Values are structured-cloned, so CryptoKey objects survive non-extractable. */
 export const deviceStore: KeyValueStore = {
   async get(key) {
-    const db = await open();
-    return request(db.transaction(STORE).objectStore(STORE).get(key));
+    const transaction = await openTransaction("readonly");
+    return request(transaction.objectStore(STORE).get(key));
   },
   async put(key, value) {
-    const db = await open();
-    const transaction = db.transaction(STORE, "readwrite");
+    const transaction = await openTransaction("readwrite");
     transaction.objectStore(STORE).put(value, key);
     await committed(transaction);
   },

@@ -5,13 +5,17 @@ import { heldSelection } from "./held-selection.ts";
 // Codex sends at most 100,000 bytes as base64. Never answer a query or clear the local clipboard.
 const LIMIT = 100_000;
 const PREFIX = "\x1b]52;";
-const MAX_FRAME = PREFIX.length + 2 + 4 * Math.ceil(LIMIT / 3);
+const MAX_TARGETS = 16;
+const TARGETS = /^[cps0-7]*$/u;
+const MAX_FRAME = PREFIX.length + MAX_TARGETS + 1 + 4 * Math.ceil(LIMIT / 3);
 
 function decode(frame: string): string | null {
   const payload = frame.slice(PREFIX.length);
-  const separator = payload.startsWith("c;") ? 2 : payload.startsWith(";") ? 1 : 0;
-  if (!separator) return null;
-  const encoded = payload.slice(separator);
+  const semi = payload.indexOf(";");
+  if (semi < 0) return null;
+  const targets = payload.slice(0, semi);
+  if (targets.length > MAX_TARGETS || !TARGETS.test(targets)) return null;
+  const encoded = payload.slice(semi + 1);
   if (!encoded || /[^A-Za-z0-9+/=]/u.test(encoded)) return null;
   try {
     const text = atob(encoded);
@@ -93,7 +97,8 @@ export function remoteCopy(wt: WTerm, active: () => boolean, notices: WaitNotice
       if (!event.isTrusted || event.repeat || event.isComposing || !here()) return;
       cancel();
       if (event.altKey) return;
-      const chord = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c";
+      const keyC = event.code === "KeyC" || (event.code === "" && event.key.toLowerCase() === "c");
+      const chord = (event.ctrlKey || event.metaKey) && keyC;
       if (chord || (event.ctrlKey && event.key === "Insert")) {
         if (wt.getSelectionText() || heldSelection(element)) return;
         // In a shell plain Ctrl+C is normally an interrupt, not permission to overwrite the clipboard.

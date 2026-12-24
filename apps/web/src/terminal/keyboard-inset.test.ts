@@ -1,5 +1,15 @@
-import { describe, expect, test } from "bun:test";
-import { KEYBOARD_REQUEST_MS, keyboardHeight, keyboardInset, LayoutKeyboard } from "./keyboard-inset.ts";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  KEYBOARD_REQUEST_MS,
+  keyboardHeight,
+  keyboardInset,
+  LAYOUT_KEYBOARD_MIN,
+  LayoutKeyboard,
+  useSoftKeyboard,
+} from "./keyboard-inset.ts";
 
 test.each([
   ["no keyboard", { height: 844, offsetTop: 0, pageTop: 0, scale: 1 }, 0],
@@ -62,4 +72,114 @@ test("a pan by the keyboard's height zeroes the inset but not the keyboard's hei
 
 test("a pinch zoom is no keyboard's height either", () => {
   expect(keyboardHeight(844, { height: 422, offsetTop: 0, pageTop: 0, scale: 2 })).toBe(0);
+});
+
+async function mountKeyboard(layoutHeight: number) {
+  const viewport = Object.assign(new EventTarget(), {
+    height: layoutHeight,
+    offsetTop: 0,
+    pageTop: 0,
+    scale: 1,
+  });
+  const realViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
+  const realClientHeight = Object.getOwnPropertyDescriptor(document.documentElement, "clientHeight");
+  Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+  Object.defineProperty(document.documentElement, "clientHeight", {
+    configurable: true,
+    get: () => layoutHeight,
+  });
+
+  const scope = document.createElement("div");
+  const textarea = document.createElement("textarea");
+  scope.append(textarea);
+  document.body.append(scope);
+  textarea.focus();
+
+  let latest = { up: false, inset: 0, cramped: false };
+  function Harness() {
+    latest = useSoftKeyboard(scope);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Harness)));
+
+  return {
+    viewport,
+    textarea,
+    state: () => latest,
+    resize: async (next: { height?: number; scale?: number }) => {
+      if (next.height !== undefined) viewport.height = next.height;
+      if (next.scale !== undefined) viewport.scale = next.scale;
+      await act(async () => {
+        viewport.dispatchEvent(new Event("resize"));
+      });
+    },
+    cleanup: async () => {
+      await act(async () => root.unmount());
+      scope.remove();
+      if (realViewport !== undefined) Object.defineProperty(window, "visualViewport", realViewport);
+      else Reflect.deleteProperty(window, "visualViewport");
+      if (realClientHeight !== undefined) {
+        Object.defineProperty(document.documentElement, "clientHeight", realClientHeight);
+      } else Reflect.deleteProperty(document.documentElement, "clientHeight");
+    },
+  };
+}
+
+describe("useSoftKeyboard blur protection", () => {
+  beforeAll(() => {
+    GlobalRegistrator.register();
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  });
+
+  afterAll(async () => {
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    await GlobalRegistrator.unregister();
+  });
+
+  test("sub-threshold viewport jitter (1 px or toolbar below LAYOUT_KEYBOARD_MIN) never blurs the terminal", async () => {
+    const rig = await mountKeyboard(800);
+    try {
+      await rig.resize({ height: 799 });
+      expect(rig.state().up).toBe(false);
+      expect(document.activeElement).toBe(rig.textarea);
+
+      await rig.resize({ height: 800 - (LAYOUT_KEYBOARD_MIN - 1) });
+      expect(rig.state().up).toBe(false);
+      expect(document.activeElement).toBe(rig.textarea);
+
+      await rig.resize({ height: 800 });
+      expect(rig.state().up).toBe(false);
+      expect(document.activeElement).toBe(rig.textarea);
+    } finally {
+      await rig.cleanup();
+    }
+  });
+
+  test("pinch-zooming while the soft keyboard is up preserves open state and never blurs the terminal", async () => {
+    const rig = await mountKeyboard(844);
+    try {
+      // Soft keyboard opens (336 px >= LAYOUT_KEYBOARD_MIN).
+      await rig.resize({ height: 508, scale: 1 });
+      expect(rig.state().up).toBe(true);
+      expect(document.activeElement).toBe(rig.textarea);
+
+      // User pinch-zooms: visualViewport.scale changes to 2, keyboardHeight() returns 0.
+      await rig.resize({ height: 254, scale: 2 });
+      expect(rig.state().up).toBe(true);
+      expect(document.activeElement).toBe(rig.textarea);
+
+      // User pinches back out while keyboard is still open: focus stays.
+      await rig.resize({ height: 508, scale: 1 });
+      expect(rig.state().up).toBe(true);
+      expect(document.activeElement).toBe(rig.textarea);
+
+      // User dismisses the soft keyboard at scale 1: now the terminal blurs cleanly.
+      await rig.resize({ height: 844, scale: 1 });
+      expect(rig.state().up).toBe(false);
+      expect(document.activeElement).not.toBe(rig.textarea);
+    } finally {
+      await rig.cleanup();
+    }
+  });
 });

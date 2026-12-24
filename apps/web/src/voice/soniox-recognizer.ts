@@ -102,6 +102,7 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
     #streaming = false;
     #done = false;
     #stopping = false;
+    #cancelOpen: (() => void) | null = null;
 
     start(): void {
       try {
@@ -136,9 +137,29 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
       socket.addEventListener("error", () => this.#finish("network"));
       // Closed before Soniox said `finished`, with nothing heard and no Done: the service went away, not the speaker.
       socket.addEventListener("close", () => this.#finish(this.#heard || this.#stopping ? null : "network"));
-      const opened = new Promise<void>((resolve) => socket.addEventListener("open", () => resolve(), { once: true }));
+      const mic = capture.open();
+      const opened = new Promise<void>((resolve, reject) => {
+        const clean = (): void => {
+          socket.removeEventListener("open", onOpen);
+          socket.removeEventListener("error", onFail);
+          socket.removeEventListener("close", onFail);
+          if (this.#cancelOpen === onFail) this.#cancelOpen = null;
+        };
+        const onOpen = (): void => {
+          clean();
+          resolve();
+        };
+        const onFail = (): void => {
+          clean();
+          reject(new Error("Soniox socket closed before opening"));
+        };
+        this.#cancelOpen = onFail;
+        socket.addEventListener("open", onOpen);
+        socket.addEventListener("error", onFail);
+        socket.addEventListener("close", onFail);
+      });
       // The mic and the socket open together, so the permission prompt does not wait on the connection.
-      await Promise.all([opened, capture.open()]);
+      await Promise.all([opened, mic]);
       if (this.#done) return;
       const tags = [...new Set(deps.languages().map((tag) => tag.split("-")[0] ?? ""))].filter((tag) => tag !== "");
       const hints = tags.length === 0 ? {} : { language_hints: tags };
@@ -194,6 +215,8 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
       if (this.#done) return;
       this.#done = true;
       this.#streaming = false;
+      this.#cancelOpen?.();
+      this.#cancelOpen = null;
       this.#capture?.close();
       this.#socket?.close();
       if (error !== null) emit(this, "error", { error });

@@ -218,13 +218,22 @@ export class SessionResumer {
             link.close();
             throw abort.signal.reason;
           }
-          // oxlint-disable-next-line no-await-in-loop -- the resume on this dial's socket, before the next dial
-          await secure.resume(link);
+          const closeOnAbort = (): void => link.close();
+          abort.signal.addEventListener("abort", closeOnAbort, { once: true });
+          try {
+            // oxlint-disable-next-line no-await-in-loop -- the resume on this dial's socket, before the next dial
+            await secure.resume(link);
+          } finally {
+            abort.signal.removeEventListener("abort", closeOnAbort);
+          }
           return this.#carriedOn();
         } catch (error) {
           if (this.#stopped) return;
-          // A dial the wake replaced is no failure: the next one goes at once.
-          if (error === WOKE) continue;
+          // A dial or resume the wake replaced is no failure: the next one goes at once.
+          if (error === WOKE || (abort.signal.aborted && abort.signal.reason === WOKE)) {
+            attempt -= 1;
+            continue;
+          }
           last = error;
           if (isFinal(error)) break;
           // Only a page someone is looking at spends the budget; a hidden one pauses until it wakes.
