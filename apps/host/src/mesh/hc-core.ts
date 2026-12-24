@@ -43,7 +43,7 @@ export async function readHcCore(options: HcCoreOptions): Promise<HcCore> {
   const timer = setTimeout(() => proc.kill(), options.timeoutMs ?? 10_000);
   let text = "";
   try {
-    proc.stdin.write(HELLO);
+    await proc.stdin.write(HELLO);
     await proc.stdin.flush();
     for await (const chunk of proc.stdout.pipeThrough(new TextDecoderStream())) {
       text += chunk;

@@ -54,7 +54,7 @@ export class HcPipe implements Link {
   async send(bytes: Uint8Array): Promise<void> {
     if (this.#closed) throw new Error("hc connect pipe is closed");
     if (isUserInput(bytes)) this.#coalescer?.markInput();
-    this.#proc.stdin.write(bytes);
+    await this.#proc.stdin.write(bytes);
     await this.#proc.stdin.flush();
   }
 
