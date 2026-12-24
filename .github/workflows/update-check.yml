@@ -83,6 +83,9 @@ jobs:
       - name: The cases
         if: inputs.what == 'all'
         env:
+          # The gate has shut the relay's own addresses on this computer, and its name leads here: the host, which starts
+          # before the browser, needs the other address from the beginning.
+          RELAY_ADDRESS: ${{ inputs.way == 'hosts' && '104.16.1.1' || '' }}
           RELAY_WAY: ${{ inputs.way }}
           RUNS: ${{ inputs.runs }}
           CASES: ${{ inputs.cases }}
