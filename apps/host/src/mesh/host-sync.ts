@@ -77,7 +77,7 @@ export class HostSync {
     this.#options = options;
     this.#formats = new FormatAnswers({ path: join(options.stateDir, FORMATS_FILE), log: options.log });
     this.#pins = new SuitePins(options.stateDir);
-    this.round = new Round(this.#clock(), options.random ?? Math.random);
+    this.round = new Round(this.#clock());
     if (options.relay.url !== undefined && options.mesh.read() !== undefined) {
       if (machinesOf(new StoredMesh(options.mesh).view()).length <= ROUND_MACHINES) this.round.await();
     }

@@ -331,10 +331,16 @@ export class Gossip implements SyncHost {
     this.#sweeps.uplinkReturned(downMs);
   }
 
-  /** The machines a round asks (ROUND_MACHINES). */
+  /**
+   * The machines a round asks (ROUND_MACHINES), in turn: from the one after this host on, by key. When all return at
+   * once, each is asked by one other at a time.
+   */
   toAsk(): readonly MemberEntry[] {
     const others = this.#members();
-    return others.length < ROUND_MACHINES ? others : [];
+    if (others.length >= ROUND_MACHINES) return [];
+    const inTurn = others.toSorted((a, b) => (a.signPub < b.signPub ? -1 : 1));
+    const after = inTurn.filter(({ signPub }) => signPub > this.self);
+    return [...after, ...inTurn.slice(0, inTurn.length - after.length)];
   }
 
   /** `peer` opened a sync session: with rounds it may be a question (DialPolicy.asked). */

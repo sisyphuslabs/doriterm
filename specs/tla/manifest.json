@@ -100,6 +100,12 @@
       "description": "Window writes one client makes at once never refuse each other"
     },
     {
+      "id": "mesh-ask-in-turn",
+      "spec": "specs/tla/mesh-ask-in-turn.tla.ts",
+      "watch": ["apps/host/src/mesh/round.ts", "apps/host/src/mesh/gossip.ts"],
+      "description": "Machines that return together ask each other in turn, two questions at a time"
+    },
+    {
       "id": "mesh-round",
       "spec": "specs/tla/mesh-round.tla.ts",
       "watch": [
