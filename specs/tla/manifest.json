@@ -138,6 +138,16 @@
       "description": "Every TLA-ts run ends with one outcome per model, a time-out blamed on the model that was running"
     },
     {
+      "id": "approval-claim",
+      "spec": "specs/tla/approval-claim.tla.ts",
+      "watch": [
+        "packages/protocol/src/approval-answer.ts",
+        "packages/protocol/src/approval-clock.ts",
+        "packages/protocol/src/approval-records.ts"
+      ],
+      "description": "Two clients answering one prompt press its key at most once, and never after the prompt has gone"
+    },
+    {
       "id": "mesh-invite",
       "spec": "specs/tla/mesh-invite.tla.ts",
       "watch": ["skills/doriterm/scripts/src/mesh-pairing.ts", "skills/doriterm/scripts/src/mesh.ts"],
