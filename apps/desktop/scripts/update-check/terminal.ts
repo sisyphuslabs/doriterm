@@ -15,7 +15,10 @@ export async function openApp(exe: string, args: readonly string[] = []): Promis
   await launchTiming(running, PROMPT, true);
   const { page } = await attach(running);
   const consent = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
-  await page.addLocatorHandler(consent, (choice) => choice.getByRole("button", { name: "Decline all" }).click());
+  await page.addLocatorHandler(consent, (choice) => {
+    say("THE CHECK'S OWN HANDLER closes the question now");
+    return choice.getByRole("button", { name: "Decline all" }).click();
+  });
   return page;
 }
 
