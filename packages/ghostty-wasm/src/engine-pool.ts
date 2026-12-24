@@ -34,14 +34,14 @@ export class EnginePool {
   async core(options: CoreOptions = {}): Promise<GhosttyCore> {
     const engine = this.#withRoom();
     engine.cores += 1;
-    let wasm: GhosttyWasm;
+    let core: GhosttyCore;
     try {
-      wasm = await engine.wasm;
+      const wasm = await engine.wasm;
+      core = GhosttyCore.fromWasm(wasm, options);
     } catch (error) {
       this.#release(engine);
       throw error;
     }
-    const core = GhosttyCore.fromWasm(wasm, options);
     const dispose = core.dispose.bind(core);
     let released = false;
     core.dispose = () => {

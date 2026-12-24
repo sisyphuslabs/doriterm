@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { SizeControlNotice } from "@doriface/protocol";
+import { CursorResets } from "./cursor-reset.ts";
 import { OutputPacer, REPLAY_CAP_MS } from "./output-pacer.ts";
-import { replayOnAttach, writeQueued } from "./use-terminal-attach.ts";
+import { deliverOutput, flushWaiting, replayOnAttach, writeQueued, type WaitingEntry } from "./use-terminal-attach.ts";
 
 /** A pacer on frames and timers that move only when the test says so, recording each hold of the paint. */
 function attaching(fresh = false) {
@@ -88,5 +90,97 @@ describe("an attach's replay hold (D5)", () => {
     pacer.push(new Uint8Array(1024));
     advance(REPLAY_CAP_MS * 2);
     expect(holds).toEqual([]);
+  });
+});
+
+describe("flushing queued catch-up output", () => {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+
+  test("feeds flushed waiting bytes once to clipboard and DSP on taller-view repaint and post-repaint live chunks", () => {
+    const clipboardSeen: string[] = [];
+    const dspSeen: string[] = [];
+    const paced: string[] = [];
+    const sized: SizeControlNotice[] = [];
+    const events: string[] = [];
+    let creditedTotal = 0;
+
+    const notice: SizeControlNotice = { cols: 100, rows: 30, leads: true };
+    const waiting: WaitingEntry[] = [
+      { bytes: encoder.encode("repaint-1"), credited: true },
+      { notice },
+      { bytes: encoder.encode("repaint-2"), credited: true },
+      { bytes: encoder.encode("\x1b]52;c;aGk=\x07"), credited: true },
+      { bytes: encoder.encode('\x1b_dsp;q;{"q":"hello","v":[1]}\x1b\\'), credited: false },
+    ];
+
+    const resets = new CursorResets();
+    const deliver = (bytes: Uint8Array, credited: boolean): void =>
+      deliverOutput(bytes, credited, {
+        clipboard: { read: (chunk) => clipboardSeen.push(decoder.decode(chunk)) },
+        dsp: { read: (chunk) => dspSeen.push(decoder.decode(chunk)) },
+        nativeSurfaces: true,
+        resets,
+        cursorShape: () => new Uint8Array(0),
+        pacer: {
+          push: (chunk, onWritten) => {
+            paced.push(decoder.decode(chunk));
+            onWritten?.(chunk.byteLength);
+          },
+        },
+        credit: (count) => {
+          creditedTotal += count;
+        },
+      });
+
+    flushWaiting(waiting, 3, true, {
+      begin: () => events.push("begin"),
+      repaintAt: (paint) => {
+        events.push("repaint:start");
+        paint();
+        events.push("repaint:end");
+      },
+      writePending: () => events.push("writePending"),
+      sizeTo: (item) => {
+        events.push("sizeTo");
+        sized.push(item);
+      },
+      deliver,
+    });
+
+    const expected = ["repaint-1", "repaint-2", "\x1b]52;c;aGk=\x07", '\x1b_dsp;q;{"q":"hello","v":[1]}\x1b\\'];
+    expect(clipboardSeen).toEqual(expected);
+    expect(dspSeen).toEqual(expected);
+    expect(paced).toEqual(expected);
+    expect(sized).toEqual([notice]);
+    expect(events).toEqual(["repaint:start", "begin", "writePending", "repaint:end", "sizeTo"]);
+    expect(creditedTotal).toBe(encoder.encode('\x1b_dsp;q;{"q":"hello","v":[1]}\x1b\\').byteLength);
+    expect(waiting).toEqual([]);
+  });
+
+  test("skips DSP read when native surfaces are disabled while still reading clipboard", () => {
+    const clipboardSeen: string[] = [];
+    const dspSeen: string[] = [];
+    const waiting: WaitingEntry[] = [{ bytes: encoder.encode("live-bytes"), credited: false }];
+
+    flushWaiting(waiting, 0, false, {
+      begin: () => undefined,
+      repaintAt: () => undefined,
+      writePending: () => undefined,
+      sizeTo: () => undefined,
+      deliver: (bytes, credited) =>
+        deliverOutput(bytes, credited, {
+          clipboard: { read: (chunk) => clipboardSeen.push(decoder.decode(chunk)) },
+          dsp: { read: (chunk) => dspSeen.push(decoder.decode(chunk)) },
+          nativeSurfaces: false,
+          resets: new CursorResets(),
+          cursorShape: () => new Uint8Array(0),
+          pacer: { push: () => undefined },
+          credit: () => undefined,
+        }),
+    });
+
+    expect(clipboardSeen).toEqual(["live-bytes"]);
+    expect(dspSeen).toEqual([]);
   });
 });

@@ -100,6 +100,65 @@ export function writeQueued(pending: HeldEntry[], stream: Pick<TerminalStream, "
   for (const { data, person } of pending.splice(0)) sink.write(data, person);
 }
 
+export type WaitingEntry =
+  { readonly bytes: Uint8Array; readonly credited: boolean } | { readonly notice: SizeControlNotice };
+
+export interface OutputSinks {
+  readonly clipboard: { readonly read: (bytes: Uint8Array) => void };
+  readonly dsp: Pick<DspSession, "read">;
+  readonly nativeSurfaces: boolean;
+  readonly resets: CursorResets;
+  readonly cursorShape: () => Uint8Array;
+  readonly pacer: Pick<OutputPacer, "push">;
+  readonly credit: (count: number) => void;
+}
+
+/** Feeds bytes to sideband readers (clipboard, DSP) before shaping and pacing them to the terminal. */
+export function deliverOutput(bytes: Uint8Array, credited: boolean, sinks: OutputSinks): void {
+  sinks.clipboard.read(bytes);
+  // Read before the bytes reach the renderer, so a hello is answered as early as this side can answer it.
+  if (sinks.nativeSurfaces) sinks.dsp.read(bytes);
+  // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style,
+  // put in right after the reset, never where the chunk ends, which may be inside an image still arriving.
+  const shaped = sinks.resets.insert(bytes, sinks.cursorShape);
+  // The stream is owed credit for what it sent, not for the shape put in: each chunk hands back its own length.
+  let owed = credited ? 0 : bytes.byteLength;
+  sinks.pacer.push(shaped, (count) => {
+    const due = Math.min(count, owed);
+    owed -= due;
+    sinks.credit(due);
+  });
+}
+
+/** Flushes queued reattach output after history catch-up resolves, preserving paint order and sideband reads. */
+export function flushWaiting(
+  waiting: WaitingEntry[],
+  paintChunks: number,
+  tallerView: boolean,
+  callbacks: {
+    readonly begin: () => void;
+    readonly repaintAt: (paint: () => void) => void;
+    readonly writePending: () => void;
+    readonly sizeTo: (notice: SizeControlNotice) => void;
+    readonly deliver: (bytes: Uint8Array, credited: boolean) => void;
+  },
+): void {
+  if (paintChunks > 0 && tallerView) {
+    const withPaint = waiting.splice(0, paintChunks);
+    callbacks.repaintAt(() => {
+      callbacks.begin();
+      for (const entry of withPaint) if (!("notice" in entry)) callbacks.deliver(entry.bytes, true);
+      callbacks.writePending();
+    });
+    // repaintAt puts the grid back as it was, so a notice that came with the paint applies after it.
+    for (const entry of withPaint) if ("notice" in entry) callbacks.sizeTo(entry.notice);
+  } else callbacks.begin();
+  for (const entry of waiting.splice(0)) {
+    if ("notice" in entry) callbacks.sizeTo(entry.notice);
+    else callbacks.deliver(entry.bytes, entry.credited);
+  }
+}
+
 export interface Attachment {
   /** The first attach is unanswered: the pane says it is opening, not a ready shell with nothing in it (#483). */
   readonly opening: boolean;
@@ -406,45 +465,34 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         const credit = (count: number): void => {
           creditReturn.add(count);
         };
-        const waiting: (
-          { readonly bytes: Uint8Array; readonly credited: boolean } | { readonly notice: SizeControlNotice }
-        )[] = [];
+        const waiting: WaitingEntry[] = [];
         /** A SIZE_CONTROL notice takes effect between the output before it and after it, as the pacer writes them (#4098). */
         const sizeTo = (notice: SizeControlNotice): void =>
           pacer.inOrder(() => hostSize.ptySized(attached, ready, notice, notice.leads));
-        const flush = (entry: (typeof waiting)[number]): void => {
-          if ("notice" in entry) sizeTo(entry.notice);
-          else deliver(entry.bytes, entry.credited);
-        };
+        const clipboard = remoteCopy(
+          ready,
+          () => stream.current === attached && isFocused.current && !unmounted.current,
+          toasts,
+        );
         /** `credited`: the stream already had its credit back for these bytes (read while the repaint was collected). */
-        const deliver = (bytes: Uint8Array, credited = false): void => {
-          // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style,
-          // put in right after the reset, never where the chunk ends, which may be inside an image still arriving.
-          const shaped = resets.insert(bytes, cursorShape);
-          // The stream is owed credit for what it sent, not for the shape put in: each chunk hands back its own length.
-          let owed = credited ? 0 : bytes.byteLength;
-          pacer.push(shaped, (count) => {
-            const due = Math.min(count, owed);
-            owed -= due;
-            credit(due);
+        const deliver = (bytes: Uint8Array, credited = false): void =>
+          deliverOutput(bytes, credited, {
+            clipboard,
+            dsp,
+            nativeSurfaces: nativeSurfacesStore.value,
+            resets,
+            cursorShape,
+            pacer,
+            credit,
           });
-        };
         let paintChunks = 0;
         // Subscribed ahead of the output: the notice the core sends before its first paint is held with that paint.
         attached.onSizeControl((notice) => {
           if (catchingUp === null) sizeTo(notice);
           else waiting.push({ notice });
         });
-        const clipboard = remoteCopy(
-          ready,
-          () => stream.current === attached && isFocused.current && !unmounted.current,
-          toasts,
-        );
         attached.onData((bytes) => {
           if (catchingUp === null) {
-            clipboard.read(bytes);
-            // Read before the bytes reach the renderer, so a hello is answered as early as this side can answer it.
-            if (nativeSurfacesStore.value) dsp.read(bytes);
             deliver(bytes);
           } else {
             // The catch-up waits for the repaint's end (#3655), and a repaint larger than the stream's credit window only
@@ -469,21 +517,16 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           if (ready.rows > attached.terminal.rows && repaint?.reading) await repaint.lines;
           if (unmounted.current || (stream.current !== null && stream.current !== attached)) return;
           catchingUp = null;
-          const begin = (): void => {
-            writeBack(found);
-            replay();
-          };
-          if (paintChunks > 0 && ready.rows > attached.terminal.rows) {
-            const withPaint = waiting.splice(0, paintChunks);
-            hostSize.repaintAt(ready, attached.terminal, () => {
-              begin();
-              for (const entry of withPaint) if (!("notice" in entry)) deliver(entry.bytes, true);
-              pacer.writePending();
-            });
-            // repaintAt puts the grid back as it was, so a notice that came with the paint applies after it.
-            for (const entry of withPaint) if ("notice" in entry) sizeTo(entry.notice);
-          } else begin();
-          for (const entry of waiting.splice(0)) flush(entry);
+          flushWaiting(waiting, paintChunks, ready.rows > attached.terminal.rows, {
+            begin: () => {
+              writeBack(found);
+              replay();
+            },
+            repaintAt: (paint) => hostSize.repaintAt(ready, attached.terminal, paint),
+            writePending: () => pacer.writePending(),
+            sizeTo,
+            deliver,
+          });
           return undefined;
         });
         attached.onClose((close) => {

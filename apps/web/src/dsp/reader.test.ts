@@ -62,4 +62,27 @@ describe("DspReader", () => {
     expect(reader.read(message("x", '{"id":"s1"}')).map((found) => found.verb)).toEqual(["x"]);
     expect(plain(reader.read(message("f", "}", "c=k;")))).toEqual([{ verb: "f", params: { c: "k" }, body: "}" }]);
   });
+
+  test("joins thousands of chunks in linear time without mutating copied buffers", () => {
+    const reader = new DspReader();
+    const count = 4_000;
+    const piece = "a".repeat(256);
+    for (let index = 0; index < count - 1; index += 1) {
+      expect(reader.read(message("b", piece, "c=big;m=1;"))).toEqual([]);
+    }
+    const [joined] = plain(reader.read(message("b", piece, "c=big;")));
+    expect(joined?.verb).toBe("b");
+    expect(joined?.body.length).toBe(count * piece.length);
+  });
+
+  test("detaches buffered chunks from oversized parent PTY buffers", () => {
+    const reader = new DspReader();
+    const payload = message("f", "hello-", "c=slice;m=1;");
+    const backing = new Uint8Array(64 * 1024);
+    backing.set(payload, 0);
+    expect(reader.read(backing.subarray(0, payload.byteLength))).toEqual([]);
+    backing.fill(0x58);
+    const [joined] = plain(reader.read(message("f", "world", "c=slice;")));
+    expect(joined).toEqual({ verb: "f", params: { c: "slice", m: "1" }, body: "hello-world" });
+  });
 });

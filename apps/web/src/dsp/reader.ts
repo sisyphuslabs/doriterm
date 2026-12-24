@@ -137,18 +137,25 @@ export class DspReader {
     if (pending !== null && (id !== pending.id || verb !== pending.verb)) this.#chunked = null;
     if (id === undefined) return { verb, params, body: utf8.decode(body) };
     const sequence = this.#chunked ?? { id, verb, params, bodies: [], size: 0 };
-    sequence.bodies.push(body);
-    sequence.size += body.byteLength;
-    if (sequence.size > MAX_JOINED_BYTES) {
+    const nextSize = sequence.size + body.byteLength;
+    if (nextSize > MAX_JOINED_BYTES) {
       this.#chunked = null;
       return null;
     }
+    sequence.bodies.push(body.slice());
+    sequence.size = nextSize;
     if (params["m"] === "1") {
       this.#chunked = sequence;
       return null;
     }
     this.#chunked = null;
-    return { verb, params: sequence.params, body: utf8.decode(sequence.bodies.reduce(concat)) };
+    const joined = new Uint8Array(sequence.size);
+    let offset = 0;
+    for (const part of sequence.bodies) {
+      joined.set(part, offset);
+      offset += part.byteLength;
+    }
+    return { verb, params: sequence.params, body: utf8.decode(joined) };
   }
 }
 

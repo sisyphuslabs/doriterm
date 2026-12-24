@@ -203,4 +203,165 @@ describe("DspSession", () => {
     session.reset();
     expect(session.getSnapshot().surface).toBeNull();
   });
+
+  test("reset aborts an in-flight blob hash so stale blobs cannot resurrect", async () => {
+    const { session } = peer();
+    const bytes = Uint8Array.of(9, 8, 7, 6);
+    const digest = Uint8Array.from(createHash("sha256").update(bytes).digest());
+    const gate = Promise.withResolvers<ArrayBuffer>();
+    const original = crypto.subtle.digest.bind(crypto.subtle);
+    const descriptor = Object.getOwnPropertyDescriptor(crypto.subtle, "digest");
+    Object.defineProperty(crypto.subtle, "digest", {
+      configurable: true,
+      value: () => gate.promise,
+    });
+    try {
+      session.read(
+        new TextEncoder().encode(`\u001b_dsp;b;mime=image/png;${Buffer.from(bytes).toString("base64")}\u001b\\`),
+      );
+      session.reset();
+      gate.resolve(digest.buffer.slice(digest.byteOffset, digest.byteOffset + digest.byteLength));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.getSnapshot().blobs.size).toBe(0);
+    } finally {
+      if (descriptor !== undefined) Object.defineProperty(crypto.subtle, "digest", descriptor);
+      else Object.defineProperty(crypto.subtle, "digest", { configurable: true, value: original });
+    }
+  });
+
+  test("falls back to pure-JS SHA-256 when crypto.subtle is unavailable and catches digest errors", async () => {
+    const subtleDescriptor = Object.getOwnPropertyDescriptor(crypto, "subtle");
+    const subtlePrototypeDescriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(crypto), "subtle");
+    Object.defineProperty(crypto, "subtle", { configurable: true, value: undefined });
+    try {
+      const { session } = peer();
+      const samples = [
+        new Uint8Array(0),
+        Uint8Array.of(1, 2, 3),
+        new Uint8Array(55).fill(0x61),
+        new Uint8Array(56).fill(0x62),
+        new Uint8Array(64).fill(0x63),
+        Uint8Array.from({ length: 200 }, (_, i) => i & 0xff),
+      ];
+      const expected = samples.map((sample) => ({
+        sample,
+        id: createHash("sha256").update(sample).digest("hex"),
+      }));
+      const stored = Promise.all(
+        expected.map(
+          ({ id }) =>
+            new Promise<void>((resolve) => {
+              const stop = session.subscribe(() => {
+                if (!session.getSnapshot().blobs.has(id)) return;
+                stop();
+                resolve();
+              });
+            }),
+        ),
+      );
+      for (const { sample } of expected) {
+        session.read(
+          new TextEncoder().encode(`\u001b_dsp;b;mime=image/png;${Buffer.from(sample).toString("base64")}\u001b\\`),
+        );
+      }
+      await stored;
+      for (const { sample, id } of expected) {
+        expect(session.getSnapshot().blobs.get(id)?.bytes).toEqual(sample);
+      }
+    } finally {
+      if (subtleDescriptor !== undefined) Object.defineProperty(crypto, "subtle", subtleDescriptor);
+      else {
+        Reflect.deleteProperty(crypto, "subtle");
+        if (subtlePrototypeDescriptor !== undefined) {
+          Object.defineProperty(Object.getPrototypeOf(crypto), "subtle", subtlePrototypeDescriptor);
+        }
+      }
+    }
+
+    const { session: failing } = peer();
+    const failingDigest = Object.getOwnPropertyDescriptor(crypto.subtle, "digest");
+    Object.defineProperty(crypto.subtle, "digest", {
+      configurable: true,
+      value: () => Promise.reject(new Error("digest unavailable")),
+    });
+    try {
+      failing.read(
+        new TextEncoder().encode(`\u001b_dsp;b;mime=image/png;${Buffer.from("abc").toString("base64")}\u001b\\`),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(failing.getSnapshot().blobs.size).toBe(0);
+    } finally {
+      if (failingDigest !== undefined) Object.defineProperty(crypto.subtle, "digest", failingDigest);
+    }
+  });
+
+  test("detects a shell prompt marker split across chunks and discards the open surface", () => {
+    const prompt = new TextEncoder().encode("\x1b]133;A\x07$ ");
+    for (let cut = 1; cut < 7; cut += 1) {
+      const { session } = peer();
+      session.read(open("s"));
+      expect(session.getSnapshot().surface?.id).toBe("s");
+      session.read(prompt.subarray(0, cut));
+      expect(session.getSnapshot().surface?.id).toBe("s");
+      session.read(new Uint8Array(0));
+      session.read(prompt.subarray(cut));
+      expect(session.getSnapshot().surface).toBeNull();
+    }
+    const { session } = peer();
+    session.read(open("byte-by-byte"));
+    for (let i = 0; i < 6; i += 1) {
+      session.read(prompt.subarray(i, i + 1));
+      expect(session.getSnapshot().surface?.id).toBe("byte-by-byte");
+    }
+    session.read(prompt.subarray(6, 7));
+    expect(session.getSnapshot().surface).toBeNull();
+  });
+
+  test("prunes unreferenced blobs on shell prompt while keeping blobs referenced by flow surfaces", async () => {
+    const { session } = peer();
+    const keepBytes = Uint8Array.of(10, 20, 30);
+    const dropBytes = Uint8Array.of(40, 50, 60);
+    const keepId = createHash("sha256").update(keepBytes).digest("hex");
+    const dropId = createHash("sha256").update(dropBytes).digest("hex");
+
+    const waitBlob = (id: string) =>
+      new Promise<void>((resolve) => {
+        if (session.getSnapshot().blobs.has(id)) return resolve();
+        const stop = session.subscribe(() => {
+          if (!session.getSnapshot().blobs.has(id)) return;
+          stop();
+          resolve();
+        });
+      });
+
+    const flowOpen = apc("o", { id: "flow-1", mode: "flow" });
+    session.read(
+      Uint8Array.from([
+        ...flowOpen,
+        ...frame("flow-1", 1, [
+          ["add", "img-flow", "flow-1", null, { id: "img-flow", k: "image", p: { blob: keepId } }],
+        ]),
+        ...open("inline-1"),
+        ...frame("inline-1", 1, [
+          ["add", "img-inline", "inline-1", null, { id: "img-inline", k: "image", p: { blob: dropId } }],
+        ]),
+        ...new TextEncoder().encode(`\u001b_dsp;b;mime=image/png;${Buffer.from(keepBytes).toString("base64")}\u001b\\`),
+        ...new TextEncoder().encode(`\u001b_dsp;b;mime=image/png;${Buffer.from(dropBytes).toString("base64")}\u001b\\`),
+      ]),
+    );
+    session.settle(flowOpen, () => undefined);
+    await Promise.all([waitBlob(keepId), waitBlob(dropId)]);
+    expect([...session.getSnapshot().blobs.keys()]).toEqual([keepId, dropId]);
+
+    session.read(new TextEncoder().encode("\x1b]133;A\x07$ "));
+    expect(session.getSnapshot().surface).toBeNull();
+    expect(session.getSnapshot().flows.map((flow) => flow.id)).toEqual(["flow-1"]);
+    expect([...session.getSnapshot().blobs.keys()]).toEqual([keepId]);
+
+    session.read(apc("x", { id: "flow-1", keep: false }));
+    session.read(new TextEncoder().encode("\x1b]133;A\x07$ "));
+    expect(session.getSnapshot().blobs.size).toBe(0);
+  });
 });

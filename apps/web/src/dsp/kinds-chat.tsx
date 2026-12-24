@@ -147,6 +147,26 @@ function ReactionChip({
   );
 }
 
+const MESSAGE_GRID_COL = {
+  1: "col-start-1",
+  2: "col-start-2",
+} as const;
+
+const MESSAGE_GRID_ROW = {
+  1: "row-start-1",
+  2: "row-start-2",
+  3: "row-start-3",
+  4: "row-start-4",
+} as const;
+
+export function messageGridCell(
+  grid: boolean,
+  column: keyof typeof MESSAGE_GRID_COL,
+  rowNumber: keyof typeof MESSAGE_GRID_ROW,
+): string {
+  return grid ? `${MESSAGE_GRID_COL[column]} ${MESSAGE_GRID_ROW[rowNumber]}` : "";
+}
+
 export function Message({
   node,
   renderChild,
@@ -227,7 +247,8 @@ export function Message({
         : variant === "auto" && side === "start"
           ? "grid grid-cols-[20px_minmax(0,1fr)] gap-x-2 gap-y-1"
           : "flex flex-col gap-1";
-  const row = (column: number, rowNumber: number): string => (grid ? `col-start-${column} row-start-${rowNumber}` : "");
+  const row = (column: keyof typeof MESSAGE_GRID_COL, rowNumber: keyof typeof MESSAGE_GRID_ROW): string =>
+    messageGridCell(grid, column, rowNumber);
 
   return (
     <div

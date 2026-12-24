@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { type GhosttyCore, loadGhosttyWasm } from "@wterm/ghostty";
+import { describe, expect, spyOn, test } from "bun:test";
+import { GhosttyCore, loadGhosttyWasm } from "@wterm/ghostty";
 import { EnginePool, TERMINALS_PER_ENGINE } from "./engine-pool.ts";
 import { ghosttyWasmUrl } from "./index.ts";
 
@@ -109,5 +109,44 @@ describe("engine instances shared by terminals (#318)", () => {
     if (core === undefined) throw new Error("no core");
     expect([loads, pool.engines]).toEqual([2, 1]);
     core.dispose();
+  });
+
+  test("releases the engine slot when GhosttyCore.fromWasm throws", async () => {
+    let loads = 0;
+    const pool = new EnginePool(() => {
+      loads += 1;
+      return loadGhosttyWasm(ghosttyWasmUrl);
+    }, 2);
+
+    const firstSpy = spyOn(GhosttyCore, "fromWasm").mockImplementationOnce(() => {
+      throw new Error("fromWasm boom");
+    });
+    try {
+      await expect(pool.core()).rejects.toThrow("fromWasm boom");
+      expect(pool.engines).toBe(0);
+    } finally {
+      firstSpy.mockRestore();
+    }
+
+    const [kept] = await cores(pool, 1);
+    if (kept === undefined) throw new Error("no core");
+    expect([loads, pool.engines]).toEqual([2, 1]);
+
+    const secondSpy = spyOn(GhosttyCore, "fromWasm").mockImplementationOnce(() => {
+      throw new Error("second slot boom");
+    });
+    try {
+      await expect(pool.core()).rejects.toThrow("second slot boom");
+    } finally {
+      secondSpy.mockRestore();
+    }
+
+    const [reused] = await cores(pool, 1);
+    if (reused === undefined) throw new Error("no reused core");
+    expect([loads, pool.engines]).toEqual([2, 1]);
+    expect(memoryOf(reused)).toBe(memoryOf(kept));
+    kept.dispose();
+    reused.dispose();
+    expect(pool.engines).toBe(0);
   });
 });

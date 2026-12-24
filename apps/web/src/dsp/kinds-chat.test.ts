@@ -17,6 +17,7 @@ import {
   mergeAnswer,
   Message,
   messageCopyText,
+  messageGridCell,
   messageSide,
   messageVariant,
   movedStep,
@@ -138,6 +139,15 @@ describe("message helpers", () => {
     expect(messageCopyText([wrapper])).toBe("# Hi\n\nBody\ntail");
     expect(messageCopyText([node("col", {}, [node("text", { text: "a" }), node("text", { text: "b" })])])).toBe("a\nb");
     expect(messageCopyText([])).toBe("");
+  });
+
+  test("messageGridCell returns static Tailwind grid placement classes", () => {
+    expect(messageGridCell(true, 1, 1)).toBe("col-start-1 row-start-1");
+    expect(messageGridCell(true, 2, 1)).toBe("col-start-2 row-start-1");
+    expect(messageGridCell(true, 2, 2)).toBe("col-start-2 row-start-2");
+    expect(messageGridCell(true, 2, 3)).toBe("col-start-2 row-start-3");
+    expect(messageGridCell(true, 2, 4)).toBe("col-start-2 row-start-4");
+    expect(messageGridCell(false, 2, 2)).toBe("");
   });
 });
 
@@ -454,6 +464,39 @@ describe("message reactions", () => {
       expect(chip()?.getAttribute("aria-pressed")).toBe("false");
       expect(chip()?.getAttribute("aria-label")).toBe("♥ 2");
       expect(events).toEqual([{ ev: "change", id: "m1", value: "♥", on: true }]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  test("grid messages apply static col-start and row-start placement classes", async () => {
+    const child = node("m1", { variant: "flat", author: "A", time: "10:00", reactions: [{ text: "👍", count: 1 }] }, [
+      node("body-1", { text: "hello" }),
+    ]);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          createElement(SurfaceProvider, {
+            root: node("root", {}, [child]),
+            blobs: new Map(),
+            send: () => undefined,
+            children: createElement(Message, { node: child, renderChild: () => null }),
+          }),
+        ),
+      );
+      expect(host.querySelector(".sf-msg-av")?.className).toContain("col-start-1");
+      expect(host.querySelector(".sf-msg-av")?.className).toContain("row-start-1");
+      expect(host.querySelector(".sf-msg-head")?.className).toContain("col-start-2");
+      expect(host.querySelector(".sf-msg-head")?.className).toContain("row-start-1");
+      expect(host.querySelector(".sf-msg-body")?.className).toContain("col-start-2");
+      expect(host.querySelector(".sf-msg-body")?.className).toContain("row-start-2");
+      expect(host.querySelector(".sf-msg-reacts")?.className).toContain("col-start-2");
+      expect(host.querySelector(".sf-msg-reacts")?.className).toContain("row-start-3");
+      expect(host.querySelector(".sf-msg-foot")?.className).toContain("col-start-2");
+      expect(host.querySelector(".sf-msg-foot")?.className).toContain("row-start-4");
     } finally {
       await act(async () => root.unmount());
       host.remove();

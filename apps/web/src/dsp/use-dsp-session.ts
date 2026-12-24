@@ -7,7 +7,22 @@ import { SUPPORTED_KINDS } from "./kinds.tsx";
 import { useNativeSurfaces } from "./native-surfaces.ts";
 import { DspSession } from "./session.ts";
 
-const FALLBACK_CELL = { width: 8, height: 17 };
+export const FALLBACK_CELL = { width: 8, height: 17 } as const;
+
+export function dspCellSize(
+  size: { readonly cols: number; readonly rows: number } | undefined,
+  box: { readonly width: number; readonly height: number } | undefined,
+): { readonly cols: number; readonly cellWidth: number; readonly cellHeight: number } {
+  const { cols, rows } = size ?? { cols: 80, rows: 24 };
+  if (box === undefined || box.width <= 0 || box.height <= 0 || cols <= 0 || rows <= 0) {
+    return { cols, cellWidth: FALLBACK_CELL.width, cellHeight: FALLBACK_CELL.height };
+  }
+  return {
+    cols,
+    cellWidth: Math.round(box.width / cols),
+    cellHeight: Math.round(box.height / rows),
+  };
+}
 
 /** One pane's surface session, answering through the pane's stream; turned off, it drops what it was drawing. */
 export function useDspSession(stream: RefObject<TerminalStream | null>, wt: WTerm | null): DspSession {
@@ -20,15 +35,7 @@ export function useDspSession(stream: RefObject<TerminalStream | null>, wt: WTer
           reply: (bytes) => {
             stream.current?.writeAutomatic(bytes);
           },
-          size: () => {
-            const { cols, rows } = stream.current?.size ?? { cols: 80, rows: 24 };
-            const box = view.current?.element.getBoundingClientRect();
-            return {
-              cols,
-              cellWidth: box === undefined ? FALLBACK_CELL.width : Math.round(box.width / cols),
-              cellHeight: box === undefined ? FALLBACK_CELL.height : Math.round(box.height / rows),
-            };
-          },
+          size: () => dspCellSize(stream.current?.size, view.current?.element.getBoundingClientRect()),
           dark: () => dark.current,
           line: () => {
             const core = view.current?.bridge;

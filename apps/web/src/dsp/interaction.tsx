@@ -1,3 +1,4 @@
+import { useCommittedRef } from "@doriface/ui";
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { LivePreedit } from "../terminal/use-preedit.ts";
 import { formAround, formValues, radioGroup, valueOf, type CheckedOf } from "./controls.ts";
@@ -62,10 +63,11 @@ export function SurfaceProvider({
   readonly send: (event: Record<string, unknown>) => void;
   readonly children: ReactNode;
 }): ReactNode {
+  const rootRef = useCommittedRef(root);
   const [flips, setFlips] = useState<ReadonlyMap<string, Flip>>(new Map());
   const access = useMemo<SurfaceAccess>(() => {
     const valuesIn = (id: string, checked: CheckedOf): { values?: Record<string, unknown> } => {
-      const form = formAround(root, id);
+      const form = formAround(rootRef.current, id);
       return form === undefined ? {} : { values: formValues(form, checked) };
     };
     const checkedOf = checkedWith(flips);
@@ -82,7 +84,7 @@ export function SurfaceProvider({
           next.set(target.id, { checked, basedOn: target.p["checked"] === true });
         };
         if (node.p["type"] === "radio") {
-          const form = formAround(root, node.id);
+          const form = formAround(rootRef.current, node.id);
           for (const sibling of form === undefined ? [] : radioGroup(form, node)) keep(sibling, false);
           keep(node, true);
         } else keep(node, !checkedOf(node));
@@ -99,6 +101,6 @@ export function SurfaceProvider({
         });
       },
     };
-  }, [flips, root, blobs, preedit, paneFocused, send]);
+  }, [flips, rootRef, blobs, preedit, paneFocused, send]);
   return <SurfaceContext.Provider value={access}>{children}</SurfaceContext.Provider>;
 }

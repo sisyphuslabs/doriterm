@@ -17,10 +17,14 @@ export interface DspBridge {
   readonly surfaceDrawn: () => boolean;
 }
 
-export function createDspBridge(): DspBridge {
+/** Maximum queued bytes kept while waiting for the lazy DSP session module to attach. */
+export const MAX_PENDING_BYTES = 4 * 1024 * 1024;
+
+export function createDspBridge(maxPendingBytes = MAX_PENDING_BYTES): DspBridge {
   let session: DspSession | null = null;
   let stopWatching: (() => void) | null = null;
   let pending: Uint8Array[] = [];
+  let pendingBytes = 0;
   let drawn = false;
   const listeners = new Set<() => void>();
   const publish = (): void => {
@@ -31,8 +35,24 @@ export function createDspBridge(): DspBridge {
   };
   return {
     read(bytes) {
-      if (session !== null) session.read(bytes);
-      else pending.push(bytes.slice());
+      if (session !== null) {
+        session.read(bytes);
+        return;
+      }
+      if (bytes.byteLength === 0 || maxPendingBytes <= 0) return;
+      if (bytes.byteLength >= maxPendingBytes) {
+        pending = [bytes.slice(bytes.byteLength - maxPendingBytes)];
+        pendingBytes = maxPendingBytes;
+        return;
+      }
+      let drop = 0;
+      while (drop < pending.length && pendingBytes + bytes.byteLength > maxPendingBytes) {
+        pendingBytes -= pending[drop]?.byteLength ?? 0;
+        drop += 1;
+      }
+      if (drop > 0) pending.splice(0, drop);
+      pending.push(bytes.slice());
+      pendingBytes += bytes.byteLength;
     },
     settle(bytes, write) {
       if (session !== null) session.settle(bytes, write);
@@ -40,6 +60,7 @@ export function createDspBridge(): DspBridge {
     },
     reset() {
       pending = [];
+      pendingBytes = 0;
       session?.reset();
     },
     attach(next) {
@@ -49,6 +70,7 @@ export function createDspBridge(): DspBridge {
       if (pending.length > 0) {
         const kept = pending;
         pending = [];
+        pendingBytes = 0;
         for (const part of kept) next.read(part);
       }
       publish();
@@ -58,6 +80,7 @@ export function createDspBridge(): DspBridge {
         stopWatching = null;
         session = null;
         pending = [];
+        pendingBytes = 0;
         publish();
       };
     },
