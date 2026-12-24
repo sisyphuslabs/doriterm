@@ -58,7 +58,7 @@ jobs:
       DORITERM_E2E_RELEASE_KEYS: "1"
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # dev as it is without the cure.
-      WITHOUT: c61dd72d31cdd529b7b3a368b60b2f66cb37553f
+      WITHOUT: 28d4a75eae223c3dc5a811d3997a9c09d92ecb07
       PROOF_ONLY: ${{ inputs.only }}
       PROOF_ROUNDS: ${{ inputs.rounds }}
     steps:
