@@ -36,6 +36,8 @@ export interface Tap {
   cut(): void;
   /** Refuses (and closes) this host's dials to these hosts only: a partition between groups, uplinks kept. */
   block(hostIds: readonly string[]): void;
+  /** This host's dials to `hostId` wait at the tap, unanswered, until the returned function is called. */
+  hold(hostId: string): () => void;
   /** Ends `cut` and `block`. */
   heal(): void;
   /**
@@ -72,6 +74,7 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
   let forwarded = 0;
   let cut = false;
   let blocked = new Set<string>();
+  const holds = new Map<string, (() => void)[]>();
   const refused = (conn: Conn): boolean => cut || (conn.target !== undefined && blocked.has(conn.target));
   const forward = (conn: Conn, bytes: Uint8Array): void => {
     forwarded += bytes.length;
@@ -139,8 +142,12 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
         if (conn.target !== undefined) dialed.push(conn.target);
         if (refused(conn)) return void socket.end();
         const source = ip === undefined ? "" : `cf-connecting-ip: ${ip}${CRLF}`;
-        forward(conn, Buffer.from(`${line}${source}${conn.head.slice(line.length)}`, "latin1"));
+        const head = Buffer.from(`${line}${source}${conn.head.slice(line.length)}`, "latin1");
         conn.head = "";
+        // A client sends nothing more before its upgrade is answered, so the head is all there is to hold.
+        const held = conn.target === undefined ? undefined : holds.get(conn.target);
+        if (held === undefined) forward(conn, head);
+        else held.push(() => forward(conn, head));
       },
       close(socket) {
         conns.delete(socket);
@@ -176,6 +183,14 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
     block(hostIds) {
       blocked = new Set(hostIds);
       endRefused();
+    },
+    hold(hostId) {
+      const held: (() => void)[] = [];
+      holds.set(hostId, held);
+      return () => {
+        holds.delete(hostId);
+        for (const release of held.splice(0)) release();
+      };
     },
     heal() {
       cut = false;

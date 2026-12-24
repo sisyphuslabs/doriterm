@@ -84,6 +84,29 @@ describe("PairingSlots", () => {
     expect(store.read()?.code).toBe(b.code);
   });
 
+  test("a background invite asked for while a person's code still waits its turn does not replace that code (#5180)", async () => {
+    const relay = controlledRegistrar();
+    slots = new PairingSlots(store, KEY, relay.registrar, () => {});
+    slots.start();
+    const giveWay = (): void => {
+      if (store.read()?.mesh === false) throw new Error("a device is being paired");
+    };
+    // The app asked, its page loaded again and asks a second time; the person opened Pair a device in between.
+    const first = slots.open(true, false, undefined, undefined, giveWay);
+    await within(relay.asked, "register");
+    const person = slots.open();
+    const second = slots.open(true, false, undefined, undefined, giveWay);
+    // What the second one would have seen when it was asked: only the first invite.
+    expect(store.read()?.mesh).toBe(true);
+    relay.answer.resolve("registered");
+    expect((await first).mesh).toBe(true);
+    const offer = await person;
+    await expect(second).rejects.toThrow("a device is being paired");
+    expect(store.read()?.code).toBe(offer.code);
+    // A refused open holds up nobody.
+    expect((await slots.open()).code).not.toBe(offer.code);
+  });
+
   test("a registration the relay failed is tried again", async () => {
     store.offer();
     let calls = 0;

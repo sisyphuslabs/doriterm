@@ -17,6 +17,12 @@ export interface MemberDialerOptions {
   readonly log: (line: string) => void;
 }
 
+/** One member's dial, waiting for the budget until `granted`. */
+interface Dial {
+  granted: boolean;
+  done: Promise<boolean>;
+}
+
 /**
  * Syncs with a member over its open session, or dials one under the budget (section 8.2). One dial per member at a
  * time: a push, a sweep and a probe for the same member share it, and a session that came up while the dial waited
@@ -27,7 +33,7 @@ export class MemberDialer {
   /** Revoked members whose last dial was refused at the handshake: logged once until one is reached (#2449). */
   readonly #undeliverable = new Set<string>();
   readonly #options: MemberDialerOptions;
-  readonly #dialing = new Map<string, Promise<boolean>>();
+  readonly #dialing = new Map<string, Dial>();
 
   constructor(options: MemberDialerOptions) {
     this.#options = options;
@@ -39,10 +45,14 @@ export class MemberDialer {
       return Promise.resolve(true);
     }
     const pending = this.#dialing.get(member.signPub);
-    if (pending !== undefined) return pending;
-    const dial = this.#dial(member, purpose).finally(() => this.#dialing.delete(member.signPub));
+    // A round does not queue behind a dial that waits for the budget; that dial then finds the round's session open.
+    if (pending !== undefined && (purpose !== "round" || pending.granted)) return pending.done;
+    const dial: Dial = { granted: false, done: Promise.resolve(false) };
     this.#dialing.set(member.signPub, dial);
-    return dial;
+    dial.done = this.#dial(member, purpose, dial).finally(() => {
+      if (this.#dialing.get(member.signPub) === dial) this.#dialing.delete(member.signPub);
+    });
+    return dial.done;
   }
 
   /** Members whose last answer to this host's sync dial was 4401: they may have merged a revoke of this host. */
@@ -59,9 +69,10 @@ export class MemberDialer {
     this.#undeliverable.delete(member);
   }
 
-  async #dial(member: MemberEntry, purpose: DialPurpose): Promise<boolean> {
+  async #dial(member: MemberEntry, purpose: DialPurpose, dial: Dial): Promise<boolean> {
     const { policy } = this.#options;
     const grant = await policy.acquire(member.signPub, purpose);
+    dial.granted = true;
     if (!grant.ok) {
       if (grant.reason === "refused") return false;
       const next = "nextInMs" in grant ? `, next try in ${Math.ceil(grant.nextInMs / 1000)} s` : "";

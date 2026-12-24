@@ -54,6 +54,8 @@ import { openInstaller } from "./installer-file.ts";
 import { keyChangeDialog, USE_NEW_KEY } from "./key-change-dialog.ts";
 import { vaultPolicy } from "./vault-policy.ts";
 import { localHostSignPub } from "./local-host-key.ts";
+import { startOwnHost } from "./own-host.ts";
+import { serviceRunsHostOf } from "./service-host.ts";
 import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
 import { createHostOwner } from "./host-owner.ts";
@@ -534,6 +536,13 @@ function ready(): void {
   registerIpc({
     origin,
     startLocalHost: () => localHost.start(),
+    startOwnHost: (hostIds) =>
+      startOwnHost(
+        hostIds,
+        localHost,
+        (dir) => serviceRunsHostOf(dir, context),
+        (line) => console.log(line),
+      ),
     restartLocalHost: () => localHost.stop(),
     pairOffer: hostOwner.pairOffer,
     pairedDevices: hostOwner.pairedDevices,

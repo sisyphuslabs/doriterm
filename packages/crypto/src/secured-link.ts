@@ -40,6 +40,8 @@ export interface SecureSession extends SecureLink {
   sendImmediate(bytes: Uint8Array): void;
   flush(): void;
   readonly closed: boolean;
+  /** When the peer last showed that it is there, by what the links under the session said (ByteLink.heardAt). */
+  heardAt(): number | undefined;
   /** The link the records travel over now; undefined while detached. */
   readonly link: ByteLink | undefined;
   readonly detached: boolean;
@@ -116,6 +118,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
   #received = 0;
   #heldBytes = 0;
   #draining = false;
+  #heardAt: number | undefined;
   #closed = false;
   #closeError: Error | undefined;
 
@@ -164,6 +167,13 @@ export class SecuredLink implements SecureSession, ResumableSession {
 
   get detached(): boolean {
     return !this.#closed && this.#link === undefined;
+  }
+
+  /** The latest its links have said; a new link never sets it back. */
+  heardAt(): number | undefined {
+    const at = this.#link?.heardAt?.();
+    if (at !== undefined && at > (this.#heardAt ?? Number.NEGATIVE_INFINITY)) this.#heardAt = at;
+    return this.#heardAt;
   }
 
   get counters(): RecordCounters {
@@ -409,6 +419,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
   }
 
   #detachFor(reason: Error): void {
+    this.heardAt();
     this.#batcher?.clear();
     this.#unbind();
     this.#link = undefined;

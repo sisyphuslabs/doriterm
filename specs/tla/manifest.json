@@ -64,6 +64,17 @@
       "description": "Workspace opacity follows the last slider choice across document loads and pending CSS insertions"
     },
     {
+      "id": "mesh-round",
+      "spec": "specs/tla/mesh-round.tla.ts",
+      "watch": [
+        "apps/host/src/mesh/round.ts",
+        "apps/host/src/mesh/gossip.ts",
+        "apps/host/src/mesh/dial-policy.ts",
+        "apps/host/src/gateway.ts"
+      ],
+      "description": "After a restart, a machine refreshes its membership records before it accepts sessions of members"
+    },
+    {
       "id": "mesh-stop-retry",
       "spec": "specs/tla/mesh-stop-retry.tla.ts",
       "watch": ["apps/host/src/mesh/reconciler.ts", "apps/host/src/mesh/runtime.ts"],

@@ -51,6 +51,8 @@ class ChildLink implements ChildByteLink {
   readonly #data = new Set<(bytes: Uint8Array) => void>();
   readonly #close = new Set<(error: Error | undefined) => void>();
   #open = true;
+  /** Why the child stopped taking input, when it did so before its output ended. */
+  #failure: Error | undefined;
 
   constructor(child: Subprocess<"pipe", "pipe", "inherit">) {
     this.#child = child;
@@ -59,8 +61,8 @@ class ChildLink implements ChildByteLink {
 
   send(bytes: Uint8Array): void {
     if (!this.#open) throw new LinkClosedError("hc connect stdin is closed");
-    this.#child.stdin.write(bytes);
-    void this.#child.stdin.flush();
+    const { stdin } = this.#child;
+    void this.#input(() => Promise.all([stdin.write(bytes), stdin.flush()]));
   }
 
   onData(listener: (bytes: Uint8Array) => void): () => void {
@@ -76,7 +78,20 @@ class ChildLink implements ChildByteLink {
   close(): void {
     if (!this.#open) return;
     this.#open = false;
-    void this.#child.stdin.end();
+    void this.#input(() => this.#child.stdin.end());
+  }
+
+  /**
+   * A child that died takes no more input before its output has ended: the link closes then, and says why. A small write
+   * fails at once, a large one later, and ending the input can fail for a write still waiting.
+   */
+  async #input(give: () => unknown): Promise<void> {
+    try {
+      await give();
+    } catch (error) {
+      this.#failure ??= error instanceof Error ? error : new LinkClosedError(String(error));
+      this.close();
+    }
   }
 
   get pid(): number {
@@ -91,8 +106,8 @@ class ChildLink implements ChildByteLink {
     for await (const chunk of this.#child.stdout) for (const listener of this.#data) listener(chunk);
     this.#open = false;
     const status = await this.#child.exited;
-    const error = status === 0 ? undefined : new LinkClosedError(`the child exited with status ${status}`);
-    for (const listener of this.#close) listener(error);
+    if (status !== 0) this.#failure ??= new LinkClosedError(`the child exited with status ${status}`);
+    for (const listener of this.#close) listener(this.#failure);
   }
 }
 

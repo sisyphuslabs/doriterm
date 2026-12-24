@@ -72,6 +72,11 @@ export interface RawFrames {
   send(channel: number, kind: number, payload?: Uint8Array): void;
 }
 
+/** The least taken for a round trip: on a local line the measured one is near nothing. */
+const LEAST_ROUND_TRIP_MS = 100;
+/** The round trip taken for a connection that has measured none yet. */
+const UNKNOWN_ROUND_TRIP_MS = 1_000;
+
 /** How long a connection waits for the core's hello reply unless its caller gives a deadline of its own. */
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 
@@ -218,7 +223,9 @@ export class HcConnection {
       () => this.#answered(method, sentAt),
     );
     try {
-      this.#wire.sendRpc(encodeRequest(id, method, params));
+      const request = encodeRequest(id, method, params);
+      this.#wire.sendRpc(request);
+      this.#wire.calls.sent(id, request.length);
     } catch (error) {
       if (this.#wire.isClosed) return promise;
       this.#wire.calls.forget(id);
@@ -259,6 +266,36 @@ export class HcConnection {
    */
   get rtt(): RttEstimate | undefined {
     return this.#rtt.estimate;
+  }
+
+  /**
+   * When (`performance.now()`) the core's side last showed that it is there: a frame, or the relay's credit for what was
+   * sent. On a link that gives no credit it is now for as long as a large request has no answer: that upload may be all
+   * that keeps the line quiet, and the feed's heartbeat still finds a dead one.
+   */
+  get heardAt(): number {
+    return this.#wire.heardAt;
+  }
+
+  /** The owner says that the session under this connection now goes on over a new socket. */
+  carriedOn(): void {
+    this.#rtt.carriedOn();
+  }
+
+  /**
+   * Whether what was sent at `at` (`performance.now()`) has surely reached the core's side, on a closed connection too.
+   * A sign of it less than a round trip later may have been on its way already, and a large request holds back what is
+   * sent behind it. The core beats every 15 s, so on a line that is up nothing stays in doubt for longer.
+   */
+  arrived(at: number): boolean {
+    const rtt = this.#rtt.estimate;
+    const roundTripMs = rtt === undefined ? UNKNOWN_ROUND_TRIP_MS : rtt.srtt + 4 * rtt.rttvar;
+    return !this.uploading && this.heardAt > at + Math.max(LEAST_ROUND_TRIP_MS, roundTripMs);
+  }
+
+  /** Whether a large request may still be on its way (PendingCalls.uploading). Credit comes in 64 KiB steps, so on a slow uplink its signs are far apart. */
+  get uploading(): boolean {
+    return this.#wire.calls.uploading;
   }
 
   onNotification(listener: (notification: JsonRpcNotification) => void): Unsubscribe {

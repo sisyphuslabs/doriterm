@@ -36,6 +36,7 @@ export class WebSocketLink implements ByteLink {
   readonly #window = new SendWindow(SESSION_WINDOW_BYTES, CREDIT_STEP_BYTES);
   readonly #credit: boolean;
   #closeCode: number | undefined;
+  #heardAt = performance.now();
 
   /** With `wakeClock`, a link a device program holds open is dropped soon after a sleep it cannot have survived (#3485). */
   constructor(
@@ -55,7 +56,9 @@ export class WebSocketLink implements ByteLink {
     this.#stopWake =
       wakeClock === undefined ? () => {} : watchWake(ws, (why) => this.#shut(CloseCode.IdleTimeout, why), wakeClock);
     ws.addEventListener("message", (event: MessageEvent<unknown>) => {
+      // The relay answers pings itself, so a pong says nothing about the host.
       if (event.data === PONG) return;
+      this.#heardAt = performance.now();
       if (this.#credit && typeof event.data === "string" && event.data.startsWith("c:")) {
         return this.#credited(event.data);
       }
@@ -63,6 +66,14 @@ export class WebSocketLink implements ByteLink {
       this.#inbox.push(new Uint8Array(event.data));
     });
     ws.addEventListener("close", (event: CloseEvent) => this.#finish(event.code, event.reason));
+  }
+
+  /**
+   * When (`performance.now()`) the host last showed that it is there: its data, or the credit for what it took. During an
+   * upload credit is the only sign. A new link counts from its start.
+   */
+  heardAt(): number {
+    return this.#heardAt;
   }
 
   /** The close code once closed, e.g. 4404 when the host is offline. */

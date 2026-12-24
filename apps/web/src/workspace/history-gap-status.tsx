@@ -49,14 +49,14 @@ export function HistoryGapStatus({ address }: { readonly address: string | null 
 
 /** The note for the focused terminal when what was typed for it never reached its program (unsent-notice.ts). */
 export function UnsentStatus({ address }: { readonly address: string | null }) {
-  const why = unsentInput.use(address);
-  if (address === null || why === null) return null;
+  const note = unsentInput.use(address);
+  if (address === null || note === null) return null;
   return (
     <NoteStatus
       mark="data-unsent-input"
       icon={<Keyboard aria-hidden />}
-      label="Typed input was not sent"
-      detail={`${why}. Type it again.`}
+      label={note.label}
+      detail={note.detail}
       onDismiss={() => unsentInput.dismiss(address)}
     />
   );

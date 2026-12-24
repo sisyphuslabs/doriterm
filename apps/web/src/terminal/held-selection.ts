@@ -42,12 +42,16 @@ export function pinHeldRanges(element: Element, pinner: RangePinner): () => void
   };
 }
 
-/** Holds `range` for `element`, and tells whatever paints it that it changed. */
+/**
+ * Holds `range` for `element`, and tells whatever paints it that it changed. While some of its rows are not drawn its
+ * text cannot be told, and what is held stays as it was.
+ */
 export function holdSelection(element: Element, range: Range): void {
-  held.get(element)?.pin?.dispose();
   const pinner = pinners.get(element);
-  const pin = pinner?.pin(range, () => notify(element)) ?? null;
-  held.set(element, { range, text: pinner?.text(range) ?? range.toString(), pin });
+  const text = pinner === undefined ? range.toString() : pinner.text(range);
+  if (text === null) return;
+  held.get(element)?.pin?.dispose();
+  held.set(element, { range, text, pin: pinner?.pin(range, () => notify(element)) ?? null });
   notify(element);
 }
 

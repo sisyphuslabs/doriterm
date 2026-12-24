@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { commandModifier, pressShortcut } from "./platform-keys.ts";
-import { enableCopyOnSelection } from "./terminal-settings.ts";
+import { disableCopyTrim, enableCopyOnSelection } from "./terminal-settings.ts";
 
 endOwnTerminals();
 test.use({ serviceWorkers: "block", permissions: ["clipboard-read", "clipboard-write"] });
@@ -88,4 +88,64 @@ test("a line the terminal wrapped is copied as one line", async ({ page }) => {
   await page.mouse.up();
   await pressShortcut(page, "terminal.copy");
   await expect.poll(() => clipboard(page)).toBe(`${long}\nlast`);
+});
+
+test("with trim off, each line keeps the blanks that were selected after it", async ({ page }) => {
+  const { select } = await fourLines(page);
+  await disableCopyTrim(page);
+  await select();
+  await page.evaluate(() => navigator.clipboard.writeText("before"));
+  await pressShortcut(page, "terminal.copy");
+  await expect.poll(() => clipboard(page)).not.toBe("before");
+  const lines = (await clipboard(page)).split("\n");
+  expect(lines.map((line) => line.trimEnd())).toEqual(LINES.split("\n"));
+  const [one = "", two = "", empty = ""] = lines;
+  expect(two.length).toBeGreaterThan("second two".length);
+  expect([one.length, empty.length]).toEqual([two.length - "first ".length, two.length]);
+});
+
+test("a selection over a row that the page changed still copies line by line", async ({ page }) => {
+  const { terminal, select } = await fourLines(page);
+  // As a page translator or an extension does to a row's text.
+  await terminal
+    .locator(".term-row")
+    .filter({ hasText: /^second two/ })
+    .evaluate((row) => row.append("!"));
+  await select();
+  await page.evaluate(() => navigator.clipboard.writeText("before"));
+  await pressShortcut(page, "terminal.copy");
+  await expect.poll(() => clipboard(page)).not.toBe("before");
+  expect(await clipboard(page)).toMatch(/^one\nsecond two +!\n\nfourth$/);
+});
+
+/** Where `target` is. A split fits the terminal again, which builds its rows anew: one asked for meanwhile has no box. */
+async function boxOf(target: Locator) {
+  let box = await target.boundingBox();
+  await expect.poll(async () => (box = await target.boundingBox())).not.toBeNull();
+  if (box === null) throw new Error("it is not laid out");
+  return box;
+}
+
+test("a drag let go over the pane beside it copies this terminal's text to its end, and none of the other's", async ({
+  page,
+}) => {
+  const { terminal } = await fourLines(page);
+  await pressShortcut(page, "pane.split:right");
+  const panes = page.locator(".wterm");
+  await expect(panes).toHaveCount(2);
+  await expect(panes.last()).toContainText("$", { timeout: 15_000 });
+  const start = await boxOf(
+    terminal
+      .locator(".term-row")
+      .filter({ hasText: /^second two/ })
+      .last(),
+  );
+  const beside = await boxOf(panes.last());
+  await page.evaluate(() => navigator.clipboard.writeText("before"));
+  await page.mouse.move(start.x + 1, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(beside.x + beside.width / 2, beside.y + 12, { steps: 12 });
+  await page.mouse.up();
+  await pressShortcut(page, "terminal.copy");
+  await expect.poll(() => clipboard(page)).toMatch(/^second two\n\nfourth/);
 });

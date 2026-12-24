@@ -2,6 +2,77 @@
 
 ## Unreleased
 
+## v0.1.152 - 2026-12-24
+
+### Terminal
+
+- What you type while the connection is away is no longer lost without a word when it stays away for more than a minute:
+  it goes to the new connection if that opens within ten seconds, and otherwise a notice says that it was not sent.
+- When the connection is lost just after you typed, a notice says that the last keys may not have arrived. They are not
+  sent a second time, and nothing typed after them reaches the terminal without them.
+
+### Desktop app
+
+- After the app was ended by force (a crash, Task Manager) just after "Use this computer", its next start opens this
+  computer's terminals again. Before, it could say "Cannot reach your host" at every start. An app that is already in that
+  state recovers when you start it. (#5208)
+- The background program the app starts for this computer ends with the app, also when the app is ended by force. (#5208)
+
+## v0.1.151 - 2026-12-24
+
+### Terminal
+
+- A dictation started in the first terminal of a new workspace goes on when its tab is saved. Before, it could stop without
+  a word. (#5193)
+- With "Trim trailing spaces" off, copying a selection keeps the blanks after each line again.
+
+### Browser
+
+- After a page in a browser pane has closed itself, the pane opens the next address you type and Doriterm quits as usual.
+  (#5175)
+
+### Host
+
+- The host keeps running when the core stops or restarts while a paste or a file is on its way to a terminal. Before, it
+  could exit, and every device lost its connection.
+
+### Pairing
+
+- The code in Pair a device stays valid while the app adds its own window to your mesh in the background. Right after the
+  start it could be replaced a moment after it was shown. (#5180)
+
+## v0.1.150 - 2026-12-24
+
+### Terminal
+
+- A file path no longer stays underlined when Cmd or Ctrl is released before the file has been found. (#4830)
+- A link or file path after an emoji on the same line is underlined and opens on its own characters, no longer shifted to the right. (#4937)
+- Copying several selected lines keeps each on a line of its own, without the blanks after it. Until now they came out as
+  one long line. (#5163)
+- Dictated text, a picked emoji or a suggested word ends the terminal's
+  selection, as typing a key does. (#5160)
+
+### Workspace
+
+- When another device closes the terminal you are typing in, or its program crashes, the rest of your keys no longer go
+  to the next one. A notice says so, and the next terminal gets the keyboard once you click it or pause. (#5151)
+- A new tab whose terminal takes a while to start no longer takes the keyboard while you type in another terminal; it
+  opens behind. (#5150)
+
+### Phone
+
+- Holding a finger on an emoji in a terminal selects the whole emoji, so copying it no longer gives a broken character. (#4944)
+
+### Web app
+
+- Copying a terminal selection that holds only spaces leaves the clipboard as it was. It used to empty it. (#5103)
+- Selecting part of a link that holds Korean, Chinese or Japanese text or an emoji now highlights just the selected
+  characters. The highlight used to cover the whole link, or to miss the part you selected. (#5102)
+
+### Desktop updates
+
+- Homebrew: `brew upgrade` and `brew install` now say to quit and reopen Doriterm when it is open. Homebrew never closes the app, so the old version stays until then. (#3360)
+
 ## v0.1.149 - 2026-12-24
 
 ### Web app

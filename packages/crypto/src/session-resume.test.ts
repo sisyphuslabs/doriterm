@@ -149,6 +149,26 @@ describe("a session whose link drops", () => {
   });
 });
 
+/** Makes `end` say that it last heard from the peer at `at`. */
+const says = (end: ByteLink, at: number): ByteLink => Object.assign(end, { heardAt: () => at });
+
+describe("when a session last heard from the peer", () => {
+  test("it is what its link says, a new link never sets it back, and a link that cannot say leaves it open", async () => {
+    const { client, server, clientEnd, hostEnd } = await resumable();
+    expect(client.heardAt()).toBeUndefined();
+    says(clientEnd, 200);
+    drop(clientEnd, hostEnd);
+    await flush();
+    expect(client.heardAt()).toBe(200);
+    const [next, far] = memoryLinkPair();
+    void serve(server, far);
+    await client.resume(says(next, 150));
+    expect(client.heardAt()).toBe(200);
+    says(next, 300);
+    expect(client.heardAt()).toBe(300);
+  });
+});
+
 describe("an idle resume", () => {
   test("carries one request and one answer and nothing else, and the session's listeners stay", async () => {
     const { client, server, clientEnd, hostEnd } = await resumable();

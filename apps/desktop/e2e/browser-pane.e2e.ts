@@ -221,3 +221,64 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a page that closes itself leaves its pane ready for the next address, and the app quits as usual (#5175)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dd-page-gone-"));
+  const server = createServer((_request, response) => response.end(PAGE));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const origin = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
+  const hc = scratchHcSession();
+  try {
+    const props = { url: `${origin}/first` };
+    const root = {
+      id: "s-g",
+      type: "row",
+      children: [{ id: "p-g", type: "block", content: { mod: "doriterm.browser", props } }],
+    };
+    const doc = { spaces: [{ id: "spc-g", name: "web", folder: "", tabs: [{ id: "tb-g", name: "page", root }] }] };
+    const env = Object.fromEntries(
+      Object.entries({ ...process.env, ...hc.env }).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
+    );
+    execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
+      env,
+      input: `${encodeRequest(1, "doc.set", { name: "herdr-app", version: 0, value: doc })}\n`,
+    });
+    const app = await electron.launch(await launchOptions([`--user-data-dir=${join(dir, "profile")}`], { env }));
+    const running = app.process();
+    let quit = false;
+    running.once("exit", () => {
+      quit = true;
+    });
+    try {
+      const page = await app.firstWindow();
+      await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
+      await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 60_000 });
+      await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([`${origin}/first`]);
+      await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+        const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+          (each) => each instanceof WebContentsView,
+        );
+        if (!(view instanceof WebContentsView)) throw new Error("the pane has no view");
+        const contents = view.webContents;
+        const gone = new Promise<void>((resolve) => contents.once("destroyed", () => resolve()));
+        void contents.executeJavaScript("window.close()").catch(() => undefined);
+        await gone;
+      });
+      const typed = page.getByRole("textbox", { name: "Address" });
+      await typed.fill(`${origin}/next`);
+      await typed.press("Enter");
+      await expect.poll(() => viewUrls(app)).toEqual([`${origin}/next`]);
+      void app.close();
+      await expect.poll(() => quit, { timeout: 10_000 }).toBe(true);
+    } finally {
+      if (!quit) running.kill("SIGKILL");
+    }
+  } finally {
+    server.close();
+    await hc.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

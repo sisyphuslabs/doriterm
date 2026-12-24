@@ -23,7 +23,7 @@ import {
   onDesktopRunAction,
   setDesktopBackground,
 } from "./desktop/bridge.ts";
-import { bootConnection, startFailure } from "./desktop/local-host.ts";
+import { bootConnection, pairRunningHost, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
@@ -51,6 +51,7 @@ import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
 import { reportCrash } from "./telemetry/crash-sink.ts";
 import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
 import { restoreMembership, retryRestoreOnWake } from "./mesh/membership-lifecycle.ts";
+import { savedMachineIds } from "./mesh/saved-machines.ts";
 import { followMeshHeads } from "./mesh/roster-follow.ts";
 import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 
@@ -160,14 +161,18 @@ if (desktop === null) {
   // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
   // Its memberships are restored and its sessions followed once the host's endpoint is in, so a restore cannot edit
   // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
-  void bootConnection(desktop, connectionStore)
-    .finally(() => restoreMembership())
+  void bootConnection(desktop, connectionStore, pairRunningHost, savedMachineIds)
+    .finally(() => {
+      bootState.settle();
+      return restoreMembership();
+    })
     .then(() => {
       followRoster(connectionStore, desktopSessionDeps);
       // The mesh's record heads too, as a browser follows them (#3271), so a device added elsewhere shows here.
       return followMeshHeads();
     });
-  bootState.settle();
+  // With no machine named yet, whether Use this computer is the right first screen is known once the membership is read.
+  if (connectionStore.state.phase !== "unconfigured") bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */
 function paintBars(): void {

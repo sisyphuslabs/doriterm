@@ -69,8 +69,18 @@ function failureOf(value: unknown): HostStartFailure | undefined {
   };
 }
 
+/** This computer's own host, started for a page that knew it only as one of its machines. */
+export interface OwnHostEndpoint extends LocalHostEndpoint {
+  readonly hostId: string;
+}
+
 export interface DesktopBridge {
   startLocalHost(): Promise<LocalHostEndpoint>;
+  /**
+   * Starts this computer's own host when it is one of `hostIds` and does not run (#5208); null when there is nothing to
+   * start. Absent from a shell that predates it.
+   */
+  readonly startOwnHost?: (hostIds: readonly string[]) => Promise<OwnHostEndpoint | null>;
   /** Ends this computer's host, so the page's retry starts a new one (#2378); absent from a shell that predates it. */
   readonly restartLocalHost?: () => Promise<void>;
 }
@@ -336,23 +346,38 @@ export function desktopVaultContext(scope: object = globalThis): ((input: VaultV
   return async (input) => void (await Reflect.apply(call, holder, [input]));
 }
 
+/** The address in a start's answer; a failure in it is thrown. */
+function endpointOf(answer: unknown): LocalHostEndpoint {
+  const failure = failureOf(answer);
+  if (failure !== undefined) throw new HostStartError(failure);
+  if (!isEndpoint(answer)) throw new Error("the desktop app returned no local host address");
+  return answer;
+}
+
 export function desktopBridge(scope: object = globalThis): DesktopBridge | null {
   const bridge: unknown = Reflect.get(scope, "doriface");
   if (typeof bridge !== "object" || bridge === null) return null;
   const start: unknown = Reflect.get(bridge, "startLocalHost");
   if (typeof start !== "function") return null;
+  const startOwn: unknown = Reflect.get(bridge, "startOwnHost");
   const restart: unknown = Reflect.get(bridge, "restartLocalHost");
   return {
     ...(typeof restart === "function"
       ? { restartLocalHost: async () => void (await Reflect.apply(restart, bridge, [])) }
       : {}),
-    startLocalHost: async () => {
-      const answer: unknown = await Reflect.apply(start, bridge, []);
-      const failure = failureOf(answer);
-      if (failure !== undefined) throw new HostStartError(failure);
-      if (!isEndpoint(answer)) throw new Error("the desktop app returned no local host address");
-      return answer;
-    },
+    ...(typeof startOwn === "function"
+      ? {
+          startOwnHost: async (hostIds: readonly string[]) => {
+            const answer: unknown = await Reflect.apply(startOwn, bridge, [hostIds]);
+            if (answer === null) return null;
+            const hostId: unknown = Reflect.get(Object(answer), "hostId");
+            const endpoint = endpointOf(answer);
+            if (typeof hostId !== "string") throw new Error("the desktop app did not say which host it started");
+            return { ...endpoint, hostId };
+          },
+        }
+      : {}),
+    startLocalHost: async () => endpointOf(await Reflect.apply(start, bridge, [])),
   };
 }
 

@@ -87,8 +87,9 @@ export function coreWriters({
     if (e2ee === undefined) throw new Error("this host keeps no state, so it cannot open a mesh offer");
     // The desktop app's own request to join this mesh (#3260) asks again on its own; the device offer an owner opened in
     // Pair a device is the one a person is reading, so that request never replaces it (#3520).
-    if (own && deviceOfferOpen(e2ee.pairing.read(), Date.now())) throw new Error(DEVICE_OFFER_OPEN);
-    const offer = await e2ee.hostMesh.pair(!client);
+    const offer = await e2ee.hostMesh.pair(!client, undefined, undefined, () => {
+      if (own && deviceOfferOpen(e2ee.pairing.read(), Date.now())) throw new Error(DEVICE_OFFER_OPEN);
+    });
     const keys = e2ee.identity;
     const link = pairingArtifact(
       {

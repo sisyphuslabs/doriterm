@@ -35,11 +35,14 @@ export function wireResume(opened: OpenConnection, hooks: ResumeWiringHooks): Re
     resuming: (on) => {
       if (on) hooks.links.start(connection);
       hooks.resuming(on);
-      // Carried on: what waited is written to the same stream. Given up: the connection is dropping, and what waited goes
-      // to the next one's stream.
-      if (!on) hooks.links.settle(connection, !session.secure.closed);
+      // Carried on: what waited is written to the same stream. Given up: what waited goes to the next connection's stream.
+      // The session is detached still then, and closed only after this: written into it now, input would go with it.
+      if (!on) hooks.links.settle(connection, !session.secure.closed && !session.secure.detached);
     },
-    carried: () => trackSessionResumed(opened.path),
+    carried: () => {
+      connection.carriedOn();
+      trackSessionResumed(opened.path);
+    },
     failed: hooks.failed,
     log: hooks.log,
     sight: hooks.sight,

@@ -2504,7 +2504,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..c068000006f8e13baa8b70faa5ee3dec
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c93534c9ae3c6cde164329cd3ee0082c778f36..88a5bb859c97e6fc2a56721b17b73a0b4c30dffc 100644
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..c21a0153754e3421ef5e33d299ded620cd9cd286 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,6 +1,29 @@
@@ -3078,10 +3078,10 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..88a5bb859c97e6fc2a56721b17b73a0b
              return null;
          return getSelectionText(terminal, this.selectionRows());
      }
-+    /** The text of a range over the drawn rows as the terminal copies it; see WTerm.rangeText. */
++    /** The text of a range over the drawn rows, line by line; see WTerm.rangeText. */
 +    rangeText(range) {
 +        const terminal = this.container.parentElement;
-+        return (terminal && readRange(terminal, this.selectionRows(), range)?.text) ?? null;
++        return (terminal && readRange(terminal, this.selectionRows(), range, true)?.text) ?? null;
 +    }
 +    /**
 +     * Pins a range over the painted rows to the cells it selects, as the native selection is tracked, for a selection a
@@ -3530,7 +3530,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..88a5bb859c97e6fc2a56721b17b73a0b
          this.gpu?.destroy();
          this.gpu = null;
 diff --git a/dist/selection.d.ts b/dist/selection.d.ts
-index 6c796cf057cc277086d38e869cd0b3fd07acdd74..d8589d9fb03079026f7982ef8e3c7c62aa104bae 100644
+index 6c796cf057cc277086d38e869cd0b3fd07acdd74..c5562be3373433cfd0ec79ef97689ed1e532abd3 100644
 --- a/dist/selection.d.ts
 +++ b/dist/selection.d.ts
 @@ -35,6 +35,18 @@ export declare function readSelection(terminal: HTMLElement, rows: Iterable<Sele
@@ -3538,7 +3538,7 @@ index 6c796cf057cc277086d38e869cd0b3fd07acdd74..d8589d9fb03079026f7982ef8e3c7c62
      backward: boolean;
  } | null;
 +/** The text and edges of `range` over the mounted rows, or null when the terminal does not wholly own it. */
-+export declare function readRange(terminal: HTMLElement, rows: Iterable<SelectedRow>, range: Range): {
++export declare function readRange(terminal: HTMLElement, rows: Iterable<SelectedRow>, range: Range, keepBlanks?: boolean): {
 +    text: string;
 +    first: {
 +        row: SelectedRow;
@@ -3553,7 +3553,7 @@ index 6c796cf057cc277086d38e869cd0b3fd07acdd74..d8589d9fb03079026f7982ef8e3c7c62
  export declare function cellAtOffset(content: RenderedRowText, offset: number, end: boolean): {
      col: number;
 diff --git a/dist/selection.js b/dist/selection.js
-index e7d295561a05873e27f17b962141cafe4e49f932..76c3ff57512433c6dcb3bc6a513dbe280375774c 100644
+index e7d295561a05873e27f17b962141cafe4e49f932..7f7aed314338bc3f355ea843d69e8189ffcec4e5 100644
 --- a/dist/selection.js
 +++ b/dist/selection.js
 @@ -35,9 +35,6 @@ export function readSelection(terminal, rows) {
@@ -3580,14 +3580,34 @@ index e7d295561a05873e27f17b962141cafe4e49f932..76c3ff57512433c6dcb3bc6a513dbe28
 +        : null;
 +}
 +/** The text and edges of `range` over the mounted rows, or null when the terminal does not wholly own it. */
-+export function readRange(terminal, rows, range) {
++export function readRange(terminal, rows, range, keepBlanks = false) {
 +    if (!terminal.contains(range.startContainer) ||
 +        !terminal.contains(range.endContainer))
 +        return null;
      const parts = [];
      let first;
      let last;
-@@ -88,15 +99,7 @@ export function readSelection(terminal, rows) {
+@@ -64,8 +75,9 @@ export function readSelection(terminal, rows) {
+         before.setEnd(selected.startContainer, selected.startOffset);
+         const start = before.toString().length;
+         const end = start + selected.toString().length;
+-        // A host modifying terminal-owned text makes the saved offsets invalid.
+-        if (element.textContent !== content.text)
++        // A host modifying terminal-owned text makes the saved offsets invalid; its text is then what the row shows.
++        const changed = element.textContent !== content.text;
++        if (changed && !keepBlanks)
+             return null;
+         first ?? (first = { row: current, offset: start });
+         last = {
+@@ -82,21 +94,13 @@ export function readSelection(terminal, rows) {
+             if (!wrapped)
+                 parts.push("\n");
+         }
+-        let text = start === end ? "" : selectedText(content, start, end);
+-        if (end === content.text.length && !content.metadata?.wrapsToNext)
++        let text = start === end ? "" : changed ? selected.toString() : selectedText(content, start, end);
++        if (!keepBlanks && end === content.text.length && !content.metadata?.wrapsToNext)
+             text = text.replace(/ +$/, "");
          parts.push(text);
          previous = current;
      }
@@ -3605,7 +3625,7 @@ index e7d295561a05873e27f17b962141cafe4e49f932..76c3ff57512433c6dcb3bc6a513dbe28
  /** Anchor an edge to an included cell, so an end at a wrap follows that cell. */
  export function cellAtOffset(content, offset, end) {
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..cd6fc1774d29bb8205c2cf98eacb7498009c5087 100644
+index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..ebd89b3692594937174206fc066ba4d2f009c621 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -1,5 +1,6 @@
@@ -3724,8 +3744,8 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..cd6fc1774d29bb8205c2cf98eacb7498
 +    /** Pins a host-kept range to the cells it selects; see PinnedRange. Null when this terminal does not own it. */
 +    pinRange(range: Range, moved: () => void): PinnedRange | null;
 +    /**
-+     * The text of a range over the drawn rows as the terminal copies its own selection: a line break after each line, none
-+     * where a line wraps. Null when the rows are not all drawn.
++     * The text of a range over the drawn rows: a line break after each line, none where a line wraps, and the blanks after
++     * a line's text left in, since trimming them is a setting. Null when some of its rows are not drawn.
 +     */
 +    rangeText(range: Range): string | null;
      getSelectionText(): string | null;

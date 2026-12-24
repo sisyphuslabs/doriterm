@@ -41,7 +41,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
     const restore = (): void => {
       if (element.contains(document.activeElement) || !element.isConnected || !mayTakeFocus(element)) return;
       const selection = document.getSelection();
-      const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+      const range = selection !== null && selection.rangeCount > 0 ? within(element, selection.getRangeAt(0)) : null;
       // The selection is emptied before the input takes focus, so focusing puts the input's caret back as the document's
       // selection. Emptied after, the input keeps focus with no caret, and macOS's Korean input method commits each jamo.
       if (!longPressed(element)) keepPressSelection(selection, element, range);
@@ -137,4 +137,12 @@ export function keepPressSelection(selection: Selection | null, element: Element
   }
   selection?.removeAllRanges();
   holdSelection(element, range);
+}
+
+/** The part of `range` over `element`: a drag let go over the pane beside it ends in that one's rows. */
+function within(element: Element, range: Range): Range {
+  const part = range.cloneRange();
+  if (!element.contains(part.startContainer)) part.setStart(element, 0);
+  if (!element.contains(part.endContainer)) part.setEnd(element, element.childNodes.length);
+  return part;
 }

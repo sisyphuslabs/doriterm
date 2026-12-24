@@ -101,6 +101,23 @@ function pushOrigin(value: string): string {
   return new URL(value).origin;
 }
 
+/** How long a host whose app is gone may take to stop, a core that hangs included. */
+const APP_GONE_STOP_MS = 5_000;
+
+/**
+ * Resolves once the app that holds this host's standard input is gone: the system ends the pipe however the app ends. The
+ * process exits then by itself within {@link APP_GONE_STOP_MS}, whatever the host's own stop waits for.
+ */
+async function appIsGone(): Promise<void> {
+  await Bun.stdin
+    .stream()
+    .pipeTo(new WritableStream())
+    .catch(() => undefined);
+  // The log went to the same app: a line nobody reads must not cut the stop short.
+  process.stderr.on("error", () => undefined);
+  setTimeout(() => process.exit(1), APP_GONE_STOP_MS);
+}
+
 async function serve(args: readonly string[]): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
@@ -112,6 +129,7 @@ async function serve(args: readonly string[]): Promise<void> {
       session: { type: "string" },
       token: { type: "string" },
       "print-token": { type: "boolean", default: false },
+      "exit-with-stdin": { type: "boolean", default: false },
       "unsafe-listen": { type: "boolean", default: false },
       "lan-listen": { type: "string" },
       "state-dir": { type: "string" },
@@ -161,6 +179,7 @@ async function serve(args: readonly string[]): Promise<void> {
   // The skill copies in a person's home are the installed host's: a built one, or a checkout this machine's service runs
   // (docs/install.md). A checkout someone tries or tests must not replace them.
   const installed = !runsFromSource() || startedByService();
+  const appGone = values["exit-with-stdin"] ? appIsGone() : undefined;
   // Past this point the command line was accepted: a failure is the host's, never a reason to print the usage.
   const host = await startHost({
     listen,
@@ -197,7 +216,10 @@ async function serve(args: readonly string[]): Promise<void> {
   if (values["print-token"]) process.stdout.write(`${token}\n`);
   else if (given === "") log("generated a token; pass --print-token to see it");
 
+  let stopping = false;
   const shutdown = (signal: string): void => {
+    if (stopping) return;
+    stopping = true;
     log(`${signal}: closing all pipes`);
     host.stop().then(
       () => process.exit(0),
@@ -209,6 +231,7 @@ async function serve(args: readonly string[]): Promise<void> {
   };
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
+  void appGone?.then(() => shutdown("the app that started this host is gone"));
 
   // The host a desktop app starts from its own resources is replaced with the app and passes no --auto-update.
   const binary = updatableBinary(process.execPath);

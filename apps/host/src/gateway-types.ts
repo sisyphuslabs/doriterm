@@ -50,6 +50,8 @@ export interface GatewayOptions {
         readonly attachedStream?: MeshStreamHandler;
         /** Every authenticated session, so a member's hc line counts as its presence (section 8.2). */
         readonly meshPresence?: MeshStreamHandler;
+        /** Members' sessions wait for the mesh's round after a start or a return (Round). */
+        readonly meshRound?: { readonly running: boolean; readonly over: () => Promise<void> };
       })
     | undefined;
   /** Answers an early hello before key confirmation, within its own budget (#1271); absent, every hello waits. */

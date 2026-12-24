@@ -131,6 +131,16 @@ export function createGateway(options: GatewayOptions): Gateway {
     );
   };
 
+  /**
+   * A mesh member's session waits, unanswered, while this host brings its records up to date; its admission then reads
+   * them. The mesh stream never waits: it is what brings the records. Sessions of keys outside the mesh never wait.
+   */
+  const roundOver = async (secure: SecureLink): Promise<void> => {
+    const round = e2ee?.meshRound;
+    if (round?.running !== true || secure.kind !== SessionKind.Session || secure.stream === "mesh") return;
+    if (meshPeer(e2ee?.mesh?.authorizeIndex(), base64urlEncode(secure.remoteStatic)) !== undefined) await round.over();
+  };
+
   const serveE2ee = async (raw: E2eeWire, transport: E2eeTransport): Promise<void> => {
     if (e2ee === undefined) throw new Error("end-to-end encryption needs a state dir");
     // The first message says which this is: a client coming back to a session it still holds (contract v1.11), or a
@@ -151,14 +161,20 @@ export function createGateway(options: GatewayOptions): Gateway {
         if (transport.kind === "relay" && sessionClass !== undefined) transport.classify?.(sessionClass);
         return e2ee.sessions.allows(session);
       };
+      const held = resumes.named(first);
+      if (held !== undefined) await roundOver(held);
       if (!resumes.accept(wire, first, wire.drain(), allows))
         wire.close(CloseCode.ResumeRefused, "cannot resume this session");
       else if (resumed !== undefined) raw.peerKnown?.(resumed);
       return;
     }
-    const secure = await acceptE2ee(wire, { ...e2ee, speculative: options.speculative }, transport);
+    // While the round runs, no hello is answered early: whose session it is, and whether it waits, is known only after.
+    const speculative = e2ee.meshRound?.running === true ? undefined : options.speculative;
+    const secure = await acceptE2ee(wire, { ...e2ee, speculative }, transport);
     if (secure === undefined) return;
     raw.peerKnown?.(secure);
+    await roundOver(secure);
+    if (secure.closed) return;
     e2ee.restoreTouch?.(secure);
     e2ee.meshPresence?.(secure);
     if (secure.stream === "mesh") return serveMesh(secure);

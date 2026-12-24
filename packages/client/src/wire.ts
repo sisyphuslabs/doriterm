@@ -49,6 +49,7 @@ export class Wire {
   #batchBytes = 0;
   #flushScheduled = false;
   #framed = false;
+  #heardAt = performance.now();
   #closeState: { readonly error: Error | undefined } | undefined;
 
   constructor(link: ByteLink) {
@@ -68,6 +69,14 @@ export class Wire {
     } catch (error) {
       if (!(error instanceof HcConnectionClosedError)) throw error;
     }
+  }
+
+  /** See HcConnection.heardAt. */
+  get heardAt(): number {
+    const linked = this.#link.heardAt?.();
+    // Without credit nothing tells an upload that is still going out from a dead line, so the line gets the benefit.
+    if (linked === undefined && this.calls.uploading) return performance.now();
+    return Math.max(this.#heardAt, linked ?? this.#heardAt);
   }
 
   get isClosed(): boolean {
@@ -184,6 +193,7 @@ export class Wire {
 
   #receive(chunk: Uint8Array): void {
     if (this.#closeState !== undefined) return;
+    this.#heardAt = performance.now();
     try {
       let framed = chunk;
       if (!this.#framed) {

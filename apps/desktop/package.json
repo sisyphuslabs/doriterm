@@ -1,6 +1,6 @@
 {
   "name": "@doriface/desktop",
-  "version": "0.1.149",
+  "version": "0.1.152",
   "private": true,
   "description": "Doriterm desktop shell",
   "homepage": "https://github.com/sisyphuslabs/doriterm",

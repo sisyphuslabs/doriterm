@@ -50,8 +50,12 @@ function fakeRelay(): FakeRelay {
   return { url: `ws://127.0.0.1:${server.port}`, peer: peer.promise, next, closed: closed.promise };
 }
 
+/** The sockets the links under test run on, newest last. */
+const sockets: WebSocket[] = [];
+
 async function openLink(relay: FakeRelay, credit = false): Promise<WebSocketLink> {
   const ws = new WebSocket(relay.url);
+  sockets.push(ws);
   const link = new WebSocketLink(ws, undefined, { credit });
   await new Promise<void>((resolve, reject) => {
     ws.addEventListener("open", () => resolve(), { once: true });
@@ -151,6 +155,22 @@ describe("WebSocketLink", () => {
       failure,
     ]);
     expect(await relay.closed).toBe(CloseCode.Normal);
+  });
+
+  test("heardAt moves with data and with credit, the far side's own signs of life, and not with a pong", async () => {
+    const relay = fakeRelay();
+    const link = await openLink(relay, true);
+    const peer = await relay.peer;
+    const arrived = async (message: string | Uint8Array<ArrayBuffer>): Promise<boolean> => {
+      const before = link.heardAt();
+      const seen = new Promise((resolve) => sockets.at(-1)?.addEventListener("message", resolve, { once: true }));
+      if (typeof message === "string") peer.sendText(message);
+      else peer.sendBinary(message);
+      await seen;
+      return link.heardAt() > before;
+    };
+    link.send(new Uint8Array(9));
+    expect([await arrived("pong"), await arrived("c:9"), await arrived(Uint8Array.of(1))]).toEqual([false, true, true]);
   });
 
   test("acks bytes only once the data listeners have consumed them", async () => {

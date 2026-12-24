@@ -15,6 +15,8 @@ export const Channel = {
   /** A link a terminal printed, opened in the system browser (http, https, mailto). */
   openLink: "doriface:open-link",
   startLocalHost: "doriface:start-local-host",
+  /** Renderer to main: start this computer's own host when it is one of these and does not run (#5208). */
+  startOwnHost: "doriface:start-own-host",
   /** Renderer to main: end this computer's doriface-host; the page's next retry starts a new one (#2378). */
   restartLocalHost: "doriface:restart-local-host",
   setWindowBackground: "doriface:set-window-background",
@@ -246,6 +248,10 @@ export function isDesktopNotice(value: unknown): value is DesktopNotice {
     NOTICE_KINDS.some((known) => known === kind) &&
     (terminal === null || (typeof terminal === "string" && terminal !== "" && terminal.length <= MAX_TERMINAL))
   );
+}
+
+export interface OwnHostEndpoint extends LocalHostEndpoint {
+  readonly hostId: string;
 }
 
 export interface LocalHostEndpoint {
@@ -509,6 +515,8 @@ export interface DorifaceBridge
   openLink(url: string): Promise<boolean>;
   /** Starts (or reuses) doriface-host + hc on this machine; resolves with why it did not start otherwise. */
   startLocalHost(): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  /** Starts this computer's own host when it is one of `hostIds` and does not run; null when there is nothing to start. */
+  startOwnHost(hostIds: readonly string[]): Promise<OwnHostEndpoint | LocalHostStartFailed | null>;
   /**
    * Ends this computer's doriface-host once it has exited: the page's link to it drops, and its retry starts a new host
    * and reattaches (#515), so a host the mesh cannot reach gets a fresh uplink (#2378).

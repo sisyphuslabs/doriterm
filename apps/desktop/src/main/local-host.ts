@@ -136,12 +136,14 @@ export class LocalHost {
       "127.0.0.1:0",
       "--relay",
       DEFAULT_RELAY_URL,
+      "--exit-with-stdin",
       ...(binary === undefined ? [] : ["--hc", binary]),
     ];
     const child = spawn(command.file, args, {
       cwd,
       env: { ...resolvedEnv, DORIFACE_HOST_TOKEN: token },
-      stdio: ["ignore", "ignore", "pipe"],
+      // The app only holds stdin: it ends with the app, however the app ends, and the host with it (#5208).
+      stdio: ["pipe", "ignore", "pipe"],
       windowsHide: true,
     });
     this.#child = child;

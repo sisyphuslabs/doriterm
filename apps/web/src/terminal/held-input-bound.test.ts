@@ -49,6 +49,21 @@ test("keys typed while no stream is open are dropped past HOLD_MS and said to be
   expect(took).toEqual(["z"]);
 });
 
+test("when the last input may not have arrived, what waited after it is dropped with it, once, and said", () => {
+  jest.useFakeTimers();
+  const { held, took, dropped, reattach, drop } = droppedConnection(new UnprovenLinks(), true);
+  held.send("rm -r ");
+  drop();
+  held.send("old\r");
+  held.unconfirmed();
+  expect(dropped).toEqual([["unconfirmed", undefined]]);
+  jest.advanceTimersByTime(HOLD_MS);
+  reattach();
+  held.send("z");
+  expect(took).toEqual(["rm -r ", "z"]);
+  expect(dropped).toHaveLength(1);
+});
+
 test("more than HOLD_BYTES typed while no stream is open is dropped at once", () => {
   jest.useFakeTimers();
   const { held, dropped } = droppedConnection();

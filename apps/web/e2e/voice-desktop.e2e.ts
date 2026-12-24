@@ -2,6 +2,8 @@ import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { spacesShowing } from "./core-tabs.ts";
 import { removeTerminal, stateOn } from "./ended-terminal.ts";
 import { expect, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
+import { clearLayout } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import {
   hcOn,
@@ -59,6 +61,36 @@ test("Dictate in the tab bar docks under the focused pane and types into it with
   await expect(pane.locator(`[data-terminal="${address}"]`).getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(() => hcOn("host", ["read", address])).toContain("desk-42");
+});
+
+test("a dictation goes on when the tab it started in is saved, and types into that terminal (#5193)", async ({
+  page,
+}) => {
+  // With no layout saved, a live terminal shows in a tab of no document, which gets a key of its own once it is saved.
+  clearLayout();
+  const speech = await stubSpeech(page);
+  const link = await routeHcSocket(page);
+  const save = link.hold("doc.set");
+  await page.goto("/");
+  await expect(page.locator("#tab-panel-transient")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(`#tab-panel-transient [data-terminal="${address}"]`)).toContainText("$", {
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: `Dictate into ${NAME}` }).click();
+  await page.getByRole("button", { name: "Allow" }).click();
+  const strip = page.locator("[data-voice-strip]");
+  await expect(strip).toHaveAttribute("data-voice-strip", "listening");
+
+  save();
+  await expect(page.locator("#tab-panel-transient")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(`[data-focused="true"] [data-terminal="${address}"]`)).toBeVisible();
+  await expect(strip).toHaveAttribute("data-voice-strip", "listening");
+  await speech.say(["echo saved-$((6*7))", true]);
+  await strip.getByRole("button", { name: "Done" }).click();
+  await speech.end();
+  await strip.getByRole("button", { name: `Type into ${NAME}` }).click();
+  await expect.poll(() => hcOn("host", ["read", address])).toContain("$ echo saved-$((6*7))");
+  expect(await speech.aborts()).toBe(0);
 });
 
 test("a question about the browser's speech service, answered after another engine was picked in Settings, starts nothing", async ({
