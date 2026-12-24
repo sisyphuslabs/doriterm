@@ -26,7 +26,10 @@ function surface(over: { readonly now?: () => number; readonly agentWaiting?: ()
 
 describe("this computer's pairing offer", () => {
   test("nothing opened yet reads as none", () => {
-    expect(surface().offers.state()).toEqual({ state: "none" });
+    const { offers, pairing } = surface();
+    expect(offers.state()).toEqual({ state: "none" });
+    pairing.offer(Date.now(), true);
+    expect(offers.state()).toEqual({ state: "none" });
   });
 
   test("opening answers the pending offer, and its state stays pending", async () => {
@@ -68,6 +71,13 @@ describe("this computer's pairing offer", () => {
     expect(offers.state()).toEqual({ state: "approval" });
     // Denied, expired or hung up: the request is gone and no device came, so the offer reads as ended.
     waiting = false;
+    expect(offers.state()).toEqual({ state: "expired" });
+  });
+
+  test("a mesh invite that took the offer's place is not shown as this computer's offer: its link pairs no device (#5180)", async () => {
+    const { offers, pairing } = surface();
+    await offers.open();
+    pairing.offer(Date.now(), true);
     expect(offers.state()).toEqual({ state: "expired" });
   });
 

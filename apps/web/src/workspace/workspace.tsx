@@ -6,22 +6,18 @@ import { useActionHandler } from "../keys/dispatcher.ts";
 import { ShortcutsHelp } from "../keys/shortcuts-dialog.tsx";
 import { closesTab, type TerminalEnd } from "../terminal/terminal-end.ts";
 import { ConnectDeviceDialog } from "./connect-device-dialog.tsx";
-import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
-import { Palette, type PaletteMode } from "./palette.tsx";
-import { fileRootOf } from "./palette-files.ts";
+import { showPalette, togglePalette } from "./palette-store.ts";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
 import { SpaceClose } from "./space-close-dialog.tsx";
 import { SpaceRename } from "./space-rename-dialog.tsx";
-import { availableActions } from "./shell-actions.ts";
-import { someoneElseNeedsYou } from "./attention.ts";
 import { PhoneShell } from "./phone-shell.tsx";
 import type { SessionVerb } from "./use-app-actions.ts";
 import { PIN_LABEL } from "./sidebar-model.ts";
 import { PinContext, type PinTerminal } from "./use-pin.ts";
-import { MachinesContext } from "./use-machines.ts";
-import { afterEnd } from "./session-actions.ts";
+import { MachinesContext } from "../roster/use-machines.ts";
+import { afterEnd, expectToGo } from "./session-actions.ts";
 import { afterGrace } from "./use-dead-panes.ts";
 import { GitFactsContext } from "./git-facts.ts";
 import { HostInfoContext } from "./host-facts.ts";
@@ -31,6 +27,7 @@ import { SpaceSelectionContext } from "./space-selection.ts";
 import { CountsReadContext } from "../devices/use-machine-counts.ts";
 import { useAttention } from "./use-attention.ts";
 import { LiveTerminalsContext } from "./use-shown.ts";
+import { LinesContext } from "../roster/line-wait.ts";
 import { rosterFor } from "../roster/roster.ts";
 import { useSteady } from "./steady.ts";
 import { useNoticeOpen } from "../push/notice-open.ts";
@@ -43,6 +40,7 @@ import { useWorkspaceDevices } from "./use-workspace-devices.ts";
 import { useWorkspaceSpaces, usePhoneSpace, phoneTabClose } from "./use-workspace-spaces.ts";
 import { useWorkspaceLaunch, terminalCommands } from "./use-workspace-launch.ts";
 import { WorkspaceCloseDialogs } from "./workspace-close-dialogs.tsx";
+import { WorkspacePalette } from "./workspace-palette.tsx";
 
 export interface WorkspaceProps {
   readonly connection: HcConnection;
@@ -59,10 +57,11 @@ export function Workspace({ connection }: WorkspaceProps) {
   );
 }
 
+const openPalette = (): void => showPalette("all");
+
 function WorkspaceScreen({ connection }: WorkspaceProps) {
   const workspace = useWorkspaceState(connection);
   const {
-    attachedName,
     fed,
     roster: { terminals },
     layouts,
@@ -76,19 +75,17 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     drops,
     narrow,
     ids,
-    newWait,
-    newDisabled,
+    lines,
   } = workspace;
   const { dropEnded, dropClosed, closing: closingSessions, kept } = drops;
   const route = useWorkspaceRoute(workspace);
   const { phone, phoneOpen, showOnPhone, phonePanes, phoneTitle, panelActions } = route;
-  const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
   const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
-    setPalette((shown) => (shown === null ? "all" : null));
+    togglePalette();
     return true;
   });
   const launch = useWorkspaceLaunch(workspace, route);
@@ -100,6 +97,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     // ended in its first seconds before it started keeps its pane for the just-born grace, so its failure shows
     // (afterGrace); a shell the person used goes at once, whatever its exit status (#3844).
     if (!closesTab(end)) return;
+    if (end !== "finished") expectToGo(address);
     // The person closed the view that said it ended: its pane goes now, whatever an earlier drop met (#2986).
     if (end === "closed") return dropClosed(address);
     const created = terminals.find((terminal) => terminal.address === address)?.created_ms;
@@ -110,8 +108,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // What this screen reads for attention: a finish it has looked at reads idle here, and only here (#611).
   const sessions = useAttention(terminals, layout, narrow ? phoneOpen : null);
   const spaces = useSteady(useMemo(() => layoutSpaces(layouts, sessions, gitOf), [layouts, sessions, gitOf]));
-  const { newTerminal, newTab, newTabIn, split, splitBelow } = terminalCommands(workspace, launch, spaces);
-  const onPalette = (): void => setPalette("all");
+  const { newTerminal, newTabIn, split, splitBelow, newWaiting } = terminalCommands(workspace, launch, spaces);
   const onSession: SessionVerb = (verb) => {
     const space = inView === null ? undefined : spaceOfAddress(spaces, inView);
     if (inView === null || (verb === "rename-space" && space === undefined)) return false;
@@ -153,177 +150,161 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     spacesRead,
   );
   return (
-    <MachinesContext value={machines}>
-      <HostInfoContext value={hostOf}>
-        <GitFactsContext value={gitOf}>
-          <TodoProgressContext value={todoOf}>
-            <SpaceSelectionContext value={spaceSelection}>
-              <CountsReadContext value={countsRead}>
-                <PinContext value={pin}>
-                  <SessionContext value={setAsk}>
-                    <SpaceRename
-                      connection={connection}
-                      terminals={terminals}
-                      layouts={layouts}
-                      spaces={spaces}
-                      ask={spaceAsk}
-                      onAsk={setSpaceAsk}
-                    >
-                      <SpaceClose
+    <LinesContext value={lines}>
+      <MachinesContext value={machines}>
+        <HostInfoContext value={hostOf}>
+          <GitFactsContext value={gitOf}>
+            <TodoProgressContext value={todoOf}>
+              <SpaceSelectionContext value={spaceSelection}>
+                <CountsReadContext value={countsRead}>
+                  <PinContext value={pin}>
+                    <SessionContext value={setAsk}>
+                      <SpaceRename
                         connection={connection}
                         terminals={terminals}
                         layouts={layouts}
                         spaces={spaces}
-                        ask={spaceClosing}
-                        onAsk={setSpaceClosing}
-                        drops={{ closing: closingSessions, kept }}
-                        phone={narrow}
+                        ask={spaceAsk}
+                        onAsk={setSpaceAsk}
                       >
-                        {narrow ? (
-                          <PhoneShell
-                            connection={connection}
-                            terminals={sessions}
-                            ids={ids}
-                            open={phoneOpen}
-                            space={phoneSpace}
-                            panes={phonePanes}
-                            tabTitle={phoneTitle}
-                            // Back says where it goes: the space it was opened from, by name once the spaces are read (the chevron alone until then),
-                            // else the Spaces list when it was opened from there.
-                            backTo={
-                              phone.space === null
-                                ? phone.section === "spaces"
-                                  ? "Spaces"
-                                  : null
-                                : (listedSpace?.name ?? "")
-                            }
-                            onOpen={showOnPhone}
-                            onBack={phone.back}
-                            onLeave={() => phone.leave(null)}
-                            onSpaceBack={phone.backFromSpace}
-                            pushed={phone.pushed}
-                            terminalPushed={phone.terminalPushed}
-                            section={phone.section}
-                            onSection={phone.showSection}
-                            onNew={newTab}
-                            newDisabled={newDisabled}
-                            onNewInSpace={newTabIn}
-                            onCloseTab={phoneTabClose(workspace, route, closingActions, spaces, sessions)}
-                            sheet={phone.sheet}
-                            onSheet={phone.showSheet}
-                            folder={phone.folder}
-                            file={phone.file}
-                            onFolder={phone.showFolder}
-                            onFile={openOnPhone}
-                            recent={phoneRecent}
-                            changes={phone.changes}
-                            panel={phone.panel}
-                            onOpenPanel={phone.showPanel}
-                            layout={layout}
-                            panelActions={panelActions}
-                            onSpaceTab={phone.showSpaceTab}
-                            onSplit={splitBelow}
-                            changesView={phoneInspectorView({
-                              tab: "changes",
-                              space: listedSpace,
-                              machine: phoneUi,
-                              connection,
-                              openPanel: layout.openPanel,
-                              onBack: phone.back,
-                            })}
-                            onPalette={onPalette}
-                            onSession={onSession}
-                          />
-                        ) : (
-                          <DesktopShell
-                            connection={connection}
-                            terminals={sessions}
-                            ids={ids}
-                            loaded={fed.loaded}
-                            layout={layout}
-                            spaceKeys={spaceKeys}
-                            onSelectSpace={selectSpace}
-                            onNew={newTab}
-                            newDisabled={newDisabled}
-                            onNewAgent={(template) => newTerminal(template)}
-                            onNewSpace={() => runs.start({}, inNewSpace)}
-                            onSplit={split}
-                            onCloseTab={closeTab}
-                            onCloseTabs={closeTabs}
-                            onClosePane={closePane}
-                            closeWaiting={holding}
-                            onEnd={onEnd}
-                            onPalette={onPalette}
-                            // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
-                            onQuickOpen={(mode) => queueMicrotask(() => setPalette(mode))}
-                            onSession={onSession}
-                          />
-                        )}
-                      </SpaceClose>
-                    </SpaceRename>
-                  </SessionContext>
-                </PinContext>
-                <PromptAnswerBanner />
-                <textarea
-                  ref={typeAhead.catcher}
-                  {...CATCHER_ATTRIBUTES}
-                  aria-label="New terminal starting: what you type goes to it"
-                  tabIndex={-1}
-                  className="sr-only"
-                  autoCapitalize="off"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                />
-                <ConnectDeviceDialog
-                  open={adding}
-                  tab={connectTab}
-                  onClose={closeConnect}
-                  connection={connection}
-                  machines={entries}
-                />
-                <WorkspaceCloseDialogs
-                  workspace={workspace}
-                  closingActions={closingActions}
-                  ask={ask}
-                  done={done}
-                  spaces={spaces}
-                />
-                {palette !== null ? (
-                  <Palette
-                    key={palette}
-                    mode={palette}
-                    terminals={sessions}
-                    spaces={spaces}
-                    host={attachedName}
+                        <SpaceClose
+                          connection={connection}
+                          terminals={terminals}
+                          layouts={layouts}
+                          spaces={spaces}
+                          ask={spaceClosing}
+                          onAsk={setSpaceClosing}
+                          drops={{ closing: closingSessions, kept }}
+                          phone={narrow}
+                        >
+                          {narrow ? (
+                            <PhoneShell
+                              connection={connection}
+                              terminals={sessions}
+                              ids={ids}
+                              open={phoneOpen}
+                              space={phoneSpace}
+                              panes={phonePanes}
+                              tabTitle={phoneTitle}
+                              // Back says where it goes: the space it was opened from, by name once the spaces are read (the chevron alone until then),
+                              // else the Spaces list when it was opened from there.
+                              backTo={
+                                phone.space === null
+                                  ? phone.section === "spaces"
+                                    ? "Spaces"
+                                    : null
+                                  : (listedSpace?.name ?? "")
+                              }
+                              onOpen={showOnPhone}
+                              onBack={phone.back}
+                              onLeave={() => phone.leave(null)}
+                              onSpaceBack={phone.backFromSpace}
+                              pushed={phone.pushed}
+                              terminalPushed={phone.terminalPushed}
+                              section={phone.section}
+                              onSection={phone.showSection}
+                              onNew={() => newTerminal()}
+                              newWaiting={newWaiting}
+                              onNewInSpace={newTabIn}
+                              onCloseTab={phoneTabClose(workspace, route, closingActions, spaces, sessions)}
+                              sheet={phone.sheet}
+                              onSheet={phone.showSheet}
+                              folder={phone.folder}
+                              file={phone.file}
+                              onFolder={phone.showFolder}
+                              onFile={openOnPhone}
+                              recent={phoneRecent}
+                              changes={phone.changes}
+                              panel={phone.panel}
+                              onOpenPanel={phone.showPanel}
+                              layout={layout}
+                              panelActions={panelActions}
+                              onSpaceTab={phone.showSpaceTab}
+                              onSplit={splitBelow}
+                              changesView={phoneInspectorView({
+                                tab: "changes",
+                                space: listedSpace,
+                                machine: phoneUi,
+                                connection,
+                                openPanel: layout.openPanel,
+                                onBack: phone.back,
+                              })}
+                              onPalette={openPalette}
+                              onSession={onSession}
+                            />
+                          ) : (
+                            <DesktopShell
+                              connection={connection}
+                              terminals={sessions}
+                              ids={ids}
+                              loaded={fed.loaded}
+                              layout={layout}
+                              spaceKeys={spaceKeys}
+                              onSelectSpace={selectSpace}
+                              onNew={() => newTerminal()}
+                              newWaiting={newWaiting}
+                              onNewAgent={(template) => newTerminal(template)}
+                              onNewSpace={() => runs.start({}, inNewSpace)}
+                              onSplit={split}
+                              onCloseTab={closeTab}
+                              onCloseTabs={closeTabs}
+                              onClosePane={closePane}
+                              closeWaiting={holding}
+                              onEnd={onEnd}
+                              onPalette={openPalette}
+                              // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
+                              onQuickOpen={(mode) => queueMicrotask(() => showPalette(mode))}
+                              onSession={onSession}
+                            />
+                          )}
+                        </SpaceClose>
+                      </SpaceRename>
+                    </SessionContext>
+                  </PinContext>
+                  <PromptAnswerBanner />
+                  <textarea
+                    ref={typeAhead.catcher}
+                    {...CATCHER_ATTRIBUTES}
+                    tabIndex={-1}
+                    className="sr-only"
+                    autoCapitalize="off"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                  />
+                  <ConnectDeviceDialog
+                    open={adding}
+                    tab={connectTab}
+                    onClose={closeConnect}
                     connection={connection}
-                    fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
+                    machines={entries}
+                  />
+                  <WorkspaceCloseDialogs
+                    workspace={workspace}
+                    closingActions={closingActions}
+                    ask={ask}
+                    done={done}
+                    spaces={spaces}
+                  />
+                  <WorkspacePalette
+                    workspace={workspace}
+                    newWaiting={newWaiting}
+                    sessions={sessions}
+                    spaces={spaces}
+                    machines={entries}
+                    inView={inView}
                     onOpenFile={openFileTab}
                     onOpenDiff={openDiffTab}
-                    machines={entries.map((entry) => entry.name)}
-                    actions={availableActions(
-                      narrow ? "phone" : "desktop",
-                      inView !== null,
-                      layout.active?.readOnly ?? null,
-                      {
-                        keys: layout.shown.map((tab) => tab.key),
-                        active: layout.active?.key ?? null,
-                      },
-                      someoneElseNeedsYou(sessions, inView),
-                      desktopBrowser() !== null,
-                      newWait,
-                    )}
                     onOpenTerminal={opened}
-                    onClose={() => setPalette(null)}
                   />
-                ) : null}
-                <ShortcutsHelp />
-                <AgentFocusNotice layout={layout} />
-              </CountsReadContext>
-            </SpaceSelectionContext>
-          </TodoProgressContext>
-        </GitFactsContext>
-      </HostInfoContext>
-    </MachinesContext>
+                  <ShortcutsHelp />
+                  <AgentFocusNotice layout={layout} />
+                </CountsReadContext>
+              </SpaceSelectionContext>
+            </TodoProgressContext>
+          </GitFactsContext>
+        </HostInfoContext>
+      </MachinesContext>
+    </LinesContext>
   );
 }

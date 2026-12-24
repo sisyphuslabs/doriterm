@@ -3,7 +3,7 @@ import type { MachineView } from "@doriface/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MachineNotice } from "../workspace/machine-notice.tsx";
 import { MachineOffline } from "../workspace/machine-offline.tsx";
-import { MachinesContext, useMachinesContext } from "../workspace/use-machines.ts";
+import { MachinesContext, useMachinesContext } from "../roster/use-machines.ts";
 import { AddedMachine } from "./machines-section.tsx";
 
 /** An added machine as hc's machine.list reports it (hc-api.ts MachineView). */

@@ -188,7 +188,8 @@ describe("a 4403 does not take the host off the relay for good (#2669)", () => {
     first.challenge();
     await settle();
     first.relayCloses(4403, "relay auth timed out");
-    jest.advanceTimersByTime(BACKOFF_MAX_MS);
+    // Only as long as the redial waits: a socket still unopened 10 s later is given up (#4770).
+    jest.advanceTimersByTime(waitings(states)[0]?.retryInMs ?? 0);
     lastSocket().challenge();
     await settle();
     first.relayCloses(4409, "replaced");

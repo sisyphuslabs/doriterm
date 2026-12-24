@@ -94,6 +94,7 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
       turn += 1;
       const myTurn = turn;
       if (real !== null) return real.start();
+      voiceStore.refresh();
       const blocked = computeUnavailable();
       if (blocked !== null) {
         setLocal({ kind: "unavailable", why: blocked });

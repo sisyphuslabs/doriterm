@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { deviceStore, memoryStore, type KeyValueStore } from "../storage/idb.ts";
+import { DeviceDocStore } from "../storage/device-doc.ts";
+import { deviceStore, memoryStore, type DocumentStore } from "../storage/idb.ts";
 import { checkBinding, NO_OVERRIDES, type Overrides } from "./keymap.ts";
 
 const KEY = "keymap";
@@ -56,79 +57,53 @@ function migrate(layout: Stored): Read {
   return { overrides, foreign };
 }
 
+/** A stored keymap as this build reads it. A newer build's is refused, so going back a version never rewrites it. */
+function read(raw: unknown): Read {
+  if (!isStored(raw)) return { overrides: NO_OVERRIDES, foreign: new Map() };
+  if (raw.version > KEYMAP_VERSION) throw new NewerKeymapError();
+  return migrate(raw);
+}
+
 /** What is saved: this build's bindings, then the unknown ones on keys it does not bind itself. */
 function stored(overrides: Overrides, foreign: Foreign): Stored {
   const kept = [...foreign].filter(([trigger]) => !overrides.has(trigger));
   return { version: KEYMAP_VERSION, bindings: [...overrides, ...kept] };
 }
 
-export class KeymapStore {
-  #overrides: Overrides = NO_OVERRIDES;
-  #foreign: Foreign = new Map();
-  #queue: Promise<void>;
-  #error: Error | null = null;
-  #listeners = new Set<() => void>();
-  readonly #storage: KeyValueStore;
-  readonly loaded: Promise<void>;
-
-  constructor(storage: KeyValueStore) {
-    this.#storage = storage;
-    this.loaded = this.#load().catch((cause: unknown) => {
-      this.#error = cause instanceof Error ? cause : new Error(String(cause));
-      for (const listener of this.#listeners) listener();
+export class KeymapStore extends DeviceDocStore<Overrides> {
+  constructor(storage: DocumentStore) {
+    super(storage, KEY, {
+      initial: NO_OVERRIDES,
+      read: (raw) => read(raw).overrides,
+      write: (overrides, raw) => stored(overrides, read(raw).foreign),
+      migrate: async (raw) => {
+        if (!isStored(raw) || raw.version >= KEYMAP_VERSION) return raw;
+        await storage.put(`${KEY}.backup.v${raw.version}`, raw);
+        let now: unknown = raw;
+        await storage.change(KEY, (held) => {
+          const { overrides, foreign } = read(held);
+          now = isStored(held) && held.version < KEYMAP_VERSION ? stored(overrides, foreign) : held;
+          return now;
+        });
+        return now;
+      },
     });
-    this.#queue = this.loaded;
   }
 
   get overrides(): Overrides {
-    return this.#overrides;
+    return this.value;
   }
-
-  /** Set when the stored value could not be read; writes are refused so nothing stored is overwritten. */
-  get error(): Error | null {
-    return this.#error;
-  }
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
 
   /** Refuses the whole write when any binding is invalid, so storage never holds a bad trigger. */
-  update(change: (current: Overrides) => Overrides): Promise<void> {
-    const applied = this.#queue.then(async () => this.#apply(change));
-    this.#queue = applied.catch(() => undefined);
-    return applied;
-  }
-
-  async #apply(change: (current: Overrides) => Overrides): Promise<void> {
-    if (this.#error !== null) return;
-    const next = change(this.#overrides);
-    for (const [trigger, action] of next) {
-      const checked = checkBinding(trigger, action);
-      if (!checked.ok) throw new Error(checked.reason);
-    }
-    this.#set(next);
-    await this.#storage.put(KEY, stored(next, this.#foreign));
-  }
-
-  async #load(): Promise<void> {
-    const raw = await this.#storage.get(KEY);
-    if (!isStored(raw)) return;
-    // A newer build's keymap is left as it is, so going back a version never rewrites it: this build takes no writes.
-    if (raw.version > KEYMAP_VERSION) throw new NewerKeymapError();
-    const read = migrate(raw);
-    if (raw.version < KEYMAP_VERSION) {
-      await this.#storage.put(`${KEY}.backup.v${raw.version}`, raw);
-      await this.#storage.put(KEY, stored(read.overrides, read.foreign));
-    }
-    this.#foreign = read.foreign;
-    this.#set(read.overrides);
-  }
-
-  #set(overrides: Overrides): void {
-    this.#overrides = overrides;
-    for (const listener of this.#listeners) listener();
+  override update(change: (current: Overrides) => Overrides): Promise<void> {
+    return super.update((current) => {
+      const next = change(current);
+      for (const [trigger, action] of next) {
+        const checked = checkBinding(trigger, action);
+        if (!checked.ok) throw new Error(checked.reason);
+      }
+      return next;
+    });
   }
 }
 

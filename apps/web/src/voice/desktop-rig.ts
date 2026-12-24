@@ -7,7 +7,7 @@ import {
 import { Fake } from "./dictation-rig.ts";
 import { Dictation, type DictationOptions, type DictationState } from "./dictation.ts";
 
-type StartAnswer = { readonly session: number } | { readonly refused: string };
+type StartAnswer = { readonly session: number } | { readonly refused: string; readonly detail?: string };
 
 /** The desktop shell's dictation, driven by the test: where it can recognize, what it was asked, and its events. */
 export class Shell implements DesktopDictation {

@@ -3,7 +3,7 @@ import { storedOrder } from "@doriface/protocol/layout";
 import { useCallback, useEffect, useMemo } from "react";
 import { useRoster } from "../roster/use-roster.ts";
 import { arrangeMachines, moveMachine } from "./machine-order.ts";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 export interface MachineOrder {
   /** The machines in the order the person put them; the default order until the document is read or when never set. */

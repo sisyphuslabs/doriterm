@@ -80,8 +80,10 @@ export function publish(): void {
   notify();
 }
 
+export const membershipFailure = (): string | undefined => restoreFailure;
+
 export function useMembershipFailure(): string | undefined {
-  return useSyncExternalStore(subscribe, () => restoreFailure);
+  return useSyncExternalStore(subscribe, membershipFailure);
 }
 
 export function setRestoreFailure(failure: string | undefined): void {

@@ -48,10 +48,12 @@ export function useTabRename(
   const renamed = renaming === null ? undefined : layout.tabs.find((tab) => tab.key === renaming.key);
   if (renaming === null || renamed === undefined) return { open, dialog: null };
   const sole = soleOf(renamed.key);
-  const value = sole === null ? renamed.name : labelOf(sole) || renamed.name;
   const shownTitle = tabs.find((tab) => tab.id === renamed.key)?.title ?? "";
+  const numbered = /^\d*$/.test(shownTitle);
   // A number alone names nothing, so it reads "tab 2"; an agent's title (#1541) or a name reads as itself.
-  const title = renamed.name !== "" ? renamed.name : /^\d*$/.test(shownTitle) ? `tab ${shownTitle}`.trim() : shownTitle;
+  const title = renamed.name !== "" ? renamed.name : numbered ? `tab ${shownTitle}`.trim() : shownTitle;
+  // A tab without a name of its own starts with the title it shows, to edit rather than type again (#5026).
+  const value = (sole === null ? "" : labelOf(sole)) || renamed.name || (numbered ? "" : shownTitle);
   // A tab not in any document yet is no machine's to wait for: its press still says why it was not saved.
   const refused =
     renamed.transient || renamed.readOnly === null ? null : `The layout cannot take changes now: ${renamed.readOnly}`;

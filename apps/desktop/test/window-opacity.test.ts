@@ -24,6 +24,7 @@ function handlersKeeping(kept: number[]) {
       kept.push(opacity);
     },
     startLocalHost: unused,
+    startOwnHost: unused,
     restartLocalHost: unused,
     pairOffer: unused,
     pairedDevices: unused,

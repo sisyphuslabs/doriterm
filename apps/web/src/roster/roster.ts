@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { HcEvent } from "@doriface/protocol";
 import { type DocState, LAYOUT_DOC, ORDER_DOC, PINS_DOC, readPinsDocument } from "@doriface/protocol/layout";
 import { readUiDocument, UI_DOC } from "@doriface/protocol/panels";
-import { machineKey } from "../workspace/machines.ts";
+import { machineKey } from "./machine-entries.ts";
 import type { RosterChange } from "./changes.ts";
 import { displaySubscription } from "./display-subscription.ts";
 import { docCalls } from "./doc-calls.ts";
@@ -14,7 +14,7 @@ import type { RosterLink } from "./link.ts";
 import { MachineRoster, type MachinesRead } from "./machines.ts";
 import { SharedOrder } from "./shared-order.ts";
 import { NO_TERMINALS, sameShape, type TerminalsState } from "./terminals-state.ts";
-import type { TerminalMap } from "../workspace/terminals.ts";
+import type { TerminalMap } from "./terminals.ts";
 
 /**
  * hc sends no event when a machine's line comes up, drops or wants a login; `missed` covers a line that comes back
@@ -47,6 +47,7 @@ export interface RosterOptions {
   readonly every?: (run: () => void, ms: number) => () => void;
   readonly visible?: () => boolean;
   readonly whenVisible?: (run: () => void) => () => void;
+  readonly whenAway?: (run: (away: boolean) => void) => () => void;
   readonly now?: () => number;
 }
 
@@ -63,6 +64,22 @@ const browser = {
     };
     document.addEventListener("visibilitychange", listener);
     return () => document.removeEventListener("visibilitychange", listener);
+  },
+  /** A page put out of view may never run again (a phone), and one that reloads or closes may not be hidden first. */
+  whenAway: (run: (away: boolean) => void): (() => void) => {
+    if (typeof document === "undefined") return () => undefined;
+    const follow = (): void => run(document.visibilityState === "hidden");
+    const leave = (): void => run(true);
+    document.addEventListener("visibilitychange", follow);
+    window.addEventListener("pageshow", follow);
+    window.addEventListener("pagehide", leave);
+    // A page restored in the background starts hidden, and one shown again while nobody listened is no longer away.
+    follow();
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      window.removeEventListener("pageshow", follow);
+      window.removeEventListener("pagehide", leave);
+    };
   },
 };
 
@@ -124,7 +141,7 @@ export class Roster {
         this.#emit();
         for (const change of changes) for (const listener of this.#changes) listener(change);
       },
-      { reading, schedule },
+      { name: `${connection.hello.core.id}.${LAYOUT_DOC}`, reading, schedule },
     );
     this.pins = new LayoutDocs(
       docCalls({ call }, () => this.machines.read.views, PINS_DOC),
@@ -132,7 +149,7 @@ export class Roster {
         this.#snapshot = { ...this.#snapshot, docsLanded: this.#snapshot.docsLanded + 1 };
         this.#emit();
       },
-      { read: readPinsDocument, reading, schedule },
+      { name: `${connection.hello.core.id}.${PINS_DOC}`, read: readPinsDocument, reading, schedule },
     );
     this.ui = new LayoutDocs(
       docCalls({ call }, () => this.machines.read.views, UI_DOC),
@@ -140,6 +157,7 @@ export class Roster {
         this.#snapshot = { ...this.#snapshot, docsLanded: this.#snapshot.docsLanded + 1 };
         this.#emit();
       },
+      // Its unsaved edits are not kept: a grant's names where this page listens, which the next page does not (#3207).
       { read: readUiDocument, reading, schedule },
     );
     this.order = new SharedOrder(
@@ -229,7 +247,15 @@ export class Roster {
     const visible = this.#options.visible ?? browser.visible;
     const whenVisible = this.#options.whenVisible ?? browser.whenVisible;
     const refresh = (): void => void this.machines.refresh();
-    this.#stops = [every(() => (visible() ? refresh() : undefined), MACHINE_REFRESH_MS), whenVisible(refresh)];
+    const whenAway = this.#options.whenAway ?? browser.whenAway;
+    const away = (gone: boolean): void => {
+      for (const docs of this.#perMachine().values()) docs.away(gone);
+    };
+    this.#stops = [
+      every(() => (visible() ? refresh() : undefined), MACHINE_REFRESH_MS),
+      whenVisible(refresh),
+      whenAway(away),
+    ];
   }
 
   #stop(): void {

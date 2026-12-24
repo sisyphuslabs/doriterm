@@ -1,4 +1,5 @@
-// apps/web/bench/render-probe.ts. One page, atomic JS callbacks, any sequence of starts and stops.
+// apps/web/bench/render-probe.ts and the same sampler in apps/desktop/scripts/perf/page-probes.ts, whose caller clears
+// the arrays before each start. One page, atomic JS callbacks, any sequence of starts and stops.
 // `recording` is the caller's intent, independent of the probe's handle and the browser's callback queue.
 let recording = false;
 let pending = 0;

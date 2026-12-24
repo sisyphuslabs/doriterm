@@ -29,8 +29,8 @@ const SECTIONS: readonly Section[] = [
     id: "win",
     title: "Windows",
     links: [
-      { key: "win-x64.exe", label: "x64 (Intel or AMD)" },
-      { key: "win-arm64.exe", label: "ARM64 (Snapdragon)" },
+      { key: "win-x64.exe", label: "x64 (Intel, AMD)" },
+      { key: "win-arm64.exe", label: "ARM64 (Windows on ARM, Snapdragon)" },
     ],
   },
   {

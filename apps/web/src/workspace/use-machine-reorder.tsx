@@ -2,8 +2,8 @@ import { RowDropCaret, RowDropIndicator, rowPlacement, useListDrag } from "@dori
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { RowReorder } from "./machine-group.tsx";
 import { refocusMoved } from "./refocus-moved.ts";
-import type { MachineEntry } from "./machines.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 
 /** A machine this list moved, by any path; counted so a second move to the same place is still announced. */
 interface Moved {

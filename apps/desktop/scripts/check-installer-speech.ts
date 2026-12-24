@@ -2,10 +2,11 @@
 /**
  * Fails a built Windows installer that carries no dictation addon: `bun scripts/check-installer-speech.ts <setup.exe>`.
  * It lists the app archive inside the installer, so an addon that was built but left out of the package is caught too
- * (#749). Prints `SPEECH_OK <path>` and exits 0, or one `SPEECH_MISSING ...` line per problem and exits 1. Needs the full
- * 7-Zip, as check-nsis-installer.ts does.
+ * (#749), and so is a native file that needs the Visual C++ runtime, which no installer carries and not every PC has.
+ * Prints `SPEECH_OK <path>` and exits 0, or one `SPEECH_MISSING ...` or `SPEECH_RUNTIME ...` line per problem and exits
+ * 1. Needs the full 7-Zip, as check-nsis-installer.ts does.
  */
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sevenZip } from "./check-nsis-installer.ts";
@@ -36,14 +37,44 @@ export function checkSpeech(apps: AppListings, path: string): { ok: boolean; lin
   return lines.length === 0 ? { ok: true, lines: [`SPEECH_OK ${path}`] } : { ok: false, lines };
 }
 
-/** Lists the app archives ($PLUGINSDIR/app-64.7z, app-arm64.7z) of the installer at `path`. */
-async function readApps(path: string): Promise<AppListings> {
+/** A library of the Visual C++ redistributable, as an import table names it. */
+const RUNTIME = /\b(?:msvcp|vcruntime|concrt|vcomp)\d+[\w-]*\.dll/gi;
+
+/** One line per native file that loads the Visual C++ runtime; `files` holds each one's bytes by its path. */
+export function checkRuntime(files: ReadonlyMap<string, Buffer>, path: string): string[] {
+  return [...files].flatMap(([file, bytes]) => {
+    const needs = new Set(
+      bytes
+        .toString("latin1")
+        .match(RUNTIME)
+        ?.map((name) => name.toLowerCase()),
+    );
+    return needs.size === 0 ? [] : [`SPEECH_RUNTIME ${path}: ${file} needs ${[...needs].toSorted().join(", ")}`];
+  });
+}
+
+/** What the app archives ($PLUGINSDIR/app-64.7z, app-arm64.7z) of the installer at `path` hold. */
+async function readApps(path: string): Promise<{ listings: AppListings; natives: ReadonlyMap<string, Buffer> }> {
   const dir = await mkdtemp(join(tmpdir(), "speech-check-"));
   try {
     await sevenZip(["e", "-y", `-o${dir}`, path, "$PLUGINSDIR/app-*.7z"]);
     const names = await readdir(dir);
     const listings = await Promise.all(names.map((name) => sevenZip(["l", "-slt", join(dir, name)])));
-    return Object.fromEntries(names.map((name, index) => [name, listings[index] ?? ""]));
+    // Made first: 7-Zip makes no folder for an archive without native files.
+    const unpack = async (name: string): Promise<void> => {
+      const into = join(dir, `${name}-files`);
+      await mkdir(into);
+      await sevenZip(["x", "-y", `-o${into}`, join(dir, name), "resources/native"]);
+    };
+    await Promise.all(names.map(unpack));
+    const paths = (await Promise.all(names.map((name) => readdir(join(dir, `${name}-files`), { recursive: true }))))
+      .flatMap((files, index) => files.map((file) => join(`${names[index]}-files`, file)))
+      .filter((file) => /\.(?:node|exe|dll)$/i.test(file));
+    const natives = await Promise.all(paths.map(async (file) => [file, await readFile(join(dir, file))] as const));
+    return {
+      listings: Object.fromEntries(names.map((name, index) => [name, listings[index] ?? ""])),
+      natives: new Map(natives),
+    };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -55,7 +86,14 @@ if (import.meta.main) {
     console.error("usage: bun scripts/check-installer-speech.ts <setup.exe>...");
     process.exit(2);
   }
-  const results = await Promise.all(paths.map(async (path) => checkSpeech(await readApps(path), path)));
+  const results = await Promise.all(
+    paths.map(async (path) => {
+      const { listings, natives } = await readApps(path);
+      const speech = checkSpeech(listings, path);
+      const runtime = checkRuntime(natives, path);
+      return runtime.length === 0 ? speech : { ok: false, lines: [...(speech.ok ? [] : speech.lines), ...runtime] };
+    }),
+  );
   for (const line of results.flatMap((result) => result.lines)) console.log(line);
   process.exit(results.every((result) => result.ok) ? 0 : 1);
 }

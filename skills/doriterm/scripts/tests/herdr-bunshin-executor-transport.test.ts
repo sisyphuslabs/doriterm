@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getEventListeners } from "node:events";
-import { finalizeScript, isStateRoot, treeOf } from "../src/bunshin/endpoint-install.ts";
+import { treeOf } from "../src/bunshin/endpoint-install.ts";
 import { endpointTransport } from "../src/bunshin/endpoint-transport.ts";
 import { CapabilityUnavailableError, HubTransportError } from "../src/bunshin/errors.ts";
 import { quote, type Remote } from "../src/bunshin/remote.ts";
@@ -16,6 +16,8 @@ import { scratchDir } from "./support/scratch.ts";
 
 // A stand-in endpoint: `call` answers worker_down until `serve` has run once, then pings back.
 const MAIN = `
+import "../src/a.ts";
+import "../schema/hc.openrpc.json";
 const state = (process.env.XDG_STATE_HOME ?? process.env.HOME + "/.local/state") + "/herdr-bunshin/endpoint";
 const up = state + "/up";
 const [command] = process.argv.slice(2);
@@ -38,6 +40,7 @@ const sdkRoot = (): string => {
   for (const [path, body] of [
     ["endpoint/main.ts", MAIN],
     ["src/a.ts", "export const a = 1;\n"],
+    ["src/window.ts", "export {};\n"],
     ["schema/hc.openrpc.json", "{}\n"],
     ["schema/other.json", "{}\n"],
     ["tests/x.ts", "export {};\n"],
@@ -110,13 +113,13 @@ describe("the endpoint transport", () => {
     expect(getEventListeners(controller.signal, "abort")).toEqual([]);
   });
 
-  test("aborting a retry delay cancels the timer and sends no second call", async () => {
+  test("aborting a retry delay cancels the timer, sends no second call and cuts none", async () => {
     const { remote, root } = rig();
     const waiting = Promise.withResolvers<void>();
     let timerActive = false;
-    let calls = 0;
-    const rpc: Rpc = (method, params = {}) => {
-      if (method === "machine.exec" && Array.isArray(params["argv"])) calls += 1;
+    const cuts: (AbortSignal | undefined)[] = [];
+    const rpc: Rpc = (method, params = {}, cut) => {
+      if (method === "machine.exec" && Array.isArray(params["argv"])) cuts.push(cut);
       return remote.hc.callAny(method, params);
     };
     const transport = endpointTransport({
@@ -135,16 +138,19 @@ describe("the endpoint transport", () => {
     await waiting.promise;
     controller.abort(stopped);
     expect(await pending).toBe(stopped);
-    expect([timerActive, calls]).toEqual([false, 1]);
+    expect([timerActive, cuts]).toEqual([false, [undefined]]);
   });
 
-  test("an aborted read cannot start a worker after an in-flight worker_down reply", async () => {
+  test("an aborted events read is cut, and cannot start a worker after a worker_down reply", async () => {
     const { remote, factory, runs } = rig();
     const controller = new AbortController();
     const failure = new Error("stopped");
-    const rpc: Rpc = async (method, params = {}) => {
+    const cuts: (AbortSignal | undefined)[] = [];
+    const rpc: Rpc = async (method, params = {}, cut) => {
       const result = await remote.hc.callAny(method, params);
-      if (method === "machine.exec" && Array.isArray(params["argv"])) controller.abort(failure);
+      if (method !== "machine.exec" || !Array.isArray(params["argv"])) return result;
+      cuts.push(cut);
+      controller.abort(failure);
       return result;
     };
     const transport = factory({ ...remote, hc: hcClient(rpc) }, "core-box");
@@ -155,6 +161,7 @@ describe("the endpoint transport", () => {
 
     expect(result).toBe(failure);
     expect(runs).toEqual([]);
+    expect(cuts).toEqual([controller.signal]);
   });
 
   test("installs the tree once per hash, starts the worker on worker_down and retries", async () => {
@@ -176,8 +183,10 @@ describe("the endpoint transport", () => {
       ),
     ).toEqual([true, true, true]);
     expect(
-      ["tests", "README.md", "schema/other.json"].map((p) => existsSync(join(tree, p))),
-    ).toEqual([false, false, false]);
+      ["tests", "README.md", "schema/other.json", "src/window.ts"].map((p) =>
+        existsSync(join(tree, p)),
+      ),
+    ).toEqual([false, false, false, false]);
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({
       name: WORKER_TERMINAL,
@@ -190,6 +199,20 @@ describe("the endpoint transport", () => {
     expect(String(runs[0]?.["line"])).toContain(
       "serve --machine-id 'core-box'; [ $? -eq 75 ] || break",
     );
+  });
+
+  test("a tree pruned under a running client is installed again and the calls go through", async () => {
+    const { core, remote, root, factory, pushes } = rig();
+    const send = factory(remote, "core-box");
+    await send(ping);
+    const { hash } = await treeOf(root);
+    const trees = join(core.home("box"), ".local/state/herdr-bunshin/endpoint/tree");
+    rmSync(join(trees, hash), { recursive: true });
+
+    const replies = await Promise.all([send(ping), send(ping)]);
+
+    expect(replies.map((reply) => reply.ok)).toEqual([true, true]);
+    expect(pushes()).toBe(2);
   });
 
   test("a name_taken answer means another client is starting the worker: it waits and retries", async () => {
@@ -210,7 +233,7 @@ describe("the endpoint transport", () => {
     expect(pushes()).toBe(0);
   });
 
-  test("a call that prints no reply is invocation_failed with its last stderr line", async () => {
+  test("a call that prints no reply is no_reply with its last stderr line", async () => {
     const { remote, factory } = rig();
     const send = factory(remote, "core-box");
     await send(ping);
@@ -220,50 +243,8 @@ describe("the endpoint transport", () => {
     );
 
     expect(thrown instanceof HubTransportError ? [thrown.code, thrown.message] : []).toEqual([
-      "invocation_failed",
-      "hub transport error [invocation_failed]: the endpoint broke",
+      "no_reply",
+      "hub transport error [no_reply]: the endpoint broke",
     ]);
-  });
-});
-
-describe("what the install may remove or rename", () => {
-  test("only a state root that is absolute and ends in /herdr-bunshin", () => {
-    expect(
-      ["", "relative/herdr-bunshin", "/home/x", "/a/../herdr-bunshin", "/s/herdr-bunshin"].map(
-        isStateRoot,
-      ),
-    ).toEqual([false, false, false, false, true]);
-  });
-
-  test("the finalize script refuses an empty or unexpected root or name before touching anything", async () => {
-    const core = localCore();
-    const home = core.home("box");
-    const root = join(home, "state", "herdr-bunshin");
-    const stage = join(root, "endpoint", "tree", ".stage-x");
-    mkdirSync(stage, { recursive: true });
-    writeFileSync(join(stage, "keep"), "x");
-    const run = async (script: string) =>
-      rawOf(await core.rpc("machine.exec", { line: script, on: "box" }));
-    const cases = [
-      finalizeScript("bun", "", "abc", ".stage-x"),
-      finalizeScript("bun", join(home, "state"), "abc", ".stage-x"),
-      finalizeScript("bun", `${home}/x/../state/herdr-bunshin`, "abc", ".stage-x"),
-      finalizeScript("bun", root, "", ".stage-x"),
-      finalizeScript("bun", root, "abc", "../../x"),
-      finalizeScript("bun", root, "..", ".stage-x"),
-    ];
-
-    const replies = await Promise.all(cases.map(run));
-
-    expect(replies.map((reply) => reply["code"])).toEqual([64, 64, 64, 64, 64, 64]);
-    expect(
-      replies.map((reply) =>
-        Buffer.from(text(reply, "stderr") ?? "", "base64")
-          .toString()
-          .startsWith("refusing"),
-      ),
-    ).toEqual([true, true, true, true, true, true]);
-    expect(existsSync(join(stage, "keep"))).toBe(true);
-    expect(existsSync(join(root, "endpoint", "current"))).toBe(false);
   });
 });

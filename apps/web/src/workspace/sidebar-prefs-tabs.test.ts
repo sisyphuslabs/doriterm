@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { loadSidebarPrefs, SIDEBAR_KEY, SidebarPrefsStore } from "./sidebar-prefs.ts";
+import { loadSidebarPrefs, SIDEBAR_KEY } from "./sidebar-prefs.ts";
 import type { StorageLike } from "../storage/guarded.ts";
+import { LocalDocStore } from "../storage/local-doc.ts";
 
 /** One browser's localStorage, shared by every tab opened on it; `refuses` makes it drop writes, as a full one does. */
 function sharedStorage(initial: object) {
@@ -13,7 +14,7 @@ function sharedStorage(initial: object) {
     },
     removeItem: (key) => void items.delete(key),
   };
-  return { state, storage, openTab: () => new SidebarPrefsStore(() => storage) };
+  return { state, storage, openTab: () => new LocalDocStore(SIDEBAR_KEY, loadSidebarPrefs, () => storage) };
 }
 
 describe("two open tabs share the saved sidebar prefs (#2602)", () => {

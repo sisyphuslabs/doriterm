@@ -73,10 +73,8 @@ test("a release is never public unsigned: a sign job signs the draft, and Publis
   // backport, made that mirror fail and held Publish for ever.
   expect(publish?.needs).toContain("sign");
   expect(publish?.needs).not.toContain("mirror-staging");
-  const steps = (publish?.steps ?? []).map((step) => step.name ?? "");
-  const guard = steps.indexOf("The draft carries its signature");
-  expect([guard >= 0, guard < steps.indexOf("Publish the draft")]).toEqual([true, true]);
-  expect(publish?.steps?.[guard]?.run).toContain("grep -qx SHA256SUMS.txt.sig");
+  // The script refuses a draft without its signature (draft-asset.test.ts).
+  expect(runs(publish)).toContain('bun .github/scripts/draft-asset.ts publish "$DRAFT" "$TAG"');
   expect([sign?.if, sign?.environment]).toEqual(["github.event_name == 'push'", "release-mirror-staging"]);
   expect(runs(sign).join("\n")).toContain("release-r2.ts sign --dir");
   expect(staging?.if).toBe("github.event_name == 'workflow_dispatch'");

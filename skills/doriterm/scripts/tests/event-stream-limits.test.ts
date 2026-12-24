@@ -46,13 +46,14 @@ describe("a core that goes quiet", () => {
     const clock = virtualTimers();
     const peer = fakePeer(() => undefined);
     const stream = hcEvents({}, { socket: peer.path }, noConfig, {
-      timers: clock.timers,
+      schedule: clock.schedule,
       snapshotMs: 5,
     });
     const first = kindOf(stream.next());
     await peer.request;
 
     expect(clock.live().map((timer) => timer.ms)).toEqual([5]);
+    clock.fire();
     clock.fire();
 
     expect(await first).toBe("hc_stream_lost");
@@ -69,7 +70,7 @@ describe("a core that goes quiet", () => {
       said.resolve((line) => socket.write(line));
     });
     const stream = hcEvents({}, { socket: peer.path }, noConfig, {
-      timers: clock.timers,
+      schedule: clock.schedule,
       snapshotMs: 5,
     });
     const first = stream.next();
@@ -102,13 +103,14 @@ describe("a core that goes quiet", () => {
     const peer = fakePeer((socket) =>
       socket.write(`${snapshotLine}${notify("heartbeat", { seq: 4 })}${notify("event", {})}`),
     );
-    const stream = hcEvents({}, { socket: peer.path }, noConfig, { timers: clock.timers });
+    const stream = hcEvents({}, { socket: peer.path }, noConfig, { schedule: clock.schedule });
     await stream.next();
     await stream.next();
 
     expect(clock.live().map((timer) => timer.ms)).toEqual([45_000]);
     expect(clock.started()).toBe(4);
     const waiting = kindOf(stream.next());
+    clock.fire();
     clock.fire();
 
     expect(await waiting).toBe("hc_stream_lost");
@@ -117,10 +119,30 @@ describe("a core that goes quiet", () => {
     peer.stop();
   });
 
+  test("an overdue watchdog lets what already arrived be read before it gives up", async () => {
+    const clock = virtualTimers();
+    const said = Promise.withResolvers<(line: string) => void>();
+    const peer = fakePeer((socket) => {
+      socket.write(snapshotLine);
+      said.resolve((line) => socket.write(line));
+    });
+    const stream = hcEvents({}, { socket: peer.path }, noConfig, { schedule: clock.schedule });
+    await stream.next();
+    const send = await said.promise;
+
+    clock.fire();
+    send(notify("event", { seq: 5 }));
+
+    expect(await stream.next()).toMatchObject({ value: { kind: "event", value: { seq: 5 } } });
+    expect(clock.live().map((timer) => timer.ms)).toEqual([45_000]);
+    await stream.return?.();
+    peer.stop();
+  });
+
   test("a stream the consumer ends leaves no timer", async () => {
     const clock = virtualTimers();
     const peer = fakePeer((socket) => socket.write(snapshotLine));
-    const stream = hcEvents({}, { socket: peer.path }, noConfig, { timers: clock.timers });
+    const stream = hcEvents({}, { socket: peer.path }, noConfig, { schedule: clock.schedule });
     await stream.next();
 
     await stream.return?.();

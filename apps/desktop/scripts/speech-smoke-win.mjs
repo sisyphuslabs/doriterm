@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DictationHost } from "../src/main/dictation.ts";
 
 const addon = createRequire(import.meta.url)(process.argv[2]);
 for (const method of [
@@ -29,14 +30,15 @@ assert.equal(await addon.requestSpeech(), "granted");
 assert.equal(addon.supportsOnDevice("zz-ZZ"), false);
 console.log(`PASS: packaged SAPI addon loads in Electron (${process.arch})`);
 
+/** One session on a WAV, or with no `file` on the microphone, by the three-value call every platform's addon takes. */
 function session(language, file, cancel = false) {
   return new Promise((resolve, reject) => {
     const events = [];
     const timer = setTimeout(() => {
       addon.abort(id);
-      reject(new Error("SAPI file recognition did not end within 30 seconds"));
+      reject(new Error("SAPI recognition did not end within 30 seconds"));
     }, 30_000);
-    const id = addon.startFile(language, file, (event) => {
+    const onEvent = (event) => {
       try {
         assert.equal(event.session, id);
         events.push(event);
@@ -49,17 +51,21 @@ function session(language, file, cancel = false) {
         addon.abort(id);
         reject(error);
       }
-    });
+    };
+    const id = file === null ? addon.start(language, onEvent, false) : addon.startFile(language, file, onEvent);
     if (cancel) addon.abort(id);
   });
 }
 
-const unavailable = await session("zz-ZZ", "unused.wav");
-assert.deepEqual(
-  unavailable.map(({ kind }) => kind),
-  ["error", "end"],
-);
-assert.equal(unavailable[0].code, "device-windows");
+const refusedLanguage = (events) =>
+  assert.deepEqual(
+    events.map(({ kind, code }) => code ?? kind),
+    ["device-windows", "end"],
+  );
+// Needs no recognizer and no microphone, so every runner makes the app's call: a refused argument throws a TypeError here.
+refusedLanguage(await session("zz-ZZ", null));
+console.log('PASS: start("zz-ZZ", callback, false) starts a session that refuses the language and ends once');
+refusedLanguage(await session("zz-ZZ", "unused.wav"));
 console.log("PASS: uninstalled language refuses offline and ends once");
 
 if (!addon.supportsOnDevice("en-US")) {
@@ -67,6 +73,26 @@ if (!addon.supportsOnDevice("en-US")) {
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${message}\n`);
 } else {
+  // The app's own call path: DictationHost starts a live session on this addon, so the two must agree on start's
+  // arguments (#749). The runner has no microphone, so only the start and the one end are checked, not words.
+  const hosted = [];
+  const ended = Promise.withResolvers();
+  const timer = setTimeout(() => ended.reject(new Error("the live session did not end within 30 seconds")), 30_000);
+  const host = new DictationHost(addon, { status: () => "granted", ask: async () => true }, "win32");
+  const owner = {
+    id: 1,
+    isDestroyed: () => false,
+    send: (_channel, event) => {
+      hosted.push(event);
+      if (event.kind === "end") ended.resolve();
+    },
+  };
+  const answer = await host.start(owner, "en-US");
+  assert.ok("session" in answer, `the app cannot start the addon: ${JSON.stringify(answer)}`);
+  await ended.promise;
+  clearTimeout(timer);
+  console.log(`PASS: DictationHost starts a live session (${hosted.map(({ kind, code }) => code ?? kind).join(", ")})`);
+
   const directory = mkdtempSync(join(tmpdir(), "doriterm-sapi-"));
   try {
     const wav = join(directory, "speech.wav");

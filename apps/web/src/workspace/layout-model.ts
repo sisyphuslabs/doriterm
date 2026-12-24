@@ -12,10 +12,10 @@ import {
 } from "@doriface/protocol/layout";
 import { spaceKey, tabKey, type View } from "../layout/view.ts";
 import { looseTerminals } from "./adoption.ts";
-import { offlineReason } from "./machine-state.ts";
+import { offlineReason } from "../roster/machine-state.ts";
 import { machineOf } from "./model.ts";
 import { placeOf } from "./placement.ts";
-import { type MachineIds, tabKey as terminalKey } from "./tab-keys.ts";
+import { type MachineIds, tabKey as terminalKey } from "../layout/tab-keys.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
 export interface LayoutPane {
@@ -42,8 +42,6 @@ export interface LayoutTab {
   readonly pinned: boolean;
   readonly panes: readonly LayoutPane[];
   readonly readOnly: string | null;
-  /** Its machine is offline past its reconnect grace, or has no layout here (`MachineLayout.offline`). */
-  readonly offline?: boolean;
   /** Not in any document (the first live terminal shown alone, or a loose tab); written once it is split. */
   readonly transient: boolean;
   /** The key its panel is mounted under, when that is not `key` (see `keepMounts`). */
@@ -144,7 +142,7 @@ export const TRANSIENT = "transient";
 
 /** Whether two panels show the same thing: the same file or folder on the same machine, the same page, or the panel itself. */
 export const samePanelTarget = (a: JsonObject | null, b: JsonObject | undefined): boolean =>
-  ["path", "folder", "on", "url"].every((key) => (a?.[key] ?? null) === (b?.[key] ?? null));
+  ["path", "folder", "on", "url", "via", "core"].every((key) => (a?.[key] ?? null) === (b?.[key] ?? null));
 const LOOSE = "loose:";
 /** hc's permanent machine ids by the names the layouts give the machines now, both ways. */
 export function layoutIds(layouts: readonly MachineLayout[]): MachineIds {
@@ -268,18 +266,9 @@ function docTabs(layout: MachineLayout, layouts: readonly Named[]): LayoutTab[] 
       };
     }),
     readOnly: layout.readOnly,
-    offline: layout.offline ?? false,
     transient: false,
   }));
 }
-
-/**
- * Why New tab waits on the tab in view: only while its machine is offline (`layoutFreeze`). A reachable machine whose
- * layout takes no edits (loading, unreadable) still starts the terminal, which this screen keeps until the layout takes
- * it (keepHere, #2569).
- */
-export const newTabWait = (tab: Pick<LayoutTab, "readOnly" | "offline"> | null): string | null =>
-  tab?.offline === true ? tab.readOnly : null;
 
 function looseTab(address: string, layouts: readonly MachineLayout[], ids: MachineIds): LayoutTab {
   const machine = machineOf(address) ?? null;
@@ -296,7 +285,6 @@ function looseTab(address: string, layouts: readonly MachineLayout[], ids: Machi
     panes: [{ id: TRANSIENT, address, mod: null, props: null }],
     // A machine with no layout here is offline; one whose layout takes edits (null) is not (#2721).
     readOnly: owner === undefined ? offlineReason() : owner.readOnly,
-    offline: owner === undefined || owner.offline === true,
     transient: true,
   };
 }

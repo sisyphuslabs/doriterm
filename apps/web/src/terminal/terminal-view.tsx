@@ -1,4 +1,5 @@
 import type { TerminalStream } from "@doriface/client";
+import { machineOf } from "@doriface/protocol";
 import { cn, useCommittedRef } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
@@ -191,7 +192,7 @@ export function TerminalView(props: TerminalViewProps) {
     predict,
     inputStarts,
   });
-  const { pending, answered, typedInto, typed, pasteFiles, linkReady } = input;
+  const { pending, answered, typedInto, typed, pasteFiles, unconfirmed, linkReady } = input;
   useRendererAnswers(wt, handle, answered);
   useTerminalPort(handle, typed, onPort, pasteFiles, softKeyboard);
   // A touch surface's field asks for no soft keyboard on its own: a press in the terminal leaves it down, and only the
@@ -239,6 +240,7 @@ export function TerminalView(props: TerminalViewProps) {
     setWt,
     stream,
     pending,
+    unconfirmed,
     pacer,
     output,
     dsp: bridge,
@@ -315,6 +317,7 @@ export function TerminalView(props: TerminalViewProps) {
               wt={wt}
               scroll={scroll}
               preedit={preedit}
+              focused={focused}
               onPointerEnd={() => handle.current?.focus()}
             />
           </Suspense>
@@ -367,6 +370,7 @@ export function TerminalView(props: TerminalViewProps) {
           }}
         />
         <TerminalMenus
+          machine={machineOf(address) ?? null}
           wt={wt}
           handle={handle}
           trimCopy={options.trimCopy}

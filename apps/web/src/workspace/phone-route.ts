@@ -1,6 +1,6 @@
 /** Where the phone is (a space screen, an open terminal), from the route alone. */
 import { reroutedSpaceKey, reroutedTabKey } from "../layout/view.ts";
-import { reroutedTerminalKey } from "./tab-keys.ts";
+import { reroutedTerminalKey } from "../layout/tab-keys.ts";
 
 /** The phone's two sections, its bottom tab bar's first two tabs: the agents (the root, `/`) and the spaces (`?v=spaces`). */
 export type PhoneSection = "agents" | "spaces" | "devices" | "sessions";

@@ -5,9 +5,11 @@ import {
   entriesOf,
   LIST_SCRIPT,
   RANGE_SCRIPT,
-  SIZE_SCRIPT,
-  sizeOf,
+  STATE_SCRIPT,
+  stampAfter,
+  stateOf,
   type FileEntry,
+  type FileState,
 } from "./dialect/posix-files.ts";
 import { farPath } from "./dialect/far-path.ts";
 import { checkOptions } from "./dialect/refusals.ts";
@@ -77,7 +79,7 @@ const lineNumber = (name: string, value: unknown): number | undefined => {
 
 /**
  * A file's bytes in ranges of one exec reply each, handed to `take` in order: what readBytes and
- * files.fetch share. `read` fails with file_changed unless exactly `size` bytes came.
+ * files.fetch share. `read` fails with file_changed unless exactly its `size` bytes came, all from the file `state` saw.
  */
 export const rangeReader = (rpc: Rpc, on: Raw) => {
   const exec = async (argv: readonly string[]) => {
@@ -86,17 +88,18 @@ export const rangeReader = (rpc: Rpc, on: Raw) => {
   };
   const decode = (raw: Raw, key: string) => Buffer.from(text(raw, key) ?? "", "base64");
   return {
-    size: async (path: string): Promise<number> => {
-      const { raw, exitCode } = await exec(["sh", "-c", SIZE_SCRIPT, "sh", farPath(fail, path)]);
+    state: async (path: string): Promise<FileState> => {
+      const { raw, exitCode } = await exec(["sh", "-c", STATE_SCRIPT, "sh", farPath(fail, path)]);
       const stdout = decode(raw, "stdout").toString();
-      return sizeOf(fail, path, { exitCode, stdout, stderr: decode(raw, "stderr").toString() });
+      return stateOf(fail, path, { exitCode, stdout, stderr: decode(raw, "stderr").toString() });
     },
     read: async (
       path: string,
-      size: number,
+      { size, stamp }: FileState,
       take: (part: Buffer) => void | Promise<void>,
     ): Promise<void> => {
       let got = 0;
+      let after: string;
       for (let ask = REPLY_BYTES; ;) {
         const argv = ["sh", "-c", RANGE_SCRIPT, "sh", path, String(got + 1), String(ask)];
         const { raw, exitCode } = await exec(argv);
@@ -111,14 +114,16 @@ export const rangeReader = (rpc: Rpc, on: Raw) => {
           );
         }
         await take(part);
+        after = stampAfter(decode(raw, "stderr").toString());
         got += part.length;
         if (flag(raw, "truncated") && part.length > 0) ask = part.length;
         else if (part.length < ask) break;
       }
-      if (got !== size) {
+      if (got !== size || after !== stamp) {
+        const how = got === size ? "" : `: ${got} bytes came of the ${size} it held`;
         throw new DoritermError(
           "file_changed",
-          `${path} changed while it was read: ${got} bytes came of the ${size} it held`,
+          `${path} changed while it was read${how}`,
           "read it again once nothing writes to it",
         );
       }
@@ -185,7 +190,8 @@ export const fileCalls = (rpc: Rpc, on: Raw): Files => {
   const posix = async (script: string, args: readonly string[]) => {
     const { raw, exitCode } = await exec(["sh", "-c", script, "sh", ...args]);
     const decode = (key: string) => Buffer.from(text(raw, key) ?? "", "base64").toString();
-    return { exitCode, stdout: decode("stdout"), stderr: decode("stderr") };
+    const truncated = flag(raw, "truncated");
+    return { exitCode, stdout: decode("stdout"), stderr: decode("stderr"), truncated };
   };
   const scripts: RunScript = async (script) => {
     const raw = rawOf(
@@ -207,7 +213,7 @@ export const fileCalls = (rpc: Rpc, on: Raw): Files => {
     readBytes: async (path) => {
       const ranges = rangeReader(rpc, on);
       const parts: Buffer[] = [];
-      await ranges.read(path, await ranges.size(path), (part) => void parts.push(part));
+      await ranges.read(path, await ranges.state(path), (part) => void parts.push(part));
       return new Uint8Array(Buffer.concat(parts));
     },
     write: async (path, content) =>

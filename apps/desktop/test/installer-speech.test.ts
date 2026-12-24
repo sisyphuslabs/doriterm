@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { checkSpeech } from "../scripts/check-installer-speech.ts";
+import { checkRuntime, checkSpeech } from "../scripts/check-installer-speech.ts";
 
+/** A native file that loads these libraries. */
+const pe = (...imports: string[]): Buffer => Buffer.from(`MZ\0${imports.join("\0")}\0`, "latin1");
 /** One file as `7z l -slt` lists it. */
 const entry = (path: string, size: number): string => `Path = ${path}\nSize = ${size}\nPacked Size = \n`;
 const asar = entry("resources/app.asar", 9000);
@@ -22,6 +24,16 @@ describe("the Windows installer carries the dictation addon (#749)", () => {
 
   test("fails an installer with no app archive", () => {
     expect(checkSpeech({}, "setup.exe").ok).toBe(false);
+  });
+
+  test("fails a native file that needs the Visual C++ runtime, and names what it needs", () => {
+    const files = new Map([
+      ["speech.node", pe("KERNEL32.dll", "VCRUNTIME140_1.dll", "MSVCP140.dll")],
+      ["other.dll", pe("KERNEL32.dll", "ole32.dll", "api-ms-win-crt-heap-l1-1-0.dll")],
+    ]);
+    expect(checkRuntime(files, "setup.exe")).toEqual([
+      "SPEECH_RUNTIME setup.exe: speech.node needs msvcp140.dll, vcruntime140_1.dll",
+    ]);
   });
 
   test("the release checks both Windows installers after packaging them and before uploading them", async () => {

@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { PanelAddress } from "@doriface/protocol/panels";
 import type { InspectorState, InspectorTab } from "@doriface/protocol/panels";
 import type { ReactNode } from "react";
-import type { Panels } from "../workspace/use-panels.ts";
+import type { Panels } from "../panels/use-panels.ts";
 
 /** What a tab of a space's inspector column is drawn with (#3130). */
 export interface InspectorContext {

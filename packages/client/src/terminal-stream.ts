@@ -69,6 +69,7 @@ export class TerminalStream implements ChannelHandler {
   readonly #closed = Promise.withResolvers<StreamClose>();
   #queue: Queued[] | undefined = [];
   #uncredited = 0;
+  #lastInputAt: number | null = null;
   #size: TerminalSize;
   #position: OutputPosition | null = null;
   #state: "open" | "closing" | "closed" = "open";
@@ -139,7 +140,14 @@ export class TerminalStream implements ChannelHandler {
 
   /** Human input. False when the stream is no longer open. */
   write(data: string | Uint8Array): boolean {
-    return this.#input(FrameKind.Data, data);
+    const sent = this.#input(FrameKind.Data, data);
+    if (sent) this.#lastInputAt = performance.now();
+    return sent;
+  }
+
+  /** When (`performance.now()`) human input was last written, or null: HcConnection.arrived says whether it is there. */
+  get lastInputAt(): number | null {
+    return this.#lastInputAt;
   }
 
   /** Answers the viewer's terminal generated itself; sent as DATA when the path lacks kind 6. */

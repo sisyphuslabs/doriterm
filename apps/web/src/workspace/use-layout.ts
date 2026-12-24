@@ -4,11 +4,14 @@ import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState 
 import {
   type Axis,
   type DocEdit,
+  DocWriteError,
   freshId,
   renameTab as renameDocTab,
   closeSet,
   pinEdit,
   placePinned,
+  type SentWrite,
+  UnansweredWriteError,
 } from "@doriface/protocol/layout";
 import { dropPerHostViews, loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
 import { seenOn, storedSeen, storedView, viewOn } from "../layout/view-keys.ts";
@@ -31,14 +34,14 @@ import {
   newMounts,
   selectionOf,
 } from "./layout-model.ts";
-import { storedTerminalKey, tabAddress, tabKey as terminalKey, terminalKeyOn } from "./tab-keys.ts";
+import { storedTerminalKey, tabAddress, tabKey as terminalKey, terminalKeyOn } from "../layout/tab-keys.ts";
 import { usePaneMoves, type PaneMoves } from "./use-pane-moves.ts";
 import { splitLanding } from "./split-landing.ts";
 import type { TabMove } from "./tab-order.ts";
 import type { Leaving } from "./use-drop-pane.ts";
 import { useTabClose } from "./use-tab-close.ts";
 import { useTabOpening } from "./use-tab-opening.ts";
-import { type Panels, usePanels } from "./use-panels.ts";
+import { type Panels, usePanels } from "../panels/use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
 import { layoutsRestored, type MachineLayout, unreadReason } from "./use-layout-docs.ts";
@@ -58,10 +61,11 @@ export interface Layout extends PaneMoves, TerminalDrops {
   /**
    * Focuses the pane that shows the terminal, or appends a new tab to the selected space,
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
-   * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select.
+   * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select. With
+   * `select` false the tab in view stays.
    */
   /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
-  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
+  readonly openTerminal: (address: string, newSpace?: boolean, space?: string, select?: boolean) => Promise<unknown>;
   /**
    * Focuses the pane that shows the terminal, or opens it in a new tab in the space adoption would put it in (`placeOf`:
    * its labels, else its folder, else Home), so an agent picked from a list before its adoption lands where it belongs.
@@ -146,6 +150,24 @@ export function withoutClaim(place: () => void): void {
   } finally {
     placingQuietly = false;
   }
+}
+
+/** An edit caught by a lost link. `sent`: its write the core may have taken all the same, so the replay looks for it. */
+interface Pending {
+  readonly machine: string | null;
+  readonly change: DocEdit;
+  interrupted: boolean;
+  tries: number;
+  sent?: SentWrite;
+}
+
+/**
+ * Notes the write a refused edit may have left behind, and returns whether the edit may be made again: one that another
+ * device's write hides could be made twice, so the person is told instead.
+ */
+function noteRefusal(pending: Pending, cause: unknown): boolean {
+  if (cause instanceof UnansweredWriteError) pending.sent = cause.sent;
+  return !(cause instanceof DocWriteError && cause.kind === "unconfirmed");
 }
 
 /** How many times an edit the link went down under is made again after the reconnect before it is said to have failed. */
@@ -269,13 +291,14 @@ export function useLayout(
     setView((prev) => ({ ...prev, spaces: { ...prev.spaces, [active.spaceKey]: active.key } }));
   }, [active, remembered]);
   const focusedIn = view.focused;
-  // An edit the link went down under is made again on the document as the reconnect reads it: a DocEdit is a change to
-  // whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. Such an edit
-  // may be refused, or never settle at all (its write and the re-read after it went with the link), so an edit still in
-  // flight when the link went down is made again too. Only an edit refused on a live link, or refused again after the
-  // reconnect, is said to have failed.
-  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean; tries: number };
+  // An edit refused because the link went down is made again on the document as the reconnect reads it: a DocEdit is a
+  // change to whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. An
+  // edit not refused is still under way, even with the link back: a session carried on over a new socket (contract
+  // v1.11) keeps its calls, and making that edit again would swap two panes back or move a divider twice. Only an edit
+  // refused on a live link, or refused again after the reconnect, is said to have failed.
   const afterReconnect = useRef<Pending[]>([]);
+  // Counts the edits refused, so one refused only after the link is back is made again without waiting for a read.
+  const [, setRefusals] = useState(0);
   const inFlight = useRef(new Set<Pending>());
   const linkUpNow = useCommittedRef(linkUp);
   const byMachine = useMemo(() => {
@@ -293,8 +316,10 @@ export function useLayout(
         return layout
           .edit(change)
           .catch((cause: unknown) => {
-            if (pending.interrupted || !linkUpNow.current) afterReconnect.current.push(pending);
-            else failed(cause instanceof Error ? cause.message : String(cause));
+            if (noteRefusal(pending, cause) && (pending.interrupted || !linkUpNow.current)) {
+              afterReconnect.current.push(pending);
+              setRefusals((count) => count + 1);
+            } else failed(cause instanceof Error ? cause.message : String(cause));
             return false;
           })
           .finally(() => inFlight.current.delete(pending));
@@ -303,16 +328,12 @@ export function useLayout(
     },
     [byMachine, failed, linkUpNow],
   );
+  // After every render, not only when a layout changed: an edit refused here goes back on the list after the read it
+  // waited for may already have been drawn.
   useEffect(() => {
     if (!linkUp) {
       for (const pending of inFlight.current) pending.interrupted = true;
       return;
-    }
-    // Back up: an edit still waiting on a write the link took with it will not settle; it is made again now.
-    for (const pending of inFlight.current) {
-      if (!pending.interrupted) continue;
-      inFlight.current.delete(pending);
-      afterReconnect.current.push(pending);
     }
     for (const pending of afterReconnect.current.splice(0)) {
       const { machine, change } = pending;
@@ -321,15 +342,17 @@ export function useLayout(
       if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
       else {
         pending.tries += 1;
-        // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
-        // the next read, a few times, before it is said to have failed.
-        void layout.edit(change).catch((cause: unknown) => {
-          if (pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
-          else failed(cause instanceof Error ? cause.message : String(cause));
+        // The session can be back a moment before its documents are read anew: an edit refused then is tried again a few
+        // times, each once the document has been read again (LayoutDoc), before it is said to have failed.
+        void layout.edit(change, "at once", pending.sent).catch((cause: unknown) => {
+          if (noteRefusal(pending, cause) && pending.tries < REPLAY_TRIES) {
+            afterReconnect.current.push(pending);
+            setRefusals((count) => count + 1);
+          } else failed(cause instanceof Error ? cause.message : String(cause));
         });
       }
     }
-  }, [byMachine, failed, linkUp]);
+  });
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
@@ -383,9 +406,9 @@ export function useLayout(
 
   /** A tab of this screen's own for a terminal its machine's layout could not take. */
   const keepHere = useCallback(
-    (address: string): void => {
+    (address: string, select = true): void => {
       setLoose((prev) => (prev.includes(address) ? prev : [...prev, address]));
-      show(looseKey(address, idsNow.current), TRANSIENT);
+      show(looseKey(address, idsNow.current), TRANSIENT, select);
     },
     [idsNow, setLoose, show],
   );
@@ -444,9 +467,9 @@ export function useLayout(
         const source = localOf(tab.panes[0]?.address ?? "");
         const asked = tabKey(layout.machineId, copy.id);
         void layout
-          .edit((doc) => {
+          .edit((doc, trial) => {
             const write = transientSplitWrite(doc, source, localOf(address), copy, { axis, block, container }, space);
-            adopted = write.instead;
+            if (trial !== true) adopted = write.instead;
             return write.doc;
           })
           .then((placed) => {
@@ -462,10 +485,9 @@ export function useLayout(
       // Whether the edit last found the pane gone; a write that failed instead was already reported by `edit`.
       let gone = false;
       void layout
-        .edit((doc) => {
+        .edit((doc, trial) => {
           const write = splitWrite(doc, tab.id, from.id, localOf(address), { axis, block, container }, away);
-          gone = write.gone;
-          adopted = write.instead;
+          if (trial !== true) ({ gone, instead: adopted } = write);
           return write.doc;
         })
         .then((placed) => {

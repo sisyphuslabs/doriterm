@@ -64,7 +64,7 @@ export class HostSize {
   /** While watching or following the pty: the pty's size is one this view gave the core, so its own sizes reach it. */
   #leads = false;
   /**
-   * A desk view reattached with `resumed: true` and not in use: the core gives it the pty only while no other viewer is
+   * A desk view attached with `resumed: true` (a reattach, or a page nobody was using, #4794) and not in use: the core gives it the pty only while no other viewer is
    * more recently active, and every RESIZE is activity to the core (viewers.rs `touch`). So it holds its sizes until it is
    * focused, unless it leads, and the device in use keeps its size (#2390).
    */
@@ -197,7 +197,8 @@ export class HostSize {
    * The core answered an attach with the pty's size. A reattach after a reconnect names whether the view is in use (the
    * focused pane, in a focused window): that one was the active viewer before the drop, and its FOCUS makes it so again,
    * so the core applies its size now. One in the background sends no FOCUS, which would report focus-in to its program,
-   * and no size while another viewer leads (#2390). A fit while the attach was in flight goes as any resize does.
+   * and no size while another viewer leads (#2390). A page opened behind the window in use names it too (#4794). A fit
+   * while the attach was in flight goes as any resize does.
    */
   attached(
     stream: SizedStream,

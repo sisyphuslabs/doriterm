@@ -1,3 +1,5 @@
+import { checkOptions } from "./dialect/refusals.ts";
+import { fail } from "./errors.ts";
 import type { DisposableEventStream, EventSource, HcEvent } from "./events.ts";
 
 /** A client's subscriptions, never its remote terminals or executor. */
@@ -7,6 +9,7 @@ export const ownedEvents = (source: EventSource) => {
   const done: IteratorReturnResult<undefined> = { done: true, value: undefined };
 
   const events = (filter?: Parameters<EventSource>[0]): DisposableEventStream => {
+    checkOptions(fail, "events", filter, ["terminal", "childrenOf", "labels"]);
     let iterator: AsyncIterableIterator<HcEvent> | undefined;
     let stopped = closing !== undefined;
     let cleanup: Promise<void> | undefined;

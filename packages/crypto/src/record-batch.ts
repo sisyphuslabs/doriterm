@@ -10,6 +10,12 @@ export const RECORD_LENGTH_BYTES = 2;
  */
 export const MAX_BATCH_BYTES = 512 * 1024;
 
+/**
+ * The dialing side packs at most this much (256 KiB). A host that credits every 256 KiB can leave almost that much of the
+ * relay's 512 KiB session window uncredited, and a larger message would then wait for credit that never comes.
+ */
+export const MAX_DIALER_BATCH_BYTES = 256 * 1024;
+
 /** One 60 Hz display frame for optional leading-edge burst batching at the Noise record layer. */
 export const DEFAULT_BATCH_WINDOW_MS = 16;
 

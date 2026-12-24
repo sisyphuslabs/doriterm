@@ -9,5 +9,314 @@
     "doriterm-testing/no-fixed-sleep": "error",
     "doriterm-testing/no-flake-masking": "error",
     "doriterm-testing/no-module-mock": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["**/apps/*/src/**", "**/packages/*/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/apps/landing/src/mockup/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**",
+                  "!**/web/src/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/apps/desktop/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**",
+                  "!@doriface/host/hc-install",
+                  "!@doriface/host/hc-keep-current",
+                  "!@doriface/host/state-dir"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/apps/host/src/state/*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              },
+              {
+                "group": ["../**"],
+                "message": "The host's state/ imports nothing else of the host: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/apps/host/src/state/win32/*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              },
+              {
+                "group": ["../../**"],
+                "message": "The host's state/ imports nothing else of the host: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/apps/web/src/*/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              },
+              {
+                "group": ["../workspace/**", "../settings/**", "../devices/**", "../sessions/**", "../routes/**"],
+                "message": "A feature does not import the workspace shell: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/apps/web/src/connection/**",
+        "**/apps/web/src/mesh/**",
+        "**/apps/web/src/pair/**",
+        "**/apps/web/src/restore/**",
+        "**/apps/web/src/vault/**",
+        "**/apps/web/src/roster/**",
+        "**/apps/web/src/push/**",
+        "**/apps/web/src/telemetry/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              },
+              {
+                "group": [
+                  "../**",
+                  "!../storage",
+                  "!../storage/**",
+                  "!../device",
+                  "!../device/**",
+                  "!../desktop",
+                  "!../desktop/**",
+                  "!../native",
+                  "!../native/**",
+                  "!../appearance",
+                  "!../appearance/**",
+                  "!../connection",
+                  "!../connection/**",
+                  "!../mesh",
+                  "!../mesh/**",
+                  "!../pair",
+                  "!../pair/**",
+                  "!../restore",
+                  "!../restore/**",
+                  "!../vault",
+                  "!../vault/**",
+                  "!../roster",
+                  "!../roster/**",
+                  "!../push",
+                  "!../push/**",
+                  "!../telemetry",
+                  "!../telemetry/**"
+                ],
+                "message": "A session module imports only platform and session modules: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/apps/web/src/storage/**",
+        "**/apps/web/src/device/**",
+        "**/apps/web/src/desktop/**",
+        "**/apps/web/src/native/**",
+        "**/apps/web/src/appearance/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              },
+              {
+                "group": [
+                  "../**",
+                  "!../storage",
+                  "!../storage/**",
+                  "!../device",
+                  "!../device/**",
+                  "!../desktop",
+                  "!../desktop/**",
+                  "!../native",
+                  "!../native/**",
+                  "!../appearance",
+                  "!../appearance/**"
+                ],
+                "message": "A platform module imports only platform modules: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/apps/web/src/workspace/**",
+        "**/apps/web/src/settings/**",
+        "**/apps/web/src/devices/**",
+        "**/apps/web/src/sessions/**",
+        "**/apps/web/src/routes/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/**",
+                  "@doriface/get",
+                  "@doriface/get/**",
+                  "@doriface/host",
+                  "@doriface/host/**",
+                  "@doriface/push-bridge",
+                  "@doriface/push-bridge/**"
+                ],
+                "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.*", "**/*.test-support.*"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }

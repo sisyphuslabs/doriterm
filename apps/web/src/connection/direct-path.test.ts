@@ -155,7 +155,8 @@ describe("with the direct path switched on, the desktop shell uses a saved direc
   }, 30_000);
 
   test("a host that cannot prove the pinned key is refused, and the relay carries the session", async () => {
-    const opened = await connect(settingsWith(otherLanUrl), undefined, deps, ON);
+    // Its budget would call a busy machine's refusal "no-answer": this test is about the key, not the time.
+    const opened = await connect(settingsWith(otherLanUrl), undefined, deps, { ...ON, budgetMs: Infinity });
     expect(opened.path).toBe("relay");
     expect(opened.directReason).toBe("authentication-failed");
     opened.connection.close();

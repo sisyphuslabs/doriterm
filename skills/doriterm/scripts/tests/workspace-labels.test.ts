@@ -54,6 +54,35 @@ describe("the labels that say where a lane is shown", () => {
   });
 });
 
+test("a lane one session hides while another shows it elsewhere keeps the labels of where it is", async () => {
+  const core = lanes();
+  const labelling = Promise.withResolvers<void>();
+  const mayLabel = Promise.withResolvers<void>();
+  const slow = workspaceApi(
+    {
+      ...depsFor(core),
+      rpc: async (method, params) => {
+        if (method === "terminal.label") {
+          labelling.resolve();
+          await mayLabel.promise;
+        }
+        return core.rpc(method, params);
+      },
+    },
+    NO_CONFIG,
+  );
+  const fast = workspaceApi(depsFor(core), NO_CONFIG);
+  await fast.renameTab("t2", "site");
+
+  const hidden = slow.hide("t2");
+  await labelling.promise;
+  await fast.show("t2", "api-dori", { name: "web" });
+  mayLabel.resolve();
+  await hidden;
+
+  expect(core.labelsOf("t2")).toEqual(PLACED);
+});
+
 describe("a failure after the document was written", () => {
   test("a label failure is reported in the notes of a change that is still written", async () => {
     const core = lanes({
@@ -76,6 +105,7 @@ describe("a failure after the document was written", () => {
       stacks: () => Promise.resolve({ done: [], undone: [] }),
       markUndone: () => Promise.resolve(),
       markRedone: () => Promise.resolve(),
+      inTurn: (step) => step(),
     };
 
     const change = await workspaceApi({ rpc: core.rpc, journal }, NO_CONFIG).move(

@@ -1,6 +1,6 @@
 import type { HostInfo, MachineView } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import type { ListedSpace } from "../workspace/model.ts";
 import { pairedDeviceOf } from "../desktop/pair-bridge.ts";
 import { deviceRows, machineRows, machineStateOf, reachableMachines } from "./devices-model.ts";
@@ -84,7 +84,17 @@ describe("machineRows", () => {
   });
 
   test("the sidebar count is the machines that answer now, out of all", () => {
-    expect(reachableMachines(entries)).toEqual({ value: 2, spoken: "2 of 5 machines reachable" });
+    expect(reachableMachines(entries, null)).toEqual({ value: 2, spoken: "2 of 5 machines reachable" });
+  });
+
+  test("while this page is cut off no machine reads connected, each says why, and Open still shows its space", () => {
+    const why = "Not connected to studio";
+    const cut = machineRows(entries, views, counts, NOW, undefined, why);
+    expect(cut.map((row) => [row.state, row.detail, row.problem])).toEqual(
+      entries.map(() => ["connecting", why, undefined]),
+    );
+    expect(cut.map((row) => row.action)).toEqual(rows.map((row) => row.action));
+    expect(reachableMachines(entries, why)).toEqual({ value: 0, spoken: "0 of 5 machines reachable" });
   });
 });
 

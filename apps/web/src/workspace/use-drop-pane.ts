@@ -1,5 +1,4 @@
-import type { JsonObject } from "@doriface/protocol";
-import { editTab, panesOf, pathTo, removePane, removeTab, tabsOf } from "@doriface/protocol/layout";
+import { type DocEdit, editTab, panesOf, pathTo, removePane, removeTab, tabsOf } from "@doriface/protocol/layout";
 import { type Dispatch, type SetStateAction, useEffect, useEffectEvent, useRef } from "react";
 import { useStableCallback } from "./use-stable-callback.ts";
 import { findTerminal, type LayoutPane, type LayoutTab } from "./layout-model.ts";
@@ -7,7 +6,7 @@ import { findTerminal, type LayoutPane, type LayoutTab } from "./layout-model.ts
 /** One machine's layout as a drop needs it: whether it takes edits now, and the edit. */
 export interface DropTarget {
   readonly readOnly: string | null;
-  readonly edit: (change: (doc: JsonObject | null) => JsonObject | null) => Promise<boolean>;
+  readonly edit: (change: DocEdit) => Promise<boolean>;
 }
 
 /**
@@ -63,16 +62,15 @@ export function useDropPane(
       pending.current.add(address);
       return;
     }
-    // Whether the edit found the pane already out of the document: nothing is written, and it stays gone.
+    // Whether the edit last found the pane already out of the document: nothing is written, and it stays gone.
     let gone = false;
     const undo = leave(found);
     void layout
-      .edit((doc) => {
+      .edit((doc, trial) => {
         const tab = doc === null ? undefined : tabsOf(doc).find((each) => each.id === found.tab.id);
-        if (doc === null || tab === undefined || pathTo(tab.root, found.pane.id) === null) {
-          gone = true;
-          return null;
-        }
+        const out = tab === undefined || pathTo(tab.root, found.pane.id) === null;
+        if (trial !== true) gone = out;
+        if (doc === null || tab === undefined || out) return null;
         // A tab's only pane is its root: removing it leaves no tree at all, so the tab goes with it (#354).
         const root = removePane(tab.root, found.pane.id);
         return root === null || panesOf(root).length === 0

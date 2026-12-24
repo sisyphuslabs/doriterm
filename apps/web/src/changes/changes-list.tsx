@@ -47,22 +47,18 @@ function Counts({ file }: { readonly file: ChangesFile }) {
   );
 }
 
-/** LEAD-approved copy; the grant check behind it lives in hc (R5). */
-export const AGENT_GRANT_COPY =
-  "Agents can't commit, switch branches, discard changes or remove worktrees here without your OK. They can still run git in a terminal.";
+/** What agents may do here. The check is herdr-core's: the core names `git` in its hello when it has it (#5052). */
+const AGENT_GRANT_COPY = {
+  checked:
+    "Agents can't commit, switch branches, discard changes or remove worktrees here without your OK. They can still run git in a terminal.",
+  unchecked: "Agents can change this repository without asking you. Permission checks need a newer herdr-core.",
+};
 
-/** The core says in its hello whether it checks git grants; without them the panel says so instead of implying it. */
-function GrantNote({ connection }: { readonly connection: HcConnection }) {
+export function GrantNote({ connection }: { readonly connection: HcConnection }) {
   return (
-    <div className="flex flex-col gap-1 px-1 text-xs text-muted-foreground">
-      <p>{AGENT_GRANT_COPY}</p>
-      {connection.features.has("git") ? null : (
-        <p data-slot="needs-newer-core">
-          <span className="font-medium text-foreground">Needs a newer core.</span> Live changes and agent permission
-          checks need herdr-core with git support.
-        </p>
-      )}
-    </div>
+    <p data-slot="agent-grants" className="px-1 text-xs text-muted-foreground">
+      {connection.features.has("git") ? AGENT_GRANT_COPY.checked : AGENT_GRANT_COPY.unchecked}
+    </p>
   );
 }
 

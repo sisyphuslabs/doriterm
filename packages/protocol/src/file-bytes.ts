@@ -23,10 +23,11 @@ export type ReadRoot =
 
 /**
  * `BYTES_SCRIPT` for a file that must lie inside a root, both resolved on the machine to physical paths (`~/`, `..`,
- * folder links and up to 16 links on the file itself). A project root is the nearest folder holding `.git` at or above
- * the file's folder, below the home folder; with none, the first folder under home (or under `/`, never reaching into
- * home) that holds the file, or the file's own folder when the machine's home is unset or does not resolve below `/`.
- * Outside the root it exits 6 and prints nothing.
+ * folder links and up to 16 links on the file itself). A project root is the nearest folder at or above the file's, below
+ * the home folder, whose `.git` is a file (a worktree or submodule) or holds a `HEAD`: an empty `.git` folder is no
+ * repository. With none, it is the first folder under home (or under `/`, never reaching into home) that holds the file,
+ * or the file's own folder when the machine's home is unset or does not resolve below `/`. Outside the root it exits 6
+ * and prints nothing.
  */
 export const CONTAINED_BYTES_SCRIPT = `${PROLOGUE}
 home() { case "$1" in "~/"*) printf '%s' "$HOME/\${1#"~/"}";; *) printf '%s' "$1";; esac; }
@@ -35,7 +36,7 @@ mode=$1; a=$(home "$2"); p=$(home "$3"); off=$4; len=$5; outside=0
 if [ "$mode" = project ]; then
   r=$(phys "$(dirname -- "$a")") || exit 3; h=; [ -n "\${HOME:-}" ] && h=$(phys "$HOME") || h=; [ "$h" = / ] && h=
   c=$r; top=$r; found=0
-  while [ "$c" != / ] && [ "$c" != "$h" ]; do [ -e "$c/.git" ] && { r=$c; found=1; break; }; top=$c; c=$(dirname -- "$c"); done
+  while [ "$c" != / ] && [ "$c" != "$h" ]; do { [ -f "$c/.git" ] || [ -e "$c/.git/HEAD" ]; } && { r=$c; found=1; break; }; top=$c; c=$(dirname -- "$c"); done
   if [ "$found" = 0 ] && [ -n "$h" ]; then r=$top; [ "$c" = "$h" ] || outside=1; fi
 else r=$(phys "$a") || exit ${OUTSIDE_ROOT_EXIT}; fi
 t=$p; n=0

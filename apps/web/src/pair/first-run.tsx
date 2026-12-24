@@ -4,7 +4,13 @@ import { Monitor } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { isConfigured } from "../connection/settings.ts";
 import { connectionStore } from "../connection/store.ts";
-import { desktopBridge, type DesktopBridge, desktopHcInstaller, type HostStartFailure } from "../desktop/bridge.ts";
+import {
+  desktopBridge,
+  type DesktopBridge,
+  desktopHcInstaller,
+  type HcInstallFailure,
+  type HostStartFailure,
+} from "../desktop/bridge.ts";
 import { installStepCopy, neverInstalled } from "../desktop/host-start-copy.ts";
 import { startFailure, startThisComputer } from "../desktop/local-host.ts";
 import { trackHostStart, trackOnboardingStep } from "../telemetry/track.ts";
@@ -61,9 +67,9 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
   const [failure, setFailure] = useState<HostStartFailure | null>(null);
   /** The install step under way on a computer that has no herdr-core yet, up to the workspace's first draw. */
   const [installing, setInstalling] = useState<string | null>(null);
-  const [installFailure, setInstallFailure] = useState<string | null>(null);
+  const [installFailure, setInstallFailure] = useState<HcInstallFailure | null>(null);
   const attempts = useRef(0);
-  const show = (why: HostStartFailure, installError: string | null): void => {
+  const show = (why: HostStartFailure, installError: HcInstallFailure | null): void => {
     setInstalling(null);
     setStarting(false);
     setInstallFailure(installError);
@@ -87,8 +93,8 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
         if (install === null) return show(why, null);
         setInstalling("manifest");
         install(setInstalling).then(
-          (outcome) => ("error" in outcome ? show(why, outcome.error) : start(false)),
-          (error: unknown) => show(why, error instanceof Error ? error.message : String(error)),
+          (outcome) => ("error" in outcome ? show(why, outcome) : start(false)),
+          (error: unknown) => show(why, { error: error instanceof Error ? error.message : String(error) }),
         );
       },
     );

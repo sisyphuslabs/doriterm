@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { machineDownWhy } from "./machine-down.tsx";
-import { ACTION_GRACE_MS } from "./machine-grace.ts";
+import { ACTION_GRACE_MS } from "../roster/machine-grace.ts";
 
 const refused = { name: "studio", state: "unreachable", why: "dial failed (4404)" } as const;
 

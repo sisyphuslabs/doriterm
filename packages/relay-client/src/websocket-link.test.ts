@@ -50,8 +50,12 @@ function fakeRelay(): FakeRelay {
   return { url: `ws://127.0.0.1:${server.port}`, peer: peer.promise, next, closed: closed.promise };
 }
 
+/** The sockets the links under test run on, newest last. */
+const sockets: WebSocket[] = [];
+
 async function openLink(relay: FakeRelay, credit = false): Promise<WebSocketLink> {
   const ws = new WebSocket(relay.url);
+  sockets.push(ws);
   const link = new WebSocketLink(ws, undefined, { credit });
   await new Promise<void>((resolve, reject) => {
     ws.addEventListener("open", () => resolve(), { once: true });
@@ -85,6 +89,25 @@ describe("WebSocketLink", () => {
     const third = await relay.next();
     expect(third instanceof Uint8Array ? third[0] : third).toBe(3);
     await drained;
+    link.close();
+  });
+
+  test("with credit, a large send waits while a contract step or more is uncredited, since the relay would end the session", async () => {
+    const relay = fakeRelay();
+    const link = await openLink(relay, true);
+    const peer = await relay.peer;
+    const marker = new Promise<Uint8Array>((resolve) => link.onData(resolve));
+    peer.send("c:0");
+    peer.send(new Uint8Array([7]));
+    await marker;
+    const uncredited = 64 * 1024;
+    link.send(new Uint8Array(uncredited));
+    link.send(new Uint8Array(SESSION_WINDOW_BYTES));
+    const drained = link.drained().then(() => "sent");
+    await relay.next();
+    expect(await Promise.race([drained, Promise.resolve("held")])).toBe("held");
+    peer.send(`c:${uncredited}`);
+    expect((await relay.next()).length).toBe(SESSION_WINDOW_BYTES);
     link.close();
   });
 
@@ -132,6 +155,22 @@ describe("WebSocketLink", () => {
       failure,
     ]);
     expect(await relay.closed).toBe(CloseCode.Normal);
+  });
+
+  test("heardAt moves with data and with credit, the far side's own signs of life, and not with a pong", async () => {
+    const relay = fakeRelay();
+    const link = await openLink(relay, true);
+    const peer = await relay.peer;
+    const arrived = async (message: string | Uint8Array<ArrayBuffer>): Promise<boolean> => {
+      const before = link.heardAt();
+      const seen = new Promise((resolve) => sockets.at(-1)?.addEventListener("message", resolve, { once: true }));
+      if (typeof message === "string") peer.sendText(message);
+      else peer.sendBinary(message);
+      await seen;
+      return link.heardAt() > before;
+    };
+    link.send(new Uint8Array(9));
+    expect([await arrived("pong"), await arrived("c:9"), await arrived(Uint8Array.of(1))]).toEqual([false, true, true]);
   });
 
   test("acks bytes only once the data listeners have consumed them", async () => {

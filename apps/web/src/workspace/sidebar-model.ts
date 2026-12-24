@@ -4,7 +4,7 @@ import type { AgentPlaces } from "./agent-places.ts";
 import { isAgentSession } from "./agent-kind.ts";
 import { agentTree, foldRows, withShape } from "./agent-tree.ts";
 import { agentStatus } from "./attention.ts";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { type Session, toAgent } from "./model.ts";
 
 /** herdr-app's pin label: a pinned terminal carries it, so the pin lives in hc and follows the terminal everywhere. */

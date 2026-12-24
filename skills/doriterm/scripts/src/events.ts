@@ -3,6 +3,7 @@ import { hcSocketPath, processWhere, type HcOptions, type HcWhere } from "./hc-s
 import { isRaw, rawOf, type Raw } from "./json.ts";
 import { openLines, reasonOf, wireLine, type Line } from "./lines.ts";
 import { hcAddress, hcUnreachable, replyError } from "./rpc.ts";
+import { realSchedule, type Schedule } from "./schedule.ts";
 import type { Labels } from "./terminals.ts";
 
 export type EventFilter = {
@@ -13,7 +14,8 @@ export type EventFilter = {
 
 /**
  * What the stream yields. `snapshot` is the subscription's answer and always comes first.
- * `missed` means the subscriber fell behind; a fresh snapshot follows it. A notification
+ * `missed` means the subscriber fell behind; its value says who noticed, and a fresh snapshot
+ * follows it. A notification
  * method this SDK does not know arrives as `notification` under its own method name.
  */
 export type HcEvent =
@@ -34,13 +36,16 @@ export type EventSource = (
 ) => AsyncIterableIterator<HcEvent>;
 export type DisposableEventStream = AsyncIterableIterator<HcEvent> & AsyncDisposable;
 
-const notification = (message: Raw): HcEvent | undefined => {
+const DROPPED: HcEvent = { kind: "missed", value: { reason: "the core dropped events" } };
+
+const eventsIn = (message: Raw): readonly HcEvent[] => {
   const method = message["method"];
   const value = rawOf(message["params"]);
-  if (typeof method !== "string" || method === "heartbeat") return undefined;
-  if (method === "event") return { kind: "event", value };
-  if (method === "missed") return { kind: "missed", value };
-  return { kind: "notification", method, value };
+  if (typeof method !== "string" || method === "heartbeat") return [];
+  if (method === "event") return [{ kind: "event", value }];
+  // hc sends the fresh snapshot inside its notice.
+  if (method === "missed") return [DROPPED, { kind: "snapshot", value }];
+  return [{ kind: "notification", method, value }];
 };
 
 const subscribeParams = (filter: EventFilter): Raw => ({
@@ -51,28 +56,22 @@ const subscribeParams = (filter: EventFilter): Raw => ({
 
 const DONE: IteratorReturnResult<undefined> = { done: true, value: undefined };
 
-/** Starts a timer and returns what cancels it. Tests pass fake timers here. */
-export type Timers = { readonly start: (fire: () => void, ms: number) => () => void };
-
-const realTimers: Timers = {
-  start: (fire, ms) => {
-    const timer = setTimeout(fire, ms);
-    return () => clearTimeout(timer);
-  },
-};
-
 export type StreamTuning = {
   readonly signal?: AbortSignal;
   readonly queueCap?: number;
   readonly snapshotMs?: number;
   readonly silenceMs?: number;
-  readonly timers?: Timers;
+  /** Tests pass one that fires when they say so. */
+  readonly schedule?: Schedule;
 };
 
 const QUEUE_CAP = 4096;
 const SNAPSHOT_MS = 60_000;
 // hc sends a heartbeat every 15 s; three missed in a row mean the stream is gone.
 const SILENCE_MS = 3 * 15_000;
+// A script that ran one long synchronous command finds this timer overdue before the socket was
+// read; what has arrived by then gets this long to be seen.
+const READ_MS = 1_000;
 const FELL_BEHIND: HcEvent = { kind: "missed", value: { reason: "the consumer fell behind" } };
 const LOST_HINT = "subscribe again: the first value is a fresh snapshot";
 
@@ -88,7 +87,7 @@ export const hcEvents = (
     method: "events.subscribe",
     params: subscribeParams(filter),
   });
-  const timers = tuning.timers ?? realTimers;
+  const schedule = tuning.schedule ?? realSchedule;
   const cap = tuning.queueCap ?? QUEUE_CAP;
   let queue: HcEvent[] = [];
   const waiting: PromiseWithResolvers<IteratorResult<HcEvent, undefined>>[] = [];
@@ -103,10 +102,10 @@ export const hcEvents = (
 
   const arm = (ms: number, silent: string): void => {
     disarm();
-    disarm = timers.start(
-      () => fail(new DoritermError("hc_stream_lost", `${silent} in ${ms} ms`, LOST_HINT)),
-      ms,
-    );
+    const lost = new DoritermError("hc_stream_lost", `${silent} in ${ms} ms`, LOST_HINT);
+    disarm = schedule(ms, () => {
+      disarm = schedule(READ_MS, () => fail(lost));
+    });
   };
   const hangUp = (): void => {
     disarm();
@@ -164,14 +163,15 @@ export const hcEvents = (
       subscribed = true;
       queue.push({ kind: "snapshot", value: result });
     } else {
-      const event = notification(message);
+      const events = eventsIn(message);
+      const [first] = events;
       // The snapshot comes first: before it, only a heartbeat is expected.
-      if (!subscribed && event !== undefined) {
+      if (!subscribed && first !== undefined) {
         return fail(
-          new DoritermError("bad_reply", `hc sent ${event.kind} before the snapshot`, REPORT_HC),
+          new DoritermError("bad_reply", `hc sent ${first.kind} before the snapshot`, REPORT_HC),
         );
       }
-      if (event !== undefined) queue.push(event);
+      queue.push(...events);
     }
     // Until the snapshot is in, its own budget stays armed: heartbeats alone do not extend it.
     if (subscribed)
@@ -204,7 +204,7 @@ export const hcEvents = (
             fail(
               error instanceof Error
                 ? error
-                : new DoritermError("hc_failed", String(error), LOST_HINT),
+                : new DoritermError("hc_stream_lost", String(error), LOST_HINT),
             );
         },
       );

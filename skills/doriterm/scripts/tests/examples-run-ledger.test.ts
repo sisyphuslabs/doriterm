@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { JOB_LABEL } from "../examples/long-job.ts";
 import { runLedger, type Launch } from "../examples/run-ledger.ts";
 import { connect } from "../sdk.ts";
 import { DoritermError } from "../src/errors.ts";
@@ -16,7 +15,8 @@ const setUp = () => {
     terminals: [
       { address: "build/t7", name: "lane-a", pid: 4100 },
       { address: "build/t8", name: "lane-b", pid: 999 },
-      { address: "build/t9", name: "export-a", labels: { [JOB_LABEL]: "export-a" } },
+      { address: "build/t9", name: "export-a" },
+      { address: "t3", name: "export-a" },
     ],
   });
   let clock = 1_000;
@@ -54,16 +54,16 @@ describe("a run ledger kept in the run folder", () => {
 
   test("close ends its terminal, its jobs and its folders, and appends the read-back receipt", async () => {
     const { dir, work, core, dt, ledger, launch } = setUp();
-    ledger.record(launch({ dirs: [work], jobs: ["export-a"] }));
+    ledger.record(launch({ dirs: [work], jobs: ["build/t9", "build/t4"] }));
 
     const receipt = await ledger.close(dt, "build/t7");
 
     expect(receipt).toEqual({
       terminal: "closed",
       dirs: { [work]: "gone" },
-      jobs: { "export-a": ["build/t9"] },
+      jobs: { "build/t9": "closed", "build/t4": "gone" },
     });
-    expect(core.addresses()).toEqual(["build/t8"]);
+    expect(core.addresses()).toEqual(["build/t8", "t3"]);
     expect(existsSync(work)).toBe(false);
     expect(ledger.open()).toEqual([]);
     const rows = readFileSync(join(dir, "ledger.jsonl"), "utf8").trim().split("\n");
@@ -71,6 +71,16 @@ describe("a run ledger kept in the run folder", () => {
       { kind: "open", at: 1_001 },
       { kind: "closed", at: 1_002, address: "build/t7", receipt },
     ]);
+  });
+
+  test("a launch recorded again at an address that was closed is open", async () => {
+    const { dt, ledger, launch } = setUp();
+    ledger.record(launch({}));
+    await ledger.close(dt, "build/t7");
+
+    ledger.record(launch({ pid: 4300, attempt: 2 }));
+
+    expect(ledger.open().map((each) => each.attempt)).toEqual([2]);
   });
 
   test("a terminal that holds another occupant is left in place and the receipt says so", async () => {

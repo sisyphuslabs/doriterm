@@ -1,6 +1,6 @@
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
-import { viaOf } from "../browser/browser-route.ts";
+import { homeOf } from "../browser/browser-route.ts";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { samePanelTarget } from "./layout-model.ts";
@@ -25,11 +25,10 @@ export interface OpenPanes {
 
 const where = (on: string | null) => (on === null ? {} : { on });
 
-export function useOpenPanes(layout: Layout): OpenPanes {
+export function useOpenPanes(layout: Layout, core: string): OpenPanes {
   const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
   const openUrl = useStableCallback((url: string, on: string | null) => {
-    const via = viaOf(url, on);
-    void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via }, { beside: true });
+    void layout.openPanel(BROWSER_MOD, new URL(url).host, { url, ...homeOf(url, on, core) }, { beside: true });
   });
   const openFile = useStableCallback(
     (path: string, on: string | null, line?: number) =>

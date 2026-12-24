@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -146,6 +147,56 @@ describe.skipIf(process.platform === "win32")("installing herdr-core from a rele
       "/core/0.1.18/manifest.json.sig",
       "/core/0.1.18/hc.tar.gz?src=install",
     ]);
+  });
+
+  test.skipIf(process.getuid?.() === 0)(
+    "a download folder that cannot be removed does not fail the install that is done (#4744)",
+    async () => {
+      const home = scratch("home");
+      const note = join(scratch("left"), "folder");
+      const lock = `if [ "$1" = "--version" ]; then dirname "$0" > '${note}'; chmod 555 "$(dirname "$0")"; fi\n`;
+      release = { version: "0.1.18", script: hcScript("0.1.18").replace("#!/bin/sh\n", `#!/bin/sh\n${lock}`) };
+      const { done } = await install(home);
+      const path = join(home, ".local", "bin", "herdr-core");
+      const result = await done.catch((error: unknown) => error);
+      const left = readFileSync(note, "utf8").trim();
+      dirs.push(join(left, ".."));
+      expect(existsSync(left)).toBe(true);
+      chmodSync(left, 0o755);
+      expect(result).toEqual({ version: "0.1.18", path, action: "installed" });
+    },
+  );
+
+  test("a build the caller ships is checked against its pinned sha256 and installed with no request at all (#4744)", async () => {
+    const home = scratch("home");
+    const path = join(scratch("shipped"), "core.tar.gz");
+    const bytes = await built(hcScript("0.1.23"));
+    writeFileSync(path, bytes);
+    const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    const phases: HcInstallPhase[] = [];
+    const installShipped = (shipped: { path: string; version: string; sha256: string }) =>
+      installHc({ home, env: { PATH: "/usr/bin:/bin" }, shipped, onPhase: (phase) => phases.push(phase) });
+
+    await expect(installShipped({ path, version: "0.1.23", sha256: "0".repeat(64) })).rejects.toMatchObject({
+      phase: "verify",
+    });
+    expect(existsSync(join(home, ".local", "bin", "herdr-core"))).toBe(false);
+    phases.length = 0;
+
+    expect(await installShipped({ path, version: "0.1.23", sha256 })).toMatchObject({
+      version: "0.1.23",
+      action: "installed",
+    });
+    expect(phases).toEqual(["verify", "extract", "check", "install"]);
+    expect(requests).toEqual([]);
+  });
+
+  test("a computer herdr-core has no build for is refused before any request, and says so by its phase (#4744)", async () => {
+    const error = await failure(
+      installHc({ home: scratch("home"), env: {}, trustedKeys: TRUSTED, platform: "win32", arch: "arm64" }),
+    );
+    expect(error.phase).toBe("target");
+    expect(requests).toEqual([]);
   });
 
   test("a tampered archive served with its own same-origin sha256 is refused before any download: only a trusted key's signature counts", async () => {

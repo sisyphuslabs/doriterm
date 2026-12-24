@@ -102,7 +102,7 @@ app; and the **relay** between them, which is already deployed. The shortest pat
 ### The desktop app
 
 [get.doriterm.com](https://get.doriterm.com) carries the app for every supported platform, one link each that always
-answers with the current release (every release is also on [GitHub Releases](https://github.com/sisyphuslabs/doriterm/releases/latest)):
+answers with the current release:
 
 | Platform                          | Download                                                                                                                                                                                                                                           |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -119,15 +119,15 @@ On a Mac with [Homebrew](https://brew.sh), one command installs the same app, on
 brew install --cask code-yeongyu/tap/doriterm
 ```
 
+If a download stops in Safari, press the resume button beside it in the downloads list.
+
 The macOS app is signed with a Developer ID certificate and notarized, and its disk image is stapled. The Windows installers
 are not code signed yet, so SmartScreen warns about an unknown publisher: choose **More info**, then **Run anyway**.
 [`SHA256SUMS.txt`](https://get.doriterm.com/dl/SHA256SUMS.txt) lists every file's checksum, and `SHA256SUMS.txt.sig` beside
 it is its Ed25519 signature by the release key in `packages/crypto/src/release.ts`. The app updates itself from the same
 host: Settings > This device > Update channel picks Stable or Beta.
 
-On Windows, check **Settings > System > About > System type** before downloading. The arm64 setup requires an ARM64
-machine and refuses x64 Windows. The x64 setup also works on Windows on ARM through x64 emulation; prefer the native arm64
-setup there.
+On Windows on ARM, take the arm64 installer. It requires an ARM64 machine; the x64 installer works there too.
 
 The desktop app starts a host on the computer it runs on, so that computer's terminals appear as soon as it opens.
 

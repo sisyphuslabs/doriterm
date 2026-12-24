@@ -15,6 +15,7 @@ const EXISTING = new Set(["/", "/srv", "/srv/work", "/srv/work/a", "/etc"]);
 const memoryFs: JailFs = {
   exists: (path) => EXISTING.has(path),
   realpath: (path) => (EXISTING.has(path) ? path : undefined),
+  linkTarget: () => undefined,
   cwd: () => "/srv/work",
 };
 

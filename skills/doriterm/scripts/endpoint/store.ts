@@ -142,11 +142,26 @@ export const openStore = (path: string) => {
         rowId,
       );
     },
-    /** Rows a worker left `running` were cut mid-run; their effect is unknown. */
-    markCut: (nowMs: number): number =>
+    /** Drops a row as if it was never asked for, and names the requests that asked. */
+    forget: (rowId: string): readonly string[] =>
       db
-        .query("UPDATE ops SET state = 'indeterminate', settled_at = ? WHERE state = 'running'")
-        .run(nowMs).changes,
+        .transaction(() => {
+          const asked = db
+            .query("DELETE FROM requests WHERE row_id = ? RETURNING request_id")
+            .all(rowId);
+          db.query("DELETE FROM ops WHERE row_id = ?").run(rowId);
+          db.run("DELETE FROM slots WHERE op_id NOT IN (SELECT op_id FROM ops)");
+          return asked.map((raw) => text(rawOf(raw), "request_id") ?? "");
+        })
+        .immediate(),
+    /** Rows a worker left `running` were cut mid-run; their effect is unknown. */
+    markCut: (nowMs: number): readonly string[] =>
+      db
+        .query(
+          "UPDATE ops SET state = 'indeterminate', settled_at = ? WHERE state = 'running' RETURNING row_id",
+        )
+        .all(nowMs)
+        .map((raw) => text(rawOf(raw), "row_id") ?? ""),
     /** Drops rows settled at or before `cutoff` and answers the artifacts no row holds any more. */
     purge: (cutoffMs: number): readonly string[] =>
       db

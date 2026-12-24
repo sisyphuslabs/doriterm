@@ -13,6 +13,8 @@ export interface TerminalMenuItem {
   readonly action: string;
   readonly label: string;
   readonly enabled: boolean;
+  /** It starts a terminal, so it waits while the line to this one's machine is down (roster/line-wait.ts). */
+  readonly starts: boolean;
   readonly keys?: readonly string[];
 }
 
@@ -47,6 +49,8 @@ const ROWS: readonly (readonly [action: string, label: string] | Separator)[] = 
   ["pane.close", "Close pane"],
 ];
 
+const STARTS = new Set(["pane.split:right", "pane.split:down", "tab.new"]);
+
 /** What a read-only terminal leaves out: each would write to the program. */
 const WRITES = new Set(["terminal.paste", "terminal.clear"]);
 
@@ -65,9 +69,8 @@ export function terminalMenuEntries(state: TerminalMenuState): TerminalMenuEntry
     if (state.readOnly && WRITES.has(action)) continue;
     const keys = actionKeys(state.keymap, action, state.platform);
     const enabled = action !== "terminal.copy" || state.selection !== "";
-    entries.push(
-      keys === undefined ? { kind: "item", action, label, enabled } : { kind: "item", action, label, enabled, keys },
-    );
+    const item = { kind: "item" as const, action, label, enabled, starts: STARTS.has(action) };
+    entries.push(keys === undefined ? item : { ...item, keys });
   }
   return entries;
 }

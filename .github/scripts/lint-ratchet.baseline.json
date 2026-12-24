@@ -111,14 +111,29 @@
   "apps/host/src/state/ack-cover.test.ts": {
     "doriterm-testing/no-flake-masking": 2
   },
+  "apps/host/src/state/client-session-record.ts": {
+    "eslint/no-restricted-imports": 1
+  },
   "apps/host/src/state/known-hosts.test.ts": {
     "doriterm-testing/no-flake-masking": 2
   },
   "apps/host/src/state/lock.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/host/src/state/mesh-cleanup.ts": {
+    "eslint/no-restricted-imports": 2
+  },
+  "apps/host/src/state/mesh-file.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/host/src/state/mesh-records.ts": {
+    "eslint/no-restricted-imports": 1
+  },
   "apps/host/src/state/mesh-transact.test.ts": {
     "doriterm-testing/no-flake-masking": 1
+  },
+  "apps/host/src/state/mesh.ts": {
+    "eslint/no-restricted-imports": 1
   },
   "apps/host/src/state/pairing-store.test.ts": {
     "doriterm-testing/no-flake-masking": 1
@@ -187,6 +202,15 @@
   "apps/web/e2e/worker-host.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/web/src/approval/approval-overlay.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/approval/use-approval.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/build/csp-sentry-origin.ts": {
+    "eslint/no-restricted-imports": 1
+  },
   "apps/web/src/connection/direct-budget.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
@@ -199,14 +223,140 @@
   "apps/web/src/connection/relay-path.test.ts": {
     "doriterm-testing/no-flake-masking": 4
   },
+  "apps/web/src/desktop/bridge.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/desktop/local-files.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/desktop/local-host.ts": {
+    "eslint/no-restricted-imports": 4
+  },
+  "apps/web/src/desktop/telemetry-bridge.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/files/files-view.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/files/phone-files-place.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/files/phone-files-screen.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/files/phone-files.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/inspector/phone-inspector.tsx": {
+    "eslint/no-restricted-imports": 2
+  },
+  "apps/web/src/inspector/use-inspector.ts": {
+    "eslint/no-restricted-imports": 2
+  },
+  "apps/web/src/mesh/attention.tsx": {
+    "eslint/no-restricted-imports": 2
+  },
+  "apps/web/src/mesh/join-request-card.tsx": {
+    "eslint/no-restricted-imports": 3
+  },
+  "apps/web/src/mesh/mesh-rows.tsx": {
+    "eslint/no-restricted-imports": 2
+  },
+  "apps/web/src/mesh/this-computer.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/pair/first-run-guide.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/pair/first-run.tsx": {
+    "eslint/no-restricted-imports": 2
+  },
+  "apps/web/src/pair/invite-field.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/pair/join-entry.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/panels/use-panels.ts": {
+    "eslint/no-restricted-imports": 3
+  },
+  "apps/web/src/problems/problem.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/push/notice-trigger.ts": {
+    "eslint/no-restricted-imports": 1
+  },
   "apps/web/src/push/push-route.test.ts": {
     "doriterm-testing/no-flake-masking": 3
+  },
+  "apps/web/src/push/use-push-presence.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/roster/doc-calls.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/roster/machine-entries.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/roster/use-machines.ts": {
+    "eslint/no-restricted-imports": 4
+  },
+  "apps/web/src/terminal/file-send.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/terminal/grid-hold.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/terminal/hand-back.ts": {
+    "eslint/no-restricted-imports": 1
   },
   "apps/web/src/terminal/hangul-width-parity.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 2
   },
+  "apps/web/src/terminal/reattach-clear.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/terminal/terminal-links.tsx": {
+    "eslint/no-restricted-imports": 2
+  },
+  "apps/web/src/terminal/terminal-view.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/terminal/use-machine-line.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/terminal/use-terminal-input.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/terminal/use-terminal-sizing.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/transitions/overlay.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/transitions/presentation.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/transitions/source.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/viewer/phone-viewer-screen.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/voice/dictation-runtime.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/voice/use-dictation.ts": {
+    "eslint/no-restricted-imports": 1
+  },
+  "apps/web/src/voice/voice-dock.tsx": {
+    "eslint/no-restricted-imports": 1
+  },
   "apps/web/src/workspace/join-command.test.ts": {
     "doriterm-testing/no-flake-masking": 1
+  },
+  "apps/web/src/worktrees/worktrees-tab.tsx": {
+    "eslint/no-restricted-imports": 1
   },
   "packages/client/src/event-feed.test.ts": {
     "doriterm-testing/no-fixed-sleep": 1

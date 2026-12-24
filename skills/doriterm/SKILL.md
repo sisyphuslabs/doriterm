@@ -41,18 +41,18 @@ console.log({ stats, exitCode: result.exitCode, timedOut: result.timedOut, stdou
 ## Safety
 
 - Touch ONLY terminals and jobs you started or were given by name.
-- `dt.events()` BEFORE state snapshots. `term.wait()`, never sleep loops.
+- Events BEFORE state snapshots: `await events.next()` is what subscribes. `term.wait()`, never sleep loops.
 - Invite links and host keys stay in private files: `dt.mesh.invite(path)` writes a 0600 invite, returns metadata, never the link.
 - Destructive mesh: preview, approval, then `dt.mesh.revoke(preview)` / `dt.mesh.leave(preview)`.
 
 ## Long jobs and agents
 
-Start with `box.spawn(...)` or `dt.run(...)`; record the address. Send ONE message with a stable `key` and `expect` occupant when needed, then `term.wait(...)`:
+Start with `box.spawn(...)` or `dt.run(...)`; record the address. **An agent's FIRST task goes into its argv: a message sent while it boots can be lost.** Later messages: `term.send` with a stable `key`, and `expect` when needed.
 
 ```ts
-const term = await box.spawn("omo", { name: "review", cwd: "~/repo", labels: { task: "review" } });
-await dt.terminal(term.address).send("Review src/x.ts.", { key: "review.1" });
-await dt.terminal(term.address).wait({ timeoutSeconds: 300 });
+const term = await box.spawn(["omo", "Review src/x.ts."], { name: "review", cwd: "/repo", labels: { task: "review" } });
+await term.wait({ timeoutSeconds: 300 });
+await term.send("Now src/y.ts.", { key: "review.2" });
 ```
 
 `references/sdk.md`: signatures, returns, errors. Topics under `references/`: `browser`, `gui`, `mesh`, `host`, `window`, `recipes`, `orchestration`, `bunshin`, `omo`. Build NO workflow on raw CLI syntax.

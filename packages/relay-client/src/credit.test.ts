@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SendWindow } from "./send-window.ts";
 import {
-  ACK_INTERVAL_BYTES,
+  CREDIT_STEP_BYTES,
   decodeMux,
   encodeCredit,
   encodeCreditText,
@@ -38,7 +38,7 @@ function sendsOf(window: SendWindow): number[] {
 
 /** A window of one credit step plus 100 bytes, after a send of `inFlight` bytes: whether a 200-byte send goes too. */
 function sendAt(inFlight: number): number[] {
-  const window = new SendWindow(ACK_INTERVAL_BYTES + 100);
+  const window = new SendWindow(CREDIT_STEP_BYTES + 100, CREDIT_STEP_BYTES);
   window.credit(0);
   const sent: number[] = [];
   window.admit(
@@ -56,7 +56,7 @@ function sendAt(inFlight: number): number[] {
 
 describe("SendWindow", () => {
   test("everything goes at once until the far side first grants credit", () => {
-    expect(sendsOf(new SendWindow(500))).toEqual([300, 300, 300]);
+    expect(sendsOf(new SendWindow(500, 1))).toEqual([300, 300, 300]);
   });
 
   test("once credit flows, sends wait past the window and go in order as credit returns", () => {
@@ -98,8 +98,8 @@ describe("SendWindow", () => {
   });
 
   test("the residue edge is exclusive: at one credit step in flight a send past the window waits, one byte less it goes", () => {
-    expect(sendAt(ACK_INTERVAL_BYTES)).toEqual([ACK_INTERVAL_BYTES]);
-    expect(sendAt(ACK_INTERVAL_BYTES - 1)).toEqual([ACK_INTERVAL_BYTES - 1, 200]);
+    expect(sendAt(CREDIT_STEP_BYTES)).toEqual([CREDIT_STEP_BYTES]);
+    expect(sendAt(CREDIT_STEP_BYTES - 1)).toEqual([CREDIT_STEP_BYTES - 1, 200]);
   });
 
   test("a send bigger than the window goes once nothing is in flight", () => {
@@ -115,7 +115,7 @@ describe("SendWindow", () => {
   });
 
   test("credit for more than is in flight is refused", () => {
-    const window = new SendWindow(500);
+    const window = new SendWindow(500, 1);
     window.admit(
       10,
       () => {},

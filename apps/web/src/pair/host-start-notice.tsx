@@ -1,7 +1,12 @@
 import { Button, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { desktopHcChooser, desktopHcInstaller, type HostStartFailure } from "../desktop/bridge.ts";
+import {
+  desktopHcChooser,
+  desktopHcInstaller,
+  type HcInstallFailure,
+  type HostStartFailure,
+} from "../desktop/bridge.ts";
 import { HERDR_CORE_URL, hostStartCopy, installStepCopy } from "../desktop/host-start-copy.ts";
 
 /** The failures a different hc can fix. */
@@ -14,7 +19,7 @@ interface HostStartNoticeProps {
   /** Offers Settings beside Retry, where another connection can be chosen instead. */
   readonly settings?: boolean;
   /** Why the install that ran before this notice failed, when one did. */
-  readonly installFailure?: string | null;
+  readonly installFailure?: HcInstallFailure | null;
 }
 
 /** This computer's host did not start: the plain cause, what to do, Retry, and the host's own output behind Details. */
@@ -38,11 +43,11 @@ export function HostStartNotice({
     run(setInstalling)
       .then((outcome) => {
         setInstalling(null);
-        return "error" in outcome ? setInstallError(outcome.error) : onRetry();
+        return "error" in outcome ? setInstallError(outcome) : onRetry();
       })
       .catch((error: unknown) => {
         setInstalling(null);
-        setInstallError(error instanceof Error ? error.message : String(error));
+        setInstallError({ error: error instanceof Error ? error.message : String(error) });
       });
   };
   return (
@@ -73,7 +78,7 @@ export function HostStartNotice({
       )}
       {installError === null ? null : (
         <p data-hc-install-error className="mt-2 text-foreground [overflow-wrap:anywhere]">
-          herdr-core was not installed: {installError}
+          herdr-core was not installed: {installError.error}
         </p>
       )}
       {/* Under the message, not beside it: beside, Retry and Open settings left the message about 120 px at 390 (#265). */}

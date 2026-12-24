@@ -69,6 +69,22 @@ test("a drag after the hold takes what it reached", async ({ page }) => {
   await expect.poll(() => clipboard(page)).toContain("beta");
 });
 
+test("a drag after the hold over several lines copies each on its own line", async ({ page }) => {
+  const terminal = await openPhoneTerminal(page);
+  await page.keyboard.type("printf '%s-line %s\\n' one first two second three third\r");
+  await expect(terminal.locator(".term-row").filter({ hasText: /^three-line/ })).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => navigator.clipboard.writeText("nothing"));
+  const at = await pointOnRowStart(terminal, "one-line first");
+  const end = await rowEnd(terminal, "three-line third");
+  const touch = await Touch.on(page);
+  await touch.down(at);
+  await expect.poll(() => painted(page).count()).toBeGreaterThan(0);
+  await touch.drag(at, end);
+  await touch.up(end);
+  await menu(page).getByRole("menuitem", { name: "Copy" }).click();
+  await expect.poll(() => clipboard(page)).toBe("one-line first\ntwo-line second\nthree-line third");
+});
+
 test("a drag after the hold keeps the drag its own when the program redraws the row under the finger (#2057)", async ({
   page,
 }, info) => {

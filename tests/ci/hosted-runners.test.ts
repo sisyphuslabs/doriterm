@@ -54,6 +54,20 @@ allow("ci", "windows-11-arm", "windows-private-state");
 // The dictation addon needs MSVC, SAPI and Electron on both Windows architectures (#749).
 allow("windows-dictation", "windows-2025", "addon");
 allow("windows-dictation", "windows-11-arm", "addon");
+// A person's installed release, updated from inside the app on every Windows and Linux package and CPU (#4743, #4744).
+allow("update-check", "windows-2025", "update");
+allow("update-check", "windows-11-arm", "update");
+allow("update-check", "ubuntu-24.04", "update");
+allow("update-check", "ubuntu-24.04-arm", "update");
+allow("update-check", "windows-2025", "connect");
+allow("update-check", "windows-11-arm", "connect");
+allow("update-check", "ubuntu-24.04", "other-computer");
+// The same update from two builds of one checkout, on a stock Linux with FUSE (#5055).
+allow("update-rehearsal", "ubuntu-24.04", "update");
+allow("update-rehearsal", "ubuntu-24.04-arm", "update");
+// Doriterm's own herdr-core for Windows on ARM needs MSVC to build and an ARM machine to run it and its tests (#4744).
+allow("core-windows-arm64", "windows-2022", "build");
+allow("core-windows-arm64", "windows-11-arm", "use test");
 // The public release needs Windows ARM hardware and a clean Ubuntu smoke test. Both Macs build on Apple silicon (#3846).
 allow("release", "windows-11-arm", "desktop smoke-windows");
 allow("release", "ubuntu-24.04", "smoke-linux");

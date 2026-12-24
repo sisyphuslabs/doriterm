@@ -1,10 +1,11 @@
+import type { Waiting } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
 import type { ReactNode } from "react";
 import type { ListedSpace, Session } from "./model.ts";
 import type { PanelActions } from "./pane-kinds.tsx";
 import type { PanelPlace, PhoneSection } from "./phone-route.ts";
 import type { SpaceTab } from "./space-segment-memory.ts";
-import type { MachineIds } from "./tab-keys.ts";
+import type { MachineIds } from "../layout/tab-keys.ts";
 import type { SessionVerb } from "./use-app-actions.ts";
 import type { Layout } from "./use-layout.ts";
 
@@ -40,8 +41,8 @@ export interface PhoneShellProps {
   /** The space screen's Back, to the list. */
   readonly onSpaceBack: () => void;
   readonly onNew: () => void;
-  /** The new tab's machine is not reachable now: its + stays in place, disabled. */
-  readonly newDisabled: boolean;
+  /** What New tab waits for (the line to its machine): its + stays in place and a press says why. */
+  readonly newWaiting: Waiting | null;
   /** Starts a new tab in the space with this key and opens it. */
   readonly onNewInSpace: (key: string) => void;
   /** Closes the tab that shows this terminal, as the desktop strip's close does. */

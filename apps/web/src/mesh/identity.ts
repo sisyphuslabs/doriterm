@@ -11,6 +11,7 @@ import {
 } from "../connection/device-key.ts";
 import { deviceStore, type KeyValueStore } from "../storage/idb.ts";
 import { authorityOf, checkedSigner, checkedStatic } from "../storage/key-authority.ts";
+import { DELETED_KEY, readStoredKey } from "../storage/stored-key.ts";
 
 export interface BrowserIdentity {
   readonly device: StaticKey;
@@ -22,8 +23,8 @@ const pending = new WeakMap<KeyValueStore, Promise<BrowserIdentity>>();
 /** Check surviving private material before a connection or join is allowed to generate replacement keys. */
 export function hasBrowserIdentity(storage: KeyValueStore = deviceStore): Promise<boolean> {
   return withIdentityLock(async () => {
-    if (!isStored(await storage.get("device-key"))) return false;
-    const sign = await storage.get("mesh-sign-key");
+    if (!isStored(await readStoredKey(storage, "device-key"))) return false;
+    const sign = await readStoredKey(storage, "mesh-sign-key");
     if (storedKey(sign)) return true;
     if (typeof sign !== "object" || sign === null || Reflect.get(sign, "kind") !== "ed25519") return false;
     const secretKey: unknown = Reflect.get(sign, "secretKey");
@@ -81,7 +82,7 @@ export async function loadSignKey(
 export async function resetBrowserIdentity(storage: KeyValueStore = deviceStore): Promise<void> {
   await pending.get(storage)?.catch(() => undefined);
   await withIdentityLock(async () => {
-    await Promise.all([storage.put("mesh-sign-key", null), storage.put("mesh-sign-key.probe", null)]);
+    await Promise.all([storage.put("mesh-sign-key", DELETED_KEY), storage.put("mesh-sign-key.probe", null)]);
     await Promise.all([forgetDeviceKey(storage), storage.put("device-key.probe", null)]);
     pending.delete(storage);
   });

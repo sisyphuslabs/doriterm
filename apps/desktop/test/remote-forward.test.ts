@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
+import { createHcSession } from "../../host/src/testing/hc-session.ts";
 import { hcSocketPath, RemoteForwardClient } from "../src/main/remote-forward.ts";
 
 const HEADER = 9;
@@ -54,9 +55,56 @@ test("opens net.forward on hc and closes the held framed call", async () => {
   await forward.closed;
 });
 
+test("a real core's own answer to net.forward agrees with what it is said to support (#5048)", async () => {
+  const session = createHcSession("doriterm-loopback");
+  try {
+    const direct = session.connect();
+    const ask = async (id: number, method: string, params: object): Promise<unknown> => {
+      await direct.write(new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`));
+      return JSON.parse(new TextDecoder().decode(await direct.reader.line()));
+    };
+    const hello = await ask(0, "hello", {});
+    const called = JSON.stringify(await ask(1, "net.forward", { port: 3000, on: "no-such-machine" }));
+    const client = new RemoteForwardClient(hcSocketPath({ ...session.env, HC_SESSION: session.name }));
+    const support = await client.support();
+    expect(hello).toMatchObject({ result: { core: { id: support?.core } } });
+    expect(support?.net).toBe(!called.includes('"unknown_method"'));
+    direct.end();
+  } finally {
+    await session.dispose();
+  }
+});
+
+test("support is read from the methods of each hello; no core, a stuck one or an answer without a core is null", async () => {
+  const root = await mkdtemp("/tmp/doriterm-forward-");
+  roots.push(root);
+  const path = join(root, "hc.sock");
+  const client = new RemoteForwardClient(path);
+  expect(await client.support()).toBeNull();
+  const answers = [hello(["hello"]), hello(["hello", "net.forward"]), "not json\n", '{"result":{"methods":[]}}\n'];
+  const server = createServer((socket) => {
+    const next = answers.shift();
+    if (next !== undefined) socket.write(next);
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(path, resolve));
+  expect([await client.support(), await client.support(), await client.support(), await client.support()]).toEqual([
+    { core: "c0ffee", net: false },
+    { core: "c0ffee", net: true },
+    null,
+    null,
+  ]);
+  // No answer is left: this core accepts and never says hello.
+  expect(await client.support(20)).toBeNull();
+});
+
 test("uses HC_SOCKET before the default state path", () => {
   expect(hcSocketPath({ HC_SOCKET: "/tmp/custom.sock", HOME: "/tmp/home" })).toBe("/tmp/custom.sock");
 });
+
+/** A core's hello line that lists `methods`. */
+const hello = (methods: readonly string[]) =>
+  `${JSON.stringify({ jsonrpc: "2.0", id: 0, result: { core: { id: "c0ffee" }, features: ["net"], methods } })}\n`;
 
 const frame = (channel: number, kind: number, payload: string): Buffer => {
   const bytes = Buffer.from(payload);

@@ -96,3 +96,25 @@ test.describe("touch", () => {
     });
   }
 });
+
+test("a density picked in one tab shows in another, and stays when that tab changes something else", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/settings");
+  await openAppearance(page);
+  const other = await context.newPage();
+  await other.goto("/settings");
+  await openAppearance(other);
+  await expect(other.getByLabel("Density")).toBeVisible();
+
+  await page.getByLabel("Density").getByRole("button", { name: "Compact" }).click();
+  await expect(other.locator("html")).toHaveAttribute("data-ui-density", "compact");
+  await expect(other.getByLabel("Density").getByRole("button", { name: "Compact" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await other.getByRole("switch", { name: "Show app name" }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-ui-density", "compact");
+});

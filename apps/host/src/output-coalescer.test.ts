@@ -17,7 +17,7 @@ import {
   type ByteLink,
 } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
-import { ACK_INTERVAL_BYTES, decodeMux, MuxType, SessionLink } from "@doriface/relay-client";
+import { CREDIT_STEP_BYTES, decodeMux, MuxType, SessionLink } from "@doriface/relay-client";
 import { COALESCE_WINDOW_MS, OutputCoalescer } from "./output-coalescer.ts";
 import { VirtualClock } from "./testing/virtual-clock.ts";
 
@@ -339,8 +339,8 @@ describe("Hard QA Gate 1: leading-edge 0 ms interactive responsiveness", () => {
   });
 });
 
-describe("Hard QA Gate 2: heavy burst 64 KiB coalescing + 256 KiB ACK end-to-end", () => {
-  test("streams >2 MiB heavy burst over Noise E2EE + SessionLink (256 KiB ACK) with 0 deadlocks and 0 dropped frames", async () => {
+describe("Hard QA Gate 2: heavy burst 64 KiB coalescing + 64 KiB credit end-to-end", () => {
+  test("streams >2 MiB heavy burst over Noise E2EE + SessionLink (64 KiB credit) with 0 deadlocks and 0 dropped frames", async () => {
     const clock = new VirtualClock();
     const hostId = await generateHostIdentity();
     const clientNoise = generateX25519();
@@ -461,10 +461,10 @@ describe("Hard QA Gate 2: heavy burst 64 KiB coalescing + 256 KiB ACK end-to-end
     // 2 000 x (9 + 1 024) B = 2 066 000 B -> <= 35 Noise records (>98% frame reduction), every record <= 65 535 B.
     expect(encryptedRecordsFromHost).toBeLessThanOrEqual(35);
     expect(maxRecordBytes).toBeLessThanOrEqual(MAX_PLAINTEXT + 16);
-    // 256 KiB ACK interval: 5 x 65 535 B = 327 675 B per CREDIT -> 6 CREDIT frames (vs ~32 at 64 KiB), zero stalls.
-    expect(creditFramesToHost).toBeGreaterThanOrEqual(6);
-    expect(creditFramesToHost).toBeLessThanOrEqual(Math.floor(totalHostWireBytes / ACK_INTERVAL_BYTES));
-    expect(totalCreditedBytes).toBeGreaterThanOrEqual(totalHostWireBytes - (ACK_INTERVAL_BYTES + MAX_PLAINTEXT + 16));
+    // One CREDIT per 64 KiB step taken: 2 x 65 535 B, since one full record is a byte short of the step.
+    expect(creditFramesToHost).toBeGreaterThanOrEqual(15);
+    expect(creditFramesToHost).toBeLessThanOrEqual(Math.floor(totalHostWireBytes / CREDIT_STEP_BYTES));
+    expect(totalCreditedBytes).toBeGreaterThanOrEqual(totalHostWireBytes - (CREDIT_STEP_BYTES + MAX_PLAINTEXT + 16));
     for (let index = 0; index < totalFrames; index += 1) {
       const frame = receivedFrames[index];
       expect(frame?.channel).toBe(2);

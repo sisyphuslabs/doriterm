@@ -13,7 +13,7 @@ import {
   hellos,
   linkPairing,
 } from "./testing/secure-link-fixture.ts";
-import { MAX_PLAINTEXT } from "./transport.ts";
+import { DIALER_PLAINTEXT, MAX_PLAINTEXT } from "./transport.ts";
 
 describe("secureLink", () => {
   test.each([
@@ -74,8 +74,8 @@ describe("secureLink", () => {
     client.send(big);
     await flush();
     const records = clientEnd.sent.slice(before);
-    expect(records).toHaveLength(Math.ceil(big.byteLength / MAX_PLAINTEXT));
-    expect(Math.max(...records.map((r) => r.byteLength))).toBe(65_535);
+    expect(records).toHaveLength(Math.ceil(big.byteLength / DIALER_PLAINTEXT));
+    expect(Math.max(...records.map((r) => r.byteLength))).toBe(65_534);
     expect(atServer.every((chunk) => chunk.byteLength <= MAX_PLAINTEXT)).toBe(true);
     expect(concatBytes(...atServer)).toEqual(big);
   });

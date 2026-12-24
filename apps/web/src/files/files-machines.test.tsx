@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MachineView } from "@doriface/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { FilesMachineChip, FilesMachineRail } from "./files-machine-rail.tsx";
 import { filesMachines, machineUnavailable } from "./files-machines.ts";
 
@@ -40,6 +40,21 @@ describe("Files multi-machine list and unavailable reasons (#3421)", () => {
       ["beta", "beta", "reconnecting", false],
       ["gamma", "gamma", "offline", false],
     ]);
+  });
+
+  test("draws no machine as connected while this page is cut off, and keeps them all listed", () => {
+    const entries = [
+      entry("macbook", true, "connected"),
+      entry("alpha", false, "connected"),
+      entry("beta", false, "unreachable"),
+    ];
+    const cut = filesMachines(entries, { id: "c-local", name: "macbook" }, null, true);
+    expect(cut.map((m) => [m.name, m.label, m.connected, m.alarm])).toEqual([
+      ["macbook", "local", false, false],
+      ["alpha", "unknown", false, false],
+      ["beta", "unknown", false, false],
+    ]);
+    expect(filesMachines([], { id: "c-local", name: "macbook" }, null, true)[0]?.connected).toBe(false);
   });
 
   test("reports plain-words reason for offline, reconnecting, and needs_login machines instead of empty tree", () => {

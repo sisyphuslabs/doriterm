@@ -1,0 +1,71 @@
+name: Update rehearsal
+
+# A person cannot repair an app that a failed update has removed (#5055). This packages one checkout twice and lets the
+# older version update itself to the newer from a get.doriterm.com on the runner, and an AppImage once more with a move
+# that breaks after the old file is gone (apps/desktop/scripts/update-check/rehearse.ts). It reaches no server of ours, and
+# the packages trust only the e2e release key, so nothing here needs or could use a real one.
+#
+# update-check.yml updates published releases, by hand, on Windows too.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/update-rehearsal.yml
+      - apps/desktop/electron-builder.json
+      - apps/desktop/scripts/update-check/**
+      - apps/desktop/src/main/appimage-keeper.ts
+      - apps/desktop/src/main/auto-install.ts
+      - apps/desktop/src/main/update*.ts
+      - apps/web/src/update/**
+  schedule:
+    - cron: "40 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Linux ${{ matrix.package }}, ${{ matrix.runner }}
+    if: ${{ !github.event.pull_request.draft }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, package: AppImage }
+          - { runner: ubuntu-24.04, package: deb }
+          - { runner: ubuntu-24.04-arm, package: AppImage }
+          - { runner: ubuntu-24.04-arm, package: deb }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - name: Package the version to update from and the one to update to
+        working-directory: apps/desktop
+        run: bun run pack:rehearsal ${{ matrix.package }}
+      # The app then starts with its sandbox on, as on most systems.
+      - name: Allow the Chromium sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install the deb to update from
+        if: matrix.package == 'deb'
+        run: |
+          bash .github/scripts/apt-bounds.sh
+          sudo apt-get update -q
+          sudo apt-get install -yq ./apps/desktop/dist/rehearsal/9.0.1/*.deb pkexec polkitd
+          # A deb update asks for an administrator's password; nobody is here to type it, so a rule answers.
+          echo 'polkit.addRule(function (action) { if (action.id == "org.freedesktop.policykit.exec") return polkit.Result.YES; });' |
+            sudo tee /etc/polkit-1/rules.d/49-update-rehearsal.rules > /dev/null
+          sudo systemctl restart polkit
+      - name: Update the app from inside
+        working-directory: apps/desktop
+        run: xvfb-run --auto-servernum bun run rehearse dist/rehearsal/9.0.1/*.${{ matrix.package }} dist/rehearsal/9.0.2/*.${{ matrix.package }}

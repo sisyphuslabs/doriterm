@@ -23,9 +23,9 @@ test("Alt+Up reaches the program on a lone pane", async ({ page }) => {
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
   // cat -v prints what it receives, so the escape shows up as text the assertion can read.
-  await page.keyboard.type("cat -v");
+  await page.keyboard.type("echo cat-$((1+1)); cat -v");
   await page.keyboard.press("Enter");
-  await expect(terminal).toContainText("cat -v", { timeout: 20_000 });
+  await expect(terminal).toContainText("cat-2", { timeout: 20_000 });
 
   await page.keyboard.press("Alt+ArrowUp");
   await expect(terminal, "the program receives Alt+Up's sequence").toContainText("[1;3A", { timeout: 20_000 });
@@ -40,9 +40,9 @@ test("Alt+Up reaches the program at the top edge of a split, and the pane does n
   const panes = page.locator("[role=tabpanel]:not([hidden]) section[data-split]");
   await expect(panes, "the tab holds a split").toHaveCount(2, { timeout: 20_000 });
   await first.getByRole("textbox").focus();
-  await page.keyboard.type("cat -v");
+  await page.keyboard.type("echo cat-$((1+1)); cat -v");
   await page.keyboard.press("Enter");
-  await expect(first).toContainText("cat -v", { timeout: 20_000 });
+  await expect(first).toContainText("cat-2", { timeout: 20_000 });
 
   // What the report is about: Alt+Left and Alt+Right were bound to pane.go, so with a neighbour that way Doriterm moved
   // focus instead of sending anything (#1302, #1942). Alt+Up was bound to agent.prev, which is why it is the easy half.
@@ -70,9 +70,9 @@ test("Alt+Up reaches the program at the top edge of a split, and the pane does n
   // second pane is the one where the old binding swallowed the key.
   const second = panes.nth(1);
   await second.getByRole("textbox").first().focus();
-  await page.keyboard.type("cat -v");
+  await page.keyboard.type("echo cat-$((1+1)); cat -v");
   await page.keyboard.press("Enter");
-  await expect(second).toContainText("cat -v", { timeout: 20_000 });
+  await expect(second).toContainText("cat-2", { timeout: 20_000 });
 
   await page.keyboard.press("Alt+ArrowLeft");
   await expect(second, "the program receives Alt+Left").toContainText("[1;3D", { timeout: 20_000 });

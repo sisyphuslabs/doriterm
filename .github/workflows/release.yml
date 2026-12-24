@@ -164,8 +164,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-
       - run: bun install --frozen-lockfile
       # The dictation addon is compiled by the Mac's own clang (build-speech.ts), so both kinds of runner use Xcode 27.
       - name: Xcode 27, recorded
@@ -223,6 +223,11 @@ jobs:
             exit 1
           fi
           echo "$reported"
+      # herdr-core has no build for Windows on ARM, so that installer carries Doriterm's own (#4744).
+      - name: Fetch the pinned herdr-core for Windows on ARM
+        if: matrix.os == 'win' && matrix.arch == 'arm64'
+        working-directory: apps/desktop
+        run: bun scripts/fetch-shipped-core.ts
       - name: Package (electron-builder ${{ matrix.targets }})
         if: matrix.os != 'mac'
         working-directory: apps/desktop
@@ -339,7 +344,7 @@ jobs:
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| Job status | ${{ job.status }} |"
-            echo "| Runner | ${{ matrix.runner }} (${{ runner.os }} ${{ runner.arch }}) |"
+            echo "| Runner | ${{ runner.name }} (${{ runner.os }} ${{ runner.arch }}) |"
             echo "| Version | $VERSION |"
             echo "| Targets | ${{ matrix.targets }} |"
             echo
@@ -363,7 +368,9 @@ jobs:
   desktop-mac:
     name: Desktop ${{ matrix.name }}
     needs: version
-    runs-on: ${{ matrix.runner }}
+    # Not in the matrix: were the variable changed there, running one failed job again would build the Mac app anew, and
+    # the release with it (#5267).
+    runs-on: ${{ (inputs.mac_runners == 'blacksmith' || (inputs.mac_runners != 'instabox' && vars.DORITERM_RELEASE_MAC_RUNNERS == 'blacksmith')) && 'blacksmith-6vcpu-macos-26' || 'instabox-macos' }}
     # About 40 s on a warm cache (v0.1.64, v0.1.65); a cold one installs from the network.
     timeout-minutes: 20
     outputs:
@@ -372,14 +379,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {
-              name: macOS (arm64 and x64),
-              runner: "${{ (inputs.mac_runners == 'blacksmith' || (inputs.mac_runners != 'instabox' && vars.DORITERM_RELEASE_MAC_RUNNERS == 'blacksmith')) && 'blacksmith-6vcpu-macos-26' || 'instabox-macos' }}",
-              os: mac,
-              arch: arm64,
-              targets: dmg zip,
-              files: dmg zip,
-            }
+          - { name: macOS (arm64 and x64), os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
     env:
       VERSION: ${{ needs.version.outputs.version }}
       # Both Macs' hosts: arm64 natively, x64 cross-compiled (build-host.ts passes --target=bun-darwin-x64).
@@ -725,6 +725,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -757,6 +759,7 @@ jobs:
       - name: Release notes
         run: bun .github/scripts/release-notes.ts "$VERSION" assets > "$RUNNER_TEMP/notes.md"
       - name: Create or refresh the draft release
+        id: draft
         run: |
           pre=()
           [ "$PRERELEASE" = true ] && pre=(--prerelease)
@@ -782,6 +785,8 @@ jobs:
               ;;
           esac
           gh release upload "$TAG" assets/*
+          # Sign finds the draft by this: the list its tag is looked up in can lack a draft for a while (#4513).
+          gh release view "$TAG" --json databaseId --jq '"id=\(.databaseId)"' >> "$GITHUB_OUTPUT"
       - name: Every asset is attached at its size
         run: |
           (cd assets && for file in *; do echo "$file $(wc -c < "$file" | tr -d ' ')"; done) | sort > "$RUNNER_TEMP/local.txt"
@@ -1348,7 +1353,7 @@ jobs:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
     # sentry too: a release whose source maps did not reach Sentry stays a draft.
-    needs: [version, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sentry]
+    needs: [version, release, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sentry]
     # A GitHub-hosted runner: it holds the release signing key, so it builds nothing and installs only what
     # release-r2.ts imports (@doriface/crypto), without install scripts (#3832).
     runs-on: ubuntu-latest
@@ -1358,8 +1363,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.version.outputs.tag }}
+      DRAFT: ${{ needs.release.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1369,20 +1373,20 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile --ignore-scripts --filter @doriface/crypto
       - name: Download the draft's checksums
-        run: gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/sign"
+        run: bun .github/scripts/draft-asset.ts download "$DRAFT" SHA256SUMS.txt "$RUNNER_TEMP/sign"
       - name: Sign them
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: bun .github/scripts/release-r2.ts sign --dir "$RUNNER_TEMP/sign"
       - name: Attach the signature to the draft
-        run: gh release upload "$TAG" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig" --clobber
+        run: bun .github/scripts/draft-asset.ts attach "$DRAFT" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig"
 
   publish:
     name: Publish
     if: github.event_name == 'push'
-    # The sign job puts SHA256SUMS.txt.sig on the draft, and the first step refuses without it: a release is never public
+    # The sign job puts SHA256SUMS.txt.sig on the draft, and draft-asset.ts refuses without it: a release is never public
     # unsigned (#2297).
-    needs: [version, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sign]
+    needs: [version, release, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sign]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
@@ -1392,15 +1396,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.version.outputs.tag }}
+      DRAFT: ${{ needs.release.outputs.id }}
     steps:
-      - name: The draft carries its signature
-        run: |
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS.txt.sig; then
-            echo "::error title=Publish::$TAG has no SHA256SUMS.txt.sig, so it stays a draft; re-run the Sign job"
-            exit 1
-          fi
-      - name: Publish the draft
-        run: gh release edit "$TAG" --draft=false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Publish the signed draft
+        run: bun .github/scripts/draft-asset.ts publish "$DRAFT" "$TAG"
       # Every asset is now permanently attached to the published release (and mirror reads from the release, not Actions
       # artifacts), so drop the ~1.84 GB of intermediate build artifacts at once: what shipped (desktop-*, web), the Macs'
       # unsigned inputs (unsigned-mac-*) and the source maps Sentry already has (sourcemaps-*).

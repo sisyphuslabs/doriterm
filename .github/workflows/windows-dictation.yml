@@ -9,6 +9,8 @@ on:
     paths:
       - .github/workflows/windows-dictation.yml
       - apps/desktop/native/speech/*win*
+      - apps/desktop/src/main/dictation.ts
+      - apps/desktop/src/shared/bridge.ts
       - apps/desktop/scripts/build-speech.ts
       - apps/desktop/scripts/build-speech-win.*
       - apps/desktop/scripts/speech-smoke-win.mjs
@@ -51,6 +53,20 @@ jobs:
       - name: Build the app and its addon
         working-directory: apps/desktop
         run: bun run build
+      # The runner has the Visual C++ runtime, so the load below passes with or without it; a user's PC may lack it (#749).
+      - name: The addon needs no Visual C++ runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\*\dumpbin.exe" | Select-Object -Last 1
+          if (-not $dumpbin) { throw "no dumpbin.exe beside the x64-hosted compiler the build used" }
+          $libraries = & $dumpbin /nologo /dependents apps/desktop/dist/native/speech.node
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin exited $LASTEXITCODE" }
+          $libraries
+          if (-not ($libraries -match "KERNEL32\.dll")) { throw "dumpbin listed no libraries" }
+          $runtime = $libraries -match "VCRUNTIME|MSVCP"
+          if ($runtime) { throw "speech.node needs the Visual C++ runtime: $($runtime.Trim() -join ', ')" }
       - name: The addon loads in Electron and recognizes a WAV
         working-directory: apps/desktop
         env:

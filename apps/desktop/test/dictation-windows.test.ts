@@ -65,6 +65,17 @@ describe("Windows SAPI status mapping (#749)", () => {
     expect(host.reach("ko-KR")).toBe("none");
   });
 
+  test("an addon that throws on start is refused with its own message, not as speech recognition turned off", async () => {
+    const { host, owner, addon } = setup();
+    addon.start = () => {
+      throw new TypeError("start requires a language and callback");
+    };
+    const answer = await host.start(owner, "en-US");
+    expect(answer).toEqual({ refused: "start-failed", detail: "start requires a language and callback" });
+    expect(isDictationStartAnswer(answer)).toBe(true);
+    expect(isDictationStartAnswer({ refused: "start-failed", detail: "x".repeat(201) })).toBe(false);
+  });
+
   test("Windows refusals cross the same validated IPC boundary", () => {
     expect(isDictationStartAnswer({ refused: "mic-windows" })).toBe(true);
     expect(isDictationStartAnswer({ refused: "device-windows" })).toBe(true);

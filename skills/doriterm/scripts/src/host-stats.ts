@@ -21,6 +21,9 @@ export type HostStats = {
   readonly omo: string | undefined;
 };
 
+// docker and omo each take tens of milliseconds and either can hang, so they run side by side and
+// one that gives no answer in 10 s prints no line: a stuck daemon must not hide the load and memory.
+// Each answers into a file: a child it left behind would hold a pipe open.
 // macOS has no MemAvailable; free + inactive + speculative pages stand in for it, as Linux counts
 // reclaimable cache as available.
 export const STATS_SCRIPT = `os=$(uname -s); echo "os=$os"
@@ -35,11 +38,21 @@ else
   awk '/^MemTotal:/ {print "memTotalKb=" $2} /^MemAvailable:/ {print "memAvailKb=" $2}' /proc/meminfo
 fi
 df -Pk / | awk 'NR==2 {print "diskTotalKb=" $2; print "diskAvailKb=" $4}'
-if command -v docker >/dev/null 2>&1 && ids=$(docker ps -q 2>/dev/null); then
-  echo "containers=$(printf '%s\\n' "$ids" | grep -c .)"
-fi
 if command -v bun >/dev/null 2>&1; then echo "bun=$(bun --version)"; fi
-if command -v omo >/dev/null 2>&1; then echo "omo=$(omo --version 2>/dev/null | head -n 1)"; fi
+answers=$(mktemp -d) || exit 0
+answer() {
+  "$@" >"$answers/$1" 2>/dev/null & asked=$!
+  (trap 'kill $nap; exit' TERM; sleep 10 & nap=$!; wait $nap; kill -9 $asked) >/dev/null 2>&1 & limit=$!
+  wait $asked 2>/dev/null; code=$?; kill $limit 2>/dev/null; return $code
+}
+if command -v docker >/dev/null 2>&1; then
+  { answer docker ps -q && echo "containers=$(grep -c . "$answers/docker")"; } &
+fi
+if command -v omo >/dev/null 2>&1; then
+  { answer omo --version && printf 'omo=%s\\n' "$(head -n 1 "$answers/omo")"; } &
+fi
+wait
+rm -rf "$answers"
 true`;
 
 const failed = (machine: string, why: string): DoritermError =>

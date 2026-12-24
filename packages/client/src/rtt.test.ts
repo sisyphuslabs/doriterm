@@ -31,6 +31,20 @@ describe("RttEstimator", () => {
     expect(estimator.estimate).toBeUndefined();
   });
 
+  test("a call that was out while the session moved to a new socket is no sample: its time is the outage's", () => {
+    const clock = fakeClock();
+    const estimator = new RttEstimator(clock.now);
+    const before = estimator.mark();
+    clock.advance(4_000);
+    estimator.carriedOn();
+    estimator.sample(before);
+    expect(estimator.estimate).toBeUndefined();
+    const after = estimator.mark();
+    clock.advance(60);
+    estimator.sample(after);
+    expect(estimator.estimate?.srtt).toBe(60);
+  });
+
   test("follows RFC 6298's EWMA: the first sample is srtt with half of it as rttvar", () => {
     const clock = fakeClock();
     const estimator = new RttEstimator(clock.now);

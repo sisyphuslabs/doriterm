@@ -77,15 +77,27 @@ describe("fs.list, fs.glob and fs.grep limits", () => {
 
   test.each([
     ["fs.list", { limit: 10_001 }, "fs.list limit must be between 1 and 10000"],
-    ["fs.glob", { pattern: "*", limit: 0 }, "fs.glob limit must be between 1 and 10000"],
-    ["fs.grep", { pattern: "x", limit: 2.5 }, "fs.grep limit must be between 1 and 10000"],
+    ["fs.glob", { pattern: "*", limit: 0 }, "fs.glob limit must be a whole number from 1"],
+    ["fs.grep", { pattern: "x", limit: 2.5 }, "fs.grep limit must be a whole number from 1"],
   ])("%s refuses a limit out of range", async (op, extra, said) => {
     const { box, home } = await boxed();
 
     const cause = await causeOf(box.invoke(op, { path: home, ...extra }));
 
     expect(cause).toBeInstanceOf(FsInvokeError);
-    expect(cause).toMatchObject({ code: "invalid_limit", message: `invalid_limit: ${said}` });
+    const message = `invalid_limit: ${said}`;
+    expect(cause).toMatchObject({ kind: "usage", code: "invalid_limit", message });
+  });
+
+  test("fs.glob and fs.grep take a limit above their default, as files.glob and files.grep do", async () => {
+    const { box, home } = await boxed();
+    writeFileSync(join(home, "f"), "hit");
+    const limit = 20_000;
+
+    const globbed = await box.invoke("fs.glob", { pattern: `${home}/f`, limit });
+    const grepped = await box.invoke("fs.grep", { path: home, pattern: "hit", limit });
+
+    expect([globbed, grepped].map((found) => list(rawOf(found), "matches").length)).toEqual([1, 1]);
   });
 });
 

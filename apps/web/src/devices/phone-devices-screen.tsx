@@ -3,7 +3,7 @@ import { Plus, Server, Smartphone } from "lucide-react";
 import { PhoneRootHeader } from "../workspace/phone-root-header.tsx";
 import { PhoneSettingsButton } from "../workspace/phone-tab-bar.tsx";
 import { ConnectionLine } from "../workspace/reconnect-status.tsx";
-import { useMachinesContext } from "../workspace/use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { DevicesHub } from "./devices-hub.tsx";
 
 /**

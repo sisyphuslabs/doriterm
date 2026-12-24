@@ -46,12 +46,12 @@ export function echoChild() {
   return { child, state };
 }
 
-export const wireOf = (end: MemoryEnd): E2eeWire => ({
+export const wireOf = (end: MemoryEnd, flushed = (): Promise<void> => Promise.resolve()): E2eeWire => ({
   send: (sent) => end.send(sent),
   onData: (listener) => end.onData(listener),
   onClose: (listener) => end.onClose(listener),
   close: (code, reason) => end.close(code, reason),
-  flushed: () => Promise.resolve(),
+  flushed,
   readWhen() {},
 });
 
@@ -109,9 +109,9 @@ export function resumeHost(resumeGraceMs?: number) {
     },
   });
   const clients: SecureSession[] = [];
-  const connect = async (transport: E2eeTransport = { kind: "relay" }) => {
+  const connect = async (transport: E2eeTransport = { kind: "relay" }, flushed?: () => Promise<void>) => {
     const [clientEnd, hostEnd] = memoryLinkPair();
-    const served = gateway.serveE2ee(wireOf(hostEnd), transport);
+    const served = gateway.serveE2ee(wireOf(hostEnd, flushed), transport);
     const client: SecureSession = await secureLink(clientEnd, {
       role: "initiator",
       hostId: identity.hostId,

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { askUserAnswerText, askUserQuestionNode, askUserQuestions, askUserRequestId } from "./ask-user.ts";
+import {
+  askUserAnswerText,
+  askUserQuestionNode,
+  askUserQuestions,
+  askUserRequestId,
+  askUserWidgetKeys,
+} from "./ask-user.ts";
 
 describe("askUserRequestId", () => {
   test("reads requestId, then id, else empty", () => {
@@ -57,6 +63,28 @@ describe("askUserQuestionNode", () => {
   test("a question with no id falls back to a positional id", () => {
     const node = askUserQuestionNode("main/ask1", { questions: [{ header: "Only one" }] });
     expect((node.p?.["items"] as { id: string }[])[0]?.id).toBe("q0");
+  });
+});
+
+describe("askUserWidgetKeys", () => {
+  const pick = (id: string, values: string[], multi = false) => ({
+    id,
+    multi,
+    choices: values.map((value) => ({ value, label: value })),
+  });
+
+  test("a lone single-select question is answered by its choice number alone", () => {
+    expect(askUserWidgetKeys([pick("q0", ["A", "B"])], { q0: "B" })).toEqual(["2"]);
+  });
+
+  test("has no keys for several questions, a multi-select, a typed or unanswered question, or a tenth choice", () => {
+    expect(askUserWidgetKeys([pick("q0", ["A", "B"]), pick("q1", ["C", "D"])], { q0: "B", q1: "D" })).toBeUndefined();
+    expect(askUserWidgetKeys([pick("q0", ["A", "B"], true)], { q0: ["A"] })).toBeUndefined();
+    expect(askUserWidgetKeys([pick("q0", ["A", "B"])], { q0: "my own" })).toBeUndefined();
+    expect(askUserWidgetKeys([pick("q0", ["A", "B"])], {})).toBeUndefined();
+    const ten = Array.from({ length: 10 }, (_, index) => `c${index}`);
+    expect(askUserWidgetKeys([pick("q0", ten)], { q0: "c9" })).toBeUndefined();
+    expect(askUserWidgetKeys([], {})).toBeUndefined();
   });
 });
 

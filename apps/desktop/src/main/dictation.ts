@@ -6,6 +6,7 @@ import {
   type DictationStartAnswer,
   isDictationEvent,
   isDictationLanguage,
+  MAX_START_DETAIL,
 } from "../shared/bridge.ts";
 
 /** The native addon: macOS Speech or Windows SAPI, in this process; on the device unless the person allowed otherwise. */
@@ -19,9 +20,11 @@ export interface SpeechAddon {
   supportsServer?(lang: string): boolean;
   /**
    * Starts the one session (ending any other) and answers its id; its events arrive through `onEvent`. `server` runs it
-   * on Apple's servers (requiresOnDeviceRecognition off); otherwise it runs on this computer only.
+   * on Apple's servers (requiresOnDeviceRecognition off); otherwise it runs on this computer only. Every platform's addon
+   * is passed all three, and Windows ignores `server`: speech-smoke.ts and speech-smoke-win.mjs make this call to the
+   * built addons.
    */
-  start(lang: string, onEvent: (event: unknown) => void, server?: boolean): number;
+  start(lang: string, onEvent: (event: unknown) => void, server: boolean): number;
   stop(session: number): void;
   abort(session: number): void;
 }
@@ -101,7 +104,8 @@ export class DictationHost {
       return { session };
     } catch (error) {
       console.error(`dictation start: ${String(error)}`);
-      return { refused: "service" };
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, MAX_START_DETAIL);
+      return { refused: "start-failed", detail };
     }
   }
 

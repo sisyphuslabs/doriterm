@@ -3,6 +3,7 @@ import { Cable, Globe, WifiOff } from "lucide-react";
 import type { HcConnection } from "@doriface/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DirectReason } from "../connection/direct-attempt.ts";
+import { useCutOff } from "../roster/line-wait.ts";
 import { directPathAvailable } from "../connection/direct-switch.ts";
 import { hostFailure } from "../connection/host-failure.ts";
 import { type ConnectionNotice, reconnectingLabel, reconnectingTo, showsConnected } from "./connection-notices.ts";
@@ -201,12 +202,14 @@ export function MachineOfflineStatus({ machine }: { readonly machine: string }) 
 
 /**
  * The bar's quiet baseline while the session is open and nothing is wrong (#1456): a change to Reconnecting or Offline
- * then reads against it. Exactly one connection item shows at a time, since this one gives way to ReconnectStatus.
+ * then reads against it. At most one connection item shows at a time: this one goes when the line looks down (#5135), and
+ * ReconnectStatus comes once the outage has lasted its 10 s.
  */
 export function ConnectedStatus() {
   const state = useConnection();
   const notice = useConnectionNotice();
-  if (!showsConnected(state.phase, notice)) return null;
+  const cutOff = useCutOff();
+  if (cutOff !== null || !showsConnected(state.phase, notice)) return null;
   return (
     <span data-connected className="flex shrink-0">
       <StatusBarItem icon={<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-online" />}>

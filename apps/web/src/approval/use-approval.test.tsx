@@ -72,3 +72,35 @@ test("a pending dismissal cannot hide the visible card from its completion read"
     connection.close();
   }
 });
+
+test("a card stays with its own terminal when the pane shows another one", async () => {
+  const core = new FakeCore();
+  const opening = HcConnection.open(core.client);
+  await core.waitHello();
+  core.push(`${HELLO_REPLY_LINE}\n`);
+  const connection = await opening;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const reply = async (method: string, result: unknown) => {
+    const { id } = await core.waitRequest(method);
+    core.pushFrame(0, 0, JSON.stringify({ id, jsonrpc: "2.0", result }));
+  };
+  function Screen({ terminal }: { readonly terminal: Session }) {
+    const { approval, card } = useApproval(connection, terminal);
+    return `${approval?.mark.terminal ?? "no card"}, ${card}`;
+  }
+  try {
+    const blocked = terminalAt("t3", CLAUDE_BLOCKED);
+    await act(async () => root.render(<Screen terminal={blocked} />));
+    await act(async () => {
+      await reply("terminal.get", blocked);
+      await reply("terminal.read", { text: CLAUDE_PROMPT_SCREEN, complete: true, how: "screen" });
+    });
+    expect(host.textContent).toBe("t3, shown");
+    await act(async () => root.render(<Screen terminal={terminalAt("t4", null)} />));
+    expect(host.textContent).toBe("no card, none");
+  } finally {
+    await act(async () => root.unmount());
+    connection.close();
+  }
+});

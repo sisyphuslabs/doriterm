@@ -40,5 +40,13 @@ if (!["granted", "denied", "not-determined", "unknown"].includes(String(noticeSt
 }
 if (typeof english !== "boolean" || nonsense !== false) throw new Error("bad supportsOnDevice answers");
 if (typeof korean !== "boolean" || nowhere !== false) throw new Error("bad supportsServer answers");
+// The app's own call (dictation.ts): refused for the language, before a prompt or the mic, and not for its arguments.
+let startError = "started";
+try {
+  call("start", "zz-ZZ", () => undefined, false);
+} catch (error) {
+  startError = String(error);
+}
+if (startError !== "Error: no recognizer for this language") throw new Error(`bad start answer: ${startError}`);
 if (loadSpeech(path) !== undefined) throw new Error("loadSpeech must refuse an app without the usage strings");
 console.log("speech addon smoke: ok");

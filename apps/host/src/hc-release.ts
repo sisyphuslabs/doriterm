@@ -20,7 +20,9 @@ export function hcTarget(platform: NodeJS.Platform, arch: string): HcTarget | un
   return undefined;
 }
 
-export type HcInstallPhase = "manifest" | "signature" | "download" | "verify" | "extract" | "check" | "install";
+/** The steps of an install, in order. `target` is the choice of a build: it fails where herdr-core has none (#4744). */
+export type HcInstallPhase =
+  "target" | "manifest" | "signature" | "download" | "verify" | "extract" | "check" | "install";
 
 export class HcInstallError extends Error {
   override readonly name = "HcInstallError";

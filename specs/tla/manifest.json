@@ -2,6 +2,30 @@
   "version": 1,
   "models": [
     {
+      "id": "file-pieces",
+      "spec": "specs/tla/file-pieces.tla.ts",
+      "watch": ["apps/web/src/terminal/file-pieces.ts", "apps/web/src/terminal/file-send.ts"],
+      "description": "A file sent in pieces lands once and whole, and is called not sent only when it is not there"
+    },
+    {
+      "id": "layout-edit-replay",
+      "spec": "specs/tla/layout-edit-replay.tla.ts",
+      "watch": ["apps/web/src/workspace/use-layout.ts"],
+      "description": "A layout edit caught by a lost link is applied once, whether its session resumes or a new one opens"
+    },
+    {
+      "id": "layout-lost-answer",
+      "spec": "specs/tla/layout-lost-answer.tla.ts",
+      "watch": ["packages/protocol/src/layout/sync.ts", "packages/protocol/src/layout/sent-write.ts"],
+      "description": "A layout edit whose answer was lost is never applied twice, also with another device writing"
+    },
+    {
+      "id": "layout-reload",
+      "spec": "specs/tla/layout-reload.tla.ts",
+      "watch": ["packages/protocol/src/layout/sync.ts", "apps/web/src/roster/docs.ts"],
+      "description": "Layout edits waiting when a page goes away are saved by the next page, never over another device's"
+    },
+    {
       "id": "usage-day",
       "spec": "specs/tla/usage-day.tla.ts",
       "watch": ["apps/web/src/telemetry/usage-day.ts"],
@@ -12,6 +36,12 @@
       "spec": "specs/tla/paste-completion.tla.ts",
       "watch": ["apps/web/perf/typing.ts"],
       "description": "The paste probe accepts a printed marker across rows, never the command echo, and settles once"
+    },
+    {
+      "id": "skill-undo-pane-move",
+      "spec": "specs/tla/skill-undo-pane-move.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/replay.ts", "skills/doriterm/scripts/src/commit.ts"],
+      "description": "Undoing a pane move between two tabs never shows the pane twice or nowhere"
     },
     {
       "id": "roster-display",
@@ -30,10 +60,26 @@
       "description": "INP phases fit the winning event and its scripts come only from overlapping long frames"
     },
     {
+      "id": "skill-journal-order",
+      "spec": "specs/tla/skill-journal-order.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/commit.ts", "skills/doriterm/scripts/src/journal.ts"],
+      "description": "Undo takes window changes back newest write first, whichever session journaled first"
+    },
+    {
       "id": "render-sampler",
       "spec": "specs/tla/render-sampler.tla.ts",
-      "watch": ["apps/web/bench/render-probe.ts", "apps/web/bench/render.bench.ts"],
-      "description": "The render benchmark requests one frame while recording and none outside the sample window"
+      "watch": [
+        "apps/web/bench/render-probe.ts",
+        "apps/web/bench/render.bench.ts",
+        "apps/desktop/scripts/perf/page-probes.ts"
+      ],
+      "description": "The render benchmarks request one frame while recording and none outside the sample window"
+    },
+    {
+      "id": "blank-cell",
+      "spec": "specs/tla/blank-cell.tla.ts",
+      "watch": ["patches/@wterm%2Fghostty@0.6.1.patch"],
+      "description": "Writing a public blank cell leaves other snapshots and shared renderer values intact"
     },
     {
       "id": "render-cell",
@@ -48,6 +94,23 @@
       "description": "Workspace opacity follows the last slider choice across document loads and pending CSS insertions"
     },
     {
+      "id": "skill-window-turns",
+      "spec": "specs/tla/skill-window-turns.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/commit.ts"],
+      "description": "Window writes one client makes at once never refuse each other"
+    },
+    {
+      "id": "mesh-round",
+      "spec": "specs/tla/mesh-round.tla.ts",
+      "watch": [
+        "apps/host/src/mesh/round.ts",
+        "apps/host/src/mesh/gossip.ts",
+        "apps/host/src/mesh/dial-policy.ts",
+        "apps/host/src/gateway.ts"
+      ],
+      "description": "After a restart, a machine refreshes its membership records before it accepts sessions of members"
+    },
+    {
       "id": "mesh-stop-retry",
       "spec": "specs/tla/mesh-stop-retry.tla.ts",
       "watch": ["apps/host/src/mesh/reconciler.ts", "apps/host/src/mesh/runtime.ts"],
@@ -60,10 +123,26 @@
       "description": "Single-owner attach/detach epoch fence for relay viewer lifecycle"
     },
     {
+      "id": "skill-place-labels",
+      "spec": "specs/tla/skill-place-labels.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/commit.ts", "skills/doriterm/scripts/src/labels.ts"],
+      "description": "Once every window write has ended, a lane's labels name the place it is shown in"
+    },
+    {
       "id": "output-pacer-credit",
       "spec": "specs/tla/output-pacer-credit.tla.ts",
       "watch": ["apps/web/src/terminal/output-pacer.ts"],
       "description": "Ordinary PTY output stays ordered across frames, visibility changes and drains, with credit only for written bytes"
+    },
+    {
+      "id": "fold-font-grid",
+      "spec": "specs/tla/fold-font-grid.tla.ts",
+      "watch": [
+        "apps/web/src/terminal/use-terminal-font.ts",
+        "apps/web/src/terminal/face-scales.ts",
+        "apps/web/src/terminal/grid-hold.ts"
+      ],
+      "description": "A font finishing during a quick unfold and fold cannot strand the last line above the bottom row"
     },
     {
       "id": "remote-copy",
@@ -78,10 +157,22 @@
       "description": "Every TLA-ts run ends with one outcome per model, a time-out blamed on the model that was running"
     },
     {
+      "id": "skill-journal-lock",
+      "spec": "specs/tla/skill-journal-lock.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/journal-lock.ts"],
+      "description": "A journal lock is never put back after its owner let go"
+    },
+    {
       "id": "mesh-invite",
       "spec": "specs/tla/mesh-invite.tla.ts",
       "watch": ["skills/doriterm/scripts/src/mesh-pairing.ts", "skills/doriterm/scripts/src/mesh.ts"],
       "description": "Single-use, expiring agent-native mesh invitation"
+    },
+    {
+      "id": "skill-send-key",
+      "spec": "specs/tla/skill-send-key.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/send-guard.ts", "skills/doriterm/scripts/src/terminal-handle.ts"],
+      "description": "Sends with one key type at most once, and a send the core refused leaves the key free for the next"
     },
     {
       "id": "mesh-forward",
@@ -90,16 +181,32 @@
       "description": "Consent-gated bounded loopback forwarding lifecycle"
     },
     {
+      "id": "skill-terminal-end",
+      "spec": "specs/tla/skill-terminal-end.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/terminal-handle.ts"],
+      "description": "Killing or closing a terminal that was there succeeds, whoever ends or removes it meanwhile"
+    },
+    {
       "id": "desktop-update",
       "spec": "specs/tla/desktop-update.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "A verified release is staged once and installs at most once; one verification runs at a time, and no check or download starts while it is pending"
+      "description": "A verified release is staged once and stays offered; one install runs at a time, and a refused one can be asked for again; one verification runs at a time, and no check or download starts while it is pending; a check or a download of a channel left since counts for nothing"
+    },
+    {
+      "id": "mac-app-keeper",
+      "spec": "specs/tla/mac-app-keeper.tla.ts",
+      "watch": [
+        "apps/desktop/src/main/mac-app-keeper.ts",
+        "apps/desktop/src/main/mac-installer-job.ts",
+        "apps/desktop/src/main/mac-previous-app.ts"
+      ],
+      "description": "However a Mac update is stopped after an orderly end of the app, a version that has started before is on the disk; the kept version never replaces a newer one, goes once another has started, and no installer comes back to take the app it put there while that runs"
     },
     {
       "id": "update-watch-real",
       "spec": "specs/tla/update-watch-real.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, verifies one file at a time, arms the stall timer only while downloading, and downloads nothing below the feed's floor"
+      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, offers nothing of a channel left since, verifies one file at a time, arms the stall timer only while downloading, and downloads nothing below the feed's floor"
     },
     {
       "id": "auto-install",
@@ -108,10 +215,241 @@
       "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed before"
     },
     {
+      "id": "push-presence",
+      "spec": "specs/tla/push-presence.tla.ts",
+      "watch": ["apps/web/src/push/push-channel.ts", "apps/web/src/push/push-settings.ts"],
+      "description": "The host is told the pane in view again after a reconnect or a closed stream, and no stream stands without a pane"
+    },
+    {
       "id": "git-facts-rounds",
       "spec": "specs/tla/git-facts-rounds.tla.ts",
       "watch": ["apps/web/src/workspace/git-facts.ts"],
       "description": "Git facts advance with completed polls, never with an older response or a retired effect"
+    },
+    {
+      "id": "skill-agent-answer",
+      "spec": "specs/tla/skill-agent-answer.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/agents-answer.ts"],
+      "description": "The SDK's answer to a blocked terminal is taken, only for the words that were listed, and never reported closed while its question is open"
+    },
+    {
+      "id": "skill-stream",
+      "spec": "specs/tla/skill-stream.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/hc-stream.ts"],
+      "description": "The SDK's stream to the core delivers every write it resolved, whole and in order, and leaves no caller waiting after the end"
+    },
+    {
+      "id": "skill-git-discard",
+      "spec": "specs/tla/skill-git-discard.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/machine-git-write.ts"],
+      "description": "The SDK's git discard loses no change when two worktrees discard at once or a file is edited meanwhile"
+    },
+    {
+      "id": "skill-recorded-start",
+      "spec": "specs/tla/skill-recorded-start.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/endpoint/terminal-ops-start.ts",
+        "skills/doriterm/scripts/endpoint/pty/server.ts"
+      ],
+      "description": "A recorded command's first answer comes from its own recorder, never from what an earlier one left under the same terminal id"
+    },
+    {
+      "id": "skill-agent-stop",
+      "spec": "specs/tla/skill-agent-stop.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/agents.ts"],
+      "description": "Stopping an agent ends its whole tree, no parent before its children, and returns with nothing still ending"
+    },
+    {
+      "id": "skill-restore",
+      "spec": "specs/tla/skill-restore.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/sessions.ts"],
+      "description": "dt.sessions.restore answers for every row it started, so a retry of the failed rows starts none twice"
+    },
+    {
+      "id": "skill-restore-claim",
+      "spec": "specs/tla/skill-restore-claim.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/session-claim.ts", "skills/doriterm/scripts/src/sessions.ts"],
+      "description": "Callers that restore one stopped terminal at once start its program once"
+    },
+    {
+      "id": "skill-show-once",
+      "spec": "specs/tla/skill-show-once.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/workspace.ts"],
+      "description": "Sessions showing one terminal in different spaces, and the app adopting it, leave it in one tab"
+    },
+    {
+      "id": "skill-new-shell",
+      "spec": "specs/tla/skill-new-shell.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/new-shell.ts", "skills/doriterm/scripts/src/workspace-open.ts"],
+      "description": "A shell the SDK starts for a tab runs exactly when a tab shows it, also when two calls race or a reply is lost"
+    },
+    {
+      "id": "skill-file-fetch",
+      "spec": "specs/tla/skill-file-fetch.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/file-ref.ts"],
+      "description": "Fetches of one file into one path at once all succeed, and the path never holds half of it"
+    },
+    {
+      "id": "skill-bunshin-outcome",
+      "spec": "specs/tla/skill-bunshin-outcome.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/bunshin/endpoint-transport.ts",
+        "skills/doriterm/scripts/src/bunshin/executor-invoke.ts",
+        "skills/doriterm/scripts/src/bunshin/errors.ts",
+        "skills/doriterm/scripts/endpoint/call.ts"
+      ],
+      "description": "An executor call that may have run is never reported as retryable, so a caller that follows retryable runs its command once"
+    },
+    {
+      "id": "skill-bunshin-fanout-deadline",
+      "spec": "specs/tla/skill-bunshin-fanout-deadline.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/bunshin/executor.ts",
+        "skills/doriterm/scripts/src/bunshin/executor-invoke.ts",
+        "skills/doriterm/scripts/src/bunshin/endpoint-transport.ts",
+        "skills/doriterm/scripts/src/bunshin/fanout.ts"
+      ],
+      "description": "A fanout target reported as timed out starts no command afterwards"
+    },
+    {
+      "id": "skill-bunshin-task-edit",
+      "spec": "specs/tla/skill-bunshin-task-edit.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/bunshin/task-machine.ts",
+        "skills/doriterm/scripts/src/bunshin/files.ts",
+        "skills/doriterm/scripts/endpoint/ledger.ts"
+      ],
+      "description": "A task driven twice makes its file edit once, and both drives hear the same outcome"
+    },
+    {
+      "id": "skill-read-ranges",
+      "spec": "specs/tla/skill-read-ranges.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/machine-files.ts"],
+      "description": "A file read in one range or several is returned only when it is still the version looked at first"
+    },
+    {
+      "id": "skill-pty-characters",
+      "spec": "specs/tla/skill-pty-characters.tla.ts",
+      "watch": ["skills/doriterm/scripts/endpoint/pty/session.ts", "skills/doriterm/scripts/endpoint/pty/buffer.ts"],
+      "description": "A reader that follows a command's output never gets half a character while the command still writes"
+    },
+    {
+      "id": "skill-mesh-leave",
+      "spec": "specs/tla/skill-mesh-leave.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/mesh.ts", "apps/host/src/mesh/commands.ts"],
+      "description": "A mesh leave the host finishes within its own window is reported to the SDK's caller, never as a timeout"
+    },
+    {
+      "id": "skill-bunshin-upload",
+      "spec": "specs/tla/skill-bunshin-upload.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/endpoint/artifact-put.ts",
+        "skills/doriterm/scripts/src/bunshin/artifact-upload.ts"
+      ],
+      "description": "Uploads of the same bytes at once, or a chunk sent twice, refuse no caller and store only the whole artifact"
+    },
+    {
+      "id": "skill-bunshin-install-tree",
+      "spec": "specs/tla/skill-bunshin-install-tree.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/bunshin/endpoint-install.ts"],
+      "description": "A machine's endpoint tree holds the code its name was computed from, also when the skill folder is updated under a running process"
+    },
+    {
+      "id": "skill-bunshin-tree-prune",
+      "spec": "specs/tla/skill-bunshin-tree-prune.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/bunshin/endpoint-transport.ts",
+        "skills/doriterm/scripts/endpoint/tree-update.ts",
+        "skills/doriterm/scripts/endpoint/main.ts"
+      ],
+      "description": "A client whose endpoint tree was pruned installs it again within the same call, and a tree in use is never pruned"
+    },
+    {
+      "id": "skill-bunshin-exec-slots",
+      "spec": "specs/tla/skill-bunshin-exec-slots.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/bunshin/executor-invoke.ts",
+        "skills/doriterm/scripts/endpoint/exec-slots.ts",
+        "skills/doriterm/scripts/endpoint/handlers.ts"
+      ],
+      "description": "As many bunshin commands at once as a core has exec slots all run: a waiting caller lets go of its slot before the worker stops waiting for one"
+    },
+    {
+      "id": "skill-enroll-borrow",
+      "spec": "specs/tla/skill-enroll-borrow.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/enroll-machine.ts"],
+      "description": "The machine an enrollment adds to the core for itself is gone when it settles, or the caller is told it may remain"
+    },
+    {
+      "id": "skill-bunshin-long-shell",
+      "spec": "specs/tla/skill-bunshin-long-shell.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/bunshin/shell.ts"],
+      "description": "A bunshin command that ran longer than hc's exec limit allows is never answered as one to repeat"
+    },
+    {
+      "id": "skill-mesh-offer",
+      "spec": "specs/tla/skill-mesh-offer.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/mesh.ts",
+        "skills/doriterm/scripts/src/enroll.ts",
+        "skills/doriterm/scripts/src/enroll-member.ts"
+      ],
+      "description": "One client's enrollments and invites open the host's single offer in turn, so none joins with a link the next one voided or returns the other's machine"
+    },
+    {
+      "id": "skill-bunshin-unsaved",
+      "spec": "specs/tla/skill-bunshin-unsaved.tla.ts",
+      "watch": ["skills/doriterm/scripts/endpoint/ledger.ts"],
+      "description": "An op that ended is answered with its outcome while the store cannot take it, and announced once when it can"
+    },
+    {
+      "id": "skill-browser-focus",
+      "spec": "specs/tla/skill-browser-focus.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/browser-host.ts"],
+      "description": "An agent gets a browser pane once the person left it, and not when they left and came back"
+    },
+    {
+      "id": "skill-recorded-output",
+      "spec": "specs/tla/skill-recorded-output.tla.ts",
+      "watch": [
+        "skills/doriterm/scripts/src/bunshin/recorded-command*.ts",
+        "skills/doriterm/scripts/src/bunshin/in-turn.ts"
+      ],
+      "description": "Every reader of a recorded command gets each byte once: overlapping status() calls repeat nothing and a wait skips nothing"
+    },
+    {
+      "id": "skill-bunshin-shared-feed",
+      "spec": "specs/tla/skill-bunshin-shared-feed.tla.ts",
+      "watch": ["skills/doriterm/scripts/src/bunshin/fleet-events-machine.ts"],
+      "description": "One poll per machine gives each source of a client every event past its place once, and ends with the last source"
+    },
+    {
+      "id": "skill-surface-cancel",
+      "spec": "specs/tla/skill-surface-cancel.tla.ts",
+      "watch": ["skills/doriterm/scripts/vendor/surface/mcp.ts", "skills/doriterm/scripts/vendor/surface/stdio.ts"],
+      "description": "A cancelled MCP call gets no reply, every other call gets one, and closing stdin drops none"
+    },
+    {
+      "id": "relay-credit-window",
+      "spec": "specs/tla/relay-credit-window.tla.ts",
+      "watch": [
+        "packages/relay-client/src/send-window.ts",
+        "packages/relay-client/src/websocket-link.ts",
+        "packages/relay-client/src/session-link.ts",
+        "packages/crypto/src/record-batch.ts"
+      ],
+      "description": "A client inside its credit is never ended by the relay, and never stalls, whether the host credits every 64 or 256 KiB"
+    },
+    {
+      "id": "web-deploy-files",
+      "spec": "specs/tla/web-deploy-files.tla.ts",
+      "watch": [
+        ".github/scripts/keep-assets.ts",
+        "apps/web/src/update/chunk-recovery.ts",
+        "apps/web/src/sw.ts",
+        "apps/web/vite.config.ts"
+      ],
+      "description": "A page the edge or the worker hands out during a deploy finds its lazy files, so a deploy never ends in the crash screen"
     }
   ]
 }

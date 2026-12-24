@@ -1,5 +1,6 @@
 import { admission, countSessions, type SessionCounts } from "./admission.ts";
 import { redialDelay } from "./backoff.ts";
+import { RELAY_CONNECT_TIMEOUT_MS } from "./connector.ts";
 import { AckCounter, keepAlive, watchLiveness } from "./flow-control.ts";
 import { FrameBatcher } from "./frame-batcher.ts";
 import { rethrowAfter } from "./inbox.ts";
@@ -8,7 +9,8 @@ import { PairSlotMalformedError, type PairSlotResult, PairSlotRequests } from ".
 import type { RelayProofs } from "./pass-book.ts";
 import { UplinkPasses } from "./uplink-passes.ts";
 import { SessionLink } from "./session-link.ts";
-import type { WakeClock } from "./wake-watch.ts";
+import { SessionProgress } from "./session-progress.ts";
+import { systemWakeClock, type WakeClock } from "./wake-watch.ts";
 import type { HostSigner } from "./signer.ts";
 import { closeSocket, type CreateSocket, defaultCreateSocket, isOpen, relaySocketUrl } from "./socket.ts";
 import {
@@ -74,6 +76,8 @@ export interface UplinkOptions {
   readonly createSocket?: CreateSocket;
   readonly random?: () => number;
   readonly pingIntervalMs?: number;
+  /** How long the socket has to open, as a client's has (#4770); default {@link RELAY_CONNECT_TIMEOUT_MS}. */
+  readonly openMs?: number;
   /** How long the uplink may hear nothing, not even a `pong`, before it counts as lost; default {@link UPLINK_SILENCE_MS}. */
   readonly silenceMs?: number;
   /** The clocks the uplink's wake watch reads (#3485); tests pass fake time. */
@@ -130,6 +134,7 @@ export class Uplink {
   readonly #stop = Promise.withResolvers<number>();
   readonly #pairSlots = new PairSlotRequests();
   readonly #passes: UplinkPasses | undefined;
+  readonly #progress: SessionProgress;
   #socket: WebSocket | undefined;
   #batcher: FrameBatcher | undefined;
   #stopPings: (() => void) | undefined;
@@ -156,6 +161,7 @@ export class Uplink {
     this.#url = relaySocketUrl(options.relayUrl, `/v1/host/${hostId}${query}`);
     this.#relayOrigin = relayOriginOf(this.#url);
     this.stopped = this.#stop.promise;
+    this.#progress = new SessionProgress(options.wakeClock ?? systemWakeClock);
     const { proofs } = options;
     this.#passes =
       proofs === undefined
@@ -245,6 +251,7 @@ export class Uplink {
   #connect(): void {
     this.#timer = undefined;
     this.#answeredAt = undefined;
+    this.#progress.connected();
     this.#options.onState?.({ state: "connecting", attempt: this.#attempt });
     const url = this.#passes?.attemptUrl(this.#url) ?? this.#url;
     const ws = (this.#options.createSocket ?? defaultCreateSocket)(url);
@@ -279,10 +286,10 @@ export class Uplink {
       },
     };
     this.#stopPings = keepAlive(ws, this.#options.pingIntervalMs ?? PING_INTERVAL_MS);
-    const silenceMs = this.#options.silenceMs ?? UPLINK_SILENCE_MS;
+    const { openMs = RELAY_CONNECT_TIMEOUT_MS, silenceMs = UPLINK_SILENCE_MS } = this.#options;
     // A half-open socket never fires close: the uplink drops it and redials as if the relay had closed it (#2378), within
     // seconds of waking when the machine slept (#3485).
-    this.#stopDeadline = watchLiveness(ws, silenceMs, this.#options.wakeClock, (reason) => {
+    this.#stopDeadline = watchLiveness(ws, { openMs, silenceMs }, this.#options.wakeClock, (reason) => {
       this.#stopPings?.();
       closeSocket(ws, CloseCode.IdleTimeout, "no answer from the relay");
       this.#lost(ws, CloseCode.IdleTimeout, reason);
@@ -344,7 +351,10 @@ export class Uplink {
       return;
     }
     const session = this.#sessions.get(frame.sessionId);
-    if (frame.type === MuxType.Data && session !== undefined) return session.deliver(frame.payload);
+    if (frame.type === MuxType.Data && session !== undefined) {
+      if (!session.answered && frame.payload.byteLength > 0) this.#progress.requested(session);
+      return session.deliver(frame.payload);
+    }
     if (frame.type === MuxType.PairSlotAck) {
       if (!this.#pairSlots.settle(frame.payload)) closeSocket(ws, CloseCode.RelayProtocolError, "bad PAIR_SLOT_ACK");
       return;
@@ -357,7 +367,22 @@ export class Uplink {
         closeSocket(ws, CloseCode.RelayProtocolError, `credit for unsent bytes on session ${frame.sessionId}`);
       return;
     }
-    if (frame.type === MuxType.Close) return session?.ended(frame.code);
+    if (frame.type === MuxType.Close) {
+      if (session === undefined) return;
+      // Keep serving existing sessions. With none left, use the same redial path as a silent relay.
+      const reason =
+        frame.code === CloseCode.IdleTimeout && !session.answered && this.#activeSessions().length === 0
+          ? this.#progress.stalled(session)
+          : undefined;
+      if (reason !== undefined) {
+        this.#stopPings?.();
+        this.#stopDeadline?.();
+        closeSocket(ws, CloseCode.IdleTimeout, reason);
+        this.#lost(ws, CloseCode.IdleTimeout, reason);
+        return;
+      }
+      return session.ended(frame.code);
+    }
     if (session !== undefined)
       return closeSocket(ws, CloseCode.ProtocolError, `session ${frame.sessionId} is already open`);
     if (this.#sessions.size - this.#activeSessions().length >= MAX_PENDING_SESSIONS) {
@@ -373,7 +398,10 @@ export class Uplink {
         answer: (sessionId, sessionClass) => {
           const verdict = admission(sessionClass, this.#activeSessions());
           if (verdict.kind === "evict") this.#evict(verdict.session);
-          if (verdict.kind !== "refuse") return true;
+          if (verdict.kind !== "refuse") {
+            this.#progress.answered();
+            return true;
+          }
           this.#options.onRefused?.({ sessionId, reason: "active_cap" });
           return false;
         },

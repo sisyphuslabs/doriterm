@@ -1,3 +1,4 @@
+import { localOf, machineOf } from "./address.ts";
 import { type ApprovalClock, clockOf, liveForRetention } from "./approval-clock.ts";
 import type { ApprovalCore } from "./approval-live.ts";
 import { type ApprovalMark, approvalKey } from "./approval-prompt.ts";
@@ -36,10 +37,7 @@ const KEPT = 16;
 const ATTEMPTS = 8;
 
 function docOf(address: string): { readonly name: string; readonly on: string | undefined } {
-  const slash = address.indexOf("/");
-  return slash === -1
-    ? { name: `approval.${address}`, on: undefined }
-    : { name: `approval.${address.slice(slash + 1)}`, on: address.slice(0, slash) };
+  return { name: `approval.${localOf(address)}`, on: machineOf(address) };
 }
 
 const OUTCOMES: ReadonlySet<unknown> = new Set(["claimed", "sent", "stale", "failed", "unknown"]);

@@ -11,7 +11,15 @@ export const onCleanUp = (work: () => void): void => {
   cleanups.push(work);
 };
 
-export const cleanUp = (): void => {
+// What a fake still writes in the background. Cleaning up first would let it put its folder back.
+const pending: Promise<unknown>[] = [];
+
+export const settleBeforeCleanUp = (work: Promise<unknown>): void => {
+  pending.push(work);
+};
+
+export const cleanUp = async (): Promise<void> => {
+  await Promise.allSettled(pending.splice(0));
   const failures: unknown[] = [];
   for (const work of cleanups.splice(0).toReversed()) {
     try {

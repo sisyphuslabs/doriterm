@@ -45,6 +45,35 @@ describe("an hc session whose link drops", () => {
     },
   );
 
+  test("keeps its hc connect when the link drops under a write, and the resume brings that output once", async () => {
+    const h = host();
+    let drop: (() => void) | undefined;
+    const session = await h.connect({ kind: "relay" }, () => {
+      if (drop === undefined) return Promise.resolve();
+      drop();
+      drop = undefined;
+      return Promise.reject(new Error("the uplink is closed"));
+    });
+    const { client, clientEnd, hostEnd, received } = session;
+    client.send(bytes("one\n"));
+    await flush();
+    drop = () => {
+      clientEnd.end(dropped());
+      hostEnd.end(dropped());
+    };
+    client.send(bytes("two\n"));
+    await flush();
+    expect(drop).toBeUndefined();
+    expect(h.children[0]?.state.closed).toBe(false);
+    const again = h.redial();
+    await client.resume(again.clientEnd);
+    await again.served;
+    client.send(bytes("three\n"));
+    await flush();
+    expect(texts(received).join("")).toBe("one\ntwo\nthree\n");
+    expect(h.children.length).toBe(1);
+  });
+
   test("ends, hc connect with it, once the resume window passed; a resume after that is refused with 4413", async () => {
     const h = host(40);
     const { client, clientEnd, hostEnd } = await h.connect();

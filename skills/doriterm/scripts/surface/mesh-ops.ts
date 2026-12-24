@@ -2,13 +2,23 @@ import type { Doriterm } from "../sdk.ts";
 import { op } from "../vendor/surface/surface.ts";
 import { s } from "../vendor/surface/schema.ts";
 
-/** Agent-native mesh operations. Tokens are write-only secrets and are redacted by the surface boundary. */
+/**
+ * Agent-native mesh operations. Tokens are write-only secrets and are redacted by the surface
+ * boundary. What cannot be taken back (revoke, leave) is left to the SDK, where a person approves it.
+ */
 export const meshOps = (dt: Doriterm) => ({
   status: op({
-    description: "Read this host's current mesh roster and pending join count.",
+    description:
+      "The mesh this host belongs to: its members, their sync line and lag, revoked hosts and pending joins.",
     input: s.object({}),
-    annotations: { readOnly: true, openWorld: true },
+    annotations: { readOnly: true, idempotent: true },
     run: () => dt.mesh.status(),
+  }),
+  member: op({
+    description: "The one mesh member a name or host id resolves to.",
+    input: s.object({ member: s.string({ description: "Member name or host id." }) }),
+    annotations: { readOnly: true, idempotent: true },
+    run: ({ member }) => dt.mesh.member(member),
   }),
   invite: op({
     description:
@@ -28,6 +38,7 @@ export const meshOps = (dt: Doriterm) => ({
         expires: { type: "string" },
         expiresAt: { type: "integer" },
         link: { type: "string", writeOnly: true },
+        scope: { type: "string" },
       },
       required: ["token", "command", "fingerprint", "expires", "expiresAt", "link"],
       additionalProperties: false,

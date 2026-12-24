@@ -200,12 +200,11 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
     { timeout: 15_000 },
   );
   await expect(page.getByText("main", { exact: false }).first()).toBeVisible();
-  await expect(
-    page.getByText("Agents can't commit, switch branches, discard changes or remove worktrees here without your OK.", {
-      exact: false,
-    }),
-  ).toBeVisible();
-  await expect(page.locator('[data-slot="needs-newer-core"]')).toContainText("Needs a newer core.");
+  // The pinned core, a real one, does not check what agents do with git, so the panel promises nothing (#5052).
+  await expect(page.getByText("without your OK")).toHaveCount(0);
+  await expect(page.locator('[data-slot="agent-grants"]')).toHaveText(
+    "Agents can change this repository without asking you. Permission checks need a newer herdr-core.",
+  );
   const commit = page.getByRole("button", { name: "Commit 3 files" });
   await expect(commit).toBeDisabled();
   await files.getByRole("button", { name: /src\/deploy\.ts/ }).click();

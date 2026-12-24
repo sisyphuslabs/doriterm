@@ -13,6 +13,7 @@ const token = generateToken();
 let session: HcSession;
 let host: Host;
 let stateDir: string;
+let lines: string[];
 
 const pairUrl = (): string => `http://127.0.0.1:${host.port}/v1/pair`;
 /** `null` sends no `Authorization` header at all; the default sends this host's token. */
@@ -20,6 +21,7 @@ const request = (method: "GET" | "POST" = "GET", auth: string | null = `Bearer $
   fetch(pairUrl(), { method, ...(auth === null ? {} : { headers: { authorization: auth } }) });
 
 beforeEach(async () => {
+  lines = [];
   stateDir = mkdtempSync(join(tmpdir(), "dh-pair-route-"));
   session = createHcSession("doriface-pair-route-test");
   host = await startHost({
@@ -29,7 +31,7 @@ beforeEach(async () => {
     session: session.name,
     env: session.env,
     stateDir,
-    log: () => {},
+    log: (line) => lines.push(line),
   });
 });
 
@@ -71,6 +73,11 @@ describe("this computer's pairing offer on the loopback gateway", () => {
     const current = Reflect.get(state, "offer");
     if (typeof current !== "object" || current === null) throw new Error("no current offer");
     expect(Reflect.get(current, "code")).toBe(code);
+
+    expect(lines.filter((line) => line.startsWith("pair:"))).toEqual([
+      "pair: opened a single-use device offer for the app that runs this host",
+    ]);
+    expect(lines.join("\n")).not.toContain(code);
   });
 
   test("an offer a device used reads as paired, naming the device", async () => {

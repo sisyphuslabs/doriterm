@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import type { ListedSpace } from "../workspace/model.ts";
 import { machineRows } from "./devices-model.ts";
 import { COUNTING, type CountsRead, machineCounts, shownCounts, type Tally } from "./machine-counts.ts";

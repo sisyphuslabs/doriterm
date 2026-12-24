@@ -9,6 +9,60 @@ function render(core: GhosttyCore, row: number, col: number, history = false) {
   );
 }
 
+const blank = { char: 32, fg: 256, bg: 256, flags: 0, width: 1 };
+
+function checkBlank(core: GhosttyCore, sibling: GhosttyCore, row: number, col: number, history = false) {
+  const read = () => (history ? core.getScrollbackCell(row, col) : core.getCell(row, col));
+  const snapshot = read();
+  const held = render(core, row, col, history);
+  expect(snapshot).toStrictEqual(blank);
+  expect(Object.isFrozen(snapshot)).toBe(false);
+  try {
+    snapshot.char = 88;
+    snapshot.chars = "X";
+    expect(snapshot.char).toBe(88);
+    expect(snapshot.chars).toBe("X");
+    expect(sibling.getCell(1, 7)).toStrictEqual(blank);
+    expect(sibling.getScrollbackCell(0, 0)).toStrictEqual(blank);
+    expect(render(sibling, 1, 7)).toBe(held);
+    expect(read()).toStrictEqual(blank);
+    expect(read()).not.toBe(snapshot);
+    expect(held).toStrictEqual(blank);
+    expect(Object.isFrozen(held)).toBe(true);
+    expect(render(core, row, col, history)).toBe(held);
+  } finally {
+    snapshot.char = 32;
+    delete snapshot.chars;
+  }
+}
+
+test("writes to empty or missing cells cannot escape a public snapshot (#4570)", async () => {
+  const wasm = await loadGhosttyWasm(ghosttyWasmUrl);
+  const core = GhosttyCore.fromWasm(wasm);
+  const sibling = GhosttyCore.fromWasm(wasm);
+  try {
+    sibling.init(8, 2);
+    checkBlank(core, sibling, 0, 0);
+    core.init(8, 2);
+    checkBlank(core, sibling, 0, 0);
+    checkBlank(core, sibling, 2, 0);
+    checkBlank(core, sibling, 0, 0, true);
+    core.writeString("\r\n\r\n");
+    expect(core.getScrollbackCount()).toBe(1);
+    checkBlank(core, sibling, 0, 8, true);
+    const stored = core.getScrollbackCell(0, 0);
+    stored.char = 88;
+    expect(core.getScrollbackCell(0, 0)).toStrictEqual({ ...blank, underlineStyle: "none" });
+    expect(render(core, 0, 0, true)).toStrictEqual({ ...blank, underlineStyle: "none" });
+    core.dispose();
+    checkBlank(core, sibling, 0, 0);
+    checkBlank(core, sibling, 0, 0, true);
+  } finally {
+    core.dispose();
+    sibling.dispose();
+  }
+});
+
 test("one frozen render value per printable ASCII glyph, without sharing public snapshots (#4565)", async () => {
   const core = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
   try {
@@ -57,6 +111,10 @@ test("styles, links, graphemes, wrap spacers and wide continuations survive view
     core.writeString("\r\n");
     expect(core.getScrollbackCount()).toBe(1);
     for (const [col, cell] of cells.entries()) {
+      const snapshot = core.getScrollbackCell(0, col);
+      snapshot.width = 1;
+      snapshot.flags = 0;
+      expect(core.getScrollbackCell(0, col)).toStrictEqual(cell);
       expect(render(core, 0, col, true)).toStrictEqual(cell);
       expect(retained[col]).toStrictEqual(cell);
     }
@@ -103,12 +161,16 @@ test("legacy 16-byte cells do not gain V2 underline fields", async () => {
   delete exports.get_viewport_v2;
   delete exports.get_scrollback_line_v2;
   const core = GhosttyCore.fromWasm({ ...wasm, exports });
+  const sibling = GhosttyCore.fromWasm(wasm);
   try {
+    sibling.init(8, 2);
     core.init(8, 2);
+    checkBlank(core, sibling, 0, 0);
     core.writeString("A\r\nB\r\nC");
     expect(render(core, 0, 0)).toStrictEqual({ char: 66, width: 1, flags: 0, fg: 256, bg: 256 });
     expect(render(core, 0, 0, true)).toStrictEqual({ char: 65, width: 1, flags: 0, fg: 256, bg: 256 });
   } finally {
     core.dispose();
+    sibling.dispose();
   }
 });

@@ -26,6 +26,14 @@ function desktopShellRecognizer(): RecognizerClass | null {
 // Loaded only when Soniox actually starts so non-Soniox sessions and workspace paint avoid vault + zod.
 const loadSonioxKey = () => import("../vault/use-mesh-vault.ts").then((module) => module.meshVault.sonioxKey());
 
+/** Hears every change of what decides where speech goes: the engine, and the yes to Apple's servers. */
+const watchChoice = (listener: () => void): (() => void) => {
+  const stops = [voiceStore.subscribe(listener), serverLanguages.subscribe(listener)];
+  return () => {
+    for (const stop of stops) stop();
+  };
+};
+
 /**
  * Builds the runtime `Dictation` controller; `takeAudio` consumes an `AudioContext` primed synchronously inside the
  * first tap/key gesture before this module finished loading.
@@ -39,6 +47,8 @@ export function createDictation(takeAudio?: () => AudioContext | undefined): Dic
   });
 
   function dictationOptions(): DictationOptions {
+    // Another tab's choice counts from the moment it is saved, before the browser has told this one.
+    voiceStore.refresh();
     const blocked = voiceBlocked(window);
     // Soniox was chosen in Settings, which is the consent: it needs only a secure page, a microphone and the vault's key.
     if (voiceStore.value.engine === "soniox" && window.isSecureContext) {
@@ -47,6 +57,7 @@ export function createDictation(takeAudio?: () => AudioContext | undefined): Dic
         language,
         engine: () => "service",
         remember: () => undefined,
+        watch: watchChoice,
       };
     }
     const recognizer = blocked === null ? desktopShellRecognizer() : null;
@@ -56,6 +67,7 @@ export function createDictation(takeAudio?: () => AudioContext | undefined): Dic
         language,
         engine: () => "device",
         remember: () => undefined,
+        watch: watchChoice,
         unavailableReason: desktopDictation()?.unavailableReason ?? "device-mac",
         server: {
           allowed: (lang) => serverLanguages.has(lang),
@@ -70,6 +82,7 @@ export function createDictation(takeAudio?: () => AudioContext | undefined): Dic
       language,
       engine: () => voiceStore.value.engine,
       remember: (engine) => voiceStore.update({ engine }),
+      watch: watchChoice,
     };
   }
 

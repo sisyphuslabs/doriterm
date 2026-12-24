@@ -3,7 +3,8 @@
 // a pane while it drives it (dt.browser refuses another agent's stream then); a person takes it
 // back by releasing it.
 import { readDoc, viewOf } from "./doc.ts";
-import { DoritermError } from "./errors.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail } from "./errors.ts";
 import { asNode, blocksOf } from "./pane-tree.ts";
 import { idOf } from "./vendor/doriterm-layout/layout/node.ts";
 import { rawOf, text, type Raw } from "./json.ts";
@@ -69,6 +70,7 @@ export const panelsApi = (
     return request;
   },
   holds: async (at: { readonly on?: string } = {}): Promise<readonly Hold[]> => {
+    checkOptions(fail, "panels.holds", at, ["on"]);
     const on = at.on ?? LOCAL;
     const ui = await readUiDoc(rpc, on);
     return Object.entries(rawOf(ui.value["holds"])).flatMap(([key, value]) => {

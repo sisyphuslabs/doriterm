@@ -15,9 +15,13 @@ export interface DesktopDictation {
   reach(lang: string): Promise<DictationReach>;
   /**
    * A session id, or why none started (`mic-system`, `speech-system`, `device-mac`, `mic-windows`, `device-windows`,
-   * `busy`, `service`). `server`: the person's yes to Apple's servers for `lang`.
+   * `busy`, `start-failed` with the recognizer's own message as `detail`, `service`). `server`: the person's yes to
+   * Apple's servers for `lang`.
    */
-  start(lang: string, server: boolean): Promise<{ readonly session: number } | { readonly refused: string }>;
+  start(
+    lang: string,
+    server: boolean,
+  ): Promise<{ readonly session: number } | { readonly refused: string; readonly detail?: string }>;
   stop(session: number): void;
   abort(session: number): void;
   /** Calls `listener` with every session event the shell sends this page. */
@@ -79,7 +83,11 @@ export function desktopDictation(scope: object = globalThis): DesktopDictation |
       const session = field(answer, "session");
       if (typeof session === "number" && Number.isSafeInteger(session)) return { session };
       const refused = field(answer, "refused");
-      return { refused: typeof refused === "string" ? refused : "service" };
+      const detail = field(answer, "detail");
+      return {
+        refused: typeof refused === "string" ? refused : "service",
+        ...(typeof detail === "string" ? { detail } : {}),
+      };
     },
     stop: (session) => settle(stop(session), "stop"),
     abort: (session) => settle(abort(session), "abort"),
@@ -140,22 +148,24 @@ export function desktopRecognizer(shell: DesktopDictation): RecognizerClass {
     }
 
     async #open(): Promise<void> {
-      const answer = await shell.start(this.lang, !this.processLocally).catch(() => ({ refused: "service" }));
+      const answer = await shell
+        .start(this.lang, !this.processLocally)
+        .catch((): { refused: string; detail?: string } => ({ refused: "service" }));
       if (this.#done) {
         if ("session" in answer) shell.abort(answer.session);
         return;
       }
-      if ("refused" in answer) return this.#finish(answer.refused);
+      if ("refused" in answer) return this.#finish(answer.refused, answer.detail);
       this.#session = answer.session;
       live.set(answer.session, this);
       emit(this, "start");
       if (this.#stopping) shell.stop(answer.session);
     }
 
-    #finish(error: string | null): void {
+    #finish(error: string | null, detail?: string): void {
       this.#done = true;
       if (this.#session !== null) live.delete(this.#session);
-      if (error !== null) emit(this, "error", { error });
+      if (error !== null) emit(this, "error", { error, detail });
       emit(this, "end");
     }
   }

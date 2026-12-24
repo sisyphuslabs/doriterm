@@ -7,8 +7,8 @@ import {
   isDictationStartAnswer,
   isDirectForward,
   isDirectForwardRefused,
+  isLoopbackSupport,
   isRemoteForward,
-  isHcInstallAnswer,
   isLocalHostEndpoint,
   isLocalHostStartFailed,
   isNoticeAnswer,
@@ -24,6 +24,7 @@ import {
   VERSION_ARG,
   type DorifaceBridge,
 } from "../shared/bridge.ts";
+import { installHc } from "./install-hc.ts";
 import { isUpdateChannel, isUpdateNotice, isUpdateStatus } from "../shared/update.ts";
 import { isPasteInviteAnswer, isPasteTextAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
@@ -114,6 +115,13 @@ const bridge: DorifaceBridge = {
     if (!isLocalHostEndpoint(answer)) throw new Error("the main process returned no local host endpoint");
     return { url: answer.url, token: answer.token };
   },
+  async startOwnHost(hostIds) {
+    const answer: unknown = await ipcRenderer.invoke(Channel.startOwnHost, hostIds);
+    if (isLocalHostStartFailed(answer)) return { failure: answer.failure };
+    if (!isLocalHostEndpoint(answer)) return null;
+    const hostId: unknown = Reflect.get(answer, "hostId");
+    return typeof hostId === "string" ? { url: answer.url, token: answer.token, hostId } : null;
+  },
   async restartLocalHost() {
     await ipcRenderer.invoke(Channel.restartLocalHost);
   },
@@ -178,19 +186,7 @@ const bridge: DorifaceBridge = {
     const chosen: unknown = await ipcRenderer.invoke(Channel.chooseHc);
     return typeof chosen === "string" ? chosen : null;
   },
-  async installHc(onPhase) {
-    const phase = (_event: unknown, name: unknown): void => {
-      if (typeof name === "string") onPhase(name);
-    };
-    ipcRenderer.on(Channel.hcInstallPhase, phase);
-    try {
-      const answer: unknown = await ipcRenderer.invoke(Channel.installHc);
-      if (!isHcInstallAnswer(answer)) throw new Error("the main process returned no install answer");
-      return answer;
-    } finally {
-      ipcRenderer.removeListener(Channel.hcInstallPhase, phase);
-    }
-  },
+  installHc,
   onUpdateReady(listener) {
     const take = async (): Promise<void> => {
       const staged: unknown = await ipcRenderer.invoke(Channel.takeUpdate);
@@ -287,6 +283,10 @@ const bridge: DorifaceBridge = {
     if (isRemoteForward(answer)) return answer;
     if (isDirectForwardRefused(answer)) return { refused: answer.refused };
     return { refused: "the main process returned no loopback forward" };
+  },
+  async loopbackSupport() {
+    const answer: unknown = await ipcRenderer.invoke(Channel.loopbackSupport);
+    return isLoopbackSupport(answer) ? answer : null;
   },
   async closeLoopback(machine, localPort) {
     const closed: unknown = await ipcRenderer.invoke(Channel.remoteForwardClose, machine, localPort);

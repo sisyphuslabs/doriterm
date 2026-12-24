@@ -2,6 +2,7 @@ import { removeTab, tabsOf } from "@doriface/protocol/layout";
 import { type Dispatch, type SetStateAction, useCallback } from "react";
 import type { View } from "../layout/view.ts";
 import { afterClosing, findTerminal, type LayoutTab } from "./layout-model.ts";
+import { expectToGo } from "./session-actions.ts";
 import { type DropTarget, type Leaving, useDropPane } from "./use-drop-pane.ts";
 
 export interface TabClose {
@@ -69,21 +70,20 @@ export function useTabClose(
     (key: string): void => {
       const tab = tabs.find((each) => each.key === key);
       if (tab === undefined) return;
+      for (const { address } of tab.panes) if (address !== null) expectToGo(address);
       const undo = leave(key);
       // A closed document tab takes this screen's own tab for its terminals with it (see useDropPane), or that one would
       // show them again in its place.
       const closed = new Set(tab.panes.map((pane) => pane.address));
       setLoose((prev) => prev.filter((address) => !closed.has(address)));
       if (tab.transient) return;
-      // Whether the edit found the tab already out of the document: nothing is written, and it stays gone.
+      // Whether the edit last found the tab already out of the document: nothing is written, and it stays gone.
       let gone = false;
       void layoutOf(tab.machine)
-        ?.edit((doc) => {
-          if (doc === null || !tabsOf(doc).some((each) => each.id === tab.id)) {
-            gone = true;
-            return null;
-          }
-          return removeTab(doc, tab.id);
+        ?.edit((doc, trial) => {
+          const out = doc === null || !tabsOf(doc).some((each) => each.id === tab.id);
+          if (trial !== true) gone = out;
+          return doc === null || out ? null : removeTab(doc, tab.id);
         })
         .then((written) => {
           if (!written && !gone) undo();

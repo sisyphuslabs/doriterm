@@ -1,13 +1,17 @@
 import {
-  ACK_INTERVAL_BYTES,
   CHALLENGE_BYTES,
   CloseCode,
+  decodeMux,
   encodeData,
+  encodePairSlotAck,
   MAX_SESSION_SEND_BYTES,
   MAX_UNACKED_BYTES,
   MUX_HEADER_BYTES,
   type MuxFrame,
+  muxHeader,
   MuxType,
+  PAIR_SLOT_LENGTH,
+  PairSlotAckStatus,
   RELAY_MESSAGE_CAP,
   SESSION_WINDOW_BYTES,
 } from "@doriface/relay-client";
@@ -18,7 +22,8 @@ import { type RawHost, startRawHost } from "./support/raw-host.ts";
 import { useLocalRelay } from "./support/relay-fixture.ts";
 import { inOrder, times } from "./support/sequential.ts";
 
-const relay = useLocalRelay();
+// The raw peers never ping. An idle reap must not race the reserve assertion (both use 4408).
+const relay = useLocalRelay({ IDLE_TIMEOUT_MS: String(10 * 60_000) });
 
 afterEach(runDeferred);
 
@@ -27,8 +32,11 @@ const clientUrl = (hostId: string): string => `${relay.url.replace("http", "ws")
 /** The relay's own frames on an uplink: OPEN without a slot, and the zero CREDIT a credit uplink gets after it. */
 const OPEN_BYTES = MUX_HEADER_BYTES;
 const CREDIT_BYTES = MUX_HEADER_BYTES + 4;
+const PAIR_SLOT_ACK_BYTES = MUX_HEADER_BYTES + 1 + PAIR_SLOT_LENGTH;
 /** Room the relay keeps above the 4 MiB DATA window for its own frames (contract v1.7.1). */
-const CONTROL_RESERVE = ACK_INTERVAL_BYTES;
+const CONTROL_RESERVE = 64 * 1024;
+/** Contract v1.7.2 fixes this step independently of the receiver's ACK interval. */
+const CREDIT_STEP_BYTES = 64 * 1024;
 /** DATA a pending session may send before the host answers (contract v1.7.2). */
 const MAX_PENDING_DATA_BYTES = 64 * 1024;
 /** A session with at most this many bytes unacked on the uplink, its write included, is light (#293). */
@@ -185,7 +193,7 @@ describe("the relay frames' reserve (#42)", () => {
     const host = await startRawHost(relay.url, ip, { credit: true });
     const [acker, filler, other] = await inOrder(times(3), (index) => answered(host, ip, index + 1, CREDIT_HOST));
     if (acker === undefined || filler === undefined || other === undefined) throw new Error("three sessions");
-    host.probe.socket.send(encodeData(acker.id, new Uint8Array(ACK_INTERVAL_BYTES)));
+    host.probe.socket.send(encodeData(acker.id, new Uint8Array(CREDIT_STEP_BYTES)));
     await acker.client.next();
     await fillToTheEdge(host, [filler], CHALLENGE_BYTES + 3 * (OPEN_BYTES + CREDIT_BYTES), heavyEdge(2));
     // The two light sessions take the last two light writes' room: the window is 2 bytes short of full.
@@ -195,8 +203,8 @@ describe("the relay frames' reserve (#42)", () => {
     // One ack per byte, as many as would overrun the reserve if each became a CREDIT, then one that catches up.
     const tiny = Math.ceil(CONTROL_RESERVE / CREDIT_BYTES) + 1;
     for (const total of times(tiny)) acker.client.socket.send(`a:${total + 2}`);
-    acker.client.socket.send(`a:${ACK_INTERVAL_BYTES + 1}`);
-    expect(await host.frame()).toEqual({ type: MuxType.Credit, sessionId: acker.id, bytes: ACK_INTERVAL_BYTES + 1 });
+    acker.client.socket.send(`a:${CREDIT_STEP_BYTES + 1}`);
+    expect(await host.frame()).toEqual({ type: MuxType.Credit, sessionId: acker.id, bytes: CREDIT_STEP_BYTES + 1 });
     host.probe.socket.send(encodeData(other.id, Uint8Array.of(9)));
     expect(Array.from(await other.client.next())).toEqual([9]);
     expect(uplinkOpen(host)).toBe(true);
@@ -212,30 +220,18 @@ describe("the relay frames' reserve (#42)", () => {
     // The acker, light, takes the last light write's room: the window is 2 bytes short of full.
     acker.client.socket.send(new Uint8Array(LIGHT_SESSION_BYTES - MUX_HEADER_BYTES));
     await dataFrames(host, 1);
-    // The host paces it: one byte to the client, whose ack of everything sent becomes one 9-byte CREDIT, and so on.
-    const credits = Math.ceil(CONTROL_RESERVE / CREDIT_BYTES) + 1;
-    // Once the uplink is closed the client's read fails too (4404): either failure ends the loop.
-    const step = async (sent: number): Promise<boolean> => {
-      if (!uplinkOpen(host)) return false;
-      host.probe.socket.send(encodeData(acker.id, Uint8Array.of(sent % 256)));
-      const read = await acker.client.next().then(
-        () => true,
-        () => false,
-      );
-      if (!read) return false;
-      acker.client.socket.send(`a:${sent + 1}`);
-      return (
-        (await host.frame().then(
-          () => true,
-          () => false,
-        )) && sent < credits
-      );
-    };
-    const run = async (sent: number): Promise<void> => {
-      if (await step(sent)) return run(sent + 1);
-    };
-    await run(1);
-    expect((await host.probe.closed).code).toBe(CloseCode.IdleTimeout);
+    // A request in no known shape costs the relay one 9-byte reply of its own, and no client has a part in it.
+    const slot = "AB3";
+    const malformed = muxHeader(MuxType.PairSlot, 0, PAIR_SLOT_LENGTH);
+    malformed.set(new TextEncoder().encode(slot), MUX_HEADER_BYTES);
+    const refusal = decodeMux(encodePairSlotAck(slot, PairSlotAckStatus.Malformed));
+    const fitting = Math.floor((CONTROL_RESERVE + 2) / PAIR_SLOT_ACK_BYTES);
+    for (const _ of times(fitting)) host.probe.socket.send(malformed);
+    const replies = await Promise.all(times(fitting).map(() => host.frame()));
+    expect(replies.every((reply) => Bun.deepEquals(reply, refusal))).toBe(true);
+    expect(uplinkOpen(host)).toBe(true);
+    host.probe.socket.send(malformed);
+    expect(await host.probe.closed).toEqual({ code: CloseCode.IdleTimeout, reason: "the receiver is too far behind" });
   }, 120_000);
 });
 

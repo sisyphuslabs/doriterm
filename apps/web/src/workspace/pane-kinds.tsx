@@ -30,7 +30,7 @@ import { fileName, viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import { ViewerNamesFile } from "../viewer/viewer-context.ts";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
 import { panelOn } from "./panel-on.ts";
-import type { Panels } from "./use-panels.ts";
+import type { Panels } from "../panels/use-panels.ts";
 import type { PaneSends } from "./pane-sends.ts";
 
 /** What a kind's body asks of its layout, by tab key and pane id: the same object on every render, on a phone too. */
@@ -186,8 +186,10 @@ const browser: PaneKind = {
   body: (ctx) => (
     <BrowserPane
       id={`${ctx.tab}/${ctx.pane}`}
+      core={ctx.connection.hello.core.id}
       url={text(ctx.props, "url") ?? ""}
       via={text(ctx.props, "via")}
+      home={text(ctx.props, "core")}
       zoom={readBrowserZoom(ctx.props?.["zoom"])}
       shown={ctx.shown}
       onNavigated={(url) => setProps(ctx)({ url })}

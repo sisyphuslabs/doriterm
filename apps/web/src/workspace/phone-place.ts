@@ -1,7 +1,7 @@
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 import { spaceKeyOn, storedSpaceKey } from "../layout/view-keys.ts";
 import { PHONE_LIST, type PhoneRoute, phoneRoute } from "./phone-route.ts";
-import { storedTerminalKey } from "./tab-keys.ts";
+import { storedTerminalKey } from "../layout/tab-keys.ts";
 
 export const PHONE_PLACE_KEY = "doriface.phone-place";
 

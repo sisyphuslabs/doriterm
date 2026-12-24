@@ -1,0 +1,93 @@
+import { expect, test, type Page } from "@playwright/test";
+import { phoneContext, routeOnlyRelay, savedMembership } from "./browser-mesh-page.ts";
+import { startFakeRelayHost } from "./relay-route.ts";
+
+const SEALED = "e2e.sealed-keys";
+const ASKS = "e2e.prompt-asks";
+const ANSWER = "e2e-prompt-answer";
+
+/** The page as the iOS app loads it, with a key store that opens at once, or on `answerPrompt` while ASKS is set. */
+async function insideTheApp(page: Page): Promise<void> {
+  await page.addInitScript(
+    ({ sealed, asks, answer }) => {
+      const keys = (): Record<string, string> => JSON.parse(localStorage.getItem(sealed) ?? "{}");
+      const write = (next: Record<string, string>) => localStorage.setItem(sealed, JSON.stringify(next));
+      const prompt = () =>
+        new Promise<boolean>((resolve) => {
+          if (localStorage.getItem(asks) === null) return resolve(true);
+          window.addEventListener(answer, (event) => resolve(Reflect.get(event, "detail") === true), { once: true });
+        });
+      const calls: Record<string, (options: { name: string; key: string }) => Promise<unknown>> = {
+        unlock: async () => ((await prompt()) ? { unlocked: true, keys: keys() } : { unlocked: false }),
+        save: async ({ name, key }) => write({ ...keys(), [name]: key }),
+        remove: async ({ name }) => write(Object.fromEntries(Object.entries(keys()).filter(([held]) => held !== name))),
+      };
+      Reflect.set(window, "CapacitorCustomPlatform", { name: "ios", plugins: {} });
+      Reflect.set(window, "Capacitor", {
+        PluginHeaders: [
+          { name: "DorifaceKeys", methods: Object.keys(calls).map((name) => ({ name, rtype: "promise" })) },
+        ],
+        nativePromise: (_plugin: string, method: string, options: { name: string; key: string }) =>
+          calls[method]?.(options),
+      });
+    },
+    { sealed: SEALED, asks: ASKS, answer: ANSWER },
+  );
+}
+
+const sealedKeys = (page: Page) => page.evaluate((name) => localStorage.getItem(name), SEALED);
+const answerPrompt = (page: Page, unlocked: boolean) =>
+  page.evaluate(([name, detail]) => window.dispatchEvent(new CustomEvent(name, { detail })), [
+    ANSWER,
+    unlocked,
+  ] as const);
+
+test("the app restores its mesh only once its key store is open, through a wake and a cancelled prompt (#707)", async ({
+  browser,
+  baseURL,
+}, info) => {
+  const host = await startFakeRelayHost({ terminal: true, machine: true });
+  const app = await phoneContext(browser, baseURL, "app");
+  try {
+    const page = await app.newPage();
+    await insideTheApp(page);
+    await routeOnlyRelay(page, host);
+    await page.goto((await host.meshOffer()).link);
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    const pending = await host.pendingJoin();
+    await page.getByRole("button", { name: "The codes match", exact: true }).click();
+    await host.answerJoin(pending.nonce, pending.code, true);
+    await expect(page).toHaveURL(/\/settings#machines$/);
+    await page.goto("/");
+    await expect(page.getByText("existing", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    const [joined, sealed] = [await savedMembership(page), await sealedKeys(page)];
+    expect(joined).not.toBeNull();
+    expect(Object.keys(JSON.parse(sealed ?? "{}")).toSorted()).toEqual(["device-key", "mesh-sign-key"]);
+
+    await page.evaluate((name) => localStorage.setItem(name, "1"), ASKS);
+    await page.reload();
+    const locked = page.getByRole("heading", { name: "Doriterm is locked", exact: true });
+    const again = page.getByRole("button", { name: "Try again", exact: true });
+    await expect(locked).toBeVisible();
+    await expect(again).toBeDisabled();
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("pageshow"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await answerPrompt(page, false);
+    await expect(again).toBeEnabled();
+    await page.screenshot({ path: info.outputPath("locked.png"), fullPage: true });
+    expect([await savedMembership(page), await sealedKeys(page)]).toEqual([joined, sealed]);
+
+    await again.click();
+    await expect(again).toBeDisabled();
+    await answerPrompt(page, true);
+    // A restore that ran before this unlock shows its failure here instead, and stays there.
+    await expect(page.getByText("existing", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    expect(await sealedKeys(page)).toBe(sealed);
+  } finally {
+    await app.close();
+    await host.stop();
+  }
+});

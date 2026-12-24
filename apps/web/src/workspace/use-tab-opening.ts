@@ -23,7 +23,7 @@ export interface TabOpeningDeps {
     there: PaneAt,
     back: string | null,
   ) => void;
-  readonly keepHere: (address: string) => void;
+  readonly keepHere: (address: string, select?: boolean) => void;
   readonly setLoose: (change: SetStateAction<readonly string[]>) => void;
 }
 
@@ -36,7 +36,7 @@ export interface TabOpening {
     select?: boolean,
   ) => Promise<unknown>;
   /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
-  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
+  readonly openTerminal: (address: string, newSpace?: boolean, space?: string, select?: boolean) => Promise<unknown>;
   readonly placeTerminal: (address: string) => Promise<unknown>;
 }
 
@@ -87,7 +87,7 @@ export function useTabOpening({
       const fate = placed !== undefined && transient !== null ? "apart" : transient;
       if (fate === "apart" && active !== null) keepApart(active);
       if (layout === undefined || layout.readOnly !== null) {
-        keepHere(address);
+        keepHere(address, select);
         return Promise.resolve();
       }
       const id = freshId("tb");
@@ -125,11 +125,11 @@ export function useTabOpening({
       // second tab for it is never written; the view asked to show the new tab shows that one instead.
       let adopted: PaneAt | null = null;
       const saving = layout
-        .edit((doc) => {
+        .edit((doc, trial) => {
           // A placed tab's space is decided on the document this write lands on, as adoption decides it (#2467).
           const where = placed === undefined ? space : placed(doc, freshId);
           const write = newTabWrite(doc, localOf(address), tab, where, kept);
-          adopted = write.instead;
+          if (trial !== true) adopted = write.instead;
           return write.doc;
         })
         .then((saved) => {
@@ -151,10 +151,10 @@ export function useTabOpening({
   );
 
   const openTerminal = useCallback(
-    (address: string, newSpace = false, space?: string): Promise<unknown> => {
+    (address: string, newSpace = false, space?: string, select = true): Promise<unknown> => {
       const found = findTerminal(tabs, address);
-      if (found === null) return addTab(address, newSpace, space);
-      show(found.tab.key, found.pane.id);
+      if (found === null) return addTab(address, newSpace, space, undefined, select);
+      show(found.tab.key, found.pane.id, select);
       return Promise.resolve();
     },
     [addTab, show, tabs],

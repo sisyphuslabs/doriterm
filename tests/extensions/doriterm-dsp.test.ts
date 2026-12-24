@@ -115,6 +115,7 @@ interface Harness {
   readonly root: () => DspNode | undefined;
   readonly waitFor: (predicate: (root: DspNode) => boolean, label: string) => Promise<DspNode>;
   readonly setEditorTextCalls: () => readonly string[];
+  readonly setFocused: (component: unknown) => void;
 }
 
 function findNode(node: DspNode, id: string): Record<string, unknown> | undefined {
@@ -146,6 +147,25 @@ async function openMenu(harness: Harness, token: string): Promise<DspNode> {
   return harness.waitFor((node) => findOneByKind(node, "slashMenu") !== undefined, `the menu opens on ${token}`);
 }
 
+/** The shape of omo's own question widget that the extension reads before it types into it. */
+class FakeQuestionWidget {
+  readonly keys: string[] = [];
+  readonly state: {
+    focus: string;
+    request: { requestId: string; questions: { options: { label: string }[] }[] };
+  };
+  readonly openOwnAnswer = (): undefined => undefined;
+  readonly clickOption = (): undefined => undefined;
+
+  constructor(requestId: string, labels: readonly string[], focus = "options") {
+    this.state = { focus, request: { requestId, questions: [{ options: labels.map((label) => ({ label })) }] } };
+  }
+
+  handleInput(data: string): void {
+    this.keys.push(data);
+  }
+}
+
 const cleanups: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -164,6 +184,7 @@ async function createHarness(options: {
   const busHandlers = new Map<string, (event: unknown) => void>();
   const setEditorTextCalls: string[] = [];
   let inputListener: ((data: string) => unknown) | null = null;
+  let focused: unknown = editor;
 
   const session = new DspSession(
     {
@@ -209,7 +230,7 @@ async function createHarness(options: {
       setWidget: (_name: string, factory: (tui: unknown) => unknown) => {
         factory({
           terminal: { write: (data: string) => session.read(encoder.encode(data)) },
-          ...(options.exposeFocusedEditor ? { getFocusedComponent: () => editor } : {}),
+          ...(options.exposeFocusedEditor ? { getFocusedComponent: () => focused } : {}),
         });
       },
     },
@@ -286,6 +307,9 @@ async function createHarness(options: {
     root,
     waitFor,
     setEditorTextCalls: () => [...setEditorTextCalls],
+    setFocused: (component) => {
+      focused = component;
+    },
   };
 }
 
@@ -667,34 +691,36 @@ describe("doriterm-dsp tok/s meter", () => {
   });
 });
 
+async function askQuestions(
+  harness: Harness,
+  requestId: string,
+  questions: Record<string, unknown>[],
+): Promise<string> {
+  harness.fireBusEvent("ask-user:asked", { request: { requestId, questions } });
+  const withQuestions = await harness.waitFor(
+    (node) => findOneByKind(node, "questions") !== undefined,
+    "the pending question card is mounted",
+  );
+  const id = findOneByKind(withQuestions, "questions")?.id;
+  if (id === undefined) throw new Error("questions node was not found");
+  return id;
+}
+
 describe("doriterm-dsp pending questions", () => {
-  test("a multi-question prompt accumulates every pick into the composer instead of overwriting it, and clears on close", async () => {
+  const pickAorB = { id: "q0", question: "Pick A or B", options: [{ label: "A" }, { label: "B" }] };
+  const pickCorD = { id: "q1", question: "Pick C or D", options: [{ label: "C" }, { label: "D" }] };
+
+  test("a lone single-select answer is typed into omo's question widget as its choice number, and the card clears on close", async () => {
     const harness = await createHarness({ exposeFocusedEditor: true });
+    const widget = new FakeQuestionWidget("r1", ["A", "B"]);
+    harness.setFocused(widget);
+    const id = await askQuestions(harness, "r1", [pickAorB]);
 
-    harness.fireBusEvent("ask-user:asked", {
-      request: {
-        requestId: "r1",
-        questions: [
-          { id: "q0", question: "Pick A or B", options: [{ label: "A" }, { label: "B" }] },
-          { id: "q1", question: "Pick C or D", options: [{ label: "C" }, { label: "D" }] },
-        ],
-      },
-    });
+    harness.sendEvent({ ev: "change", id, item: "q0", value: "B" });
+    harness.sendEvent({ ev: "action", id, act: "submit", value: { q0: "B" } });
 
-    const withQuestions = await harness.waitFor(
-      (node) => findOneByKind(node, "questions") !== undefined,
-      "the pending question card is mounted",
-    );
-    const questionsId = findOneByKind(withQuestions, "questions")?.id;
-    if (questionsId === undefined) throw new Error("questions node was not found");
-
-    harness.sendEvent({ ev: "change", id: questionsId, item: "q0", value: "A" });
-    harness.sendEvent({ ev: "change", id: questionsId, item: "q1", value: "C" });
-    harness.sendEvent({ ev: "action", id: questionsId, act: "submit", value: { q0: "A", q1: "C" } });
-
-    // The second pick must extend the first question's answer, not overwrite the whole composer with just its own
-    // value, and submit (already given the full answers map) keeps both.
-    expect(harness.setEditorTextCalls()).toEqual(["A", "A, C", "A, C"]);
+    expect(widget.keys).toEqual(["2"]);
+    expect(harness.setEditorTextCalls()).toEqual(["B", ""]);
 
     harness.fireBusEvent("ask-user:closed", { requestId: "r1" });
     await harness.waitFor(
@@ -702,6 +728,55 @@ describe("doriterm-dsp pending questions", () => {
       "the question card is removed once the request closes",
     );
   });
+
+  test("two questions answered B and D are never typed: omo would receive a pick nobody made, so both stay in the composer", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    const widget = new FakeQuestionWidget("r2", ["A", "B"]);
+    harness.setFocused(widget);
+    const id = await askQuestions(harness, "r2", [pickAorB, pickCorD]);
+
+    harness.sendEvent({ ev: "change", id, item: "q0", value: "B" });
+    harness.sendEvent({ ev: "change", id, item: "q1", value: "D" });
+    harness.sendEvent({ ev: "action", id, act: "submit", value: { q0: "B", q1: "D" } });
+
+    expect(widget.keys).toEqual([]);
+    expect(harness.setEditorTextCalls()).toEqual(["B", "B, D", "B, D"]);
+  });
+
+  test("a multi-select answer is never typed and stays in the composer", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    const widget = new FakeQuestionWidget("r3", ["A", "B"]);
+    harness.setFocused(widget);
+    const id = await askQuestions(harness, "r3", [{ ...pickAorB, multiSelect: true }]);
+
+    harness.sendEvent({ ev: "action", id, act: "submit", value: { q0: ["A", "B"] } });
+
+    expect(widget.keys).toEqual([]);
+    expect(harness.setEditorTextCalls()).toEqual(["A, B"]);
+  });
+
+  const notThisQuestion: ReadonlyArray<[string, () => FakeQuestionWidget | undefined]> = [
+    ["the focus is on something else", () => undefined],
+    ["the widget waits on another request", () => new FakeQuestionWidget("other", ["A", "B"])],
+    ["the widget offers other choices", () => new FakeQuestionWidget("r4", ["A", "C"])],
+    ["the widget offers the choices in another order", () => new FakeQuestionWidget("r4", ["B", "A"])],
+    ["the user is typing an answer of their own", () => new FakeQuestionWidget("r4", ["A", "B"], "ownAnswer")],
+  ];
+
+  for (const [label, widgetFor] of notThisQuestion) {
+    test(`nothing is typed and the answer stays in the composer when ${label}`, async () => {
+      const harness = await createHarness({ exposeFocusedEditor: true });
+      const widget = widgetFor();
+      if (widget !== undefined) harness.setFocused(widget);
+      const id = await askQuestions(harness, "r4", [pickAorB]);
+
+      harness.sendEvent({ ev: "change", id, item: "q0", value: "B" });
+      harness.sendEvent({ ev: "action", id, act: "submit", value: { q0: "B" } });
+
+      expect(widget?.keys ?? []).toEqual([]);
+      expect(harness.setEditorTextCalls()).toEqual(["B", "B"]);
+    });
+  }
 });
 
 describe("doriterm-dsp composer slash commands", () => {

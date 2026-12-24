@@ -77,6 +77,24 @@ test.each(["approve", "confirm"] as const)("a late %s cannot beat an expired joi
   }
 });
 
+test("each change of what waits is told once: a join asked, confirmed, and decided", async () => {
+  const pending = new PendingJoins();
+  const told: string[] = [];
+  pending.onChange(() =>
+    told.push(
+      pending
+        .list()
+        .map((held) => String(held.joinerConfirmed))
+        .join(),
+    ),
+  );
+  const asked = pending.ask(join("a"));
+  pending.confirm("a");
+  pending.decide("a", true, "123 456");
+  expect(await asked).toBe("approved");
+  expect(told).toEqual(["false", "true", ""]);
+});
+
 describe("pending joins (section 4.3)", () => {
   test("expireAll expires every pending join, and none is offered any more", async () => {
     const pending = new PendingJoins();

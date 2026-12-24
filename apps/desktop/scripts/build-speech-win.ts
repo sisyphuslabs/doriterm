@@ -34,7 +34,8 @@ export function compilerArguments({ root, headers, library, outdir }: AddonBuild
       "/O2",
       "/W4",
       "/WX",
-      "/MD",
+      // The C++ runtime goes into the addon: a PC without the Visual C++ redistributable has no copy to load.
+      "/MT",
       "/LD",
       "/DNODE_GYP_MODULE_NAME=speech",
       `/I${headers}`,

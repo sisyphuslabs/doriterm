@@ -4,7 +4,7 @@ import type { FilesState } from "@doriface/protocol/panels";
 import { useEffect } from "react";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { useSystemOpen } from "../viewer/use-system-open.ts";
-import type { Panels } from "../workspace/use-panels.ts";
+import type { Panels } from "../panels/use-panels.ts";
 import { FileTreeView } from "./file-tree-view.tsx";
 import { FilesFilterField } from "./files-filter.tsx";
 import { expandHome, underFolder } from "./files-path.ts";

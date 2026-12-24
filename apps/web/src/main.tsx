@@ -10,6 +10,7 @@ import { CrashScreen } from "./crash/crash-screen.tsx";
 import { RenderBoundary } from "./crash/render-boundary.tsx";
 import { DIRECT_PATH_ENABLED } from "./connection/direct-switch.ts";
 import { bootState } from "./connection/boot-state.ts";
+import { connectionChosen } from "./connection/connection-chosen.ts";
 import { captureRelayTraffic } from "./connection/relay-traffic.ts";
 import { connectionStore } from "./connection/store.ts";
 import {
@@ -23,7 +24,7 @@ import {
   onDesktopRunAction,
   setDesktopBackground,
 } from "./desktop/bridge.ts";
-import { bootConnection, startFailure } from "./desktop/local-host.ts";
+import { bootConnection, opensOnWorkspace, pairRunningHost, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
@@ -31,12 +32,15 @@ import { watchInteractions } from "./perf/interaction-watch.ts";
 import { watchPointerKind } from "./layout/pointer-kind.ts";
 import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
-import { isNativeShell, paintAppBars } from "./native/shell.ts";
+import { KeyGate } from "./native/key-gate.tsx";
+import { isNativeShell, nativeKeyVault, paintAppBars } from "./native/shell.ts";
+import { deviceStore } from "./storage/idb.ts";
+import { keepKeysIn } from "./storage/key-vault.ts";
 import { captureNotice, listenForAppNotices, listenForDesktopNotices, listenForNotices } from "./push/notice-open.ts";
 import { followConnection } from "./push/push-settings.ts";
 import { runAction, setActionFallback, useKeymapDispatcher } from "./keys/dispatcher.ts";
 import { reportMenuKeys } from "./keys/menu-keys.ts";
-import { router } from "./router.tsx";
+import { consentGate, router } from "./router.tsx";
 import { guardedSessionStorage } from "./storage/guarded.ts";
 import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
@@ -44,10 +48,12 @@ import { recoverChunk, reloadAfterChunkFailure, trackPageExit } from "./update/c
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
 import { DesktopUpdateToasts } from "./update/desktop-update-toasts.tsx";
+import { firstQuestion, readFirstQuestion } from "./telemetry/first-question.ts";
 import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
 import { reportCrash } from "./telemetry/crash-sink.ts";
 import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
-import { restoreMembership } from "./mesh/membership-lifecycle.ts";
+import { restoreMembership, retryRestoreOnWake } from "./mesh/membership-lifecycle.ts";
+import { savedMachineIds } from "./mesh/saved-machines.ts";
 import { followMeshHeads } from "./mesh/roster-follow.ts";
 import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 
@@ -56,6 +62,8 @@ checkBaseline();
 startAppearance();
 startTelemetry(connectionStore);
 startCrashReporting();
+if (opensOnWorkspace(connectionStore.settings, desktopBridge() !== null)) firstQuestion.settle();
+else void readFirstQuestion(consentGate.preload);
 captureInstallPrompt();
 // Hover and layout motion follow the input of each event, not the device's primary pointer (#3459 P1).
 watchPointerKind(document.documentElement);
@@ -77,6 +85,12 @@ const toWorkspace = (): void => {
   if (router.state.location.pathname !== "/") void router.navigate({ to: "/", replace: true });
 };
 const native = isNativeShell();
+// Set before anything loads a key: from here on the app's keys come from its own key store, or not at all (#707).
+const keyVault = nativeKeyVault();
+if (keyVault !== null) {
+  keepKeysIn(deviceStore, keyVault);
+  void keyVault.unlock();
+}
 if (!native && (location.protocol === "https:" || location.protocol === "http:")) {
   // A new worker waits until Reload to update (the sidebar's Settings dot says one does), so no page is swapped mid-use.
   const updateDeps = {
@@ -127,9 +141,16 @@ const desktop = desktopBridge();
 // This computer's host, if it dies while the app runs, is started again before the link to it is tried again (#515).
 if (desktop !== null)
   connectionStore.restartsLocalHost({ start: () => desktop.startLocalHost(), failure: startFailure });
+/** How long the desktop app's first screen waits for the saved mesh to say whether this computer is in it. */
+const SAVED_MESH_MS = 2_000;
 // The workspace route waits for bootState, so it never chooses Join a mesh from a connection not loaded yet (#3022).
 if (desktop === null) {
-  void restoreMembership()
+  void (keyVault?.opened ?? Promise.resolve())
+    .then(() => {
+      // Only once the keys are open: a wake during the unlock prompt must not restore without them.
+      retryRestoreOnWake();
+      return restoreMembership();
+    })
     .then(() => {
       followRoster();
       followMeshHeads();
@@ -146,14 +167,32 @@ if (desktop === null) {
   // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
   // Its memberships are restored and its sessions followed once the host's endpoint is in, so a restore cannot edit
   // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
-  void bootConnection(desktop, connectionStore)
-    .finally(() => restoreMembership())
+  let late = false;
+  const savedMachines = (): Promise<readonly string[]> => {
+    const answer = Promise.withResolvers<readonly string[]>();
+    const limit = setTimeout(() => {
+      late = true;
+      answer.resolve([]);
+    }, SAVED_MESH_MS);
+    savedMachineIds()
+      .then(answer.resolve, answer.reject)
+      .finally(() => clearTimeout(limit));
+    return answer.promise;
+  };
+  void bootConnection(desktop, connectionStore, pairRunningHost, savedMachines)
+    .finally(async () => {
+      bootState.settle();
+      // Use this computer is on screen by now: a mesh read later would take it away. It comes in with the choice made.
+      if (late) await connectionChosen(connectionStore);
+      return restoreMembership();
+    })
     .then(() => {
       followRoster(connectionStore, desktopSessionDeps);
       // The mesh's record heads too, as a browser follows them (#3271), so a device added elsewhere shows here.
       return followMeshHeads();
     });
-  bootState.settle();
+  // With no machine named yet, whether Use this computer is the right first screen is known once the membership is read.
+  if (connectionStore.state.phase !== "unconfigured") bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */
 function paintBars(): void {
@@ -221,7 +260,9 @@ createRoot(container).render(
           <TerminalStyle />
           <Keys />
           <DesktopUpdateToasts />
-          <RouterProvider router={router} />
+          <KeyGate vault={keyVault}>
+            <RouterProvider router={router} />
+          </KeyGate>
           <ToastViewport />
         </ToastProvider>
       </TooltipProvider>

@@ -2,8 +2,9 @@ import { spaceNamed, type Plan, type Snapshot } from "./commit.ts";
 import { idOf, spaceFor, type SpaceView, type TabView } from "./doc.ts";
 import { DoritermError } from "./errors.ts";
 import { isRaw, parseJson, rawOf, text } from "./json.ts";
+import { textOfFile } from "./local-file.ts";
 import type { Op } from "./ops.ts";
-import { DORI_SUFFIX, tabNameOf } from "./project.ts";
+import { DORI_SUFFIX, tabNameOf, WANTED_SPACE_LABEL } from "./project.ts";
 import { isProtected, type Terminal } from "./terminals.ts";
 
 export type Rule = { readonly pattern: RegExp; readonly space: string };
@@ -58,9 +59,9 @@ export const parseConfig = (value: unknown, source: string): OrganizeConfig => {
 };
 
 export const loadConfig = async (path: string): Promise<OrganizeConfig> => {
-  const file = Bun.file(path);
-  if (!(await file.exists())) return NO_RULES;
-  const value = parseJson(await file.text());
+  const json = await textOfFile(path);
+  if (json === undefined) return NO_RULES;
+  const value = parseJson(json);
   if (value === undefined) {
     throw new DoritermError("config", `${path}: is not valid JSON`, `fix or move ${path} aside`);
   }
@@ -72,7 +73,7 @@ export const isLaneSpace = (name: string): boolean =>
   name.endsWith(DORI_SUFFIX) && name !== DORI_SUFFIX;
 
 const labelsOf = (terminal: Terminal): readonly string[] =>
-  [terminal.labels["workspace"], terminal.labels["space"]].filter((label) => label !== undefined);
+  ["workspace", "space", WANTED_SPACE_LABEL].flatMap((key) => terminal.labels[key] ?? []);
 
 /** A label that names the bare suffix: the lane stays where it is. */
 const bareLabel = (terminal: Terminal): boolean => labelsOf(terminal).includes(DORI_SUFFIX);

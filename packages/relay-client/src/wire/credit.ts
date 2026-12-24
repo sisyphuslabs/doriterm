@@ -6,6 +6,11 @@
  * Peers opt in by dialing with `?credit=1`; a relay that serves credit says so with `c:0` / a zero CREDIT.
  */
 export const SESSION_WINDOW_BYTES = 512 * 1024;
+/**
+ * Credit moves this many bytes at a time (contract v1.4, v1.7.2), whatever interval a receiver acks at. The relay ends a
+ * client's session that sends past the window while this much or more is uncredited.
+ */
+export const CREDIT_STEP_BYTES = 64 * 1024;
 export const CREDIT_QUERY = ["credit", "1"] as const;
 
 /** Relay to client: the host consumed `bytes` more of this session. */

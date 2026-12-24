@@ -21,8 +21,8 @@ type Event = "reset" | "explicit";
 export class CursorResets {
   #carry: Uint8Array = new Uint8Array(0);
 
-  /** `chunk` with `sequence` after each reset that ends in it. */
-  insert(chunk: Uint8Array, sequence: Uint8Array): Uint8Array {
+  /** `chunk` with the shape after each reset that ends in it. `shape` is asked only then: most chunks hold no reset. */
+  insert(chunk: Uint8Array, shape: () => Uint8Array): Uint8Array {
     const carried = this.#carry.length;
     // Only a sequence split across chunks needs the two joined; most chunks are read where they are.
     let bytes = chunk;
@@ -44,6 +44,7 @@ export class CursorResets {
     this.#carry =
       incomplete === -1 || bytes.length - incomplete > MAX_CARRY ? new Uint8Array(0) : bytes.slice(incomplete);
     if (ends.length === 0) return chunk;
+    const sequence = shape();
     const out = new Uint8Array(chunk.length + ends.length * sequence.length);
     let from = 0;
     let at = 0;

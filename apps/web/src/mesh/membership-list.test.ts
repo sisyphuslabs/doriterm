@@ -5,6 +5,7 @@ import { abandonJoin } from "./join-claim.ts";
 import { type MeshFixture, meshFixture } from "./mesh-fixture.test-support.ts";
 import { currentRecord, memberships } from "./mesh-record.ts";
 import { type BrowserMembership, BundleRefused, MembershipStore } from "./membership.ts";
+import { KeyUnreadableError } from "../storage/stored-key.ts";
 
 const fake = (meshId: string, signPub = "me"): BrowserMembership => ({
   meshId,
@@ -95,6 +96,29 @@ describe("the single membership of an earlier release", () => {
     await earlierRelease(storage, meshFixture(), mesh.membership);
     expect(await memberships(storage)).toEqual([]);
     expect(await storage.get("mesh-membership")).toEqual(mesh.membership);
+  });
+
+  test("whose key cannot be read now fails the read, stays where it is, and is taken in once the key can be (#4771)", async () => {
+    const base = memoryStore();
+    const mesh = meshFixture();
+    await earlierRelease(base, mesh);
+    let locked = true;
+    const storage: KeyValueStore = {
+      get: async (key) => {
+        const value = await base.get(key);
+        const sealed = value instanceof CryptoKey || key === "mesh-sign-key";
+        return locked && sealed ? null : value;
+      },
+      put: (key, value) => base.put(key, value),
+    };
+    await expect(currentRecord(storage)).rejects.toBeInstanceOf(KeyUnreadableError);
+    await expect(claimSlot(storage, "joining-tab")).rejects.toBeInstanceOf(KeyUnreadableError);
+    expect(await base.get("mesh-membership")).toEqual(mesh.membership);
+    expect(await base.get("mesh-memberships")).toBeUndefined();
+
+    locked = false;
+    expect((await memberships(storage)).map((held) => held.meshId)).toEqual([mesh.membership.meshId]);
+    expect(await base.get("mesh-membership")).toBeNull();
   });
 
   test("written while a join holds the default slot, it waits there, and is taken in once the slot is free", async () => {

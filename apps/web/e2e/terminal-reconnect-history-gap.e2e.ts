@@ -99,6 +99,66 @@ test("lines printed while the link was down are all in the history after the rea
   await expect(note(page)).toHaveCount(0);
 });
 
+/**
+ * A terminal so new that nothing has scrolled off its screen when the link drops (#5290): the view has no history whose
+ * end could be found in the core's, so its place is its screen. Prints `away` lines while the link is down.
+ */
+async function reconnectUnscrolled(page: Page, away: number): Promise<{ address: string; terminal: Locator }> {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  hcOn("host", ["send", address, "for i in $(seq 1 5); do echo kept-$i; done"]);
+  await expect(terminal).toContainText("kept-5");
+  await expect(terminal.locator(".term-scrollback-row")).toHaveCount(0);
+  await watchViewText(page);
+  await link.drop(true);
+  await expect.poll(link.refused).toBeGreaterThan(0);
+  hcOn("host", ["send", address, `for i in $(seq 1 ${away}); do echo away-$i; done`]);
+  await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(new RegExp(`^away-${away}$`, "m"));
+  link.restore();
+  await expect(terminal).toContainText(`away-${away}`, { timeout: 30_000 });
+  return { address, terminal };
+}
+
+test("a terminal that had not scrolled yet gets back every line printed while the link was down (#5290)", async ({
+  page,
+}) => {
+  const { address } = await reconnectUnscrolled(page, 1_100);
+  const lines = await viewLines(page, address);
+  expectAllInOrder(lines, "kept", 5);
+  expectAllInOrder(lines, "away", 1_100);
+  await expect(note(page)).toHaveCount(0);
+});
+
+test("a terminal that had not scrolled yet says so when the core has dropped lines since (#5290)", async ({ page }) => {
+  test.slow();
+  const { address } = await reconnectUnscrolled(page, 7_000);
+  expect(await viewLines(page, address)).not.toContain("away-1");
+  await expect(note(page)).toBeVisible();
+});
+
+/** `clear` takes the history on both sides, and the core then calls every read incomplete: nothing is missing (#5290). */
+test("a cleared terminal with nothing printed meanwhile says nothing after a reconnect (#5290)", async ({ page }) => {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  hcOn("host", ["send", address, "for i in $(seq 1 200); do echo kept-$i; done"]);
+  await expect(terminal).toContainText("kept-200");
+  hcOn("host", ["send", address, String.raw`printf '\033[H\033[2J\033[3J'; echo cleared-$((1+1))`]);
+  await expect(terminal).toContainText("cleared-2");
+  await expect(terminal).not.toContainText("kept-");
+  await link.drop(true);
+  await expect.poll(link.refused).toBeGreaterThan(0);
+  link.restore();
+  hcOn("host", ["send", address, "echo back-$((1+1))"]);
+  await expect(terminal).toContainText("back-2", { timeout: 30_000 });
+  await expect(note(page)).toHaveCount(0);
+});
+
 /** A blip with nothing printed meanwhile lost nothing: the reattach adds nothing and says nothing. */
 test("a blip with no output adds nothing and says nothing (#2033)", async ({ page }) => {
   const link = await routeHcSocket(page);

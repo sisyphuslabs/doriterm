@@ -14,9 +14,12 @@ import type { ShellResult } from "./shell.ts";
 
 export type { ExecOptions, ExecResult } from "../dialect/box-names.ts";
 
-/** An argv as one shell line that runs exactly that argv: every word single-quoted. */
+/**
+ * An argv as one shell line that runs exactly that argv: every word single-quoted, and `exec`, since
+ * a shell runs its own echo, printf or cd for a bare name.
+ */
 export const commandLine = (command: string | readonly string[]): string =>
-  typeof command === "string" ? command : command.map(quote).join(" ");
+  typeof command === "string" ? command : `exec ${command.map(quote).join(" ")}`;
 
 /** The shell op's input for an exec, after its options are checked. */
 export const shellRequest = (command: string | readonly string[], options: ExecOptions = {}) => {
@@ -50,28 +53,3 @@ export const execResultOf = (ran: ShellResult): ExecResult => ({
   truncated: ran.truncated,
   elapsedMs: ran.durationMs,
 });
-
-const TIMED_OUT = /timed out after (\d+) ms/;
-
-const timedOutIn = (error: unknown): number | undefined => {
-  for (let at: unknown = error; at instanceof Error; at = at.cause) {
-    const hit = TIMED_OUT.exec(at.message);
-    if (hit !== null) return Number(hit[1]);
-  }
-  return undefined;
-};
-
-/** An executor that ends a run at its limit answers with an error; exec answers with a result. */
-export const timeoutAsResult = (error: unknown): ExecResult => {
-  const elapsedMs = timedOutIn(error);
-  if (elapsedMs === undefined) throw error;
-  return {
-    exitCode: undefined,
-    signal: undefined,
-    stdout: "",
-    stderr: "",
-    timedOut: true,
-    truncated: false,
-    elapsedMs,
-  };
-};

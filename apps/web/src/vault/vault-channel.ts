@@ -9,6 +9,20 @@ export interface Port {
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 
+/** The page's first message: the vault key where only the page reaches it (the iOS and Android apps), else none. */
+export const startKeyholder = (port: Port, privateKey: Uint8Array | undefined): void =>
+  port.postMessage({ start: true, privateKey });
+
+/** The worker side: the key the page started it with, or undefined where the worker loads its own. */
+export const startedWith = (port: Port): Promise<Uint8Array | undefined> =>
+  new Promise((resolve) => {
+    port.addEventListener("message", (event) => {
+      if (field(event.data, "start") !== true) return;
+      const privateKey = field(event.data, "privateKey");
+      resolve(privateKey instanceof Uint8Array ? privateKey : undefined);
+    });
+  });
+
 /** The page side: each keyholder call is one numbered message, answered by the worker with the same number. */
 export function callOver(port: Port): (request: KeyholderRequest) => Promise<unknown> {
   let next = 0;

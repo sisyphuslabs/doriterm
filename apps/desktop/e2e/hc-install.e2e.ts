@@ -1,6 +1,6 @@
 import { signRelease } from "@doriface/crypto";
 import { hcTarget } from "@doriface/host/hc-install";
-import { _electron as electron, expect, type Page, test } from "@playwright/test";
+import { _electron as electron, type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -18,6 +18,7 @@ import {
 import { createServer, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { Channel } from "../src/shared/bridge.ts";
 import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions, pressNewTab } from "./launch.ts";
 import { E2E_RELEASE_SECRET } from "./release-secret.ts";
@@ -42,10 +43,10 @@ const pathWithoutHc = (): string[] =>
 
 /**
  * A release server serving latest.json, its signature and one archive holding the real hc; `sha256` is what the
- * manifest claims. The signature is by the e2e build's key (scripts/build.ts with DORITERM_E2E_RELEASE_KEYS=1).
+ * manifest claims, and the archive is sent once `archiveReady` resolves. The signature is by the e2e build's key (scripts/build.ts with DORITERM_E2E_RELEASE_KEYS=1).
  */
 async function releaseServer(archive: Buffer, version: string, target: string) {
-  const state = { sha256: "0".repeat(64) };
+  const state = { sha256: "0".repeat(64), archiveReady: Promise.resolve() };
   const server: Server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", "http://x").pathname;
     const origin = `http://127.0.0.1:${String((server.address() as { port: number }).port)}`;
@@ -57,7 +58,7 @@ async function releaseServer(archive: Buffer, version: string, target: string) {
     } else if (path === `/core/${version}/manifest.json.sig`) {
       response.end(signRelease(new TextEncoder().encode(manifest), E2E_RELEASE_SECRET));
     } else if (path === `/core/${version}/herdr-core-${target}.tar.gz`) {
-      response.end(archive);
+      void state.archiveReady.then(() => response.end(archive));
     } else {
       response.statusCode = 404;
       response.end();
@@ -84,9 +85,42 @@ const recordScreens = (page: Page): Promise<void> =>
     }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   });
 
+/** Records every install step the main process sends the page from now on, ending with the null that closes them. */
+const recordSentSteps = (app: ElectronApplication): Promise<void> =>
+  app.evaluate(({ BrowserWindow }, channel) => {
+    const sent: unknown[] = [];
+    Object.assign(globalThis, { sentSteps: sent });
+    for (const { webContents } of BrowserWindow.getAllWindows()) {
+      const send = webContents.send.bind(webContents);
+      webContents.send = (to: string, ...args: unknown[]) => {
+        if (to === channel) sent.push(args[0]);
+        send(to, ...args);
+      };
+    }
+  }, Channel.hcInstallPhase);
+
+/** Makes `installAnswered` in the main process: it resolves once the install has been answered. */
+const recordInstallAnswer = (app: ElectronApplication): Promise<void> =>
+  app.evaluate(({ ipcMain }, channel) => {
+    // Electron keeps the handlers of ipcMain.handle here; the app's own one still does the install.
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => Promise<unknown>>;
+    const install = handlers.get(channel);
+    if (install === undefined) throw new Error(`the app handles no ${channel}`);
+    const answered = Promise.withResolvers<void>();
+    Object.assign(globalThis, { installAnswered: answered.promise });
+    handlers.set(channel, (...args) => install(...args).finally(() => answered.resolve()));
+  }, Channel.installHc);
+
 /** A computer with no hc anywhere, the release server it would install from, and the app on its first run. */
 async function newComputer(
-  use: (it: { readonly page: Page; readonly bin: string; readonly serveIntact: () => void }) => Promise<void>,
+  use: (it: {
+    readonly app: ElectronApplication;
+    readonly page: Page;
+    readonly bin: string;
+    readonly serveIntact: () => void;
+    /** Keeps the archive back until the returned function is called. */
+    readonly holdArchive: () => () => void;
+  }) => Promise<void>,
 ): Promise<void> {
   test.setTimeout(120_000);
   const target = hcTarget(process.platform, process.arch);
@@ -136,9 +170,15 @@ async function newComputer(
   const app = await electron.launch(await launchOptions([`--user-data-dir=${join(dir, "profile")}`], { env }));
   try {
     await use({
+      app,
       page: await app.firstWindow(),
       bin,
       serveIntact: () => (release.state.sha256 = createHash("sha256").update(archive).digest("hex")),
+      holdArchive: () => {
+        const ready = Promise.withResolvers<void>();
+        release.state.archiveReady = ready.promise;
+        return ready.resolve;
+      },
     });
   } finally {
     await app.close();
@@ -157,10 +197,15 @@ async function expectWorkspace(page: Page, bin: string): Promise<void> {
 }
 
 test("with no hc anywhere, Use this computer installs it and opens the workspace, with no error and no second click (#4720)", async () => {
-  await newComputer(async ({ page, bin, serveIntact }) => {
+  await newComputer(async ({ app, page, bin, serveIntact, holdArchive }) => {
     serveIntact();
+    const sendArchive = holdArchive();
     await recordScreens(page);
+    await recordSentSteps(app);
     await page.getByRole("button", { name: "Use this computer" }).click();
+    // The page draws only the newest of several steps that arrive together, so a step is sure to show only while it lasts.
+    await expect(page.locator("[data-hc-install-phase]")).toHaveAttribute("data-hc-install-phase", "download");
+    sendArchive();
     await expectWorkspace(page, bin);
     const seen = (await page.evaluate(() => Reflect.get(window, "seenScreens") as unknown)) as {
       alerts: string[];
@@ -169,6 +214,79 @@ test("with no hc anywhere, Use this computer installs it and opens the workspace
     expect(seen.alerts).toEqual([]);
     expect(seen.steps).toContain("download");
     expect(seen.steps).toContain("install");
+    expect(await app.evaluate(() => Reflect.get(globalThis, "sentSteps") as unknown)).toEqual([
+      "manifest",
+      "signature",
+      "download",
+      "verify",
+      "extract",
+      "check",
+      "install",
+      null,
+    ]);
+  });
+});
+
+test("the page takes every install step before the answer, though both wait for a page that was busy (#4763)", async () => {
+  await newComputer(async ({ app, page, bin, serveIntact, holdArchive }) => {
+    serveIntact();
+    const sendArchive = holdArchive();
+    await recordScreens(page);
+    await recordInstallAnswer(app);
+    await page.getByRole("button", { name: "Use this computer" }).click();
+    await expect(page.locator("[data-hc-install-phase]")).toHaveAttribute("data-hc-install-phase", "download");
+    // The page is busy from here until the main process has sent the last steps and the answer, so both wait for it.
+    const inspector = await page.context().newCDPSession(page);
+    await inspector.send("Runtime.enable");
+    // Runtime.enable repeats what the page logged before, so only the loop's own line says that it runs.
+    const busy = new Promise<void>((resolve) => {
+      inspector.on("Runtime.consoleAPICalled", ({ args }) => {
+        if (args[0]?.value === "install test: busy") resolve();
+      });
+    });
+    const loop = inspector
+      .send("Runtime.evaluate", { expression: "console.log('install test: busy'); for (;;);" })
+      .catch(String);
+    await busy;
+    sendArchive();
+    await app.evaluate(() => Reflect.get(globalThis, "installAnswered") as Promise<void>);
+    await inspector.send("Runtime.terminateExecution");
+    await loop;
+    await inspector.detach();
+    await expectWorkspace(page, bin);
+    const steps = await page.evaluate(() => (Reflect.get(window, "seenScreens") as { steps: string[] }).steps);
+    expect(steps.at(-1)).toBe("install");
+  });
+});
+
+test("a page reloaded during the install joins it when asked again, and shows its steps to the end (#4768)", async () => {
+  await newComputer(async ({ app, page, bin, serveIntact, holdArchive }) => {
+    serveIntact();
+    const sendArchive = holdArchive();
+    await recordSentSteps(app);
+    const step = page.locator("[data-hc-install-phase]");
+    await page.getByRole("button", { name: "Use this computer" }).click();
+    await expect(step).toHaveAttribute("data-hc-install-phase", "download");
+    await page.reload();
+    await recordScreens(page);
+    await page.getByRole("button", { name: "Use this computer" }).click();
+    await expect(step).toHaveAttribute("data-hc-install-phase", "download");
+    sendArchive();
+    await expectWorkspace(page, bin);
+    const steps = await page.evaluate(() => (Reflect.get(window, "seenScreens") as { steps: string[] }).steps);
+    expect(steps.at(-1)).toBe("install");
+    // One install ran: its steps, with the one it was in sent again to the page that joined.
+    expect(await app.evaluate(() => Reflect.get(globalThis, "sentSteps") as unknown)).toEqual([
+      "manifest",
+      "signature",
+      "download",
+      "download",
+      "verify",
+      "extract",
+      "check",
+      "install",
+      null,
+    ]);
   });
 });
 

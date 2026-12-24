@@ -89,7 +89,7 @@ const leftovers = async (runnerGroup: number): Promise<string[]> => {
     .catch(() => []);
   return [
     ...Object.entries(places).flatMap(([name, dir]) =>
-      readdirSync(dir).map((entry) => `${name}: ${join(dir, entry)}`),
+      readdirSync(dir, { recursive: true }).map((entry) => `${name}: ${join(dir, String(entry))}`),
     ),
     ...(groupAlive(runnerGroup)
       ? [`a process the test run started is still alive (group ${runnerGroup})`]

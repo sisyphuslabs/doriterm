@@ -139,7 +139,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
         const endpoint = `http://127.0.0.1:${collector.port}`;
         const surface = new HostTelemetrySurface({ stateDir, env: {}, endpoint, featureEnabled: true });
         const app = new Hono();
-        mountOwnerRoutes(app, { token: "secret-token", telemetrySurface: surface });
+        mountOwnerRoutes(app, { log: () => {}, token: "secret-token", telemetrySurface: surface });
 
         const unauth = await app.request("/v1/telemetry");
         expect(unauth.status).toBe(401);

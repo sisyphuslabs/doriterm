@@ -1,4 +1,5 @@
 import { Capacitor, type PluginListenerHandle, registerPlugin } from "@capacitor/core";
+import { KeyVault, type NativeKeysPlugin } from "../storage/key-vault.ts";
 
 /** What the iOS or Android app registered for push: its token, and the keys its notification code decrypts with. */
 export interface NativeRegistration {
@@ -43,6 +44,12 @@ export function nativePush(): NativePushPlugin | null {
   plugin ??= registerPlugin<NativePushPlugin>("DorifacePush");
   return plugin;
 }
+
+/** The app's own key store, or null in a browser, the desktop app and an app build without the plugin. */
+export const nativeKeyVault = (): KeyVault | null =>
+  isNativeShell() && Capacitor.isPluginAvailable("DorifaceKeys")
+    ? new KeyVault(registerPlugin<NativeKeysPlugin>("DorifaceKeys"))
+    : null;
 
 interface NativeShellPlugin {
   setBackground(options: { readonly color: string }): Promise<void>;

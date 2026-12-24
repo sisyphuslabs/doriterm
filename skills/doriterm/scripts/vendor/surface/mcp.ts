@@ -74,7 +74,10 @@ export const mcpHandler = <O extends Ops>(
       ? {}
       : { instructions: surface.instructions };
 
-  const call = async (params: Message): Promise<Message | Refusal> => {
+  const call = async (
+    params: Message,
+    signal: AbortSignal,
+  ): Promise<Message | Refusal> => {
     const name = params["name"];
     const entry = typeof name === "string" ? byName.get(name) : undefined;
     if (entry === undefined)
@@ -83,7 +86,7 @@ export const mcpHandler = <O extends Ops>(
       // Redacted before it is serialized, so the text and the structured copy carry the same value.
       const value = await redactValue(
         surface.redact,
-        await entry.op.invoke(params["arguments"] ?? {}),
+        await entry.op.invoke(params["arguments"] ?? {}, { signal }),
       );
       const text =
         value === undefined ? "null" : JSON.stringify(value, null, 2);
@@ -111,6 +114,7 @@ export const mcpHandler = <O extends Ops>(
     method: string,
     params: Message,
     modern: boolean,
+    signal: AbortSignal,
   ): Promise<Message | Refusal> => {
     switch (method) {
       case "ping":
@@ -120,7 +124,7 @@ export const mcpHandler = <O extends Ops>(
           ? { tools, ttlMs: 300_000, cacheScope: "public" }
           : { tools };
       case "tools/call":
-        return call(params);
+        return call(params, signal);
       default:
         return new Refusal(
           ERRORS.methodNotFound,
@@ -151,6 +155,7 @@ export const mcpHandler = <O extends Ops>(
   const answer = async (
     message: unknown,
     connection: Connection,
+    signal: AbortSignal,
   ): Promise<Reply | undefined> => {
     if (!isObject(message) || message["jsonrpc"] !== "2.0") {
       return failure(
@@ -182,7 +187,7 @@ export const mcpHandler = <O extends Ops>(
     const meta = isObject(params["_meta"]) ? params["_meta"] : {};
     const version = meta[`${META}protocolVersion`];
     if (version === undefined && connection.legacy !== undefined)
-      return respond(id, await serve(method, params, false), false);
+      return respond(id, await serve(method, params, false, signal), false);
     if (
       typeof version !== "string" ||
       !isObject(meta[`${META}clientCapabilities`])
@@ -214,7 +219,7 @@ export const mcpHandler = <O extends Ops>(
         true,
       );
     }
-    return respond(id, await serve(method, params, true), true);
+    return respond(id, await serve(method, params, true, signal), true);
   };
 
   /** A reply with the surface's redactor applied; a transport uses it for the replies it builds itself. */
@@ -223,16 +228,41 @@ export const mcpHandler = <O extends Ops>(
     return { ...cleaned, jsonrpc: "2.0", id: cleaned["id"] };
   };
 
+  /** The requests of a connection that have no reply yet, by id. */
+  const running = new WeakMap<Connection, Map<unknown, AbortController>>();
+
   /**
-   * One JSON-RPC message in; the reply out, or undefined for a notification or a response. Every
-   * reply passes the surface's redactor here, protocol errors that echo the caller's input included.
+   * One JSON-RPC message in; the reply out, or undefined for a notification, a response or a request
+   * the client cancelled, by its notification or by `hangUp`. Every reply passes the surface's
+   * redactor here, protocol errors that echo the caller's input included.
    */
   const handle = async (
     message: unknown,
     connection: Connection,
+    hangUp?: AbortSignal,
   ): Promise<Reply | undefined> => {
-    const reply = await answer(message, connection);
-    return reply === undefined ? undefined : redact(reply);
+    const requests =
+      running.get(connection) ?? new Map<unknown, AbortController>();
+    running.set(connection, requests);
+    if (isObject(message) && message["method"] === "notifications/cancelled") {
+      const params = isObject(message["params"]) ? message["params"] : {};
+      requests.get(params["requestId"])?.abort();
+      return undefined;
+    }
+    const cancel = new AbortController();
+    const signal =
+      hangUp === undefined
+        ? cancel.signal
+        : AbortSignal.any([cancel.signal, hangUp]);
+    const id = isObject(message) ? message["id"] : undefined;
+    if (id !== undefined) requests.set(id, cancel);
+    try {
+      const reply = await answer(message, connection, signal);
+      const cleaned = reply === undefined ? undefined : await redact(reply);
+      return signal.aborted ? undefined : cleaned;
+    } finally {
+      requests.delete(id);
+    }
   };
 
   return { tools, handle, redact };

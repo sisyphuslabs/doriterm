@@ -138,21 +138,53 @@ const COLOURED =
   "i=1; while [ $i -le 120 ]; do printf '\\033[31mred %03d \\033[32mgreen \\033[44mon blue\\033[0m plain %s\\n' $i " +
   "abcdefghijklmnopqrstuvwxyz; i=$((i+1)); done; exec env PS1='$ ' sh";
 
-/** How many elements each style recalculation while `act` runs restyled. */
-async function restyled(cdp: CDPSession, act: () => Promise<unknown>): Promise<readonly number[]> {
-  const counts: number[] = [];
+/** One style recalculation: how many elements it restyled, and what Chromium says asked for it. */
+interface Restyle {
+  readonly elements: number;
+  readonly why: readonly string[];
+}
+
+const recordOf = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value)) : {};
+
+/** An invalidation in words: its reason, the node, the attribute or detail, and the function that made it. */
+function reasonOf(event: Record<string, unknown>): string {
+  const data = recordOf(recordOf(event["args"])["data"]);
+  const by = recordOf(Array.isArray(data["stackTrace"]) ? data["stackTrace"][0] : undefined);
+  return [data["reason"], data["nodeName"], data["changedAttribute"], data["extraData"], by["functionName"], by["url"]]
+    .filter((part) => typeof part === "string" && part !== "")
+    .join(" ");
+}
+
+/** The style recalculations while `act` runs. */
+async function restyled(cdp: CDPSession, act: () => Promise<unknown>): Promise<readonly Restyle[]> {
+  const events: Record<string, unknown>[] = [];
   cdp.on("Tracing.dataCollected", ({ value }: { readonly value: readonly Record<string, unknown>[] }) => {
-    for (const { name, args } of value) {
-      const count = typeof args === "object" && args !== null && "elementCount" in args ? args.elementCount : null;
-      if (name === "UpdateLayoutTree" && typeof count === "number") counts.push(count);
-    }
+    events.push(...value);
   });
   const complete = new Promise((resolve) => cdp.once("Tracing.tracingComplete", resolve));
-  await cdp.send("Tracing.start", { categories: "devtools.timeline", transferMode: "ReportEvents" });
+  const detail = ["invalidationTracking", "stack"].map((name) => `disabled-by-default-devtools.timeline.${name}`);
+  await cdp.send("Tracing.start", {
+    categories: ["devtools.timeline", ...detail].join(","),
+    transferMode: "ReportEvents",
+  });
   await act();
   await cdp.send("Tracing.end");
   await complete;
-  return counts;
+  const passes: Restyle[] = [];
+  // The trace covers every process of the browser: a recalculation is told by the invalidations on its own thread.
+  const asked = new Map<string, Set<string>>();
+  for (const event of events.toSorted((a, b) => Number(a["ts"]) - Number(b["ts"]))) {
+    const thread = `${String(event["pid"])}:${String(event["tid"])}`;
+    const why = asked.get(thread) ?? new Set();
+    asked.set(thread, why);
+    if (String(event["name"]).endsWith("InvalidationTracking")) why.add(reasonOf(event));
+    const elements = recordOf(event["args"])["elementCount"];
+    if (event["name"] !== "UpdateLayoutTree" || typeof elements !== "number") continue;
+    passes.push({ elements, why: [...why] });
+    why.clear();
+  }
+  return passes;
 }
 
 /**
@@ -200,15 +232,18 @@ for (const source of ["local", "networked"] as const) {
     // Move onto the line before tracing so hover styles are outside the sample.
     await page.mouse.move(at.x, at.y);
     await nextFrames(page);
-    const counts = await restyled(cdp, async () => {
+    const passes = await restyled(cdp, async () => {
       await page.mouse.down();
       await dragThrough(page, at, [-30, -60, -90, -120, -150, -180]);
     });
     await page.mouse.up();
-    expect(counts.length, "style recalculations while the divider moved").toBeGreaterThan(0);
-    expect(Math.max(...counts), `elements restyled at once, against ${Math.min(...held)} in a terminal`).toBeLessThan(
-      Math.min(...held),
-    );
+    expect(passes.length, "style recalculations while the divider moved").toBeGreaterThan(0);
+    const largest = passes.reduce((most, pass) => (pass.elements > most.elements ? pass : most));
+    // A restyle of the whole page names a node near the root; the first reasons are enough to tell which (#5100).
+    expect(
+      largest.elements,
+      `elements restyled at once, against ${Math.min(...held)} in a terminal, because: ${largest.why.slice(0, 12).join("; ")}`,
+    ).toBeLessThan(Math.min(...held));
   });
 }
 

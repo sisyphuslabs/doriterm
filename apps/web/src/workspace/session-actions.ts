@@ -178,14 +178,39 @@ export function endFailureNotice(failures: readonly EndFailure[]): {
   return { title, description: lines.join(" ") };
 }
 
+/**
+ * Why a terminal leaves this screen: `here`, the person closed it here or its program ended by itself; or `ended`, it is
+ * over for a reason this screen does not know.
+ */
+type Going = "here" | "ended";
+const going = new Map<string, Going>();
+
+/** The terminal at `address` leaves its pane because the person closed it here, or because its program ended by itself. */
+export const expectToGo = (address: string): void => void going.set(address, "here");
+
+/** This screen takes the pane of the terminal at `address` away because it is over. */
+export const goesEnded = (address: string): void => {
+  if (!going.has(address)) going.set(address, "ended");
+};
+
+/** Why the terminal at `address` leaves, undefined while it stays or when only the layout lost it. */
+export const whyGoing = (address: string): Going | undefined => going.get(address);
+
+/** The terminal at `address` is in view again, or another one under its address. */
+export const stays = (address: string): void => void going.delete(address);
+
 /** Ends the program (hangup, then terminate, then kill) and removes the finished terminal from hc. */
 export function endSession(calls: SessionCalls, address: string): Promise<void> {
+  expectToGo(address);
   const run = killAndRemove(calls, address);
   ending.set(address, run);
   const settle = (): void => {
     if (ending.get(address) === run) ending.delete(address);
   };
-  run.then(settle, settle);
+  run.then(settle, (cause: unknown) => {
+    settle();
+    if (!endedAnyway(cause)) stays(address);
+  });
   return run;
 }
 

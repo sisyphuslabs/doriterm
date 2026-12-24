@@ -1,10 +1,10 @@
-import { hasCode } from "../errors.ts";
+import { DoritermError, hasCode } from "../errors.ts";
 import { parseJson } from "../json.ts";
 import { install, SDK_ROOT, type Placement } from "./endpoint-install.ts";
 import { parseEndpointReply } from "./endpoint-reply.ts";
 import { HubTransportError } from "./errors.ts";
-import type { Schedule } from "./fanout.ts";
-import { HC_EXEC_CAP_SECONDS, onOf, quote, type Remote } from "./remote.ts";
+import { HC_EXEC_CAP_SECONDS, onOf, pathArg, quote, run, type Remote } from "./remote.ts";
+import { pauseFor, type Schedule } from "../schedule.ts";
 import {
   ENDPOINT_FOLDER,
   RESTART_EXIT_CODE,
@@ -48,6 +48,25 @@ const execSeconds = (request: EndpointRequest): number =>
     ? Math.min(Math.ceil(request.waitMs / 1000) + EXEC_MARGIN_SECONDS, HC_EXEC_CAP_SECONDS)
     : PLAIN_EXEC_SECONDS;
 
+// hc's errors for an exec the machine never started. `unavailable` also names a line lost during the
+// call, when the command may have run; only the message tells the two apart.
+const NEVER_STARTED = ["exec_slots_full", "hc_unreachable", "machine_unknown"];
+const NOT_CONNECTED = /: \S+ is unreachable: /;
+
+const neverStarted = (error: DoritermError): boolean =>
+  NEVER_STARTED.includes(error.code) ||
+  (error.code === "unavailable" && NOT_CONNECTED.test(error.message));
+
+const mutates = (request: EndpointRequest): boolean =>
+  request.kind === "invoke" && request.effect === "mutate";
+
+/** The machine was lost after it may have taken the request, whose result may live on there. */
+export const lostAfterSending = (cause: DoritermError, requestId: string): HubTransportError => {
+  const error = new HubTransportError("machine_unavailable", cause.message, requestId);
+  error.cause = cause;
+  return error;
+};
+
 const inDoubleQuotes = (value: string): string => value.replace(/["$`\\]/g, "\\$&");
 
 /** The supervisor loop: the worker leaving with RESTART_EXIT_CODE is started again from `current`. */
@@ -68,36 +87,49 @@ export const endpointTransport =
       });
       return placed;
     };
-    const wait = async (ms: number, signal?: AbortSignal): Promise<void> => {
-      signal?.throwIfAborted();
-      const waiting = Promise.withResolvers<void>();
-      const abort = (): void => waiting.reject(signal?.reason);
-      const cancel = options.schedule(ms, () => waiting.resolve());
-      signal?.addEventListener("abort", abort, { once: true });
-      try {
-        signal?.throwIfAborted();
-        await waiting.promise;
-      } finally {
-        signal?.removeEventListener("abort", abort);
-        cancel();
-      }
+    // A newer version's worker removes a tree nobody used for a week.
+    const isGone = async (main: string, request: EndpointRequest): Promise<boolean> => {
+      const looked = await run(remote, `test -e ${pathArg(main)}`).catch((error: unknown) => {
+        if (!(error instanceof DoritermError) || !mutates(request)) throw error;
+        throw lostAfterSending(error, requestIdOf(request));
+      });
+      return looked.code === 1;
     };
 
     const send = async (request: EndpointRequest, signal?: AbortSignal): Promise<EndpointReply> => {
       signal?.throwIfAborted();
-      const { bun, tree } = await placement();
+      const used = placement();
+      const { bun, tree } = await used;
       signal?.throwIfAborted();
-      const reply = await remote.hc.machine.exec({
-        argv: [bun, `${tree}/endpoint/main.ts`, "call"],
-        ...onOf(remote),
-        input: Buffer.from(`${JSON.stringify(request)}\n`).toString("base64"),
-        timeout: execSeconds(request),
-      });
+      const main = `${tree}/endpoint/main.ts`;
+      // Hanging up ends the exec. Only a poll for events may be cut; other requests run to their end.
+      const hangUp = request.kind === "events.read" ? signal : undefined;
+      const reply = await remote.hc
+        .call(
+          "machine.exec",
+          {
+            argv: [bun, main, "call"],
+            ...onOf(remote),
+            input: Buffer.from(`${JSON.stringify(request)}\n`).toString("base64"),
+            timeout: execSeconds(request),
+          },
+          hangUp,
+        )
+        .catch((error: unknown) => {
+          if (!(error instanceof DoritermError) || !mutates(request) || neverStarted(error))
+            throw error;
+          throw lostAfterSending(error, requestIdOf(request));
+        });
       const stdout = Buffer.from(reply.stdout, "base64").toString("utf8");
       const parsed = parseEndpointReply(parseJson(lastLine(stdout)));
       if (parsed !== undefined) return parsed;
       const said = lastLine(Buffer.from(reply.stderr, "base64").toString("utf8"));
       const printed = lastLine(stdout);
+      if (printed === "" && (await isGone(main, request))) {
+        // Another call may have placed the tree again already.
+        if (placed === used) placed = undefined;
+        return { ok: false, error: { code: "worker_down", message: `${tree} is gone` } };
+      }
       // A call that printed nothing is explained by its stderr; one that printed a line this SDK
       // cannot read is explained by that line.
       const why =
@@ -106,7 +138,7 @@ export const endpointTransport =
           : said !== ""
             ? said
             : `the endpoint printed no reply (exit ${reply.code ?? "by signal"})`;
-      throw new HubTransportError("invocation_failed", why, requestIdOf(request));
+      throw new HubTransportError("no_reply", why, requestIdOf(request));
     };
 
     const startWorker = async (signal?: AbortSignal): Promise<void> => {
@@ -128,17 +160,27 @@ export const endpointTransport =
       }
     };
 
+    // Asking again is safe: the ledger runs one request id once.
     return async (request, signal) => {
-      let reply = await send(request, signal);
+      let lost: EndpointReply | undefined;
       let delay = FIRST_RETRY_MS;
-      for (let attempt = 0; attempt < RETRIES; attempt += 1) {
-        signal?.throwIfAborted();
-        if (reply.ok || reply.error.code !== "worker_down") return reply;
-        await startWorker(signal);
-        await wait(delay, signal);
-        delay = Math.min(delay * 2, LAST_RETRY_MS);
-        reply = await send(request, signal);
+      try {
+        for (let attempt = 0; ; attempt += 1) {
+          const reply = await send(request, signal);
+          signal?.throwIfAborted();
+          if (reply.ok) return reply;
+          const { code } = reply.error;
+          if (code !== "worker_down" && code !== "worker_lost") return reply;
+          if (code === "worker_lost") lost = reply;
+          if (attempt === RETRIES) return lost ?? reply;
+          await startWorker(signal);
+          await pauseFor(options.schedule, delay, signal);
+          delay = Math.min(delay * 2, LAST_RETRY_MS);
+        }
+      } catch (error) {
+        if (lost === undefined || !mutates(request) || !(error instanceof DoritermError))
+          throw error;
+        throw lostAfterSending(error, requestIdOf(request));
       }
-      return reply;
     };
   };

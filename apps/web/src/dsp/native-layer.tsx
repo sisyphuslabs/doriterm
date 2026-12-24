@@ -14,6 +14,7 @@ export function NativeSurfaceLayer({
   wt,
   scroll,
   preedit,
+  focused,
   onPointerEnd,
 }: {
   readonly bridge: DspBridge;
@@ -21,6 +22,7 @@ export function NativeSurfaceLayer({
   readonly wt: WTerm | null;
   readonly scroll: TerminalScroll;
   readonly preedit?: LivePreedit;
+  readonly focused: boolean;
   readonly onPointerEnd: () => void;
 }) {
   const session = useDspSession(stream, wt);
@@ -28,7 +30,12 @@ export function NativeSurfaceLayer({
   return (
     <>
       <FlowLayer session={session} scroll={scroll} />
-      <DspSurfaceView session={session} {...(preedit === undefined ? {} : { preedit })} onPointerEnd={onPointerEnd} />
+      <DspSurfaceView
+        session={session}
+        {...(preedit === undefined ? {} : { preedit })}
+        paneFocused={focused}
+        onPointerEnd={onPointerEnd}
+      />
     </>
   );
 }
