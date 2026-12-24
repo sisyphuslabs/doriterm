@@ -200,6 +200,11 @@ function crash(path: string): string {
 }
 const short = (line: string): string => line.replaceAll(temporary, "TMP").slice(0, 330);
 const at = (part: number): string => String(part).padStart(2, "0");
+/** What Squirrel's installer has noted for its next start, by name. */
+const remembered = (): string =>
+  text("defaults", "-currentHost", "read", `${ID}.ShipIt`)
+    .match(/SQRL\w+/g)
+    ?.join(", ") ?? "nothing";
 /** Whose windows stand on the screen, without their titles. */
 const windows = (): string =>
   text(
@@ -235,8 +240,7 @@ async function evidence(began: Date, changes: string, app: string): Promise<void
   for (const line of text("log", "show", "--start", since, "--style", "compact", "--predicate", ask).split("\n"))
     say(`  launchd: ${short(line)}`);
   say(`  job: ${job()}`);
-  const kept = text("defaults", "-currentHost", "read", `${ID}.ShipIt`).match(/SQRL\w+/g);
-  say(`  the installer remembers: ${kept?.join(", ") ?? "nothing"}`);
+  say(`  the installer remembers: ${remembered()}`);
   for (const folder of [join(homedir(), "Library", "Logs", "DiagnosticReports"), "/Library/Logs/DiagnosticReports"])
     for (const name of existsSync(folder) ? readdirSync(folder) : []) {
       if (!/^(Doriterm|ShipIt).*\.ips$/.test(name) || statSync(join(folder, name)).mtime < began) continue;
@@ -298,6 +302,17 @@ const settings = async (app: string): Promise<string> => {
   await within(20_000, () => mainPids(app).length === 0);
   return kept === "kept" ? "settings kept" : "settings GONE";
 };
+const NOTE = join(homedir(), "Library", "Application Support", "doriface", "started-versions.json");
+/** Doriterm's own note that its page is there: the kept version waits for that, a minute at most. */
+function noted(): boolean {
+  try {
+    const note: unknown = JSON.parse(readFileSync(NOTE, "utf8"));
+    return typeof note === "object" && note !== null && "shown" in note && !("opened" in note);
+  } catch {
+    return false;
+  }
+}
+const SIGN_MS = 60_000;
 /** What a person does when Doriterm is gone: opens "Doriterm (previous)". */
 async function startPrevious(app: string): Promise<Seen> {
   const copy = previousOf(app);
@@ -312,8 +327,22 @@ async function startPrevious(app: string): Promise<Seen> {
   const ms = Date.now() - start;
   screen("previous-sign");
   // Its sign stays until the app has shown its page, a minute at most.
-  await within(75_000, () => mainPids(copy).length === 0);
+  const pages = new Map<string, number>();
+  const see = (what: string, holds: () => boolean): void => {
+    if (!pages.has(what) && holds()) pages.set(what, Date.now() - start);
+  };
+  await within(75_000, () => {
+    see("its note", noted);
+    see("its window", () => mainPids(app).some((pid) => windows().includes(` ${pid} layer 0 `)));
+    return mainPids(copy).length === 0;
+  });
   const sign = Date.now() - start;
+  see("its note", noted);
+  see("its window", () => mainPids(app).some((pid) => windows().includes(` ${pid} layer 0 `)));
+  const [note, window] = [pages.get("its note"), pages.get("its window")];
+  say(
+    `  sign: the app runs at ${ms} ms, its window is there at ${window ?? "NEVER"}, its note at ${note ?? "NEVER"}, the sign is gone at ${sign}`,
+  );
   const beside = mainPids(copy).length > 0;
   // An installer that comes back does so within seconds.
   const [first, opened] = [mainPids(app).join(), Date.now()];
@@ -326,12 +355,13 @@ async function startPrevious(app: string): Promise<Seen> {
   await within(15_000, () => mainPids(app).length === 0);
   const kept = await settings(app);
   return {
-    seen: `opened the previous version: the app ${back ? `runs after ${ms} ms` : "does not run"}, the sign went after ${sign} ms | ${now} | its page loaded, ${kept}`,
+    seen: `opened the previous version: the app ${back ? `runs after ${ms} ms` : "does not run"}, its window was there after ${window ?? "?"} ms and its note after ${note ?? "?"} ms, the sign went after ${sign} ms | ${now} | its page loaded, ${kept}`,
     wrong: [
       !back && "the app did not come back",
       !runs && `it did not keep running (gone ${after} ms after the sign)`,
       beside && "both run",
-      sign > ms + 45_000 && "the sign outstayed the app's page",
+      note !== undefined && sign > note + 5_000 && `the sign stood ${sign - note} ms longer than the app's page needed`,
+      note === undefined && sign > ms + SIGN_MS + 5_000 && "the sign stood longer than its minute",
       !macBundles.whole(app) && "the app is not whole",
       kept !== "settings kept" && kept,
     ],
@@ -486,11 +516,25 @@ for (const round of ROUNDS)
     `on another disk: the next update after the previous version was opened, round ${round}`,
     () => fresh(withCure, other),
     async (app) => {
-      const paused = await pauseInstaller(app, [away]);
+      let paused: readonly number[] | undefined;
+      let tries = 0;
+      while (paused === undefined && tries < 3) {
+        if (tries++ > 0) {
+          end(app);
+          fresh(withCure, other);
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one try after the other, on the same Mac
+        paused = await pauseInstaller(app, [away]);
+        say(
+          `  try ${tries} of 3 to stop the installer while the app is away: ${paused === undefined ? `missed; ${there(app)}` : "hit"}`,
+        );
+      }
       if (paused === undefined)
-        return { seen: `NEVER SEEN: this moment did not come; ${there(app)}`, wrong: ["nothing was tried"] };
-      const watched = await endAndWatch(app, paused, 5_000);
+        return { seen: `NEVER SEEN in ${tries} tries; ${there(app)}`, wrong: ["nothing was tried"] };
+      const watched = `hit on try ${tries}, ${await endAndWatch(app, paused, 5_000)}`;
       const before = await startPrevious(app);
+      const left = remembered();
+      say(`  after the previous version the installer remembers: ${left}`);
       const offered = await waiting(app);
       const first = mainPids(app).join();
       const lost = await within(20_000, () => mainPids(app).join() !== first);
@@ -502,10 +546,14 @@ for (const round of ROUNDS)
       await press(offered.page);
       const updated = await within(120_000, () => versionOf(app) === NEXT && macBundles.whole(app));
       const removed = await within(90_000, () => updated && !existsSync(previousOf(app)));
+      const log = readFileSync(join(SHIPIT, "ShipIt_stderr.log"), "utf8");
+      const began = log.match(/Beginning installation|Resuming installation attempt \d+/g)?.at(-1) ?? "no word of it";
       return {
-        seen: `${watched} | ${before.seen} | the next update: ${there(app)}`,
+        seen: `${watched} | ${before.seen} | left with the installer: ${left} | the next update: ${there(app)}, "${began}"`,
         wrong: [
           ...before.wrong,
+          left !== "nothing" && "the installer still remembers something",
+          began !== "Beginning installation" && "the next installation was not a first try",
           !updated && "the next update was not installed",
           !removed && "the previous version is still there",
         ],
