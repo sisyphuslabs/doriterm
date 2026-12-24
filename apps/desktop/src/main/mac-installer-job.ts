@@ -47,8 +47,10 @@ export async function dismissInstaller({
   for (let look = 0; look < LOOKS; look++) {
     // oxlint-disable-next-line no-await-in-loop -- launchd answers before the installer has ended
     if ((await run("/bin/launchctl", ["print", job])) === NO_SUCH_JOB) {
-      // oxlint-disable-next-line no-await-in-loop -- the last step
-      await run("/usr/bin/defaults", ["-currentHost", "delete", label, "SQRLInstallerOwnedBundle"]);
+      // The bundle it had moved, and its count of tries: after three it would give the next update up.
+      for (const key of ["SQRLInstallerOwnedBundle", "SQRLShipItInstallationAttempts"])
+        // oxlint-disable-next-line no-await-in-loop -- the last steps, one file of settings
+        await run("/usr/bin/defaults", ["-currentHost", "delete", label, key]);
       rmSync(shipItState(caches, bundleId), { force: true });
       return;
     }

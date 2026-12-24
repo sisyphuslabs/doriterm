@@ -53,6 +53,7 @@ test("the job goes first, and once it is gone what the installer remembers", asy
     `/bin/launchctl print ${JOB}`,
     `/bin/launchctl print ${JOB}`,
     "/usr/bin/defaults -currentHost delete dev.omo.doriface.ShipIt SQRLInstallerOwnedBundle",
+    "/usr/bin/defaults -currentHost delete dev.omo.doriface.ShipIt SQRLShipItInstallationAttempts",
   ]);
   expect([updateWaits(mac.caches, "dev.omo.doriface"), mac.logged]).toEqual([false, []]);
 });
