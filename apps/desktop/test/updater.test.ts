@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { releasePublicKey, signRelease } from "@doriface/crypto";
-import { isBelow, STALL_MS, type Updater, UpdateWatch, type WatchOptions } from "../src/main/updater.ts";
+import { isBelow, RETRY_MS, STALL_MS, type Updater, UpdateWatch, type WatchOptions } from "../src/main/updater.ts";
 import { verifyDownloadedUpdate } from "../src/main/update-verify.ts";
 
 /** electron-updater's autoUpdater as far as the watch uses it: its events are fired by hand. */
@@ -351,6 +351,42 @@ describe("UpdateWatch", () => {
     w.updates.check();
     expect(w.calls.checks).toBe(2);
     expect(w.updates.ready).toBeNull();
+  });
+
+  test("a first check without an answer is made again soon, and the second one finds the update (#5274)", async () => {
+    const w = watch();
+    w.updates.start();
+    w.emit("error", new Error("net::ERR_CONNECTION_REFUSED"));
+    expect(w.timer.live()).toEqual([RETRY_MS[0] ?? 0]);
+    w.timer.fire();
+    expect(w.calls.checks).toBe(2);
+    const ready = w.entered("ready");
+    w.emit("update-available", { version: "0.1.17" });
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect(w.ready).toEqual([{ version: "0.1.17" }]);
+    expect(w.timer.live()).toEqual([]);
+  });
+
+  test("the pauses between unanswered checks grow to an hour, one at a time, and start over after an answer", () => {
+    const w = watch();
+    const fail = (): void => w.emit("error", new Error("offline"));
+    w.updates.start();
+    fail();
+    const pauses = [w.timer.live()];
+    for (let again = 0; again < RETRY_MS.length; again++) {
+      w.timer.fire();
+      fail();
+      pauses.push(w.timer.live());
+    }
+    expect(pauses).toEqual([...RETRY_MS, RETRY_MS.at(-1) ?? 0].map((ms) => [ms]));
+    // A check asked for by hand takes the waiting one's place.
+    w.updates.check();
+    expect(w.timer.live()).toEqual([]);
+    w.emit("update-not-available");
+    w.updates.check();
+    fail();
+    expect(w.timer.live()).toEqual([RETRY_MS[0] ?? 0]);
   });
 
   test("a build below the feed's floor is told so and downloads nothing", () => {

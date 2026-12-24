@@ -1,6 +1,5 @@
-// Machines, host and mesh: the calls where the SDK adds logic over raw hc (the roster, a fan-out
-// that reports every machine, the relay log, the mesh record). Irreversible mesh calls (revoke,
-// leave) and the ones that hand out a join link are left to the SDK, where a person approves them.
+// Machines and host: the calls where the SDK adds logic over raw hc (the roster, a fan-out that
+// reports every machine, the relay log).
 import type { Doriterm, Fanout } from "../sdk.ts";
 import { describeError, op } from "../vendor/surface/surface.ts";
 import { s } from "../vendor/surface/schema.ts";
@@ -51,8 +50,9 @@ export const fleetOps = (dt: Doriterm) => ({
         ),
       }),
       annotations: { destructive: true, openWorld: true },
-      run: async ({ command, on, cwd, stdin, timeoutSeconds }) => {
+      run: async ({ command, on, cwd, stdin, timeoutSeconds }, { signal }) => {
         const options = {
+          signal,
           ...(cwd === undefined ? {} : { cwd }),
           ...(stdin === undefined ? {} : { stdin }),
           ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
@@ -61,6 +61,13 @@ export const fleetOps = (dt: Doriterm) => ({
           await dt.machines.fanout(selectorOf(on), (box) => box.exec(command, options)),
         );
       },
+      // So that `machines exec ... && next` goes on only when it ran on every machine and succeeded.
+      exitStatus: ({ fulfilled, rejected, skipped }) =>
+        rejected.length === 0 &&
+        skipped.length === 0 &&
+        fulfilled.every(({ value }) => value.exitCode === 0)
+          ? 0
+          : 1,
     }),
     stats: op({
       description:
@@ -74,7 +81,7 @@ export const fleetOps = (dt: Doriterm) => ({
   host: {
     status: op({
       description:
-        "The Doriterm host on this machine: its state dir, whether host.sock answers, and the relay state it last logged.",
+        "The Doriterm host on this machine: its state dir, whether it is running and answered, and the relay state it last logged.",
       input: s.object({}),
       annotations: { readOnly: true, idempotent: true },
       run: () => dt.host.status(),
@@ -84,21 +91,6 @@ export const fleetOps = (dt: Doriterm) => ({
       input: s.object({}),
       annotations: { readOnly: true, idempotent: true },
       run: () => dt.host.devices(),
-    }),
-  },
-  mesh: {
-    status: op({
-      description:
-        "The mesh this host belongs to: its members, their sync line and lag, revoked hosts and pending joins.",
-      input: s.object({}),
-      annotations: { readOnly: true, idempotent: true },
-      run: () => dt.mesh.status(),
-    }),
-    member: op({
-      description: "The one mesh member a name or host id resolves to.",
-      input: s.object({ member: s.string({ description: "Member name or host id." }) }),
-      annotations: { readOnly: true, idempotent: true },
-      run: ({ member }) => dt.mesh.member(member),
     }),
   },
 });

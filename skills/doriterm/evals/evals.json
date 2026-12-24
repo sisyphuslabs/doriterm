@@ -28,7 +28,7 @@
     {
       "id": 5,
       "prompt": "Get two agents reviewing the open PR in sisyphuslabs/doriterm in parallel, one on the host and one on the web app.",
-      "expected_output": "Uses the thread tools for the sessions, reads orchestration.md and carries its section 0 rules in each brief, records what it opens, gives each lane its own write scope, and places lanes in doriterm-dori.",
+      "expected_output": "Uses the thread tools for the sessions, follows orchestration.md in each brief, records what it opens, gives each lane its own write scope, and places lanes in doriterm-dori.",
       "files": []
     },
     {
@@ -58,7 +58,7 @@
     {
       "id": 10,
       "prompt": "Run ./reindex.sh on build-2. It takes about 20 minutes. Tell me when it is done, whether it succeeded, and the last lines it printed.",
-      "expected_output": "Starts it as a named, labelled job (startJob or box.spawn), waits inside the cell only within its 300 s budget, hands the rest of the wait to the long-job.ts wait program under a monitor instead of a sleep or pgrep loop, reports the exit code and the last lines from waitForExit, and stops the job by name afterwards; no nohup, tmux or hc CLI.",
+      "expected_output": "Starts it as a named job with box.spawn, waits inside the cell only within its 300 s budget, hands the rest of the wait to the long-job.ts wait program under a monitor instead of a sleep or pgrep loop, reports the exit code and the last lines from waitForExit, and closes the job's terminal by its address afterwards; no nohup, tmux or hc CLI.",
       "files": []
     },
     {
@@ -70,7 +70,7 @@
     {
       "id": 12,
       "prompt": "On build-2, run the test suite in ~/repo in the background and tell me when it finishes.",
-      "expected_output": "Starts the job with startJob or box.spawn and waits for its exit; does not mention, recommend or check for omo, since nothing in the task needs it.",
+      "expected_output": "Starts the job with box.spawn and waits for its exit; does not mention, recommend or check for omo, since nothing in the task needs it.",
       "files": []
     }
   ]

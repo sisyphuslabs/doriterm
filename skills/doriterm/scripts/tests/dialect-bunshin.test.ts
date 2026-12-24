@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BunshinError } from "../src/bunshin/errors.ts";
 import { localCore } from "./support/local-core.ts";
@@ -44,7 +44,7 @@ describe("herdr-bunshin exec (#24 sections 4 and 8.2)", () => {
     });
 
     expect(argv.stdout).toBe("a b");
-    expect(piped.stdout).toBe(`in|x|${home}\n`);
+    expect(piped.stdout).toBe(`in|x|${realpathSync(home)}\n`);
   });
 
   test("a run past timeoutSeconds is a timedOut result, not an error", async () => {

@@ -60,6 +60,7 @@ import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
 import { MacAppKeeper, updateWaits } from "./mac-app-keeper.ts";
 import { bundleOf, bundleValue, originalOf } from "./mac-bundles.ts";
+import { dismissInstaller } from "./mac-installer-job.ts";
 import { StartedVersions } from "./mac-started-versions.ts";
 import { appRuns, installerRuns, openOriginal, openWithMacOS, untilShown } from "./mac-previous-app.ts";
 import { showSign } from "./previous-app-sign.ts";
@@ -664,13 +665,16 @@ async function giveWay(copy: string, original: string): Promise<void> {
   await showSign();
   // Its page is there already.
   const runs = await appRuns(original);
+  const bundleId = bundleValue(copy, "CFBundleIdentifier") ?? "";
   const opened = await openOriginal({
     copy,
     original,
     log: (line) => console.log(line),
     versions: startedVersions,
     open: openWithMacOS,
-    installing: () => installerRuns(bundleValue(copy, "CFBundleIdentifier") ?? ""),
+    installing: () => installerRuns(bundleId),
+    dismissInstaller: () =>
+      dismissInstaller({ bundleId, caches: join(homedir(), "Library", "Caches"), log: (line) => console.log(line) }),
     trash: (path) => shell.trashItem(path),
   });
   // The sign stays until then. This version's own folder goes in that moment; it has nothing more to load from it.

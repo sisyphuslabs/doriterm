@@ -1,4 +1,5 @@
-import { DoritermError } from "./errors.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail } from "./errors.ts";
 import { openStream, type HcStream } from "./hc-stream.ts";
 import { LOCAL, onOf } from "./rpc.ts";
 
@@ -60,7 +61,8 @@ const port = (value: number): number => {
 /** `dt.net`: localhost ports on any machine, carried by hc (`net.connect`, `net.forward`). */
 export const netApi = (socket: () => string, caller: string | undefined) => ({
   /** One TCP connection to `port` on the machine's loopback, as a byte stream. */
-  connect: (to: number, options: NetOptions = {}): Promise<HcStream> => {
+  connect: async (to: number, options: NetOptions = {}): Promise<HcStream> => {
+    checkOptions(fail, "net.connect", options, ["on", "onData"]);
     const on = options.on ?? LOCAL;
     return openStream(
       socket(),
@@ -71,6 +73,7 @@ export const netApi = (socket: () => string, caller: string | undefined) => ({
   },
   /** `http://127.0.0.1:<port>` here, serving `port` on the machine's loopback (the browser's "via"). */
   forward: async (to: number, options: ForwardOptions = {}): Promise<Forward> => {
+    checkOptions(fail, "net.forward", options, ["on", "localPort", "socket", "private"]);
     const on = options.on ?? LOCAL;
     const params = {
       port: port(to),

@@ -7,7 +7,14 @@ import { DoritermError } from "../src/errors.ts";
 
 export type Receipt = { readonly dir: "gone" | "present"; readonly processes: number };
 
+// The machine judges the folder as it resolves there: `..`, links and its own home are unknown here.
 const RECEIPT_SCRIPT = `command -v pgrep >/dev/null 2>&1 || { echo "pgrep is missing" >&2; exit 3; }
+refuse() { echo "refusing to remove $TEARDOWN_DIR: $1" >&2; exit 4; }
+if [ -d "$TEARDOWN_DIR" ]; then
+  real=$(cd "$TEARDOWN_DIR" && pwd -P) && home=$(cd "$HOME" && pwd -P) || refuse "it cannot be checked"
+  case "$home/" in "\${real%/}/"*) refuse "it is or holds this account's home" ;; esac
+  case "\${real%/*}" in "" | /home | /Users) refuse "it is a home or a folder at the root" ;; esac
+fi
 rm -rf "$TEARDOWN_DIR"
 if [ -e "$TEARDOWN_DIR" ]; then echo dir=present; else echo dir=gone; fi
 echo "processes=$(pgrep -f "$TEARDOWN_PATTERN" | wc -l | tr -d ' ')"`;
@@ -30,7 +37,7 @@ const receiptOf = (machine: string, result: ExecResult): Receipt => {
 
 /**
  * `dirs` maps each machine to the folder to remove there (an absolute path at least two folders
- * deep); `pattern` is the `pgrep -f` regex that matches the job's processes.
+ * deep, and no home folder or a parent of one: that machine refuses it); `pattern` is the `pgrep -f` regex that matches the job's processes.
  */
 export const teardown = async (
   dt: Doriterm,

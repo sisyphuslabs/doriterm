@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundleValue, macBundles, partOf, previousOf, type BundleFiles } from "./mac-bundles.ts";
+import { shipItState } from "./mac-installer-job.ts";
 import type { Log } from "./window-state.ts";
 
 const VERSION = "CFBundleShortVersionString";
@@ -13,7 +14,7 @@ const VERSION = "CFBundleShortVersionString";
 export function updateWaits(caches: string, bundleId: string): boolean {
   let state: string;
   try {
-    state = readFileSync(join(caches, `${bundleId}.ShipIt`, "ShipItState.plist"), "utf8");
+    state = readFileSync(shipItState(caches, bundleId), "utf8");
   } catch {
     return false;
   }

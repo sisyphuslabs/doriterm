@@ -1,12 +1,15 @@
 // A Mac update as Squirrel.Mac's installer does it, with the version kept beside the app (apps/desktop/src/main/
 // mac-app-keeper.ts, mac-previous-app.ts). The installer waits until the app has ended, moves the app to a temporary folder
 // and the new one in; on another disk both moves are copies, so half an app can lie there. It can be stopped at any step
-// and may come back: macOS starts it again only while the app it lies in is there. Versions are numbers; 0 is no app, -1
+// and may come back: macOS starts it again as soon as the app it lies in is there, unless the kept version has taken it off
+// macOS' list. Versions are numbers; 0 is no app, -1
 // half an app. A crash with an update waiting keeps no version: that is the limit the pull request names, so the promise
 // is made for orderly ends.
 const LAST = 3;
 // Whether the app lies on the disk of the temporary folder; an app stays where it is.
 let disk: "unknown" | "same" | "other" = "unknown";
+// Whether macOS lets the kept version take the installer off its list.
+let lets = true;
 let app = 1;
 let copy = 0;
 let moved = 0;
@@ -22,6 +25,7 @@ let proven = 1;
 let broken = false;
 let replacedNewer = false;
 let putUnderInstaller = false;
+let takenWhileItRan = false;
 
 // While an update waits, its installer may still come back; and what it put there may never have started.
 const drop = () => {
@@ -32,8 +36,10 @@ const keep = () => {
   copy = app;
 };
 
-export const liesOn = (its: "same" | "other") => {
-  if (disk === "unknown") disk = its;
+export const liesOn = (its: "same" | "other", letsTakeOff: boolean) => {
+  if (disk !== "unknown") return;
+  disk = its;
+  lets = letsTakeOff;
 };
 export const squirrelHasAnUpdate = () => {
   if (disk === "unknown" || running !== "app" || update !== 0 || app !== runs || app >= LAST) return;
@@ -102,8 +108,9 @@ export const installerStopped = () => {
 // It puts back what it had moved first, whether the app runs or not: a rename fails when an app is there, but across disks
 // it removes that one and copies.
 export const installerComesBack = () => {
-  if (installer !== "none" || update === 0 || app <= 0) return;
+  if (installer !== "none" || update === 0 || app === 0) return;
   if (moved !== 0 && disk === "other") {
+    if (running === "app") takenWhileItRan = true;
     app = -1;
     installer = "restores";
   } else installer = "waits";
@@ -127,9 +134,16 @@ export const look = () => {
   const found = app;
   if (app <= 0) {
     if (installer !== "none") broken = false;
-    else if (app === 0) app = copy;
-    else if (broken) app = 0;
-    else broken = true;
+    else {
+      // Off the list first, with all it remembers.
+      if (lets) {
+        update = 0;
+        moved = 0;
+      }
+      if (app === 0) app = copy;
+      else if (broken) app = 0;
+      else broken = true;
+    }
   }
   // Opened as it is found whole, and in the same step once it has been put back.
   if (app > 0) {
@@ -146,5 +160,7 @@ export const aVersionThatHasStartedOnceIsThere = () => crashed || app === proven
 export const noVersionIsKeptOnceNothingWaits = () =>
   !(running === "app" && shown && update === 0 && app === runs) || copy === 0;
 export const neverOverANewerApp = () => !replacedNewer;
+// Without that right only this is lost: a version that starts is still there.
+export const theAppThatRunsIsNeverTakenAway = () => !lets || !takenWhileItRan;
 export const neverUnderAWorkingInstaller = () => !putUnderInstaller;
 export const theKeptVersionIsNeverNewer = () => copy === 0 || app <= 0 || copy <= app;

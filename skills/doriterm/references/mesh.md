@@ -39,18 +39,18 @@ await dt.mesh.enroll("user@box");
 
 Options: `dryRun`, `allowRoot`, `timeoutSeconds` (120), `stateDir` (remote state dir to use instead of the two usual ones), `remoteEnv` (variables for the remote steps). Result: `{ target, probe, action, dryRun, member, notes }`.
 
-1. **Reach.** Through hc, so key login must work without a prompt. A machine hc already knows (by name or ssh target) is used as is; otherwise a temporary entry is added and removed afterwards (a failed removal is in `notes`). On the remote it uses the state dir whose host answers on `host.sock`.
+1. **Reach.** Through hc, so key login must work without a prompt. A machine hc already knows (by name or ssh target) is used as is; otherwise a temporary entry is added and removed afterwards (a failed removal is in `notes`, or in the error's hint). On the remote it uses the state dir whose host answers on `host.sock`.
 2. **Refusals.** A dry run refuses the same; every refusal comes before an invite is opened.
    - Already in this mesh: reported, left alone.
    - In another mesh: refused. Run `doriface-host mesh leave` there first if it should move.
    - Root login: refused (a root host hands every mesh member a root shell). `allowRoot: true` ONLY when the person decided to accept that.
    - `host_unreadable`: a host binary with no keys, a host whose mesh state cannot be read, or a second host state on the machine holding a mesh (a stopped service host beside the app's host, say).
    - `other_mesh`: that second state names another mesh; joining the other host would leave the machine in two meshes.
-3. **Invite.** Opens a single-use invite here, valid 10 minutes, that admits without asking. A missing host is installed for the user ssh logged in as: installer downloaded to a file first; failed download: `enroll_failed`.
+3. **Invite.** Opens a single-use invite here, valid 10 minutes, that admits without asking. A host holds ONE: a new one voids an unused one. Enrollments and invites of one `dt` take turns; other sessions do not. A missing host is installed for the user ssh logged in as: installer downloaded to a file first; failed download: `enroll_failed`.
 4. **The link is NEVER on disk or on a command line.** It travels as stdin of hc's `machine.exec`. On the remote it stays in the shell: to the host's socket in a request, or through a pipe to `doriface-host mesh join --from-file /dev/stdin`; with the host missing, in the installer's environment. A signal ending the script ends everything it started; the downloaded installer file is removed however the script ends, short of a kill no script can catch.
 5. **Wait.** Up to 120 seconds (`timeoutSeconds`) for the new member. The remote reports its own hostId, so the member returned is that machine and no other. Listed but not yet `connected`: returned as is. None by the deadline: `enroll_failed`; read `dt.mesh.status()` a little later.
 
-A remote that cannot report its hostId: the new member is the one machine not in the mesh before; two such at once are `ambiguous`, so enroll ONE at a time. A Linux target needs a systemd user manager (a real ssh login has one, most containers do not). To survive logout the host needs lingering: the installer turns it on or names the `sudo loginctl enable-linger <user>` command an admin must run.
+A remote that cannot report its hostId: the new member is the one machine not in the mesh before. One client's enrollments take turns: the next one, and an invite, waits until the member is known, `timeoutSeconds` at most. A machine that another client or the app joins meanwhile makes it `ambiguous`. A Linux target needs a systemd user manager (a real ssh login has one, most containers do not). To survive logout the host needs lingering: the installer turns it on or names the `sudo loginctl enable-linger <user>` command an admin must run.
 
 ### No ssh between them: an invite file
 
@@ -72,10 +72,10 @@ await dt.mesh.join(`${process.env.HOME}/doriterm-invite`); // in a session on th
 **A revoke is a PERMANENT record on every machine; the revoked machine must join again to come back.**
 
 1. `dt.mesh.previewRevoke(member)` → the one member the name resolves to; changes nothing. `previewRevoke(member, { compromised: true })` also names everyone that member admitted.
-2. Show it to the person, get their yes.
+2. Show it to the person, `lines` (the host's warnings) included; get their yes.
 3. Pass that SAME preview to `dt.mesh.revoke(preview)`: the host writes only if the set still matches what the person approved, else throws.
 
-`dt.mesh.previewLeave()` shows which paired devices leave with this machine; after the person's yes, `dt.mesh.leave(preview)` takes this machine out. `dt.mesh.rename(member, name)` changes the name the mesh shows. Host in no mesh: all of these throw `no_mesh`.
+`dt.mesh.previewLeave()` shows which paired devices leave with this machine; after the person's yes, `dt.mesh.leave(preview)` takes this machine out → `{ signed, members, confirmed, revokeCommand, machinesKept }`; no member online: takes 30 s, and `revokeCommand` is what the person runs on one of them. `dt.mesh.rename(member, name)` changes the name the mesh shows. Host in no mesh: all of these throw `no_mesh`.
 
 ## Phones and browsers
 
@@ -86,11 +86,11 @@ await dt.mesh.join(`${process.env.HOME}/doriterm-invite`); // in a session on th
 | What you see | What to do |
 |---|---|
 | `relay` is `reconnecting`, or a member stuck `connecting` | Read the host log (`~/Library/Logs/doriface-host.log`, or `journalctl --user -u doriface-host`). The host retries by itself; outbound HTTPS to the relay must be allowed. |
-| `relay` is undefined | No relay line in the logs the SDK reads (the host's logs under `~/Library/Logs/`, the setup skill's log in `~/.local/state/doriterm-setup/`). Linux hosts log to journald: `journalctl --user -u doriface-host`. |
+| `relay` is undefined | No relay line in the log the SDK reads: `~/Library/Logs/` on macOS, else the file the `doriface-host` systemd user unit names, or its journal (`journalctl --user -u doriface-host`). |
 | `host_unreachable` | Nothing answers on `host.sock`: no host here, or stopped. Install or start one, above. |
 | `no_mesh` | This host is in no mesh yet. The first invite it writes starts one. |
 | `unreachable` from `enroll` | hc could not log in over ssh without a prompt. Fix the key or the alias, run again. |
-| `host_unreadable` from `enroll` | The remote has a host that did not answer, a host binary with no keys, or a second host state holding a mesh. Start that host there (and leave its mesh, if it is a second one), run again. |
+| `host_unreadable` | From `dt.mesh.status()`: this host's mesh file is damaged; the message names it. From `enroll`: the remote has a host that did not answer or whose mesh file is damaged, a host binary with no keys, or a second host state holding a mesh. Start that host there (and leave its mesh, if it is a second one), run again. |
 | `enroll_failed` | The message has the remote step's last line. Exit 7: the installer could not be downloaded. "The member has not appeared": the remote finished; read `dt.mesh.status()` again shortly. |
 | `no_host_keys` from `invite` | No keys in this host's state dir yet. Start the host once. |
 | A machine is missing from `machines` | Check `dt.mesh.status()` on a member: revoked members are listed at the end; a revoked machine has to join again. |

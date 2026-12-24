@@ -9,6 +9,8 @@ import {
 } from "./executor-invoke.ts";
 import { computeWireOpId, normalizeOperationArgs } from "./op-id.ts";
 import type { Remote } from "./remote.ts";
+import { realSchedule, type Schedule } from "../schedule.ts";
+import { warn } from "./warn.ts";
 
 export type ExecutorMode = "auto" | "off";
 
@@ -16,6 +18,8 @@ export type ExecutorOptions = {
   readonly mode: ExecutorMode;
   readonly factory: TransportFactory;
   readonly now: () => number;
+  /** The timer between two looks at a running op; the real one by default. */
+  readonly schedule?: Schedule;
   readonly onRequest?: ((sent: SentRequest) => void) | undefined;
   readonly report?: ((error: unknown) => void) | undefined;
 };
@@ -24,7 +28,8 @@ export type ExecutorOptions = {
 export const isNoBun = (error: unknown): boolean =>
   error instanceof CapabilityUnavailableError && error.capability === "executor";
 
-/** One client's executors: a transport per machine, the machines found without Bun, and the ad hoc
+/** One client's executors: a transport per machine and hc name (a renamed machine is reached by its new
+ *  one, and its old name may be another's), the machines found without Bun, and the ad hoc
  *  wire counter bunshin keeps per connection (client.ts:124-128, 266-274). */
 export const executorFleet = (options: ExecutorOptions) => {
   const transports = new Map<string, EndpointTransport>();
@@ -33,10 +38,11 @@ export const executorFleet = (options: ExecutorOptions) => {
   let nextWireSeq = 0;
 
   const transportFor = (remote: Remote, machineId: string): EndpointTransport => {
-    const known = transports.get(machineId);
+    const key = JSON.stringify([machineId, remote.on]);
+    const known = transports.get(key);
     if (known !== undefined) return known;
     const made = options.factory(remote, machineId);
-    transports.set(machineId, made);
+    transports.set(key, made);
     return made;
   };
 
@@ -44,10 +50,11 @@ export const executorFleet = (options: ExecutorOptions) => {
     transport: transportFor(remote, machineId),
     machineId,
     now: options.now,
+    schedule: options.schedule ?? realSchedule,
     signal: remote.signal,
     capabilityToken: remote.capabilityToken,
     onRequest: options.onRequest,
-    report: options.report,
+    report: options.report ?? warn,
   });
 
   const call = (
@@ -100,7 +107,10 @@ export const executorFirst = async <T>(
   onExecutor: () => Promise<T>,
   callerSide: () => Promise<T>,
 ): Promise<T> => {
-  const fallback = (): Promise<T> => onCallerSide(remote, operation, callerSide);
+  const fallback = async (): Promise<T> => {
+    remote.signal?.throwIfAborted();
+    return onCallerSide(remote, operation, callerSide);
+  };
   if (!executor.serves(machineId)) return fallback();
   try {
     return await onExecutor();

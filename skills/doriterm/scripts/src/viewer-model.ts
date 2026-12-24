@@ -3,7 +3,7 @@
 import type { SpaceView } from "./doc.ts";
 import { DoritermError } from "./errors.ts";
 import { text, type Raw } from "./json.ts";
-import { fileKindOf, fileName, VIEWER_MODS } from "./pane-kinds.ts";
+import { fileName, VIEWER_MODS } from "./pane-kinds.ts";
 import { panesIn } from "./pane-rows.ts";
 import { LOCAL } from "./rpc.ts";
 
@@ -14,9 +14,6 @@ export const KINDS: readonly ViewerAs[] = ["text", "image", "pdf"];
 /** A viewer's `as` and its pane kind: `text` is the `file` kind. */
 export const AS_KIND = { text: "file", image: "image", pdf: "pdf" } as const;
 const asOfKind = (kind: string): ViewerAs | undefined => KINDS.find((as) => AS_KIND[as] === kind);
-
-/** Which viewer the app draws a file in, by its extension. */
-export const viewerAs = (path: string): ViewerAs => asOfKind(fileKindOf(path)) ?? "text";
 
 export const asOfMod = (mod: string | undefined): ViewerAs | undefined =>
   KINDS.find((kind) => VIEWER_MODS[kind] === mod);
@@ -36,17 +33,17 @@ export type Viewer = {
 
 export const LIST_VIEWERS = "dt.viewer.list() names each open viewer by its pane address";
 
-/** A pane address's machine and pane id; a bare id or terminal is a pane of `on`'s window. */
+/** A pane address's machine, tab and pane id; a bare id or terminal is a pane of `on`'s window. */
 export const paneOf = (
   target: string,
   on: string = LOCAL,
-): { readonly machine: string; readonly pane: string } => {
+): { readonly machine: string; readonly tab?: string; readonly pane: string } => {
   const parts = target.split("/");
   if (parts.length !== 3) return { machine: on, pane: target };
-  const [machine = "", , pane = ""] = parts;
-  if (machine === "" || pane === "")
+  const [machine = "", tab = "", pane = ""] = parts;
+  if (machine === "" || tab === "" || pane === "")
     throw new DoritermError("usage", `${target} is not a pane address`, LIST_VIEWERS);
-  return { machine, pane };
+  return { machine, tab, pane };
 };
 
 /** The viewers among a window's panes (dt.panes.list's rows of kind file, image and pdf). */

@@ -58,33 +58,27 @@ export const readBytes = async (
   return new Uint8Array(bytes);
 };
 
-const UTF8_STRICT = new TextDecoder("utf-8", { fatal: true });
+// A byte order mark stays, as in hc's own file.read: what is read and written back is the same file.
+const UTF8_STRICT = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+const notText = (what: string): Error =>
+  fail("usage", "not_text", what, "use m.files.readBytes(path) for binary files");
+
+/** A file's text, or a refusal: bytes that are no text never come back as changed ones. */
+export const textOf = (path: string, bytes: Uint8Array): string => {
+  if (bytes.includes(0)) throw notText(`${path} is binary (contains NUL byte)`);
+  try {
+    return UTF8_STRICT.decode(bytes);
+  } catch {
+    throw notText(`${path} is not valid UTF-8 text`);
+  }
+};
 
 export const readText = async (
   remote: Remote,
   path: string,
   options?: ReadOptions,
-): Promise<string> => {
-  const bytes = await readBytes(remote, path, options);
-  if (bytes.includes(0)) {
-    throw fail(
-      "usage",
-      "not_text",
-      `${path} is binary (contains NUL byte)`,
-      "use m.files.readBytes(path) for binary files",
-    );
-  }
-  try {
-    return UTF8_STRICT.decode(bytes);
-  } catch {
-    throw fail(
-      "usage",
-      "not_text",
-      `${path} is not valid UTF-8 text`,
-      "use m.files.readBytes(path) for binary files",
-    );
-  }
-};
+): Promise<string> => textOf(path, await readBytes(remote, path, options));
 
 export const readHandle = async (
   remote: Remote,

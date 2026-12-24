@@ -99,6 +99,7 @@ function mac(version = "1.0.0", free = 1e12) {
         versions,
         open: async (path) => opened.push(versionOf(path) ?? "none") > 0,
         installing: async () => false,
+        dismissInstaller: async () => undefined,
         trash: async (path) => {
           trashed.push(path);
           rmSync(path, { recursive: true });
@@ -321,6 +322,33 @@ describe("starting the kept version", () => {
       },
     });
     expect([await started.done, started.opened]).toEqual([true, ["1.1.0"]]);
+  });
+
+  test("an installer that launchd would start again is off its list before the app is put back", async () => {
+    const pc = mac();
+    pc.run().keep();
+    pc.shipIt(true);
+    // On another disk an installer that comes back first removes the app that is there, though it runs (#5266).
+    let listed = true;
+    const started = pc.startCopy({
+      dismissInstaller: async () => {
+        expect(existsSync(pc.app)).toBe(false);
+        listed = false;
+      },
+      open: async (path) => {
+        if (listed) rmSync(path, { recursive: true });
+        return existsSync(path);
+      },
+    });
+    expect([await started.done, versionOf(pc.app)]).toEqual([true, "1.0.0"]);
+  });
+
+  test("an app that is there keeps its installer, which may have an update to install", async () => {
+    const pc = mac();
+    pc.run().keep();
+    let dismissed = 0;
+    const started = pc.startCopy({ dismissInstaller: async () => void dismissed++ });
+    expect([await started.done, dismissed]).toEqual([true, 0]);
   });
 
   test("an app put back just as the time runs out is opened all the same", async () => {

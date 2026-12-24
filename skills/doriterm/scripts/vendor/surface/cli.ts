@@ -6,6 +6,7 @@ import { kebab, parseFlags } from "./flags.ts";
 import { command, mcpHelp, opHelp, overview } from "./help.ts";
 import { serveHttp } from "./http.ts";
 import { mcpHandler, type McpOptions } from "./mcp.ts";
+import { pick } from "./pick.ts";
 import { serveStdio } from "./stdio.ts";
 import {
   describeError,
@@ -58,6 +59,39 @@ const bearerOf = (
   return value === undefined || value === "" ? undefined : value;
 };
 
+const mcpOptions = (argv: readonly string[]) => {
+  try {
+    return parseArgs({
+      args: [...argv],
+      options: {
+        http: { type: "boolean" },
+        host: { type: "string" },
+        port: { type: "string" },
+        path: { type: "string" },
+        "token-env": { type: "string" },
+        "read-only": { type: "boolean" },
+        only: { type: "string" },
+        exclude: { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
+    }).values;
+  } catch (error) {
+    throw new SurfaceError(
+      "usage",
+      describeError(error).message,
+      "mcp --help lists the options",
+    );
+  }
+};
+
+const portOf = (given: string): number => {
+  if (/^\d+$/.test(given) && Number(given) <= 65_535) return Number(given);
+  throw new SurfaceError(
+    "usage",
+    `--port takes a number from 0 to 65535, not ${given}`,
+  );
+};
+
 const serveMcp = async (
   surface: SurfaceDefinition<Ops>,
   cli: string,
@@ -65,20 +99,7 @@ const serveMcp = async (
   io: CliIo,
   say: Voice,
 ): Promise<number> => {
-  const { values } = parseArgs({
-    args: [...argv],
-    options: {
-      http: { type: "boolean" },
-      host: { type: "string" },
-      port: { type: "string" },
-      path: { type: "string" },
-      "token-env": { type: "string" },
-      "read-only": { type: "boolean" },
-      only: { type: "string" },
-      exclude: { type: "string" },
-      help: { type: "boolean", short: "h" },
-    },
-  });
+  const values = mcpOptions(argv);
   if (values.help === true) {
     await say.out(mcpHelp(cli));
     return 0;
@@ -109,7 +130,7 @@ const serveMcp = async (
   if (token === "") throw new SurfaceError("usage", `$${tokenName} is empty`);
   const server = serveHttp(handler, {
     ...(values.host === undefined ? {} : { hostname: values.host }),
-    ...(values.port === undefined ? {} : { port: Number(values.port) }),
+    ...(values.port === undefined ? {} : { port: portOf(values.port) }),
     ...(values.path === undefined ? {} : { path: values.path }),
     token,
   });
@@ -177,11 +198,16 @@ export const runCli = async <O extends Ops>(
           return 0;
         }
         const result = await next.invoke(parsed.input);
-        if (result !== undefined)
+        if (result !== undefined) {
+          const { picked, unmatched } = pick(result, parsed.pick ?? []);
           await say.out(
-            JSON.stringify(await redactValue(redact, result), null, 2),
+            JSON.stringify(await redactValue(redact, picked), null, 2),
           );
-        return 0;
+          // The operation is done, so a wrong path is told beside the answer and is no failure.
+          for (const wrong of unmatched)
+            await say.err(`--pick ${wrong}: the result has no such field`);
+        }
+        return next.exitStatus?.(result) ?? 0;
       }
       ops = next;
     }

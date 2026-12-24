@@ -68,20 +68,26 @@ export const viewOf = (value: Raw): readonly SpaceView[] =>
       raw,
     }));
 
-export const readDoc = async (rpc: Rpc, machine: string): Promise<AppDoc> => {
-  const reply = rawOf(await rpc("doc.get", { name: APP_DOC, ...onOf(machine) }));
+const versionIn = (method: string, reply: Raw): number => {
   const version = count(reply, "version");
   if (version === undefined) {
-    throw new DoritermError("bad_reply", "doc.get herdr-app returned no version", REPORT_HC);
+    throw new DoritermError("bad_reply", `${method} ${APP_DOC} returned no version`, REPORT_HC);
   }
-  return { version, value: rawOf(reply["value"]) };
+  return version;
 };
 
-export const writeDoc = async (rpc: Rpc, machine: string, doc: AppDoc): Promise<void> => {
-  await rpc("doc.set", {
+export const readDoc = async (rpc: Rpc, machine: string): Promise<AppDoc> => {
+  const reply = rawOf(await rpc("doc.get", { name: APP_DOC, ...onOf(machine) }));
+  return { version: versionIn("doc.get", reply), value: rawOf(reply["value"]) };
+};
+
+/** Replaces the document while it is still at `doc.version`; returns the version it is at now. */
+export const writeDoc = async (rpc: Rpc, machine: string, doc: AppDoc): Promise<number> => {
+  const reply = await rpc("doc.set", {
     name: APP_DOC,
     version: doc.version,
     value: doc.value,
     ...onOf(machine),
   });
+  return versionIn("doc.set", rawOf(reply));
 };

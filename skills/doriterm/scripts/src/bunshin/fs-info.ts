@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { fileKind, LIST_SCRIPT, statRows } from "../dialect/posix-files.ts";
 import { LIST_LIMIT } from "./fs-args.ts";
 import { must, pathArg, quote, type Remote } from "./remote.ts";
 
@@ -26,6 +27,9 @@ const TYPE_BITS = { file: 0o100000, directory: 0o040000, symlink: 0o120000, othe
 
 const kindOf = (word: string): PathKind =>
   word === "file" || word === "directory" || word === "symlink" ? word : "other";
+
+const KINDS = { file: "file", dir: "directory", link: "symlink", other: "other" } as const;
+const kindOfMode = (mode: number): PathKind => KINDS[fileKind(mode)];
 
 const KIND_TEST = (link: string): string =>
   `if ${link}; then t=symlink; elif [ -d "$p" ]; then t=directory; elif [ -f "$p" ]; then t=file; else t=other; fi`;
@@ -84,34 +88,17 @@ export const listDir = async (
   readonly entries: readonly ListEntry[];
   readonly truncated: boolean;
 }> => {
-  // GNU stat takes -c, BSD stat -f: asked once, not by a failing call per entry (on macOS that
-  // doubled the processes, and a folder of 1001 entries took seconds).
-  const script = [
-    `cd ${pathArg(path)} || exit 1`,
-    "if stat -c %a . >/dev/null 2>&1; then F=-c; S='%a %s'; else F=-f; S='%Lp %z'; fi",
-    "for f in .* *; do",
-    '  case $f in .|..) continue;; esac; p="./$f"',
-    '  [ -e "$p" ] || [ -L "$p" ] || continue',
-    `  ${KIND_TEST(`[ -L "$p" ]`)}`,
-    '  s=$(stat "$F" "$S" "$p") || exit 1',
-    '  printf \'%s %s %s\\0\' "$t" "$s" "$f"',
-    "done",
-  ].join("\n");
-  const all = (await must(remote, script)).stdout
-    .split("\0")
-    .filter((record) => record !== "")
-    .map((record): ListEntry => {
-      const [kind = "", perms, size, ...name] = record.split(" ");
-      const joined = name.join(" ");
-      return {
-        name: joined,
-        path: join(path, joined),
-        kind: kindOf(kind),
-        sizeBytes: numberOf(size, "size"),
-        readonly: readonlyMode(permsOf(perms)),
-      };
-    })
+  const script = `cd ${pathArg(path)} || exit 1; sh -c ${quote(LIST_SCRIPT)} sh .`;
+  const ran = await must(remote, script);
+  const all = statRows(ran.stdout)
+    .map(({ name, mode, size }): ListEntry => ({
+      name,
+      path: join(path, name),
+      kind: kindOfMode(mode),
+      sizeBytes: size,
+      readonly: readonlyMode(mode),
+    }))
     .toSorted((a, b) => a.name.localeCompare(b.name));
   const limit = options.limit ?? LIST_LIMIT.fallback;
-  return { path, entries: all.slice(0, limit), truncated: all.length > limit };
+  return { path, entries: all.slice(0, limit), truncated: ran.truncated || all.length > limit };
 };

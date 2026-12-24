@@ -6,7 +6,11 @@ import { doritermSurface } from "../surface/index.ts";
 import { runCli } from "../vendor/surface/cli.ts";
 import { parseFlags } from "../vendor/surface/flags.ts";
 import { mcpHandler, type Connection } from "../vendor/surface/mcp.ts";
+import { problems } from "../vendor/surface/schema.ts";
+import { rawOf } from "../src/json.ts";
+import type { OneLineInvite } from "../src/mesh-pairing.ts";
 import { fakeCore, space, tab } from "./support/fake-core.ts";
+import { scratchDir } from "./support/scratch.ts";
 
 const TERMINALS = [
   { address: "t1", name: "opened-1" },
@@ -85,6 +89,50 @@ describe("the SDK as MCP tools", () => {
       structuredContent: { written: false },
     });
     expect(core.calls().map((each) => each.method)).not.toContain("doc.set");
+  });
+
+  test("the mesh group serves every call the documents name", () => {
+    const names = mcpHandler(setup().surface).tools.map((tool) => tool.name);
+
+    expect(names.filter((name) => name.startsWith("mesh_") || name === "join").toSorted()).toEqual([
+      "join",
+      "mesh_invite",
+      "mesh_join",
+      "mesh_member",
+      "mesh_status",
+    ]);
+  });
+
+  test("an invite with a scope is what mesh_invite's output schema says it is", () => {
+    const { ops } = setup().surface;
+    const invite: Required<OneLineInvite> = {
+      link: "l",
+      fingerprint: "f",
+      expires: "2026-01-01T00:00:00Z",
+      scope: "ci",
+      token: "l",
+      command: "doriterm join l",
+      expiresAt: 1,
+    };
+
+    expect(problems(ops.mesh.invite.output?.json ?? {}, invite)).toEqual([]);
+  });
+
+  test("half a line range is refused, and the person's selection stays", async () => {
+    const { core, surface } = setup();
+    const dt = connect({ rpc: core.rpc, skillStateDir: scratchDir() });
+    const { pane } = await dt.viewer.open("/srv/a.txt", {});
+    await dt.viewer.select(pane, { startLine: 2, endLine: 3 });
+
+    const replies = await Promise.all(
+      ["viewer_select", "viewer_copy"].map((name) =>
+        mcpHandler(surface).handle(call(name, { pane, startLine: 5 }), legacy()),
+      ),
+    );
+
+    expect(replies.map((reply) => rawOf(reply?.["result"])["isError"])).toEqual([true, true]);
+    expect(JSON.stringify(replies)).toContain("only startLine was given");
+    expect((await dt.viewer.state(pane)).props["selection"]).toEqual({ startLine: 2, endLine: 3 });
   });
 
   test("read-only serving leaves out every tool that changes something", () => {

@@ -27,6 +27,21 @@ async function bridges(stateDir: string): Promise<number[]> {
   });
 }
 
+// hc drops the probe on refusal. The RPC can return before that child exits (#4397).
+// Follow only that PID, before the next attempt. A second bridge or a replacement is a leak.
+async function afterRefusal(stateDir: string): Promise<number[]> {
+  const deadline = performance.now() + 500;
+  const first = await bridges(stateDir);
+  if (first.length !== 1) return first;
+  const remaining = async (): Promise<number[]> => {
+    const live = await bridges(stateDir);
+    if (live.length !== 1 || live[0] !== first[0] || performance.now() >= deadline) return live;
+    await Bun.sleep(10);
+    return remaining();
+  };
+  return remaining();
+}
+
 test.each([BUDGET_REFUSAL, "peer refused the hello"])(
   "failed real hc adds do not accumulate bridge children: %s (#1433)",
   async (reason) => {
@@ -67,7 +82,7 @@ test.each([BUDGET_REFUSAL, "peer refused the hello"])(
       expect(await bridges(local.stateDir)).toEqual([]);
       const sample = async (): Promise<number> => {
         await reconcile.reconcile(view);
-        return (await bridges(local.stateDir)).length;
+        return (await afterRefusal(local.stateDir)).length;
       };
       const live = [await sample(), await sample(), await sample()];
       console.log(`RETRY_COUNTS reason=${reason} adds=${machines.calls.length} live=${live.join(",")}`);
@@ -78,7 +93,7 @@ test.each([BUDGET_REFUSAL, "peer refused the hello"])(
         await reconcile.idle();
         // Only the token-availability notification drives a budget retry; the timer drives the hello refusal's.
         if (reason === BUDGET_REFUSAL) await reconcile.budgetAvailable(other.hostId);
-        expect(await bridges(local.stateDir)).toEqual([]);
+        expect(await afterRefusal(local.stateDir)).toEqual([]);
       };
       await retry(30_000);
       await retry(60_000);

@@ -8,6 +8,15 @@ export interface KeyValueStore {
   put(key: string, value: unknown): Promise<void>;
 }
 
+/** Storage for a whole document that several windows change: each change is made on what is stored at that moment. */
+export interface DocumentStore extends KeyValueStore {
+  /**
+   * Reads `key` and stores what `change` makes of it, in one transaction; settles once that is committed. Nothing is
+   * written when `change` returns the value it was given. When it throws, nothing is written and this rejects with that.
+   */
+  change(key: string, change: (stored: unknown) => unknown): Promise<void>;
+}
+
 const DB = "doriface";
 const STORE = "device";
 
@@ -54,7 +63,7 @@ function open(): Promise<IDBDatabase> {
 }
 
 /** Per-device storage. Values are structured-cloned, so CryptoKey objects survive non-extractable. */
-export const deviceStore: KeyValueStore = {
+export const deviceStore: DocumentStore = {
   async get(key) {
     const db = await open();
     return request(db.transaction(STORE).objectStore(STORE).get(key));
@@ -65,6 +74,27 @@ export const deviceStore: KeyValueStore = {
     transaction.objectStore(STORE).put(value, key);
     await committed(transaction);
   },
+  async change(key, change) {
+    const db = await open();
+    const transaction = db.transaction(STORE, "readwrite");
+    const store = transaction.objectStore(STORE);
+    const read = store.get(key);
+    let refused: { readonly cause: unknown } | undefined;
+    read.addEventListener("success", () => {
+      // An error thrown out of this listener would abort the transaction too, and its own cause would be lost.
+      try {
+        const stored: unknown = read.result;
+        const next = change(stored);
+        if (next !== stored) store.put(next, key);
+      } catch (cause) {
+        refused = { cause };
+        transaction.abort();
+      }
+    });
+    await committed(transaction).catch((cause: unknown) => {
+      throw refused === undefined ? cause : refused.cause;
+    });
+  },
 };
 
 /** Whether a failed write failed because this store cannot structured-clone the value at all. */
@@ -72,12 +102,15 @@ export function refusesToClone(cause: unknown): boolean {
   return cause instanceof DOMException && cause.name === "DataCloneError";
 }
 
-export function memoryStore(): KeyValueStore {
+export function memoryStore(): DocumentStore {
   const values = new Map<string, unknown>();
   return {
     get: async (key) => values.get(key),
     put: async (key, value) => {
       values.set(key, value);
+    },
+    change: async (key, change) => {
+      values.set(key, change(values.get(key)));
     },
   };
 }

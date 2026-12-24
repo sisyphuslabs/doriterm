@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DoritermError } from "../src/errors.ts";
+import { replyError } from "../src/rpc.ts";
 import {
+  type Control,
   hostApi,
   hostControl,
   locateStateDir,
@@ -10,7 +12,7 @@ import {
   relayStateIn,
   systemdJournal,
 } from "../src/host.ts";
-import { fakePeer, replyLine } from "./support/fake-peer.ts";
+import { fakePeer, type PeerSocket, replyLine } from "./support/fake-peer.ts";
 import { scratchDir } from "./support/scratch.ts";
 
 const kindOf = (work: Promise<unknown>): Promise<string> =>
@@ -97,6 +99,71 @@ describe("reading the host", () => {
   });
 });
 
+describe("the log of the Linux service that is installed", () => {
+  // The setup skill's log says stopped, the unit's journal connected.
+  const relayWith = async (
+    unit: (log: string) => string,
+    { state = [".local", "state"], config = [".config"], env = (_home: string) => ({}) } = {},
+  ) => {
+    const home = scratchDir();
+    const log = join(home, ...state, "doriterm-setup", "doriface-host.log");
+    const units = join(home, ...config, "systemd", "user");
+    mkdirSync(dirname(log), { recursive: true });
+    mkdirSync(units, { recursive: true });
+    writeFileSync(log, "relay: uplink stopped (4403): revoked\n");
+    writeFileSync(join(units, "doriface-host.service"), unit(log));
+    const status = await hostApi(
+      async () => null,
+      { home, env: env(home), exists: existsSync },
+      () => home,
+      async () => "relay: connected to https://relay.example",
+    ).status();
+    return status.relay;
+  };
+  const setupUnit = (log: string): string =>
+    `[Service]\nStandardOutput=append:${log}\nStandardError=append:${log}\n`;
+  const installerUnit = (): string => "[Service]\nRestart=always\n";
+
+  test("is the file the setup skill's unit names", async () => {
+    expect(await relayWith(setupUnit)).toBe("stopped");
+  });
+
+  test("is found when the state and config folders are moved", async () => {
+    const moved = {
+      state: ["xdg-state"],
+      config: ["xdg-config"],
+      env: (home: string) => ({ XDG_CONFIG_HOME: join(home, "xdg-config") }),
+    };
+
+    expect(await relayWith(setupUnit, moved)).toBe("stopped");
+  });
+
+  test("is the installer unit's journal, not a log an earlier setup left behind", async () => {
+    expect(await relayWith(installerUnit)).toBe("connected");
+  });
+});
+
+describe("a service journal that cannot be read", () => {
+  test.each([
+    ["the machine has no journalctl", "cannot start journalctl"],
+    ["the core runs all the execs it allows", "16 execs are running already"],
+  ])("%s: costs the relay state, not what the host answered", async (_, message) => {
+    const home = scratchDir();
+    const journal = systemdJournal({
+      exec: () => Promise.reject(replyError("machine.exec", { code: -32000, message, data: {} })),
+    });
+
+    const status = await hostApi(
+      async () => null,
+      { home, env: {}, exists: () => false },
+      () => home,
+      journal,
+    ).status();
+
+    expect([status.running, status.answered, status.relay]).toEqual([true, true, undefined]);
+  });
+});
+
 describe("asking the host", () => {
   test("a host that answers but refuses mesh-status is running", async () => {
     const peer = fakePeer(
@@ -108,8 +175,48 @@ describe("asking the host", () => {
 
     const status = await hostApi(hostControl(stateDir), where, stateDir).status();
 
-    expect(status.running).toBe(true);
+    expect([status.running, status.answered]).toEqual([true, true]);
     peer.stop();
+  });
+
+  test.each([
+    { name: "never answers", answer: (): void => undefined },
+    {
+      name: "closes the connection instead of answering",
+      answer: (socket: PeerSocket) => socket.end(),
+    },
+  ])(
+    "a host that takes mesh-status and $name is running and has not answered",
+    async ({ answer }) => {
+      const peer = fakePeer(answer, "host.sock");
+      const stateDir = (): string => dirname(peer.path);
+      const where = { home: scratchDir(), env: {}, exists: () => false };
+      const impatient: Control = (request) => hostControl(stateDir)(request, 50);
+      const journal = async (): Promise<string> => "relay: connected to https://relay.example";
+
+      const status = await hostApi(impatient, where, stateDir, journal).status();
+
+      expect(status).toEqual({
+        stateDir: stateDir(),
+        running: true,
+        answered: false,
+        relay: "connected",
+      });
+      peer.stop();
+    },
+  );
+
+  test("a host that is not there is not running", async () => {
+    const dir = scratchDir();
+    const where = { home: dir, env: {}, exists: () => false };
+
+    const status = await hostApi(
+      hostControl(() => dir),
+      where,
+      () => dir,
+    ).status();
+
+    expect([status.running, status.answered]).toEqual([false, false]);
   });
 
   test("with no log file, the relay state comes from the host's journal", async () => {
@@ -129,6 +236,21 @@ describe("asking the host", () => {
 
     expect(status.relay).toBe("connected");
     peer.stop();
+  });
+
+  test("a log that cannot be read costs only the relay state", async () => {
+    // A folder in the log's place fails to read for every user, root included.
+    const home = scratchDir();
+    mkdirSync(join(home, "Library", "Logs", "doriface-host.log"), { recursive: true });
+    const where = { home, env: {}, exists: existsSync };
+
+    const status = await hostApi(
+      async () => ({}),
+      where,
+      () => home,
+    ).status();
+
+    expect(status).toMatchObject({ running: true, answered: true, relay: undefined });
   });
 
   test("the journal is the doriface-host user unit's, read through the core", async () => {

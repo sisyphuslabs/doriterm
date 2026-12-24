@@ -1,7 +1,7 @@
 import { coreError } from "../../src/errors.ts";
 import { rawOf, text, type Raw } from "../../src/json.ts";
 import type { Rpc } from "../../src/rpc.ts";
-import { terminalRow } from "./hc-shapes.ts";
+import { asStored, terminalRow } from "./hc-shapes.ts";
 
 /** hc's documents by name, written only at the version read; `race` lands one write before the next set. */
 export const docsCore = (layout: Raw, terminals: readonly string[] = []) => {
@@ -22,8 +22,8 @@ export const docsCore = (layout: Raw, terminals: readonly string[] = []) => {
       throw coreError("conflict", "the document changed");
     }
     if (params["version"] !== doc.version) throw coreError("conflict", "stale version");
-    docs.set(name, { version: doc.version + 1, value: params["value"] });
-    return {};
+    docs.set(name, { version: doc.version + 1, value: asStored(params["value"]) });
+    return { version: doc.version + 1 };
   };
   return {
     rpc,

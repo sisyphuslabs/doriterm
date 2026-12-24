@@ -150,6 +150,9 @@ export const apply = (value: Raw, op: Op): Applied => {
       const tabs = list(spaceIn(value, op.space, op), "tabs");
       const at = indexOf(tabs, idOf(op.tab));
       if (at < 0) throw conflict(op, `tab ${idOf(op.tab)} is gone`);
+      if (!sameJson(rawOf(tabs[at])["root"], op.tab["root"])) {
+        throw conflict(op, `tab ${idOf(op.tab)} was changed since`);
+      }
       return { value: withTabs(value, op.space, without(tabs, idOf(op.tab))), op: { ...op, at } };
     }
     case "space.add": {

@@ -17,7 +17,7 @@ import type { Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { PROMPT, WINDOWS } from "../perf/app-session.ts";
 import { installedApp, type Kind } from "./installed-app.ts";
-import { openApp, reason, runCommand, say } from "./terminal.ts";
+import { openApp, reason, runCommand, say, updateLines } from "./terminal.ts";
 
 const need = (name: string): string => {
   const value = process.env[name];
@@ -83,7 +83,12 @@ async function update(): Promise<void> {
     (error: unknown) => say(`${old}: no terminal of this computer: ${reason(error)}`),
   );
   const banner = first.locator('[data-slot="update-banner"]');
-  await banner.getByText(`Doriterm ${next} is ready`).waitFor({ timeout: 300_000 });
+  await banner
+    .getByText(`Doriterm ${next} is ready`)
+    .waitFor({ timeout: 300_000 })
+    .catch((error: unknown) => {
+      throw new Error(`no update was offered; the app wrote: ${updateLines()}`, { cause: error });
+    });
   const before = app.mainPids();
   await banner.getByRole("button", { name: "Restart to update" }).click();
   // The installer takes about 10 minutes on GitHub's Windows on ARM machines.

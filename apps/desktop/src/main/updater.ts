@@ -15,6 +15,9 @@ export const feedUrl = (origin: string, channel: UpdateChannel): string => `${or
  */
 export const STALL_MS = 10 * 60 * 1000;
 
+/** The pauses before a check that got no answer is made again; the last one repeats until one is answered (#5274). */
+export const RETRY_MS: readonly number[] = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000];
+
 /** What electron-updater hands over for an available release; `minimumVersion` is the feed's self-update floor. */
 export interface AvailableUpdate {
   readonly version: string;
@@ -126,6 +129,9 @@ export class UpdateWatch {
   /** The channel whose feed the last check asked for. */
   #asked: UpdateChannel;
   #cancelStall: () => void = () => undefined;
+  #cancelRetry: () => void = () => undefined;
+  /** How many checks in a row got no answer. */
+  #unanswered = 0;
   #installing = false;
   /** Inside electron-updater's quitAndInstall. */
   #starting = false;
@@ -159,6 +165,7 @@ export class UpdateWatch {
 
   #set(status: UpdateStatus): void {
     const entered = status.state !== this.#status.state;
+    if (status.state !== "failed") this.#cancelRetry();
     this.#status = status;
     this.#options.onStatus(status);
     const result = RESULTS[status.state];
@@ -177,6 +184,10 @@ export class UpdateWatch {
     this.#cancelStall();
     this.#options.log(`update ${reason}: ${message}`);
     this.#set({ state: "failed", reason, message });
+    if (reason !== "check") return;
+    const pause = RETRY_MS[Math.min(this.#unanswered, RETRY_MS.length - 1)] ?? 0;
+    this.#unanswered += 1;
+    this.#cancelRetry = this.#timer(() => this.check(), pause);
   }
 
   /** Whether the check that is out reads a channel the person has left since: its answer says nothing about this one. */
@@ -209,6 +220,7 @@ export class UpdateWatch {
     updater.autoInstallOnAppQuit = false;
     updater.disableWebInstaller = true;
     updater.on("update-not-available", () => {
+      this.#unanswered = 0;
       // A check the stalled line let in can answer after the release it gave up on was verified: that release stays.
       if (this.#status.state !== "ready" && !this.#outdated) this.#set({ state: "current" });
     });
@@ -268,6 +280,7 @@ export class UpdateWatch {
   }
 
   #available(info: AvailableUpdate): void {
+    this.#unanswered = 0;
     // A check that was already out when the download finished can answer during the verification. Downloading what it
     // offers would have electron-updater report the same file again, or replace it with another release's.
     if (this.#status.state === "ready" || this.#verifying !== undefined || this.#outdated) return;

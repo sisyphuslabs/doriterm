@@ -1,8 +1,8 @@
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { CapabilityUnavailableError, direct } from "./errors.ts";
 import { sendBytes } from "./files.ts";
 import { must, pathArg, quote, run, type Remote } from "./remote.ts";
-import { sha256, skipper, walk } from "./tree.ts";
+import { sha256 } from "./tree.ts";
 import { ENDPOINT_FOLDER, STATE_FOLDER } from "./wire.ts";
 
 /** Where the endpoint lives on one machine: its Bun, its state folder and the installed tree. */
@@ -16,52 +16,62 @@ export type Placement = {
 /** The folder holding this SDK: `endpoint/`, `src/` and `schema/` sit under it. */
 export const SDK_ROOT = join(import.meta.dir, "..", "..");
 
-const SHIPPED = ["endpoint/**/*.ts", "src/**/*.ts", "schema/hc.openrpc.json"].map(
-  (pattern) => new Bun.Glob(pattern),
-);
+const ENTRY = "endpoint/main.ts";
 const MIN_BUN: readonly [number, number] = [1, 5];
 
-const shippedFiles = async (root: string): Promise<readonly string[]> =>
-  (await walk(root, skipper([])))
-    .filter((entry) => entry.kind === "file" && SHIPPED.some((glob) => glob.match(entry.path)))
-    .map((entry) => entry.path)
-    .toSorted();
+/** The code one hash names: the bytes that were hashed are the bytes that ship. */
+export type Tree = { readonly hash: string; readonly files: ReadonlyMap<string, Uint8Array> };
 
-const hashes = new Map<
-  string,
-  Promise<{ readonly hash: string; readonly files: readonly string[] }>
->();
+const typescript = new Bun.Transpiler({ loader: "ts" });
 
-/** hash16: SHA-256 over the sorted relative paths and bytes of what the endpoint runs. */
-export const treeOf = (root: string) => {
-  const known = hashes.get(root);
-  if (known !== undefined) return known;
-  const computed = (async () => {
-    const files = await shippedFiles(root);
-    const hasher = new Bun.CryptoHasher("sha256");
-    for (const path of files) {
-      hasher.update(`${path}\0`);
-      hasher.update(await Bun.file(join(root, path)).bytes());
-      hasher.update("\0");
-    }
-    return { hash: hasher.digest("hex").slice(0, 16), files };
-  })();
-  hashes.set(root, computed);
-  return computed;
+const importedBy = (path: string, bytes: Uint8Array): readonly string[] =>
+  path.endsWith(".ts")
+    ? typescript
+        .scanImports(bytes)
+        .filter((found) => found.path.startsWith("."))
+        .map((found) => posix.join(posix.dirname(path), found.path))
+    : [];
+
+const readTree = async (root: string): Promise<Tree> => {
+  const files = new Map<string, Uint8Array>();
+  for (let wave: readonly string[] = [ENTRY]; wave.length > 0;) {
+    const read = await Promise.all(
+      wave.map(async (path) => [path, await Bun.file(join(root, path)).bytes()] as const),
+    );
+    for (const [path, bytes] of read) files.set(path, bytes);
+    const next = new Set(read.flatMap(([path, bytes]) => importedBy(path, bytes)));
+    wave = [...next].filter((path) => !files.has(path));
+  }
+  const hasher = new Bun.CryptoHasher("sha256");
+  for (const [path, bytes] of [...files].toSorted(([a], [b]) => (a < b ? -1 : 1))) {
+    hasher.update(`${path}\0`);
+    hasher.update(bytes);
+    hasher.update("\0");
+  }
+  return { hash: hasher.digest("hex").slice(0, 16), files };
 };
 
-// The shipped files travel as one gzip archive into a new stage folder. Nothing runs from a stage
+const trees = new Map<string, Promise<Tree>>();
+
+/**
+ * What `endpoint/main.ts` reaches by its imports, read once per process, and its hash16: SHA-256
+ * over the sorted relative paths and bytes.
+ */
+export const treeOf = (root: string): Promise<Tree> => {
+  const known = trees.get(root);
+  if (known !== undefined) return known;
+  const read = readTree(root).catch((error: unknown) => {
+    trees.delete(root);
+    throw error;
+  });
+  trees.set(root, read);
+  return read;
+};
+
+// The tree travels as one gzip archive into a new stage folder. Nothing runs from a stage
 // yet, so it needs no file modes, links or clean-up of an older tree.
-const ship = async (
-  remote: Remote,
-  root: string,
-  files: readonly string[],
-  into: string,
-): Promise<void> => {
-  const bytes = await Promise.all(
-    files.map(async (path) => [path, await Bun.file(join(root, path)).bytes()] as const),
-  );
-  const archive = await new Bun.Archive(Object.fromEntries(bytes), { compress: "gzip" }).bytes();
+const ship = async (remote: Remote, files: Tree["files"], into: string): Promise<void> => {
+  const archive = await new Bun.Archive(Object.fromEntries(files), { compress: "gzip" }).bytes();
   const landing = (await must(remote, "mktemp -d")).stdout.trim();
   try {
     const file = `${landing}/endpoint.tgz`;
@@ -156,11 +166,11 @@ export const install = async (remote: Remote, root: string = SDK_ROOT): Promise<
       `${remote.alias} named '${state}' as its state root; refusing to install there`,
     );
   }
-  const trees = `${state}/${ENDPOINT_FOLDER}/tree`;
+  const folder = `${state}/${ENDPOINT_FOLDER}/tree`;
   const stage = have === "have" ? undefined : `.stage-${Bun.randomUUIDv7()}`;
   if (stage !== undefined) {
-    await ship(remote, root, files, `${trees}/${stage}`);
+    await ship(remote, files, `${folder}/${stage}`);
   }
   await must(remote, finalizeScript(bun, state, hash, stage));
-  return { bun, state, hash, tree: `${trees}/${hash}` };
+  return { bun, state, hash, tree: `${folder}/${hash}` };
 };

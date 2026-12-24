@@ -84,7 +84,9 @@ const receive = async (
   feed: (take: (part: Uint8Array) => Promise<void>) => Promise<void>,
 ): Promise<void> => {
   const hasher = new Bun.CryptoHasher("sha256");
-  const part = to === null ? null : `${to}.part`;
+  // A name of its own: another fetch may be writing the same file, and Bun writes over a longer
+  // leftover without cutting it.
+  const part = to === null ? null : join(dirname(to), `.${crypto.randomUUID()}.part`);
   if (part !== null) mkdirSync(dirname(part), { recursive: true });
   const writer = part === null ? null : Bun.file(part).writer();
   let bytes = 0;
@@ -156,9 +158,9 @@ export const fileRefApi = (rpc: Rpc) => ({
       );
     }
     const ranges = rangeReader(rpc, { on: text(machine, "name") ?? "" });
-    const size = await ranges.size(ref.path);
-    if (size !== ref.size) throw changed(ref, `${size} bytes`);
-    await receive(ref, to, (take) => ranges.read(ref.path, size, take));
+    const state = await ranges.state(ref.path);
+    if (state.size !== ref.size) throw changed(ref, `${state.size} bytes`);
+    await receive(ref, to, (take) => ranges.read(ref.path, state, take));
     return done(to);
   },
 });

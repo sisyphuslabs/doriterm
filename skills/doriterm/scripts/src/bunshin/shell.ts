@@ -1,4 +1,5 @@
-import { hasCode } from "../errors.ts";
+import { DoritermError, hasCode } from "../errors.ts";
+import { HubTransportError } from "./errors.ts";
 import { policed } from "./policy-apply.ts";
 import {
   HC_EXEC_CAP_SECONDS,
@@ -7,8 +8,10 @@ import {
   quote,
   run,
   untilAborted,
+  type Ran,
   type Remote,
 } from "./remote.ts";
+import { pauseFor, realSchedule } from "../schedule.ts";
 
 export type ShellOptions = {
   readonly cwd?: string;
@@ -64,6 +67,27 @@ const viaExec = async (
 
 type Run = { address: string | undefined; ended: boolean };
 
+const FULL_WAIT_MS = 60_000;
+const FULL_PAUSE_MS = 100;
+
+/** Runs a script after the command was started: a core with no free exec slot is asked again. */
+const outlast = async (remote: Remote, script: string): Promise<Ran> => {
+  for (let waited = 0; ; waited += FULL_PAUSE_MS) {
+    try {
+      return await must(remote, script);
+    } catch (error) {
+      if (!hasCode(error, "exec_slots_full") || waited >= FULL_WAIT_MS) throw error;
+    }
+    await pauseFor(remote.schedule ?? realSchedule, FULL_PAUSE_MS);
+  }
+};
+
+/** The command ran: a failure to hear how it went must not read as one to repeat. */
+const afterItRan = (error: unknown): unknown =>
+  error instanceof DoritermError && error.retryable
+    ? new HubTransportError("result_failed", `the command ran, but ${error.message}`)
+    : error;
+
 const collect = async (
   remote: Remote,
   dir: string,
@@ -73,22 +97,29 @@ const collect = async (
   // A command ended at its limit may not have opened its files yet: what is missing is empty.
   const file = (name: string) => (pastLimit ? `touch ${quote(`${dir}/${name}`)}; ` : "");
   const [rc, out, err] = await Promise.all([
-    must(remote, `cat ${quote(`${dir}/rc`)} 2>/dev/null || true`),
-    must(
+    outlast(remote, `cat ${quote(`${dir}/rc`)} 2>/dev/null || true`),
+    outlast(
       remote,
       `${file("out")}wc -c <${quote(`${dir}/out`)}; tail -c ${TAIL_BYTES} ${quote(`${dir}/out`)}`,
     ),
-    must(remote, `${file("err")}tail -c ${TAIL_BYTES} ${quote(`${dir}/err`)}`),
+    outlast(
+      remote,
+      `${file("err")}wc -c <${quote(`${dir}/err`)}; tail -c ${TAIL_BYTES} ${quote(`${dir}/err`)}`,
+    ),
   ]);
-  const firstLine = out.stdout.indexOf("\n");
-  const total = Number(out.stdout.slice(0, firstLine).trim());
+  // Each file is told as its size on a line of its own, then its last bytes.
+  const told = ({ stdout }: Ran) => {
+    const end = stdout.indexOf("\n");
+    return { cut: Number(stdout.slice(0, end).trim()) > TAIL_BYTES, text: stdout.slice(end + 1) };
+  };
+  const [printed, complained] = [told(out), told(err)];
   return {
     signal: null,
-    stderr: err.stdout,
-    stdout: out.stdout.slice(firstLine + 1),
+    stderr: complained.text,
+    stdout: printed.text,
     exitCode: pastLimit || rc.stdout.trim() === "" ? null : Number(rc.stdout.trim()),
     timedOut: pastLimit,
-    truncated: total > TAIL_BYTES,
+    truncated: printed.cut || complained.cut,
     durationMs,
   };
 };
@@ -105,7 +136,8 @@ const cleanUp = async (remote: Remote, dir: string, state: Run): Promise<readonl
   if (address !== undefined && !state.ended) {
     await attempt(() => remote.hc.terminal.kill({ terminal: address }));
   }
-  await attempt(() => must(remote, `rm -rf ${quote(dir)}`));
+  const remove = address === undefined ? must : outlast;
+  await attempt(() => remove(remote, `rm -rf ${quote(dir)}`));
   if (address !== undefined) await attempt(() => remote.hc.terminal.rm({ terminal: address }));
   return problems;
 };
@@ -123,6 +155,7 @@ const viaTerminal = async (
     const input = quote(`${dir}/in`);
     await must(remote, `cat > ${input}`, { stdin: options.stdin ?? "" });
     const line = `sh -c ${quote(command)} <${input} >${quote(`${dir}/out`)} 2>${quote(`${dir}/err`)}; echo $? >${quote(`${dir}/rc`)}`;
+    remote.signal?.throwIfAborted();
     const terminal = await remote.hc.terminal.run({
       line,
       ...onOf(remote),
@@ -157,8 +190,9 @@ const viaTerminal = async (
     (error: unknown) => ({ ok: false, error }) as const,
   );
   const problems = await cleanUp(remote, dir, state);
+  const [problem] = outcome.ok ? problems : [outcome.error];
+  if (problem !== undefined) throw state.address === undefined ? problem : afterItRan(problem);
   if (!outcome.ok) throw outcome.error;
-  if (problems.length > 0) throw problems[0];
   return outcome.result;
 };
 
@@ -190,17 +224,10 @@ export const runShell = async (
     : viaExec(remote, job.command, options);
 };
 
-/** The run behind the invoke ops `shell` and `exec.command`: past its time limit is an error. */
-export const shell = async (
-  remote: Remote,
-  input: ShellInput,
-  given: ShellOptions = {},
-  now: () => number = Date.now,
-): Promise<ShellResult> => {
-  const ran = await runShell(remote, input, given, now);
+/** What invoke("shell") answers: as bunshin's, a run past its time limit is an error. */
+export const shellAnswer = (ran: ShellResult, timeoutMs: number | undefined): ShellResult => {
   if (!ran.timedOut) return ran;
-  const asked = typeof input === "string" ? given : { ...input, ...given };
-  throw asked.timeoutMs === undefined
+  throw timeoutMs === undefined
     ? timedOut(
         ran.durationMs,
         `: hc ends an untimed shell at ${HC_EXEC_CAP_SECONDS} s; pass timeoutMs above ${HC_EXEC_CAP_SECONDS * 1000} to run it in a terminal, or use spawn()`,

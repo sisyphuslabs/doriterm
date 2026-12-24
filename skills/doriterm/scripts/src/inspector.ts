@@ -3,8 +3,10 @@
 // paths relative to `folder` (doriterm packages/protocol/src/panels). The app on every device
 // draws what the document says.
 import { readDoc, viewOf, type SpaceView } from "./doc.ts";
-import { DoritermError } from "./errors.ts";
-import { isRaw, rawOf, text, type Raw } from "./json.ts";
+import { spaceNamed } from "./commit.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail } from "./errors.ts";
+import { isRaw, rawOf, text, type Raw, sameJson } from "./json.ts";
 import { LOCAL, type Rpc } from "./rpc.ts";
 import { editUiDoc, readUiDoc } from "./ui-doc.ts";
 
@@ -42,7 +44,7 @@ const spaceOf = async (rpc: Rpc, machine: string, wanted?: string): Promise<Spac
   const space =
     wanted === undefined
       ? spaces[0]
-      : spaces.find((each) => each.id === wanted || each.name === wanted);
+      : (spaces.find((each) => each.id === wanted) ?? spaceNamed({ spaces }, wanted));
   if (space === undefined) throw usage(`no space ${wanted ?? "in this window"}`, SPACES);
   return space;
 };
@@ -53,7 +55,8 @@ const tabOf = (value: unknown): InspectorTab =>
 const stateOf = (machine: string, space: SpaceView, folder: string, ui: Raw): InspectorState => {
   const raw = rawOf(rawOf(ui["inspector"])[space.id]);
   const files = rawOf(raw["files"]);
-  const same = text(files, "folder") === folder;
+  // The app keeps `on` for a tree of another machine than the window's own.
+  const same = text(files, "folder") === folder && (text(files, "on") ?? "") === "";
   const filter = same ? text(files, "filter") : undefined;
   return {
     address: `${machine}/${space.id}/inspector`,
@@ -74,21 +77,31 @@ const withSpace = (ui: Raw, spaceId: string, next: Raw): Raw | null => {
   const all = rawOf(ui["inspector"]);
   const before = rawOf(all[spaceId]);
   const after = { ...before, ...next };
-  if (JSON.stringify(after) === JSON.stringify(before) && isRaw(all[spaceId])) return null;
+  if (sameJson(after, before) && isRaw(all[spaceId])) return null;
   return { ...ui, inspector: { ...all, [spaceId]: after } };
 };
 
-/** A path under `folder` as Files keeps it: relative, without a leading or trailing slash. */
+/** The app's `places`: the folder last open on each machine; "" is the window's own. */
+const withPlace = (saved: Raw, folder: string): Raw => ({
+  places: { ...rawOf(saved["places"]), "": folder },
+});
+
+/** A path under `folder` as Files keeps it: relative, its parts joined by single slashes. */
 export const relativePath = (folder: string, path: string): string => {
   const base = folder.replace(/\/+$/, "");
-  const inside = path.startsWith(`${base}/`) ? path.slice(base.length + 1) : path;
+  const inside = `${path}/`.startsWith(`${base}/`)
+    ? path.slice(base.length).replace(/^\/+/, "")
+    : path;
   if (inside.startsWith("/") || inside.startsWith("~/") || inside.split("/").includes("..")) {
     throw usage(
       `${path} is not under ${folder}`,
       "pass a path inside the Files folder, or relative to it",
     );
   }
-  return inside.replace(/\/+$/, "");
+  const parts = inside.split("/").filter((part) => part !== "" && part !== ".");
+  if (parts.length === 0)
+    throw usage(`${path || '""'} is the folder itself`, `name an entry under ${folder}`);
+  return parts.join("/");
 };
 
 const ancestors = (path: string): readonly string[] =>
@@ -99,6 +112,7 @@ const ancestors = (path: string): readonly string[] =>
 
 export const inspectorApi = (rpc: Rpc) => {
   const where = async (at: FilesAt) => {
+    checkOptions(fail, "an inspector or files call", at, ["on", "space", "folder"]);
     const machine = at.on ?? LOCAL;
     const space = await spaceOf(rpc, machine, at.space);
     const folder = at.folder ?? space.folder;
@@ -112,55 +126,70 @@ export const inspectorApi = (rpc: Rpc) => {
   /** Writes `next(state)` into the space's inspector and returns the state after it. */
   const change = async (
     at: FilesAt,
-    next: (state: InspectorState) => Raw,
+    next: (state: InspectorState, saved: Raw) => Raw,
   ): Promise<InspectorState & { readonly written: boolean }> => {
     const { machine, space, folder } = await where(at);
-    const written = await editUiDoc(rpc, machine, (ui) =>
-      withSpace(ui, space.id, next(stateOf(machine, space, folder, ui))),
-    );
+    const written = await editUiDoc(rpc, machine, (ui) => {
+      const saved = rawOf(rawOf(rawOf(ui["inspector"])[space.id])["files"]);
+      return withSpace(ui, space.id, next(stateOf(machine, space, folder, ui), saved));
+    });
     return { ...(await read(at)), written };
   };
-  const files = (state: InspectorState, patch: Partial<FilesState>): Raw => ({
-    files: { ...state.files, ...patch },
+  // The app shows the terminal's folder until `places` says Files was taken somewhere.
+  const files = (state: InspectorState, saved: Raw, patch: Partial<FilesState>): Raw => ({
+    files: {
+      ...state.files,
+      ...patch,
+      ...(saved["places"] === undefined ? {} : withPlace(saved, state.files.folder)),
+    },
   });
-  const paths = (folder: string, given: string | readonly string[]): readonly string[] =>
-    (typeof given === "string" ? [given] : given).map((each) => relativePath(folder, each));
+  const paths = (folder: string, given: string | readonly string[]): readonly string[] => [
+    ...new Set([given].flat().map((each) => relativePath(folder, each))),
+  ];
   return {
     inspector: {
       state: read,
-      show: (given: InspectorAt & { readonly tab?: InspectorTab } = {}) => {
-        const tab = given.tab ?? "files";
+      show: ({ tab = "files", ...at }: InspectorAt & { readonly tab?: InspectorTab } = {}) => {
         if (!INSPECTOR_TABS.includes(tab))
           throw usage(`tab ${tab}`, `use ${INSPECTOR_TABS.join(", ")}`);
-        return change(given, () => ({ open: true, tab }));
+        return change(at, () => ({ open: true, tab }));
       },
       hide: (at: InspectorAt = {}) => change(at, () => ({ open: false })),
     },
     files: {
       state: read,
       expand: (given: string | readonly string[], at: FilesAt = {}) =>
-        change(at, (state) => {
+        change(at, (state, saved) => {
           const add = paths(state.files.folder, given);
-          return files(state, { expanded: [...new Set([...state.files.expanded, ...add])] });
+          return files(state, saved, { expanded: [...new Set([...state.files.expanded, ...add])] });
         }),
       collapse: (given: string | readonly string[], at: FilesAt = {}) =>
-        change(at, (state) => {
+        change(at, (state, saved) => {
           const gone = new Set(paths(state.files.folder, given));
-          return files(state, { expanded: state.files.expanded.filter((each) => !gone.has(each)) });
+          return files(state, saved, {
+            expanded: state.files.expanded.filter((each) => !gone.has(each)),
+          });
         }),
       select: (given: string | readonly string[], at: FilesAt = {}) =>
-        change(at, (state) => files(state, { selected: paths(state.files.folder, given) })),
+        change(at, (state, saved) =>
+          files(state, saved, { selected: paths(state.files.folder, given) }),
+        ),
       /** Opens the inspector on Files, opens every folder above `path` and selects it. */
       reveal: (path: string, at: FilesAt = {}) =>
-        change(at, (state) => {
+        change(at, (state, saved) => {
           const target = relativePath(state.files.folder, path);
           const expanded = [...new Set([...state.files.expanded, ...ancestors(target)])];
-          return { open: true, tab: "files", ...files(state, { expanded, selected: [target] }) };
+          const taken = withPlace(saved, state.files.folder);
+          return {
+            open: true,
+            tab: "files",
+            ...files(state, taken, { expanded, selected: [target] }),
+          };
         }),
       filter: (query: string, at: FilesAt = {}) =>
-        change(at, (state) => {
+        change(at, (state, saved) => {
           const { filter: _, ...rest } = state.files;
-          return { files: query === "" ? rest : { ...rest, filter: query } };
+          return files({ ...state, files: rest }, saved, query === "" ? {} : { filter: query });
         }),
     },
   };

@@ -16,6 +16,8 @@ export interface PreviousAppOptions {
   readonly open: (app: string) => Promise<boolean>;
   /** Whether Squirrel's installer runs: what it has moved half may still become whole. */
   readonly installing: () => Promise<boolean>;
+  /** Takes Squirrel's installer off launchd's list, which would start it again under the app put back. */
+  readonly dismissInstaller: () => Promise<void>;
   /** Takes an app away so that the person can still get it back. */
   readonly trash: (app: string) => Promise<void>;
   readonly files?: BundleFiles;
@@ -36,6 +38,7 @@ export async function openOriginal({
   versions,
   open,
   installing,
+  dismissInstaller,
   trash,
   files = macBundles,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -43,6 +46,7 @@ export async function openOriginal({
 }: PreviousAppOptions): Promise<boolean> {
   const deadline = now() + GIVE_UP_MS;
   let broken = false;
+  let dismissed = false;
   const openIt = (): Promise<boolean> => {
     versions.opened(bundleValue(original, "CFBundleShortVersionString") ?? "");
     return open(original);
@@ -52,7 +56,12 @@ export async function openOriginal({
   const look = async (): Promise<boolean> => {
     if (files.whole(original)) return openIt();
     if (await installing()) broken = false;
-    else if (!files.exists(original)) {
+    else if (!dismissed) {
+      dismissed = true;
+      await dismissInstaller();
+      // It may have come back meanwhile, and have done something.
+      return look();
+    } else if (!files.exists(original)) {
       const start = now();
       putBack(copy, original, files);
       log(`previous version: put ${original} back in ${now() - start} ms`);

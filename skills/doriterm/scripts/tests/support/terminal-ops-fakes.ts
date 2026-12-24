@@ -114,13 +114,15 @@ export const endedRecording = (
   session: string,
   output: string,
   lifecycle: TerminalLifecycle,
+  start?: string,
 ): void => {
   const bytes = new TextEncoder().encode(output);
-  writeFinalSnapshot(roots, session, session, {
+  const final = {
     lifecycle,
     view: viewOf(bytes, new Uint8Array(0), bytes.byteLength),
     timing: { startedAtMs: 1_000, elapsedMs: 20 },
-  });
+  };
+  writeFinalSnapshot(roots, session, session, final, start);
 };
 
 export const frameReply = (session: string, output: string, more: Raw = {}): Raw => ({
