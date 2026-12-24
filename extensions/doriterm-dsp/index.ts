@@ -95,6 +95,8 @@ const MODEL_ID = "dock/bar/model";
 const THINK_ID = "dock/bar/think";
 const ATTACHMENTS_ID = "dock/attachments";
 const SLASH_MENU_ID = "dock/slashmenu";
+/** The rows a menu can show before anyone scrolls or moves in it. */
+const SLASH_ROWS_AT_ONCE = 12;
 /**
  * omo's own built-in slash commands - `pi.getCommands()` covers only extension-registered commands, prompt
  * templates and skills, not these, and there is no extension-facing accessor for them either. Hand-copied from
@@ -299,12 +301,20 @@ export default function (pi: ExtensionAPI) {
     items: readonly { name: string; description: string }[];
     index: number;
     dismissedFor: string | null;
+    /** Rows further down go out without descriptions first; those follow once the message without them was taken. */
+    brief: "no" | "waiting" | "sent";
   } = {
+    brief: "no",
     open: false,
     items: [],
     index: 0,
     dismissedFor: null,
   };
+  /**
+   * The last marker the terminal put behind an input, and the arrows since (#4689). They go out with the menu's
+   * position, so the terminal can move the highlight at once and still tell which of its arrows are in it.
+   */
+  let slashMark: { mark: number; moves: number } | null = null;
   const subagents = new Map<string, { label: string; status: string }>();
   /**
    * Whether a tool call is one of the session's own subagent spawns. omo's extension API exposes no dedicated event
@@ -431,6 +441,7 @@ export default function (pi: ExtensionAPI) {
     for (const [id, text] of textUpdates) ops.push(["text", id, "replace", text]);
     textUpdates.clear();
     if (ops.length === 0) return;
+    if (slashMenu.brief === "waiting") slashMenu.brief = "sent";
     inflight = true;
     seq += 1;
     write("f", { sf: SURFACE, s: seq, ops });
@@ -451,6 +462,7 @@ export default function (pi: ExtensionAPI) {
 
   const acked = (): void => {
     releaseFrame();
+    completeSlashMenu();
     schedule();
   };
 
@@ -573,6 +585,20 @@ export default function (pi: ExtensionAPI) {
       });
   };
 
+  /**
+   * The list as it goes out first: every name, but descriptions only for the rows on screen. With hundreds of commands the
+   * descriptions are most of the message, and a phone waits for all of it before it draws the first row (#4689).
+   */
+  const slashItemsAtOnce = (): { name: string; description?: string }[] =>
+    slashMenu.items.map((item, row) => (row < SLASH_ROWS_AT_ONCE ? item : { name: item.name }));
+
+  /** Sends the descriptions that the first message left out. */
+  const completeSlashMenu = (): void => {
+    if (!slashMenu.open || slashMenu.brief !== "sent") return;
+    slashMenu.brief = "no";
+    put(SLASH_MENU_ID, { items: slashMenu.items });
+  };
+
   const closeSlashMenu = (): void => {
     if (!slashMenu.open) return;
     slashMenu.open = false;
@@ -596,14 +622,10 @@ export default function (pi: ExtensionAPI) {
     }
     slashMenu.items = items;
     slashMenu.index = Math.min(slashMenu.index, items.length - 1);
-    present(
-      SLASH_MENU_ID,
-      true,
-      "dock",
-      () => ({ id: SLASH_MENU_ID, k: "slashMenu", p: { items, index: slashMenu.index } }),
-      "dock/editor",
-    );
-    put(SLASH_MENU_ID, { items, index: slashMenu.index });
+    slashMenu.brief = items.length > SLASH_ROWS_AT_ONCE ? "waiting" : "no";
+    const shown = { items: slashItemsAtOnce(), index: slashMenu.index, ...slashMark };
+    present(SLASH_MENU_ID, true, "dock", () => ({ id: SLASH_MENU_ID, k: "slashMenu", p: shown }), "dock/editor");
+    put(SLASH_MENU_ID, shown);
     slashMenu.open = true;
   };
 
@@ -687,6 +709,14 @@ export default function (pi: ExtensionAPI) {
     // above the transient slash menu, which then sits right against the composer.
     updateAttachments(text);
     updateSlashMenu(text);
+  };
+
+  /** Takes in what was typed before the key or marker at hand, if that still waits for its moment. */
+  const syncEditorNow = (): void => {
+    if (editorSyncTimer === null) return;
+    clearTimeout(editorSyncTimer);
+    editorSyncTimer = null;
+    syncEditor();
   };
 
   const scheduleEditorSync = (): void => {
@@ -1075,11 +1105,11 @@ export default function (pi: ExtensionAPI) {
     switch (data) {
       case `${ESC}[A`:
         slashMenu.index = (slashMenu.index - 1 + slashMenu.items.length) % slashMenu.items.length;
-        put(SLASH_MENU_ID, { index: slashMenu.index });
+        put(SLASH_MENU_ID, { index: slashMenu.index, ...slashMark });
         return true;
       case `${ESC}[B`:
         slashMenu.index = (slashMenu.index + 1) % slashMenu.items.length;
-        put(SLASH_MENU_ID, { index: slashMenu.index });
+        put(SLASH_MENU_ID, { index: slashMenu.index, ...slashMark });
         return true;
       case "\r":
       case "\n":
@@ -1103,11 +1133,9 @@ export default function (pi: ExtensionAPI) {
       }
       // The menu follows the text a moment later, and a slow link delivers letters and the key behind them together:
       // Enter then picked from the list as it was before those letters (#4689).
-      if (editorSyncTimer !== null && SLASH_MENU_KEYS.has(keyOf(data))) {
-        clearTimeout(editorSyncTimer);
-        editorSyncTimer = null;
-        syncEditor();
-      }
+      const key = keyOf(data);
+      if (SLASH_MENU_KEYS.has(key)) syncEditorNow();
+      if (slashMark !== null && (key === `${ESC}[A` || key === `${ESC}[B`)) slashMark.moves += 1;
       if (opened && slashMenu.open && slashMenuKey(data)) return { consume: true };
       if (opened && isEnterKey(data)) {
         const redirect = SLASH_REDIRECTS.get((uiContext?.ui.getEditorText?.() ?? "").trim());
@@ -1143,6 +1171,10 @@ export default function (pi: ExtensionAPI) {
       const [provider, ...rest] = json["value"].split("/");
       const model = sessionCtx?.modelRegistry.find(provider ?? "", rest.join("/"));
       void (model === undefined ? Promise.resolve(false) : pi.setModel(model)).then(refreshChrome);
+    } else if (verb === "e" && json["ev"] === "mark" && json["id"] === SLASH_MENU_ID && typeof json["n"] === "number") {
+      syncEditorNow();
+      slashMark = { mark: json["n"], moves: 0 };
+      if (slashMenu.open) put(SLASH_MENU_ID, { index: slashMenu.index, ...slashMark });
     } else if (
       verb === "e" &&
       json["ev"] === "pick" &&

@@ -189,6 +189,7 @@ export function TerminalView(props: TerminalViewProps) {
     transformInput,
     typesComposition,
     predict,
+    surface: bridge,
     inputStarts,
   });
   const { pending, answered, typedInto, typed, pasteFiles, unconfirmed, linkReady } = input;

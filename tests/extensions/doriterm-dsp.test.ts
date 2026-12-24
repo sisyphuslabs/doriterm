@@ -142,6 +142,9 @@ function findOneByKind(node: DspNode, kind: string): DspNode | undefined {
   return undefined;
 }
 
+const slashItemsOf = (node: DspNode): Record<string, unknown>[] =>
+  (findOneByKind(node, "slashMenu")?.p["items"] ?? []) as Record<string, unknown>[];
+
 async function openMenu(harness: Harness, token: string): Promise<DspNode> {
   for (const char of token) harness.sendKey(char, () => harness.editor.insert(char));
   return harness.waitFor((node) => findOneByKind(node, "slashMenu") !== undefined, `the menu opens on ${token}`);
@@ -844,6 +847,43 @@ describe("doriterm-dsp composer slash commands", () => {
     harness.sendKey("\u001b[B");
     harness.sendKey("\r");
     expect(harness.setEditorTextCalls()).toEqual(["/rename "]);
+  });
+
+  test("a marker comes back with the arrows counted since it, on the list for the letters before it (#4689)", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+    await openMenu(harness, "/");
+
+    for (const char of "re") harness.sendKey(char, () => harness.editor.insert(char));
+    harness.sendEvent({ ev: "mark", id: "dock/slashmenu", n: 7 });
+    harness.sendKey("\u001b[B");
+    harness.sendKey("\u001b[B");
+    const root = await harness.waitFor(
+      (node) => findOneByKind(node, "slashMenu")?.p["moves"] === 2,
+      "both arrows count",
+    );
+    const menu = findOneByKind(root, "slashMenu")?.p;
+    expect(menu).toMatchObject({ mark: 7, index: 2 });
+    expect((menu?.["items"] as { name: string }[] | undefined)?.[2]?.name).toBe("resume");
+  });
+
+  test("the first message for 500 commands holds every name but few descriptions, and the rest follow (#4689)", async () => {
+    const commands = Array.from({ length: 500 }, (_, i) => ({
+      name: `command-${String(i).padStart(3, "0")}`,
+      description: `What command ${i} does, in a line of usual length`,
+    }));
+    const harness = await createHarness({ exposeFocusedEditor: true, commands });
+
+    const first = slashItemsOf(await openMenu(harness, "/"));
+    const described = first.filter((item) => item["description"] !== undefined);
+    expect(first.length).toBeGreaterThanOrEqual(500);
+    expect(described).toEqual(first.slice(0, 12));
+
+    const later = await harness.waitFor(
+      (node) => slashItemsOf(node).every((item) => item["description"] !== undefined),
+      "every description arrives",
+    );
+    expect(slashItemsOf(later).map((item) => item["name"])).toEqual(first.map((item) => item["name"]));
+    expect(JSON.stringify(first).length).toBeLessThan(JSON.stringify(slashItemsOf(later)).length / 2);
   });
 
   test("Escape dismisses the menu for the current token, and it reopens once that token changes", async () => {
