@@ -1,7 +1,8 @@
-import { Button, buttonVariants } from "@doriface/ui";
+import { Button, buttonVariants, Notice } from "@doriface/ui";
 import { lazy, Suspense, useState, useTransition } from "react";
 import { useConnection } from "../connection/store.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
+import { usePairsAgain } from "../mesh/earlier-identity.ts";
 import { useStorageMark } from "../storage/storage-mark.ts";
 import { RestoreEntry } from "../restore/restore-entry.tsx";
 import type { PairingOffer } from "./fragment.ts";
@@ -34,6 +35,7 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
   const [connecting, setConnecting] = useState(false);
   const [pending, startConnecting] = useTransition();
   const mark = useStorageMark();
+  const again = usePairsAgain() && connection.phase === "unconfigured";
   const marked = mark.kind !== "new" && connection.phase === "unconfigured";
   const restoreFirst = marked && mark.kind === "cleared";
   return (
@@ -42,7 +44,11 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
       <p className="max-w-measure text-base text-muted-foreground">
         Open an invite from a machine you can see, or ask a member for one by a call or in person.
       </p>
-      {marked ? (
+      {again ? (
+        <Notice tone="info" title="Pair this phone once more">
+          Doriterm now keeps this phone's keys behind its lock, and the key from before was never protected that way.
+        </Notice>
+      ) : marked ? (
         <StorageMarkNotice mark={mark} />
       ) : runsInstalled() && connection.phase === "unconfigured" ? (
         <InstalledNotice />

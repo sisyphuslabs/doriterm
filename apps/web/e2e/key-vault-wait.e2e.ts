@@ -1,3 +1,4 @@
+import { base64urlDecode, hostIdOf } from "@doriface/crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { phoneContext, routeOnlyRelay, savedMembership } from "./browser-mesh-page.ts";
 import { startFakeRelayHost } from "./relay-route.ts";
@@ -86,6 +87,57 @@ test("the app restores its mesh only once its key store is open, through a wake 
     // A restore that ran before this unlock shows its failure here instead, and stays there.
     await expect(page.getByText("existing", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
     expect(await sealedKeys(page)).toBe(sealed);
+  } finally {
+    await app.close();
+    await host.stop();
+  }
+});
+
+/** The mesh member this page is, as its host lists it. */
+async function memberOf(page: Page): Promise<string> {
+  const signPub: unknown = Reflect.get(Object(await savedMembership(page)), "signPub");
+  if (typeof signPub !== "string") throw new Error("the page is in no mesh");
+  return hostIdOf(base64urlDecode(signPub));
+}
+
+test("a phone paired before the lock pairs again once, is told why, and its old entry leaves the mesh (#707)", async ({
+  browser,
+  baseURL,
+}, info) => {
+  const host = await startFakeRelayHost({ terminal: true, machine: true });
+  const app = await phoneContext(browser, baseURL, "app");
+  const join = async (page: Page): Promise<void> => {
+    await page.goto((await host.meshOffer()).link);
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    const pending = await host.pendingJoin();
+    await page.getByRole("button", { name: "The codes match", exact: true }).click();
+    await host.answerJoin(pending.nonce, pending.code, true);
+    await expect(page).toHaveURL(/\/settings#machines$/);
+  };
+  try {
+    const before = await app.newPage();
+    await routeOnlyRelay(before, host);
+    await join(before);
+    const old = await memberOf(before);
+    await before.close();
+
+    const page = await app.newPage();
+    await insideTheApp(page);
+    await routeOnlyRelay(page, host);
+    await page.goto("/");
+    const why = page.getByText("Pair this phone once more", { exact: true });
+    await expect(why).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: info.outputPath("pair-again.png"), fullPage: true });
+    // Until the new pairing is in, nothing is taken away.
+    expect(await host.memberIds()).toContain(old);
+
+    await join(page);
+    await expect.poll(() => host.memberIds(), { timeout: 20_000 }).not.toContain(old);
+    expect(await host.memberIds()).toContain(await memberOf(page));
+
+    await page.goto("/");
+    await expect(page.getByText("existing", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(why).toHaveCount(0);
   } finally {
     await app.close();
     await host.stop();

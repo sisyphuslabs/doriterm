@@ -53,7 +53,8 @@ import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
 import { restoreMembership, retryRestoreOnWake } from "./mesh/membership-lifecycle.ts";
 import { savedMachineIds } from "./mesh/saved-machines.ts";
 import { followMeshHeads } from "./mesh/roster-follow.ts";
-import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
+import { BROWSER_ROSTER, desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
+import { leaveOncePairedAgain } from "./mesh/earlier-identity.ts";
 
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
 checkBaseline();
@@ -148,6 +149,7 @@ if (desktop === null) {
     .then(() => {
       followRoster();
       followMeshHeads();
+      if (keyVault !== null) leaveOncePairedAgain(connectionStore, BROWSER_ROSTER.talk);
       return bootConnection(desktop, connectionStore);
     })
     // A browser or Home Screen app that holds no identity asks whether it was paired before, so Join a mesh can say its
