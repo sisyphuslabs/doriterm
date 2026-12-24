@@ -1,6 +1,7 @@
 import type { KeyValueStore } from "../storage/idb.ts";
 import { governKeys } from "../storage/key-authority.ts";
 import { vaultOf } from "../storage/key-vault.ts";
+import { DELETED_KEY } from "../storage/stored-key.ts";
 import { DEFAULT_SLOT, legacyMembership, storedRecord } from "./membership-list.ts";
 import { SlotNotEnrolled, slotAuthority } from "./slot-authority.ts";
 
@@ -52,7 +53,7 @@ function rawSlot(storage: KeyValueStore, slot: string): KeyValueStore {
       const vault = vaultFor(key);
       await (vault ?? storage).put(nameOf(key), value);
       // A key an earlier release left in the page's storage goes when its slot is emptied.
-      if (vault !== undefined && value == null) await storage.put(nameOf(key), null);
+      if (vault !== undefined && value == null) await storage.put(nameOf(key), DELETED_KEY);
     },
   };
 }

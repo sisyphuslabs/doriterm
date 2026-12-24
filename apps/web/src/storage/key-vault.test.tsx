@@ -116,7 +116,8 @@ describe("the iOS and Android apps keep the identity keys outside the page's sto
     const keys = slotKeys(page, DEFAULT_SLOT);
     expect(await hasBrowserIdentity(keys)).toBe(false);
     await resetBrowserIdentity(keys);
-    expect(await Promise.all(NAMES.map((name) => page.get(name)))).toEqual([null, null]);
+    // Not null: that is also how WebKit answers a key it cannot unwrap (#4735).
+    expect(await Promise.all(NAMES.map((name) => page.get(name)))).toEqual([undefined, undefined]);
   });
 
   test.each([31, 33])(

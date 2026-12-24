@@ -1,6 +1,8 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { VitePWA, type ManifestOptions } from "vite-plugin-pwa";
@@ -96,6 +98,27 @@ const catalogAlias: Plugin = {
   },
 };
 
+/**
+ * Names index.html's hash in the worker's precache list, so the browser refuses to install a worker with the page of
+ * another build. While a deploy reaches the edge, sw.js and index.html can come from two builds, and a worker that
+ * kept the mix would serve that page until the next release, after its files are gone (#4995).
+ */
+let outDir = "";
+const readOutDir: Plugin = {
+  name: "doriface-out-dir",
+  configResolved(config) {
+    outDir = resolve(config.root, config.build.outDir);
+  },
+};
+const pinPage = (url: string): { readonly integrity?: string } =>
+  url === "index.html"
+    ? {
+        integrity: `sha384-${createHash("sha384")
+          .update(readFileSync(join(outDir, url)))
+          .digest("base64")}`,
+      }
+    : {};
+
 export default defineConfig({
   // Settings > This device > Build names the bundle a Home Screen app runs, the same version and commit as /build.json.
   define: {
@@ -108,6 +131,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    readOutDir,
     themeColor,
     buildInfo,
     catalogAlias,
@@ -132,6 +156,9 @@ export default defineConfig({
         // The Nerd Font icons (1.2 MB) are listed but not precached: sw.ts fetches them the first time a page draws one,
         // keeps them, and drops the copies of earlier builds (#967).
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        manifestTransforms: [
+          (entries) => ({ manifest: entries.map((entry) => ({ ...entry, ...pinPage(entry.url) })), warnings: [] }),
+        ],
       },
     }),
   ],

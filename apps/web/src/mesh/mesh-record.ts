@@ -2,6 +2,7 @@ import { base64urlEncode } from "@doriface/crypto";
 import type { Signed } from "@doriface/mesh";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import type { KeyValueStore } from "../storage/idb.ts";
+import { readStoredKey } from "../storage/stored-key.ts";
 import { BundleRefused, merge } from "./bundle-merge.ts";
 import {
   type BrowserMembership,
@@ -17,7 +18,7 @@ import {
 
 /** The public half of the default identity's stored signing key, in every form a release has stored it. */
 async function defaultSignPub(storage: KeyValueStore): Promise<string | undefined> {
-  const held: unknown = await storage.get("mesh-sign-key");
+  const held = await readStoredKey(storage, "mesh-sign-key");
   if (typeof held !== "object" || held === null) return undefined;
   const publicKey: unknown = Reflect.get(held, "publicKey");
   if (publicKey instanceof Uint8Array) return base64urlEncode(publicKey);
@@ -62,7 +63,8 @@ async function reconcile(
  * (review of #2890). It is taken in whenever it is there, not only before the record exists: a tab still on the earlier
  * release can write it later. The same mesh's verified histories are merged (a revoke learned by the old tab is kept).
  * The old entry is cleared only after the record holding it is written, so a write cut short is taken in again; one that
- * cannot be reconciled stays where it is, so nothing valid is dropped.
+ * cannot be reconciled stays where it is, so nothing valid is dropped. While its key cannot be read, the read fails: with
+ * no membership to show, the app would offer Join a mesh (#4771).
  *
  * Runs inside the mesh lock (`withMeshLock`): a migration racing a join could write the record back without the join.
  */

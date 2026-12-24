@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { HcRpcError, type JsonValue, type MachineView } from "@doriface/protocol";
 import { LayoutDoc } from "@doriface/protocol/layout";
-import { graceViews, OFFLINE_GRACE_MS } from "./machine-grace.ts";
-import { machineCause } from "./machine-cause.ts";
-import { stateLabel } from "./machines.ts";
+import { graceViews, OFFLINE_GRACE_MS } from "../roster/machine-grace.ts";
+import { machineCause } from "../roster/machine-cause.ts";
+import { stateLabel } from "../roster/machine-entries.ts";
 import { docCalls, docEdit, layoutsRestored, LAYOUT_LOADING, noEditsWhy, readOnlyOf } from "./use-layout-docs.ts";
 
 const noChange = (): null => null;

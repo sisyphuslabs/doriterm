@@ -207,6 +207,38 @@ describe("joining from a path that is not a plain invite", () => {
   });
 });
 
+describe("joining with a pasted invite", () => {
+  const WEB = SECRET.replace("doriface://", "https://app.example/");
+
+  test.each([
+    ["the command", `doriterm join '${SECRET}'`, SECRET],
+    ["a link after a space", ` ${SECRET}\n`, SECRET],
+    ["a quoted link", `"${SECRET}"`, SECRET],
+    ["a web link", WEB, WEB],
+  ])("%s sends its link", async (_, pasted, link) => {
+    const { sent, control } = host();
+
+    await meshApi(control, () => "/absent").join(pasted);
+
+    expect(sent.map((request) => request["target"])).toEqual([link]);
+  });
+
+  test.each([
+    ["broken by a line end", SECRET.replace("#", "\n#")],
+    ["without its start", SECRET.slice(SECRET.indexOf("#"))],
+  ])("a link %s is refused and not repeated", async (_, pasted) => {
+    const { sent, control } = host();
+
+    const error = await meshApi(control, () => "/absent")
+      .join(pasted)
+      .catch((thrown: unknown) => thrown);
+
+    expect(error instanceof DoritermError ? error.kind : error).toBe("usage");
+    expect(JSON.stringify([String(error), error])).not.toContain("TOPSECRET");
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("joining from a file", () => {
   test("sends the first non-blank line and removes the file", async () => {
     const file = join(scratchDir(), "link");

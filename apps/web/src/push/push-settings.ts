@@ -266,6 +266,7 @@ class PushSettings {
     expect(await pushChannel.requestOnce({ t: "subscribe", subscription, prefs }, route), "subscribe");
     await savePushRoute(route);
     await savePushPrefs(prefs);
+    pushChannel.present();
   }
 
   /** Runs one step with the view naming it; answers why it failed, or null. */
@@ -308,6 +309,7 @@ export function followConnection(): void {
     if (next !== path) {
       path = next;
       pushChannel.reset();
+      if (next !== undefined) pushChannel.present();
     }
     if (connectionStore.settings === settings) return;
     settings = connectionStore.settings;

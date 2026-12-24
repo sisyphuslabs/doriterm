@@ -13,10 +13,12 @@ import { SendWindow } from "./send-window.ts";
 import {
   ACK_INTERVAL_BYTES,
   CloseCode,
+  CREDIT_STEP_BYTES,
   encodeClose,
   encodeCredit,
   encodeData,
   MAX_UNACKED_BYTES,
+  SESSION_WINDOW_BYTES,
 } from "./wire/index.ts";
 
 /** What a session needs from the uplink socket it is multiplexed over. */
@@ -44,7 +46,8 @@ export class SessionLink implements ByteLink {
   readonly #transport: SessionTransport;
   readonly #inbox: Inbox;
   readonly #closed = new CloseSignal();
-  readonly #window = new SendWindow();
+  /** The client credits this host through its acks, so what it leaves uncredited follows the ack interval. */
+  readonly #window = new SendWindow(SESSION_WINDOW_BYTES, ACK_INTERVAL_BYTES);
   #backlog = 0;
   #creditFlows = false;
   #uncredited = 0;
@@ -152,7 +155,7 @@ export class SessionLink implements ByteLink {
   }
 
   #reportCredit(): void {
-    if (!this.#creditFlows || this.#closed.fired || this.#uncredited < ACK_INTERVAL_BYTES) return;
+    if (!this.#creditFlows || this.#closed.fired || this.#uncredited < CREDIT_STEP_BYTES) return;
     this.#transport.sendFrame(encodeCredit(this.sessionId, this.#uncredited));
     this.#uncredited = 0;
   }

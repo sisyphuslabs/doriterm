@@ -1,6 +1,6 @@
 import { Button } from "@doriface/ui";
 import { useState } from "react";
-import { useMachinesContext } from "../workspace/use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
 import type { MachineAction, MachineRow } from "./devices-model.ts";
 

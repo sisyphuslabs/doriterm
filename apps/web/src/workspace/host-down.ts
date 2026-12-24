@@ -3,7 +3,7 @@ import { hostFailure, isFinal } from "../connection/host-failure.ts";
 import { heldOffline } from "../connection/settings.ts";
 import { type ConnectionState, connectionStore, useConnection } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
-import { ACTION_GRACE_MS } from "./machine-grace.ts";
+import { ACTION_GRACE_MS } from "../roster/machine-grace.ts";
 
 /** How long the host's link may be down before the page says why and offers to try now: the host's own grace (#2448). */
 export const HOST_DOWN_GRACE_MS = ACTION_GRACE_MS;

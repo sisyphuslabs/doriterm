@@ -41,6 +41,7 @@ export function sessionAtB(
     heard: () => false,
     meets: () => false,
     overdue: () => undefined,
+    answered: () => undefined,
     ended: () => undefined,
   };
   const [ours, theirs] = memoryLinkPair(true);

@@ -89,7 +89,7 @@ one of theirs, and a client can tell a Doriterm panel from someone else's by its
   `beside`, #3195).
 
 Where they are drawn: `apps/web/src/workspace/pane-slot.tsx` routes each kind; writes go through
-`apps/web/src/workspace/use-panels.ts` (`openPanel`, `closePanel`, `setPanelProps`).
+`apps/web/src/panels/use-panels.ts` (`openPanel`, `closePanel`, `setPanelProps`).
 
 ### Multi-machine Files (#3421)
 

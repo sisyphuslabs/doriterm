@@ -13,7 +13,7 @@ import { sendFiles } from "./file-send.ts";
 import { desktopHolder } from "../desktop/local-files.ts";
 import { scrollTerminal } from "./terminal-scroll-store.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
-import { unsentInput } from "./unsent-notice.ts";
+import { MAY_BE_LOST, notSentNote, unsentInput } from "./unsent-notice.ts";
 
 export interface TerminalInputPath {
   /**
@@ -39,6 +39,8 @@ export interface TerminalInputPath {
   readonly typedLate: (data: TerminalInput) => void;
   /** Files sent to the terminal's machine, their paths pasted there. */
   readonly pasteFiles: (files: readonly File[]) => void;
+  /** The connection ended and the last input may not have arrived (HeldInput.unconfirmed). */
+  readonly unconfirmed: () => void;
   /** Input sent now would be written at once (the predictor's P6). */
   readonly linkReady: () => boolean;
 }
@@ -61,7 +63,7 @@ interface InputSources {
  * Why input that waited was not sent, as the person is told: for an added machine's line, or for this terminal's own
  * link, which may be one that has not opened yet (input typed while the terminal opens waits the same way).
  */
-export function notSent(why: Dropped, machine: string | undefined): string {
+export function notSent(why: Exclude<Dropped, "unconfirmed">, machine: string | undefined): string {
   if (machine === undefined)
     return why === "expired"
       ? `Typed input was not sent because this terminal could not be reached for ${HOLD_MS / 1000} s`
@@ -88,7 +90,11 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
           // Closing the old viewer on the wire can go unanswered. Retire it locally before draining.
           renewViewer: () => stream.current?.retireForReconnect(),
           machine: () => machineOf(latest.current.address),
-          dropped: (why, machine) => unsentInput.note(latest.current.address, notSent(why, machine)),
+          dropped: (why, machine) =>
+            unsentInput.note(
+              latest.current.address,
+              why === "unconfirmed" ? MAY_BE_LOST : notSentNote(notSent(why, machine)),
+            ),
         },
       ),
   );
@@ -175,5 +181,6 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
     return () => wt.element.removeEventListener("input", onInput);
   }, [wt, typesComposition]);
   const answered = useCallback((data: string): void => send(data, false), [send]);
-  return { pending, answered, typedInto, typed, typedLater, typedLate, pasteFiles, linkReady };
+  const unconfirmed = useCallback((): void => held.unconfirmed(), [held]);
+  return { pending, answered, typedInto, typed, typedLater, typedLate, pasteFiles, unconfirmed, linkReady };
 }

@@ -1,5 +1,3 @@
-import { ACK_INTERVAL_BYTES, SESSION_WINDOW_BYTES } from "./wire/index.ts";
-
 interface Waiting {
   readonly bytes: number;
   readonly go: () => void;
@@ -19,7 +17,7 @@ export class SendWindow {
   #enforced = false;
 
   /** `step` is the far side's credit step: up to `step - 1` bytes may stay uncredited, so they never hold a send back. */
-  constructor(limit = SESSION_WINDOW_BYTES, step = ACK_INTERVAL_BYTES) {
+  constructor(limit: number, step: number) {
     this.#limit = limit;
     this.#step = step;
   }

@@ -2,7 +2,9 @@ import type { StreamClose } from "@doriface/client";
 
 /**
  * Why a terminal view stopped showing its program, so the tab can decide its fate:
- * - `finished`: the program ended; the core's CLOSE carries its exit facts (or a reattach found it no longer live).
+ * - `exited`: the program ended by itself, with an exit code or by a key the person typed (TYPED_SIGNALS).
+ * - `finished`: the program is over, but not known to have ended by itself: somebody ended it, a signal did (a crash, an
+ *   out-of-memory kill), or a reattach found it no longer live.
  * - `lost`: the core ended the stream without the program finishing, as when a kept terminal's program is lost and
  *   restarted in place; the terminal stays, and the view attaches to the program that runs in it next.
  * - `detached`: this viewer let go of it (the view unmounted); the program runs on.
@@ -10,12 +12,18 @@ import type { StreamClose } from "@doriface/client";
  * - `closed`: the person closed a view that said its program had ended; the pane goes now, whatever an earlier drop of
  *   it met (#2986).
  */
-export type TerminalEnd = "finished" | "lost" | "detached" | "dropped" | "closed";
+export type TerminalEnd = "exited" | "finished" | "lost" | "detached" | "dropped" | "closed";
+
+/** What Ctrl+C and Ctrl+\ send: SIGINT and SIGQUIT. */
+const TYPED_SIGNALS: ReadonlySet<number | null> = new Set([2, 3]);
+const endedByItself = ({ reason, exit_code, signal }: StreamClose): boolean =>
+  reason === "exited" && (exit_code !== null || TYPED_SIGNALS.has(signal));
 
 export function terminalEnd(close: StreamClose): TerminalEnd {
   switch (close.by) {
     case "core":
-      return close.finished_ms === null ? "lost" : "finished";
+      if (close.finished_ms === null) return "lost";
+      return endedByItself(close) ? "exited" : "finished";
     case "viewer":
       return "detached";
     case "connection":
@@ -25,5 +33,5 @@ export function terminalEnd(close: StreamClose): TerminalEnd {
 
 /** Only a program that ended, or the person's close of its ended view, closes its tab; a loss, a detach or a drop keeps it. */
 export function closesTab(end: TerminalEnd): boolean {
-  return end === "finished" || end === "closed";
+  return end === "exited" || end === "finished" || end === "closed";
 }

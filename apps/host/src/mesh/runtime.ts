@@ -115,9 +115,10 @@ export class MeshRuntime {
     });
   }
 
-  /** Any authenticated session from a member, an hc line or a sync session, is its presence (section 8.2). */
-  presence(signPub: string): void {
-    this.policy.presence(signPub);
+  /** Any authenticated session from a member shows that it is online (section 8.2). */
+  presence(signPub: string, stream: SecureLink["stream"]): void {
+    if (stream === "mesh") this.gossip.syncedBy(signPub);
+    else this.policy.presence(signPub);
   }
 
   #due(member: string, reason: DueReason): void {

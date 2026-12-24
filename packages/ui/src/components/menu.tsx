@@ -160,6 +160,8 @@ export interface PointMenuProps {
   readonly children: ReactNode;
   /** Names the menu for assistive tech. */
   readonly label: string;
+  /** The lowest the menu may reach, in viewport px, when something under it must stay in reach; by default the screen's end. */
+  readonly bottom?: number;
 }
 
 /**
@@ -185,7 +187,7 @@ interface MountedPointMenuProps extends PointMenuProps {
   readonly setMounted: (mounted: boolean) => void;
 }
 
-function MountedPointMenu({ at, onClose, children, label, mounted, setMounted }: MountedPointMenuProps) {
+function MountedPointMenu({ at, onClose, children, label, bottom, mounted, setMounted }: MountedPointMenuProps) {
   const surface = useSurfaceRef("floating");
   const open = at !== null;
   useLayoutEffect(() => setMounted(true), [setMounted]);
@@ -198,7 +200,13 @@ function MountedPointMenu({ at, onClose, children, label, mounted, setMounted }:
       onOpenChangeComplete={(next) => !next && !open && setMounted(false)}
     >
       <BaseMenu.Portal>
-        <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed" className={modalLayer}>
+        <BaseMenu.Positioner
+          anchor={anchor}
+          sideOffset={6}
+          positionMethod="fixed"
+          {...(bottom === undefined ? {} : { collisionPadding: { bottom: window.innerHeight - bottom } })}
+          className={modalLayer}
+        >
           <BaseMenu.Popup ref={surface} aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
             {children}
           </BaseMenu.Popup>

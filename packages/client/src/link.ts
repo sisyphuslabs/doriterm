@@ -15,6 +15,11 @@ export interface ByteLink {
    * takes the loss and returns true: the connection stays open and waits. Absent or false, the connection closes.
    */
   lost?(reason: Error): boolean;
+  /**
+   * When (`performance.now()`) the core's computer last showed that it is there, credit for what it took included; that
+   * credit is the only sign during an upload. Undefined on a link that cannot tell more than its data does.
+   */
+  heardAt?(): number | undefined;
 }
 
 export class LinkClosedError extends Error {

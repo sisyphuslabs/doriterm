@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MachineView } from "@doriface/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { FilesMachineChip, FilesMachineRail } from "./files-machine-rail.tsx";
 import { filesMachines, machineUnavailable } from "./files-machines.ts";
 

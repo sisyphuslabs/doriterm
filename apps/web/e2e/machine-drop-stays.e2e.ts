@@ -8,7 +8,7 @@ import { agentRow, startIdleShell } from "./agents.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { ACTION_GRACE_MS } from "../src/workspace/machine-grace.ts";
+import { ACTION_GRACE_MS } from "../src/roster/machine-grace.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import {
   blip,

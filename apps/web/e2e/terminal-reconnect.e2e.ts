@@ -12,14 +12,16 @@ const isKeyQ = (frame: { channel: number; kind: number; payload: Uint8Array }) =
 
 const attaches = (frames: readonly string[]) => frames.filter((frame) => frame.includes('"terminal.attach"'));
 
-/** The layout reads the page sent that the host has not answered yet. */
-function unansweredLayoutReads(socket: { sent(): readonly string[]; received(): readonly string[] }): number {
-  const asked = socket
+/** Whether the page has written its layout, and has the host's answer to every read and write of it. */
+function layoutSaved(socket: { sent(): readonly string[]; received(): readonly string[] }): boolean {
+  const calls = socket
     .sent()
-    .filter((frame) => frame.includes('"method":"doc.get"') && frame.includes('"name":"herdr-app"'))
-    .map((frame) => /"id":(\d+)/.exec(frame)?.[1]);
+    .filter((frame) => /"method":"doc\.(get|set)"/.test(frame) && frame.includes('"name":"herdr-app"'));
   const answered = socket.received().join("\n");
-  return asked.filter((id) => id !== undefined && !answered.includes(`{"id":${id},`)).length;
+  return (
+    calls.some((frame) => frame.includes('"method":"doc.set"')) &&
+    calls.every((frame) => answered.includes(`{"id":${/"id":(\d+)/.exec(frame)?.[1]},`))
+  );
 }
 
 test("a connection blip keeps the terminal on screen and runs what was typed meanwhile exactly once", async ({
@@ -115,9 +117,10 @@ test("New tab while reconnecting says it could not open one instead of doing not
   const socket = await routeHcSocket(page);
   await page.goto("/");
   await openNewTerminal(page);
-  // A layout read the drop cuts off leaves the layout unavailable, and New tab is then offered disabled with that reason
-  // (layoutFreeze, #2455), not offered and refused: this case is the layout read before the drop (#2665).
-  await expect.poll(() => unansweredLayoutReads(socket)).toBe(0);
+  // A layout read or write the drop cuts off leaves the layout unavailable, and New tab is then offered disabled
+  // (layoutFreeze, #2455), not offered and refused: this case is the layout at rest before the drop (#2665). The new
+  // tab's write can still be ahead when its terminal is up, so that write is waited for, not only its answer.
+  await expect.poll(() => layoutSaved(socket)).toBe(true);
   await socket.drop(true);
   // The page has noticed the drop once it redials and is refused (the notice itself waits 10 s).
   await expect.poll(socket.refused).toBeGreaterThan(0);

@@ -1,5 +1,5 @@
 import type { MachineView, Terminal } from "@doriface/protocol";
-import { byName, idOfMachine, machineOf, type Session } from "./model.ts";
+import { byName, idOfMachine, machineOf, type Session } from "../workspace/model.ts";
 
 export interface MachineEntry {
   /** Unique even when an added machine is named like this one. */

@@ -17,7 +17,7 @@ import { SidebarFilterField } from "./sidebar-filter-field.tsx";
 import { useSidebarFilter } from "./sidebar-filter-store.ts";
 import { RAIL_STEP } from "./sidebar-split.tsx";
 import { BRAND_BUTTON, BrandLogo } from "./titlebar-brand.tsx";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { type LeaveMotion, useLeaveMotion } from "./leave-motion.ts";
 import { setSidebarMoving } from "./sidebar-moving.ts";
 import { SIDEBAR_BRAND_HIDE_KEYFRAMES } from "./use-sidebar-slide.ts";

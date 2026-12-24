@@ -69,11 +69,11 @@ jobs:
         working-directory: .
       - name: Install the release
         run: |
-          sum() { curl -fsSL "$RELEASES/v$1/SHA256SUMS.txt" | grep " [ *]${FILE/VERSION/$1}$" | cut -d ' ' -f 1; }
+          sum() { curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$1/SHA256SUMS.txt" | grep " [ *]${FILE/VERSION/$1}$" | cut -d ' ' -f 1; }
           mkdir "$RUNNER_TEMP/app"
           cd "$RUNNER_TEMP/app"
           setup="${FILE/VERSION/$INSTALL}"
-          curl -fsSLO "$RELEASES/v$INSTALL/$setup"
+          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$INSTALL/$setup"
           echo "$(sum "$INSTALL")  $setup" | sha256sum --check
           case "$KIND" in
             nsis)
@@ -140,8 +140,8 @@ jobs:
     steps:
       - name: Start the released host
         run: |
-          curl -fsSLO "$RELEASE/doriface-host-linux-x64"
-          curl -fsSL "$RELEASE/SHA256SUMS.txt" | grep ' [ *]doriface-host-linux-x64$' | sha256sum --check
+          curl --retry 5 --retry-all-errors -fsSLO "$RELEASE/doriface-host-linux-x64"
+          curl --retry 5 --retry-all-errors -fsSL "$RELEASE/SHA256SUMS.txt" | grep ' [ *]doriface-host-linux-x64$' | sha256sum --check
           chmod +x doriface-host-linux-x64
           ./doriface-host-linux-x64 --install-hc
           export PATH="$HOME/.local/bin:$PATH"
@@ -200,8 +200,8 @@ jobs:
           mkdir "$RUNNER_TEMP/app"
           cd "$RUNNER_TEMP/app"
           setup="${FILE/VERSION/$NEW}"
-          curl -fsSLO "$RELEASES/v$NEW/$setup"
-          curl -fsSL "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$setup$" | sha256sum --check
+          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$NEW/$setup"
+          curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$setup$" | sha256sum --check
           "./$setup" /S
           # The one-click installer returns before it is done; on ARM it takes minutes.
           for _ in $(seq 1 300); do

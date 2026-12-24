@@ -55,7 +55,8 @@ export class PairOffers {
   state(): PairState {
     const now = this.#now();
     const pending = this.#options.pairing.read();
-    if (pending !== undefined && now < pending.expiresAt) return { state: "pending", offer: this.#view(pending) };
+    // A mesh invite can take the offer's place: its link pairs no device, so this surface's offer has ended.
+    if (pending?.mesh === false && now < pending.expiresAt) return { state: "pending", offer: this.#view(pending) };
     const opened = this.#opened;
     if (opened === undefined) return { state: "none" };
     if (pending !== undefined || now >= opened.expiresAt) return { state: "expired" };

@@ -17,6 +17,7 @@ interface Flip {
 export interface SurfaceAccess {
   readonly blobs: ReadonlyMap<string, DspBlob>;
   readonly preedit: LivePreedit;
+  readonly paneFocused: boolean;
   readonly checkedOf: CheckedOf;
   readonly flip: (node: DspNode) => void;
   readonly send: (event: Record<string, unknown>) => void;
@@ -33,6 +34,9 @@ export function useSurfacePreedit(): string {
   return useSyncExternalStore(source.subscribe, source.text, source.text);
 }
 
+/** Whether the pane drawing this surface is the focused one; a surface outside any pane counts as focused. */
+export const useSurfacePaneFocused = (): boolean => useSurface()?.paneFocused ?? true;
+
 /** A flip the user made stands only while the program's own `checked` is what it was then. */
 const checkedWith =
   (flips: ReadonlyMap<string, Flip>): CheckedOf =>
@@ -47,12 +51,14 @@ export function SurfaceProvider({
   root,
   blobs,
   preedit = NO_PREEDIT,
+  paneFocused = true,
   send,
   children,
 }: {
   readonly root: DspNode;
   readonly blobs: ReadonlyMap<string, DspBlob>;
   readonly preedit?: LivePreedit;
+  readonly paneFocused?: boolean;
   readonly send: (event: Record<string, unknown>) => void;
   readonly children: ReactNode;
 }): ReactNode {
@@ -66,6 +72,7 @@ export function SurfaceProvider({
     return {
       blobs,
       preedit,
+      paneFocused,
       checkedOf,
       send,
       valuesAt: (id) => valuesIn(id, checkedOf),
@@ -92,6 +99,6 @@ export function SurfaceProvider({
         });
       },
     };
-  }, [flips, root, blobs, preedit, send]);
+  }, [flips, root, blobs, preedit, paneFocused, send]);
   return <SurfaceContext.Provider value={access}>{children}</SurfaceContext.Provider>;
 }

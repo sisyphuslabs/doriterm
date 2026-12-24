@@ -204,7 +204,7 @@ export const hcEvents = (
             fail(
               error instanceof Error
                 ? error
-                : new DoritermError("hc_failed", String(error), LOST_HINT),
+                : new DoritermError("hc_stream_lost", String(error), LOST_HINT),
             );
         },
       );

@@ -33,6 +33,7 @@ export type SdkCode =
   // machines and terminals
   | "machine_unknown"
   | "exec_slots_full" // the machine's core already runs as many execs as it allows
+  | "still_starting" // the program's first output has not settled; nothing was typed
   | "occupant_mismatch" // the terminal no longer holds the occupant a send expected
   | "protected" // a person opened the terminal
   | "live" // the terminal still runs where only an ended one will do
@@ -80,10 +81,14 @@ const KIND_OF_CODE: Readonly<Record<string, Kind>> = {
   needs_hc: "unsupported",
   needs_update: "unsupported",
   machine_unknown: "not_found",
+  // The request was sent, so the other side may have carried it out.
+  hc_failed: "outcome_unknown",
+  host_failed: "outcome_unknown",
   hc_timeout: "timeout",
   host_timeout: "timeout",
   conflict: "busy",
   exec_slots_full: "busy",
+  still_starting: "busy",
   file_changed: "busy",
   op_conflict: "wrong_state",
   not_shared: "wrong_state",

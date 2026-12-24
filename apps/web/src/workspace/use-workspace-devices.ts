@@ -21,7 +21,7 @@ export function useWorkspaceDevices(
     setConnectTab(tab);
     setAdding(true);
   }, []);
-  const { openDevices, openUrl, openFile, openFileTab, openDiffTab } = useOpenPanes(layout);
+  const { openDevices, openUrl, openFile, openFileTab, openDiffTab } = useOpenPanes(layout, connection.hello.core.id);
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
   const retryTerminals = fed.retry;
@@ -29,9 +29,9 @@ export function useWorkspaceDevices(
   useResumeEnds(connection, machinesListed ? views : undefined);
   // The sidebar's runs are its New space buttons: each terminal they start is the first tab of a new space (#404).
   const inNewSpace = useCallback(
-    (address: string): Promise<unknown> => {
-      const saving = openInLayout(address, true);
-      showOnPhone(address);
+    (address: string, behind = false): Promise<unknown> => {
+      const saving = openInLayout(address, true, undefined, !behind);
+      if (!behind) showOnPhone(address);
       return saving;
     },
     [openInLayout, showOnPhone],

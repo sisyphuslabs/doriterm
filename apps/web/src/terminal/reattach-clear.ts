@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { compareHcVersions } from "@doriface/protocol";
 import { machineOf } from "../workspace/model.ts";
-import { useMachinesContext } from "../workspace/use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 
 /** The first herdr-core whose reattach repaint draws the primary screen again behind a full-screen program (#2514). */
 export const REPAINTS_PRIMARY_FROM = "0.1.21";

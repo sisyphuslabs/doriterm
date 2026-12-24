@@ -295,7 +295,18 @@ test("4 (#1541): an unnamed tab that runs an agent reads the agent's title; a sh
   await tabBar(page).first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename tab…" }).click();
   const rename = page.getByRole("dialog", { name: "Rename reviewer" });
-  await rename.getByRole("textbox", { name: "Name" }).fill("triage");
+  const field = rename.getByRole("textbox", { name: "Name" });
+  // The question starts with the title the tab shows, selected. Left as it is, nothing is saved and the tab goes on
+  // following its agent (#5026).
+  await expect(field).toHaveValue("reviewer");
+  expect(await field.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 8]);
+  await rename.getByRole("button", { name: "Rename" }).click();
+  await expect(rename).toBeHidden();
+  await tabBar(page).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename tab…" }).click();
+  await expect(field).toHaveValue("reviewer");
+  expect(Object.fromEntries(savedSpaces())["agents"]).toEqual(["", ""]);
+  await field.fill("triage");
   await rename.getByRole("button", { name: "Rename" }).click();
   await expect(tabBar(page)).toHaveText([/^triage/, "2"], { timeout: 15_000 });
 

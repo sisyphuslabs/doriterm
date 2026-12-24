@@ -69,8 +69,18 @@ function failureOf(value: unknown): HostStartFailure | undefined {
   };
 }
 
+/** This computer's own host, started for a page that knew it only as one of its machines. */
+export interface OwnHostEndpoint extends LocalHostEndpoint {
+  readonly hostId: string;
+}
+
 export interface DesktopBridge {
   startLocalHost(): Promise<LocalHostEndpoint>;
+  /**
+   * Starts this computer's own host when it is one of `hostIds` and does not run (#5208); null when there is nothing to
+   * start. Absent from a shell that predates it.
+   */
+  readonly startOwnHost?: (hostIds: readonly string[]) => Promise<OwnHostEndpoint | null>;
   /** Ends this computer's host, so the page's retry starts a new one (#2378); absent from a shell that predates it. */
   readonly restartLocalHost?: () => Promise<void>;
 }
@@ -90,7 +100,18 @@ export interface DirectForwardBridge {
   cancel(url: string): Promise<boolean>;
 }
 
+/**
+ * Whether this computer's core, which opens the ports, can open another machine's: `not-yet` when it lacks the call,
+ * `no-answer` when it could not be asked, `other-core` when the page is connected to another core, whose names for the
+ * machines this one need not share.
+ */
+export type ForwardSupport = "yes" | "not-yet" | "no-answer" | "other-core";
+
 export interface RemoteForwardBridge {
+  /** The permanent id of this computer's core; null when none answers, undefined from a shell that cannot tell. */
+  computer(): Promise<string | null | undefined>;
+  /** Whether another machine's port can be opened here, for a page connected to the core `page`. */
+  support(page: string): Promise<ForwardSupport>;
   forward(
     machine: string,
     port: number,
@@ -102,6 +123,22 @@ export function remoteForwardBridge(scope: object = globalThis): RemoteForwardBr
   const method = bridgeMethod("forwardLoopback", scope);
   if (method === null) return null;
   return {
+    computer: async () => {
+      const ask = bridgeMethod("loopbackSupport", scope);
+      if (ask === null) return undefined;
+      const core: unknown = Reflect.get(Object(await ask()), "core");
+      return typeof core === "string" ? core : null;
+    },
+    support: async (page) => {
+      const ask = bridgeMethod("loopbackSupport", scope);
+      // A shell from before it could tell opens no port with any core released so far.
+      if (ask === null) return "not-yet";
+      const answer: unknown = await ask();
+      const core: unknown = Reflect.get(Object(answer), "core");
+      if (typeof core !== "string") return "no-answer";
+      if (Reflect.get(Object(answer), "net") !== true) return "not-yet";
+      return core === page ? "yes" : "other-core";
+    },
     forward: async (machine, port) => {
       const answer: unknown = await method(machine, port);
       if (
@@ -309,30 +346,44 @@ export function desktopVaultContext(scope: object = globalThis): ((input: VaultV
   return async (input) => void (await Reflect.apply(call, holder, [input]));
 }
 
+/** The address in a start's answer; a failure in it is thrown. */
+function endpointOf(answer: unknown): LocalHostEndpoint {
+  const failure = failureOf(answer);
+  if (failure !== undefined) throw new HostStartError(failure);
+  if (!isEndpoint(answer)) throw new Error("the desktop app returned no local host address");
+  return answer;
+}
+
 export function desktopBridge(scope: object = globalThis): DesktopBridge | null {
   const bridge: unknown = Reflect.get(scope, "doriface");
   if (typeof bridge !== "object" || bridge === null) return null;
   const start: unknown = Reflect.get(bridge, "startLocalHost");
   if (typeof start !== "function") return null;
+  const startOwn: unknown = Reflect.get(bridge, "startOwnHost");
   const restart: unknown = Reflect.get(bridge, "restartLocalHost");
   return {
     ...(typeof restart === "function"
       ? { restartLocalHost: async () => void (await Reflect.apply(restart, bridge, [])) }
       : {}),
-    startLocalHost: async () => {
-      const answer: unknown = await Reflect.apply(start, bridge, []);
-      const failure = failureOf(answer);
-      if (failure !== undefined) throw new HostStartError(failure);
-      if (!isEndpoint(answer)) throw new Error("the desktop app returned no local host address");
-      return answer;
-    },
+    ...(typeof startOwn === "function"
+      ? {
+          startOwnHost: async (hostIds: readonly string[]) => {
+            const answer: unknown = await Reflect.apply(startOwn, bridge, [hostIds]);
+            if (answer === null) return null;
+            const hostId: unknown = Reflect.get(Object(answer), "hostId");
+            const endpoint = endpointOf(answer);
+            if (typeof hostId !== "string") throw new Error("the desktop app did not say which host it started");
+            return { ...endpoint, hostId };
+          },
+        }
+      : {}),
+    startLocalHost: async () => endpointOf(await Reflect.apply(start, bridge, [])),
   };
 }
 
-/** Why Install herdr-core failed. `noBuild`: herdr-core has none for this app's Windows on ARM build (#4744). */
+/** Why Install herdr-core failed. */
 export interface HcInstallFailure {
   readonly error: string;
-  readonly noBuild?: true;
 }
 
 /** How Install herdr-core ended: the installed version, or the cause it failed with. */
@@ -357,9 +408,7 @@ export function desktopHcInstaller(
       typeof installed === "object" && installed !== null ? Reflect.get(installed, "version") : undefined;
     const message: unknown = typeof failed === "object" && failed !== null ? Reflect.get(failed, "message") : undefined;
     if (typeof version === "string") return { version };
-    if (typeof message !== "string") return { error: "the desktop app gave no answer" };
-    const noBuild = typeof failed === "object" && failed !== null && Reflect.get(failed, "phase") === "target";
-    return noBuild ? { error: message, noBuild } : { error: message };
+    return { error: typeof message === "string" ? message : "the desktop app gave no answer" };
   };
 }
 

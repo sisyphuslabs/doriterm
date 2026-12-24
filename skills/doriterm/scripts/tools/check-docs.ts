@@ -110,7 +110,7 @@ if (import.meta.main) {
       ),
     )
   ).flat();
-  cleanUp();
+  await cleanUp();
   for (const each of new Set(missing)) console.error(`no such call: ${each}`);
   if (missing.length > 0) process.exit(1);
   console.log(`${DOCUMENTS.length} documents name only calls that exist`);

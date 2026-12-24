@@ -133,8 +133,7 @@ function GapOr({ address, fallback }: { readonly address: string; readonly fallb
       <LineView
         line={{
           kind: "unsent",
-          label: "Typed input was not sent",
-          detail: `${unsent}. Type it again.`,
+          ...unsent,
           action: { label: "Dismiss", run: () => unsentInput.dismiss(address) },
         }}
       />

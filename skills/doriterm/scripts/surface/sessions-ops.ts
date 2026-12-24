@@ -10,14 +10,14 @@ const addresses = s.array(s.string(), {
 export const sessionsOps = (dt: Doriterm) => ({
   list: op({
     description:
-      "Terminals a restart stopped: folder, command, whether it re-runs (a shell or an agent) and the pane that showed it.",
+      "Terminals a restart stopped: folder, command, whether it re-runs (a bare shell or an agent) and the pane that showed it.",
     input: s.object({ on: s.optional(s.string({ description: "Only this machine's." })) }),
     annotations: { readOnly: true },
     run: ({ on }) => dt.sessions.list(on === undefined ? {} : { on }),
   }),
   restore: op({
     description:
-      "Start each again in its folder, in the pane its stopped terminal held (workspace_undo takes the pane back). A shell or an agent re-runs; any other command is only typed back for the person, never run.",
+      "Start each again in its folder, in the pane its stopped terminal held (workspace_undo takes the pane back). A bare shell or an agent re-runs; any other command is only typed back for the person, never run.",
     input: s.object({ addresses, dryRun: s.optional(s.boolean()) }),
     annotations: { idempotent: false, destructive: false },
     run: ({ addresses: picked, dryRun }) =>

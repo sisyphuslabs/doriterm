@@ -109,7 +109,7 @@ answers with the current release:
 | macOS, Apple silicon              | [dmg](https://get.doriterm.com/dl/mac-arm64.dmg), [zip](https://get.doriterm.com/dl/mac-arm64.zip)                                                                                                                                                 |
 | macOS, Intel                      | [dmg](https://get.doriterm.com/dl/mac-x64.dmg), [zip](https://get.doriterm.com/dl/mac-x64.zip)                                                                                                                                                     |
 | Windows, Intel or AMD (x64)       | [x64 installer](https://get.doriterm.com/dl/win-x64.exe)                                                                                                                                                                                           |
-| Windows on ARM (arm64)            | [x64 installer](https://get.doriterm.com/dl/win-x64.exe)                                                                                                                                                                                           |
+| Windows on ARM (arm64)            | [arm64 installer](https://get.doriterm.com/dl/win-arm64.exe)                                                                                                                                                                                       |
 | Linux, x64 and arm64              | [x64 AppImage](https://get.doriterm.com/dl/linux-x64.AppImage), [arm64 AppImage](https://get.doriterm.com/dl/linux-arm64.AppImage), [x64 deb](https://get.doriterm.com/dl/linux-x64.deb), [arm64 deb](https://get.doriterm.com/dl/linux-arm64.deb) |
 | The web client, to serve yourself | [zip](https://get.doriterm.com/dl/web.zip)                                                                                                                                                                                                         |
 
@@ -127,9 +127,7 @@ are not code signed yet, so SmartScreen warns about an unknown publisher: choose
 it is its Ed25519 signature by the release key in `packages/crypto/src/release.ts`. The app updates itself from the same
 host: Settings > This device > Update channel picks Stable or Beta.
 
-**On Windows, take the x64 installer, on Windows on ARM too**: Windows runs the x64 app there, terminals included. The
-[arm64 installer](https://get.doriterm.com/dl/win-arm64.exe) requires an ARM64 machine, and its app cannot open this
-computer's own terminal yet ([#4744](https://github.com/sisyphuslabs/doriterm/issues/4744)).
+On Windows on ARM, take the arm64 installer. It requires an ARM64 machine; the x64 installer works there too.
 
 The desktop app starts a host on the computer it runs on, so that computer's terminals appear as soon as it opens.
 

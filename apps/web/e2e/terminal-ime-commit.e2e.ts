@@ -89,6 +89,37 @@ test("each lone jamo an input method commits with no Korean key reaches the prog
   await expect(read).toHaveCount(2);
 });
 
+for (const [what, text] of [
+  ["a word dictated or picked", "word"],
+  ["a syllable", HAN],
+  ["a lone jamo", "\u{314B}"],
+] as const) {
+  test(`${what} that no key came with ends a selection, as a typed key does`, async ({ page }) => {
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    await terminal.getByRole("textbox").focus();
+    // Nothing the program is sent comes back, so no output ends the selection instead.
+    await page.keyboard.type("stty -icanon -echo min 1 time 0; echo RE''ADY; cat >/dev/null\r");
+    const ready = terminal.locator(".term-row").filter({ hasText: /^READY/ });
+    await expect(ready).toHaveCount(1);
+    await ready.dblclick({ position: { x: 10, y: 8 } });
+    const selected = terminal.locator(".term-selection-cells > *");
+    await expect(selected.first()).toBeAttached();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.insertText", { text });
+    await expect(selected).toHaveCount(0);
+
+    // Composed first, as dictation does: the selection stays until the text is committed.
+    await ready.dblclick({ position: { x: 10, y: 8 } });
+    await expect(selected.first()).toBeAttached();
+    await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    await expect(terminal.getByRole("textbox")).toHaveValue(new RegExp(`${text}$`));
+    await expect(selected.first()).toBeAttached();
+    await cdp.send("Input.insertText", { text });
+    await expect(selected).toHaveCount(0);
+  });
+}
+
 // Keys that type nothing: a modifier, a lock and the Hangul/English toggle a Korean keyboard has (Lang1 on Windows and
 // macOS layouts). A lone jamo waiting for the key that would make it a syllable's first is still committed text when
 // one of these goes down inside its wait (#1913).

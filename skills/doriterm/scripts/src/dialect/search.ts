@@ -44,6 +44,13 @@ export type Grepped = {
   readonly truncated: boolean;
 };
 
+/** A trailing slash asks for folders, as in a shell; the folder part is what names the base. */
+const namedIn = (pattern: string): string =>
+  pattern.length > 1 && pattern.endsWith("/") ? pattern.replace(/\/+$/, "") : pattern;
+
+/** The folder a glob starts in: what it lists lies below it. */
+export const searchBase = (pattern: string): string => literalBase(namedIn(pattern));
+
 const literalBase = (pattern: string): string => {
   const parts = pattern.split("/");
   const first = parts.findIndex((part) => MAGIC.test(part));
@@ -66,9 +73,8 @@ export const glob = async (
 ): Promise<Globbed> => {
   checkOptions(fail, "files.glob", options, ["limit"]);
   const limit = options.limit ?? SEARCH_LIMIT;
-  // A trailing slash asks for folders, as in a shell; the folder part is what names the base.
-  const foldersOnly = pattern.length > 1 && pattern.endsWith("/");
-  const base = literalBase(foldersOnly ? pattern.replace(/\/+$/, "") : pattern);
+  const foldersOnly = namedIn(pattern) !== pattern;
+  const base = searchBase(pattern);
   // Folders are listed with a trailing slash so a pattern can tell them from files.
   const found = await run(
     `find ${pathArg(base)} -mindepth 1 \\( -type d -exec printf '%s/\\n' {} + \\) -o -print 2>/dev/null`,

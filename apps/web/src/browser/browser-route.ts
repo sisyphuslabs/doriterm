@@ -14,10 +14,22 @@ const loopbackPage = (url: string): URL | null => {
   return page !== null && LOOPBACK.has(page.hostname) ? page : null;
 };
 
-/** The machine a page opened from `on`'s terminal is reached through: set only for that machine's own localhost. */
-export function viaOf(url: string, on: string | null): string | null {
-  return on !== null && loopbackPage(url) !== null ? on : null;
+/**
+ * Whose localhost a link in a terminal means, as the pane's props keep it: an added machine by its name (`via`), and the
+ * connected core, whose terminals name no machine, by its permanent id (`core`). The layout is shared, so a pane of that
+ * core's own localhost is opened on other computers too, and only the id tells each whether the page is its own.
+ */
+export function homeOf(
+  url: string,
+  on: string | null,
+  core: string,
+): { readonly via?: string; readonly core?: string } {
+  if (loopbackPage(url) === null) return {};
+  return on === null ? { core } : { via: on };
 }
+
+/** The host and port of a page on some machine's localhost; null for any other page. */
+export const localhostOf = (url: string): string | null => loopbackPage(url)?.host ?? null;
 
 export function browserRoute(url: string, via: string | null): BrowserRoute {
   const page = loopbackPage(url);

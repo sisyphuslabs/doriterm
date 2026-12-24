@@ -1,7 +1,7 @@
 import type { MachineView } from "@doriface/protocol";
-import { machineCause } from "../workspace/machine-cause.ts";
-import { offlineReason, stateLabel } from "../workspace/machine-state.ts";
-import type { MachineEntry } from "../workspace/machines.ts";
+import { machineCause } from "../roster/machine-cause.ts";
+import { offlineReason, stateLabel } from "../roster/machine-state.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 export interface FilesMachine {
   readonly id: string;

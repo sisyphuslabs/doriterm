@@ -1,9 +1,9 @@
 import { HcRpcError, type MachineView } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import { graceEnds, graceViews, OFFLINE_GRACE_MS, stepHeld, type Held } from "./machine-grace.ts";
-import { machineEntries } from "./machines.ts";
-import { withReach } from "./reach.ts";
-import { startTerminal } from "./start-on.ts";
+import { machineEntries } from "./machine-entries.ts";
+import { withReach } from "../workspace/reach.ts";
+import { startTerminal } from "../workspace/start-on.ts";
 
 const machine = (name: string, state: string, since_ms: number | null = null): MachineView => ({
   name,

@@ -7,19 +7,21 @@ import { loadSignKey } from "../mesh/identity.ts";
 import { slotKeys } from "../mesh/identity-slots.ts";
 import { selectedContext, useSelectedMesh } from "../mesh/membership-state.ts";
 import { deviceStore } from "../storage/idb.ts";
-import { callOver } from "./vault-channel.ts";
+import { openVaultWorker } from "./app-vault-key.ts";
 import { MeshVault, type MeshVaultSnapshot, type VaultScope, type VaultVouch } from "./mesh-vault.ts";
 import { vaultScope } from "./vault-scope.ts";
 
 /**
  * Where this device's tier keys are held: the desktop app's main process, else a worker of this page. Either way the
- * page gets handles that use a key, never the key.
+ * page gets handles that use a key, never a tier key. In the iOS and Android apps it hands the worker the device key.
  */
-function openKeyholder(): Promise<Keyholder> {
+async function openKeyholder(): Promise<Keyholder> {
   const desktop = desktopKeyholderCall();
   if (desktop !== null) return remoteKeyholder(desktop);
-  const worker = new Worker(new URL("./vault-worker.ts", import.meta.url), { type: "module", name: "vault" });
-  return remoteKeyholder(callOver(worker));
+  return openVaultWorker(
+    deviceStore,
+    () => new Worker(new URL("./vault-worker.ts", import.meta.url), { type: "module", name: "vault" }),
+  );
 }
 
 let keyholder: Promise<Keyholder> | undefined;

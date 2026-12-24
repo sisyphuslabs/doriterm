@@ -62,3 +62,31 @@ test("a drag past the end of a line copies the line without the spaces after it"
   await expect.poll(() => clipboard(page)).toContain("trim-42-end");
   expect(await clipboard(page)).toBe("trim-42-end");
 });
+
+test("copying only spaces leaves the clipboard as it was, by the shortcut and with a held selection (#5103)", async ({
+  page,
+}) => {
+  const terminal = await terminalWithOutput(page);
+  await page.keyboard.type("printf 'a%sb\\n' '     '");
+  await page.keyboard.press("Enter");
+  const row = terminal
+    .locator(".term-row")
+    .filter({ hasText: /^a {5}b/ })
+    .first();
+  const box = await row.boundingBox();
+  if (box === null) throw new Error("the spaces are not on the screen");
+  const cell = await row.evaluate((element) =>
+    Number.parseFloat(getComputedStyle(element).getPropertyValue("--term-cell-width")),
+  );
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 1.2 * cell, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 4.8 * cell, y, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator(".term-selection-cells > div").first()).toBeAttached();
+  await pressShortcut(page, "terminal.copy");
+  await page.keyboard.press("ControlOrMeta+C");
+  // Each copy is made in its key's own handler, so a write of theirs is in by the next frames.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await clipboard(page)).toBe("before");
+});

@@ -69,6 +69,10 @@ function readFocusedEditorCursor(text: string, tui: FocusedTuiSurface | null): n
   return null;
 }
 
+export function focusedComponent(tui: FocusedTuiSurface | null): unknown {
+  return tui?.getFocusedComponent?.();
+}
+
 export function readEditorCursor(text: string, ui: EditorUiSurface, tui: FocusedTuiSurface | null): number | null {
   const direct = ui.getEditorCursor?.();
   if (typeof direct === "number" && Number.isFinite(direct)) return clamp(Math.trunc(direct), 0, text.length);

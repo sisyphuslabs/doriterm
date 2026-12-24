@@ -76,6 +76,7 @@ function lateSession() {
     heard: () => false,
     meets: () => false,
     overdue: (session) => void overdue.push(session.peer),
+    answered: () => undefined,
     ended: () => undefined,
   };
   const [ours, theirs] = memoryLinkPair(true);

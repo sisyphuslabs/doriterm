@@ -10,11 +10,11 @@ import { SessionKind } from "./kinds.ts";
 import { type ByteLink, CloseCode, closeCodeOf, SecureLinkError } from "./link.ts";
 import type { Handshake } from "./noise/handshake.ts";
 import { PayloadError, type Stream } from "./payloads.ts";
-import { type RecordBatchingOptions, resolveBatchingOptions } from "./record-batch.ts";
+import { MAX_DIALER_BATCH_BYTES, type RecordBatchingOptions, resolveBatchingOptions } from "./record-batch.ts";
 import { MAX_HELD_BYTES, type SecureLink, SecuredLink, type SecureSession } from "./secured-link.ts";
 import type { SessionInfo } from "./session-info.ts";
 import type { StaticKey } from "./static-key.ts";
-import { REKEY_INTERVAL, Transport } from "./transport.ts";
+import { DIALER_PLAINTEXT, MAX_PLAINTEXT, REKEY_INTERVAL, Transport } from "./transport.ts";
 
 export const HANDSHAKE_TIMEOUT_MS = 10_000;
 const EMPTY = new Uint8Array(0);
@@ -29,7 +29,8 @@ interface CommonOptions {
   readonly rekeyInterval?: number | undefined;
   /**
    * Negotiated Noise-record batching across binary WebSocket messages (`"batch":1` in handshake payloads).
-   * Off unless enabled; when enabled on both peers, multiple Noise records pack into single messages up to 512 KiB.
+   * Off unless enabled; when enabled on both peers, multiple Noise records pack into single messages: up to
+   * 256 KiB from the initiator, 512 KiB from the responder.
    */
   readonly recordBatching?: boolean | RecordBatchingOptions | undefined;
 }
@@ -136,7 +137,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     const { send, receive, handshakeHash, sessionSecret, remoteStatic } = handshake.finish(rekeyInterval);
     return new SecuredLink(
       link,
-      new Transport(send, receive),
+      new Transport(send, receive, options.role === "initiator" ? DIALER_PLAINTEXT : MAX_PLAINTEXT),
       {
         kind,
         remoteStatic,
@@ -147,6 +148,9 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
       {
         windowMs: batching.windowMs,
         maxBatchBytes: batching.maxBatchBytes,
+        ...(options.role === "initiator"
+          ? { maxSendBatchBytes: Math.min(MAX_DIALER_BATCH_BYTES, batching.maxBatchBytes) }
+          : {}),
         clock: batching.clock,
       },
     );

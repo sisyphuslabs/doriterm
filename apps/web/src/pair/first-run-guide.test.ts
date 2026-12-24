@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MachineView } from "@doriface/protocol";
-import { machineIds } from "../workspace/tab-keys.ts";
+import { machineIds } from "../layout/tab-keys.ts";
 import { GUIDE_KEY, type GuideState, GuideStore, guideSteps, loadGuide } from "./first-run-guide.ts";
 
 function memory(initial: Record<string, string> = {}) {

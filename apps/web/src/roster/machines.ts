@@ -1,6 +1,6 @@
 import type { MachineListResult, MachineView } from "@doriface/protocol";
-import { stepHeld, type Held } from "../workspace/machine-grace.ts";
-import { orderMachines } from "../workspace/machines.ts";
+import { stepHeld, type Held } from "./machine-grace.ts";
+import { orderMachines } from "./machine-entries.ts";
 import { diffMachines, type MachineChange } from "./changes.ts";
 
 /** The machines as `machine.list` last said, with what the redial grace (#904) needs from the reads before. */

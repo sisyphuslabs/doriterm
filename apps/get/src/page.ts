@@ -10,8 +10,6 @@ interface Section {
   readonly title: string;
   readonly links: readonly Link[];
   readonly homebrew?: string;
-  /** What does not work there yet, and the issue that tracks it. */
-  readonly notYet?: { readonly text: string; readonly issue: number };
 }
 
 const SECTIONS: readonly Section[] = [
@@ -31,13 +29,9 @@ const SECTIONS: readonly Section[] = [
     id: "win",
     title: "Windows",
     links: [
-      { key: "win-x64.exe", label: "x64 (Intel, AMD and Windows on ARM)" },
-      { key: "win-arm64.exe", label: "ARM64 (Snapdragon)" },
+      { key: "win-x64.exe", label: "x64 (Intel, AMD)" },
+      { key: "win-arm64.exe", label: "ARM64 (Windows on ARM, Snapdragon)" },
     ],
-    notYet: {
-      text: "On Windows on ARM, take the x64 app. The ARM64 app cannot open this computer's own terminal yet.",
-      issue: 4744,
-    },
   },
   {
     id: "linux",
@@ -74,10 +68,6 @@ export function downloadPage(origin: string, version: string | null, userAgent: 
           section.homebrew === undefined
             ? ""
             : `<p>Or with <a href="https://brew.sh">Homebrew</a>:</p><pre><code>${escapeHtml(section.homebrew)}</code></pre>`
-        }${
-          section.notYet === undefined
-            ? ""
-            : `<p>${escapeHtml(section.notYet.text)} <a href="https://github.com/sisyphuslabs/doriterm/issues/${section.notYet.issue}">Issue #${section.notYet.issue}</a></p>`
         }</section>`,
     )
     .join("");

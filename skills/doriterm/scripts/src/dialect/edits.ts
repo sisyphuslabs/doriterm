@@ -13,7 +13,7 @@ export type Edit = {
 const EDIT_KEYS = ["oldText", "newText", "replaceAll"];
 
 /** The edits as a list, each checked for its keys and types. */
-export const editsOf = (fail: Fail, given: Edit | readonly Edit[]): readonly Edit[] => {
+export const editsOf = (fail: Fail, given: unknown): readonly Edit[] => {
   const edits: readonly unknown[] = Array.isArray(given) ? given : [given];
   if (edits.length === 0) {
     throw fail("usage", "no_edits", "files.edit got no edits", "pass { oldText, newText }");

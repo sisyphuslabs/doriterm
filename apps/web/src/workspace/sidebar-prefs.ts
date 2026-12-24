@@ -3,7 +3,8 @@ import { AVATAR_COLORS } from "@doriface/ui";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { machineOf } from "./model.ts";
 import { assignColors, type AgentSort } from "./sidebar-model.ts";
-import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
+import { guardedLocalStorage } from "../storage/guarded.ts";
+import { LocalDocStore } from "../storage/local-doc.ts";
 import { spaceKeyOn, storedSpaceKey } from "../layout/view-keys.ts";
 
 /** The sidebar's own choices that outlive a reload: how agents sort, and each space's avatar colour. */
@@ -46,43 +47,7 @@ export function loadSidebarPrefs(storage: Pick<Storage, "getItem"> = guardedLoca
   };
 }
 
-export class SidebarPrefsStore {
-  readonly #storage: () => StorageLike;
-  #value: SidebarPrefs;
-  /** Whether storage held this tab's last write; when it did not, only `#value` has this tab's choices. */
-  #kept = true;
-  #listeners = new Set<() => void>();
-  constructor(storage: () => StorageLike = guardedLocalStorage) {
-    this.#storage = storage;
-    this.#value = loadSidebarPrefs(storage());
-  }
-  get value(): SidebarPrefs {
-    return this.#value;
-  }
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-  /**
-   * Saves what `change` makes of the prefs as storage holds them now, not as this tab last read them: another open tab
-   * may have written since, and what it removed or added must stay so (#2602). `change` therefore names only this tab's
-   * own edit, made on the prefs it is given.
-   */
-  update(change: (saved: SidebarPrefs) => Partial<SidebarPrefs>): void {
-    const storage = this.#storage();
-    const saved = this.#kept ? loadSidebarPrefs(storage) : this.#value;
-    this.#value = { ...saved, ...change(saved) };
-    const text = JSON.stringify(this.#value);
-    try {
-      storage.setItem(SIDEBAR_KEY, text);
-      this.#kept = storage.getItem(SIDEBAR_KEY) === text;
-    } finally {
-      for (const listener of this.#listeners) listener();
-    }
-  }
-}
-
-export const sidebarPrefs = new SidebarPrefsStore();
+export const sidebarPrefs = new LocalDocStore(SIDEBAR_KEY, loadSidebarPrefs);
 
 /** `list` with `id` in it or not, as `present` says; the rest of the list stays as it is. */
 const withMember = (list: readonly string[], id: string, present: boolean): readonly string[] => {

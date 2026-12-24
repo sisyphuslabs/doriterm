@@ -24,6 +24,7 @@ import { abortReason, scriptsOn, type Remote } from "./remote.ts";
 import { glob, grep, type SearchOptions } from "../dialect/search.ts";
 import { shellArgs } from "./shell-args.ts";
 import { runShell } from "./shell.ts";
+import { applyEdits, type Edit } from "../dialect/edits.ts";
 import { dialectMachine } from "./dialect-machine.ts";
 import { execResultOf, shellRequest, timeoutAsResult, type ExecOptions } from "./exec.ts";
 import { onCallerSide } from "./capability-scope.ts";
@@ -82,6 +83,7 @@ const baseMachine = (remote: Remote, row: MachineRow, now: () => number, executo
       ),
     );
   };
+  const files = machineFiles(remote, row, executor, on);
   const served = (capability: string): boolean => isServedOn(executor.serves(row.id), capability);
   return {
     ...row,
@@ -109,7 +111,9 @@ const baseMachine = (remote: Remote, row: MachineRow, now: () => number, executo
     },
     spawn: terminals.spawn,
     fileOps: {
-      ...machineFiles(remote, row, executor, on),
+      ...files,
+      edit: async (path: string, edits: readonly Edit[]) =>
+        files.write(path, applyEdits(fail, path, await files.readText(path), edits)),
       glob: (pattern: string, options?: SearchOptions) =>
         on("files.glob", () =>
           via("fs.glob", { pattern, ...options }, globResultOf, () =>

@@ -83,11 +83,20 @@ function openComposerSession(initialProps: Record<string, unknown>, extraDockNod
   return session;
 }
 
-function ComposerHarness({ session, wt }: { readonly session: DspSession; readonly wt: WTerm }) {
+function ComposerHarness({
+  session,
+  wt,
+  paneFocused,
+}: {
+  readonly session: DspSession;
+  readonly wt: WTerm;
+  readonly paneFocused: boolean;
+}) {
   const preedit = usePreedit(wt);
   return createElement(DspSurfaceView, {
     session,
     preedit,
+    paneFocused,
     onPointerEnd: () => undefined,
   });
 }
@@ -155,11 +164,17 @@ describe("DSP native composer cursor and live IME preedit", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
-      root?.render(createElement(ComposerHarness, { session, wt: host.wt }));
+      root?.render(createElement(ComposerHarness, { session, wt: host.wt, paneFocused: true }));
     });
     const textbox = container.querySelector<HTMLElement>('[role="textbox"]');
     if (textbox === null) throw new Error("expected composer textbox to render");
     return textbox;
+  }
+
+  function setPaneFocused(session: DspSession, host: FakeTerminalHost, paneFocused: boolean): void {
+    act(() => {
+      root?.render(createElement(ComposerHarness, { session, wt: host.wt, paneFocused }));
+    });
   }
 
   test("renders the cursor highlight at the real editor offset including surrogate pairs and newlines", () => {
@@ -192,6 +207,20 @@ describe("DSP native composer cursor and live IME preedit", () => {
     });
     expect(textbox.querySelector("[data-dsp-cursor]")?.textContent).toBe(" ");
     expect(textbox.textContent).toBe("ab \ncd");
+  });
+
+  test("draws the cursor only while its pane is focused", () => {
+    const host = createFakeTerminalHost();
+    const session = openComposerSession({ text: "hello", cursor: 2 });
+    const textbox = mount(session, host);
+    expect(textbox.querySelector("[data-dsp-cursor]")?.textContent).toBe("l");
+
+    setPaneFocused(session, host, false);
+    expect(textbox.querySelector("[data-dsp-cursor]")).toBeNull();
+    expect(textbox.textContent).toBe("hello");
+
+    setPaneFocused(session, host, true);
+    expect(textbox.querySelector("[data-dsp-cursor]")?.textContent).toBe("l");
   });
 
   test("displays live Hangul composition inline at the cursor and commits cleanly without duplication", () => {

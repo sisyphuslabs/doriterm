@@ -2,6 +2,7 @@ import { generateKeyPair } from "@doriface/crypto";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { deviceStore, refusesToClone, type KeyValueStore } from "../storage/idb.ts";
 import { authorityOf, checkedStatic, type KeyGrant } from "../storage/key-authority.ts";
+import { DELETED_KEY, readStoredKey } from "../storage/stored-key.ts";
 
 /** The device's X25519 static key: its public half plus the DH the Noise handshake needs. */
 export interface DeviceKey {
@@ -113,7 +114,7 @@ export async function keepsStoredKeys(storage: KeyValueStore, subtle: SubtleCryp
 }
 
 export async function readOrCreateDeviceKey(storage: KeyValueStore, subtle: SubtleCrypto | null): Promise<DeviceKey> {
-  const stored = await storage.get(KEY);
+  const stored = await readStoredKey(storage, KEY);
   if (isStored(stored))
     return stored.kind === "webcrypto" && subtle !== null ? fromWebCrypto(subtle, stored) : fromRaw(asRaw(stored));
   if (subtle !== null && (await webCryptoX25519(subtle)) && (await keepsStoredKeys(storage, subtle))) {
@@ -136,7 +137,7 @@ export async function withIdentityLock<T>(action: () => Promise<T>): Promise<T> 
 }
 
 export async function forgetDeviceKey(storage: KeyValueStore): Promise<void> {
-  await storage.put(KEY, null);
+  await storage.put(KEY, DELETED_KEY);
   pending.delete(storage);
 }
 

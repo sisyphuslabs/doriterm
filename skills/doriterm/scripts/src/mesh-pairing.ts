@@ -223,13 +223,21 @@ export const joinFromFile = async (control: Control, file: string): Promise<Join
   }
 };
 
-/** Joins directly from the one-line token; unlike the file form, it never leaves a secret on disk. */
-export const joinFromToken = async (control: Control, token: string): Promise<Joined> => {
-  const target = token.trim();
-  if (target === "" || target.length > INVITE_MAX_BYTES || /\s/.test(target)) {
+/** Whether join got an invite, whole or damaged, and not the path of one: a path is named in errors. */
+export const holdsLink = (given: string): boolean => /:\/\/|[#&]p=/.test(given);
+
+const LINK = /[a-z]+:\/\/[^\s'"#]*#[^\s'"]+/;
+
+/**
+ * Joins with an invite as it was pasted: the link (the app's or a web one), quoted or not, or the
+ * whole `doriterm join …` command. Unlike the file form, it never leaves a secret on disk.
+ */
+export const joinFromToken = async (control: Control, pasted: string): Promise<Joined> => {
+  const target = pasted.length > INVITE_MAX_BYTES ? undefined : LINK.exec(pasted)?.[0];
+  if (target === undefined) {
     throw new DoritermError(
       "usage",
-      "the join token is empty or malformed",
+      "the pasted invite holds no complete link",
       "paste the complete one-line invite",
     );
   }

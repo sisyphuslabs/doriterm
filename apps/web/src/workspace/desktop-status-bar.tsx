@@ -16,7 +16,7 @@ import { useMachineDownWhy } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
 import { awaitingReplacementStatus, useMeshRecovery } from "./mesh-recovery.ts";
 import { useFocusedPanel } from "./focused-panel.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { reachableMachines } from "../devices/devices-model.ts";
 
 import {

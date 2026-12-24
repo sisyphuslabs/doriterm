@@ -29,15 +29,12 @@ type Claim = "run" | "known" | WireError;
 
 // bunshin's TerminalInvokeError, RestartInvokeError and policy errors carry an own string `code`,
 // and a terminal failure that still has a frame (`stdin_activity_timeout`) an own `result`; both
-// travel in `data` so the caller can rebuild an error with the same `.code` and `.result`.
-const ownCode = (
-  error: unknown,
-): { readonly data?: { readonly code: string; readonly result?: unknown } } => {
+// travel in `data`, with the dialect's `kind` and `hint`, so the caller can rebuild the error.
+const ownCode = (error: unknown): { readonly data?: Readonly<Record<string, unknown>> } => {
   if (typeof error !== "object" || error === null || !Object.hasOwn(error, "code")) return {};
-  const code: unknown = Reflect.get(error, "code");
-  if (typeof code !== "string") return {};
-  const result: unknown = Object.hasOwn(error, "result") ? Reflect.get(error, "result") : undefined;
-  return { data: result === undefined ? { code } : { code, result } };
+  if (typeof Reflect.get(error, "code") !== "string") return {};
+  const own = ["code", "kind", "hint", "result"].filter((key) => Object.hasOwn(error, key));
+  return { data: Object.fromEntries(own.map((key) => [key, Reflect.get(error, key)])) };
 };
 
 const rowKey = (request: InvokeRequest): string =>

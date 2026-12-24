@@ -1,5 +1,5 @@
 import { arrangeIds, type DocEdit, DocWriteError, moveInOrder } from "@doriface/protocol/layout";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 /**
  * The list as the person ordered it (`arrangeIds`): machines are matched by their permanent core id, so a renamed

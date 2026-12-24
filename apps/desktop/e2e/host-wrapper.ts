@@ -62,7 +62,7 @@ export function hostWrapperSource(options: HostWrapperOptions): string {
     '    caCerts: process.env["NODE_EXTRA_CA_CERTS"] ?? null })}\n`,',
     ");",
     'const child = Bun.spawn([...(cli.endsWith(".ts") ? [Bun.which("bun") ?? "bun"] : []), cli, "--relay", STAND_IN, ...passed], {',
-    '  stdin: "ignore",',
+    '  stdin: "inherit",',
     '  stdout: "ignore",',
     '  stderr: "inherit",',
     "});",

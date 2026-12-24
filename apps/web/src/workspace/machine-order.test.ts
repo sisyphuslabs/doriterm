@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DocWriteError } from "@doriface/protocol/layout";
 import { arrangeMachines, moveMachine, orderNotSaved } from "./machine-order.ts";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 const machine = (core: string, name: string, local = false): MachineEntry => ({
   id: local ? "local" : `machine:${name}`,

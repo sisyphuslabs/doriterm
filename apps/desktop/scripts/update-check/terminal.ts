@@ -3,15 +3,14 @@ import type { Page } from "@playwright/test";
 import { attach, PROMPT, WINDOWS } from "../perf/app-session.ts";
 import { launchTiming, startApp } from "../perf/launch-timing.ts";
 
-const env = Object.fromEntries(
-  Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-);
-
 export const say = (line: string): void => console.log(`${new Date().toISOString().slice(11, 19)}Z ${line}`);
 export const reason = (error: unknown): string => String(error).split("\n")[0] ?? "";
 
 /** Starts the app and attaches once its page has loaded: attached earlier, Playwright waits forever (#13). */
 export async function openApp(exe: string, args: readonly string[] = []): Promise<Page> {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
   const running = await startApp(exe, [...(WINDOWS ? ["--enable-logging=stderr"] : []), ...args], env);
   await launchTiming(running, PROMPT, true);
   const { page } = await attach(running);

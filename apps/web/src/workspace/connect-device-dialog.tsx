@@ -9,8 +9,8 @@ import { qrModules } from "../pair/qr.ts";
 import { AgentInvite } from "../settings/agent-invite.tsx";
 import { JoinCommandBlock } from "./join-command-block.tsx";
 import { useJoinOffer, webInviteLink } from "./join-command.ts";
-import type { MachineEntry } from "./machines.ts";
-import { useMachines } from "./use-machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
+import { useMachines } from "../roster/use-machines.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
 
 const NO_TERMINALS: readonly Terminal[] = [];

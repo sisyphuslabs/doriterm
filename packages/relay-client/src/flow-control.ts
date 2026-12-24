@@ -60,13 +60,16 @@ export function readDeadline(
   return stop;
 }
 
+const CONNECTING = 0;
+
 /**
- * Calls `onLost` once, with why, when `ws` is lost without a close: silent for `silenceMs` ({@link readDeadline}), or
- * woken from a sleep it cannot have survived ({@link watchWake}, within 3 s of the wake instead of the silence bound).
+ * Calls `onLost` once, with why, when `ws` is lost without a close: still connecting after `openMs` (#4770), silent for
+ * `silenceMs` ({@link readDeadline}), or woken from a sleep it cannot have survived ({@link watchWake}, within 3 s of the
+ * wake instead of the silence bound).
  */
 export function watchLiveness(
   ws: WebSocket,
-  silenceMs: number,
+  { openMs, silenceMs }: { readonly openMs: number; readonly silenceMs: number },
   wakeClock: WakeClock | undefined,
   onLost: (reason: string) => void,
 ): () => void {
@@ -81,7 +84,13 @@ export function watchLiveness(
     wakeClock,
   );
   const stopWake = watchWake(ws, lost, wakeClock);
+  const stopOpen = (wakeClock ?? systemWakeClock).after(openMs, () => {
+    if (ws.readyState === CONNECTING)
+      lost(`the connection to the relay did not open within ${Math.ceil(openMs / 1000)} s`);
+  });
+  ws.addEventListener("close", stopOpen, { once: true });
   const stop = (): void => {
+    stopOpen();
     stopRead();
     stopWake();
   };

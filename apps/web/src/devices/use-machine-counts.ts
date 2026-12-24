@@ -1,6 +1,6 @@
 import { createContext, use, useEffect, useMemo, useState } from "react";
 import { guardedLocalStorage } from "../storage/guarded.ts";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { type CountsRead, type MachineCount, type ShownCount, shownCounts, type Tally } from "./machine-counts.ts";
 
 /** What the workspace of core `core` has read; outside one nothing is, so rows show what this device kept, else COUNTING. */

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserRoute, forwardedUrl, paneBody, viaOf } from "./browser-route.ts";
+import { browserRoute, forwardedUrl, homeOf, paneBody } from "./browser-route.ts";
 
 test("a page from this machine, or a public page, loads straight from this computer", () => {
   expect(browserRoute("http://localhost:5173/", null)).toEqual({ kind: "direct" });
@@ -21,10 +21,11 @@ test("another machine's loopback page needs that machine to carry it, so it is n
   });
 });
 
-test("a page opened from another machine's terminal goes via that machine only when it is that machine's localhost", () => {
-  expect(viaOf("http://localhost:5173/", "build-box")).toBe("build-box");
-  expect(viaOf("https://example.com/", "build-box")).toBeNull();
-  expect(viaOf("http://localhost:5173/", null)).toBeNull();
+test("a localhost link keeps whose localhost it is: an added machine's name, or the connected core's id", () => {
+  expect(homeOf("http://localhost:5173/", "build-box", "core-1")).toEqual({ via: "build-box" });
+  expect(homeOf("http://localhost:5173/", null, "core-1")).toEqual({ core: "core-1" });
+  expect(homeOf("https://example.com/", "build-box", "core-1")).toEqual({});
+  expect(homeOf("https://example.com/", null, "core-1")).toEqual({});
 });
 
 test("another machine's localhost never offers a new tab, which would open this computer's page instead", () => {

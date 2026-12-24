@@ -17,7 +17,10 @@ async function applyTheme(file: File): Promise<void> {
   const kind = resolveTheme(parseThemeFile(json)).light ? "light" : "dark";
   const name = file.name.replace(/\.json$/i, "");
   const id = `custom:${name}`;
-  const custom = [...appearanceStore.value.custom.filter((entry) => entry.id !== id), { id, name, file: json }];
-  appearanceStore.update({ custom, [kind]: id, mode: kind });
+  appearanceStore.update(({ custom }) => ({
+    custom: [...custom.filter((entry) => entry.id !== id), { id, name, file: json }],
+    [kind]: id,
+    mode: kind,
+  }));
   trackFeatureUsed("theme_change");
 }

@@ -8,8 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, opened, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { seedSpaces } from "./layout-doc.ts";
-import { expectTabSwitch, openTabSwitch } from "./phone-key-bar.ts";
+import { expectTabSwitch, key, openTabSwitch } from "./phone-key-bar.ts";
 
 interface Seeded {
   readonly deploy: string;
@@ -169,6 +170,45 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await page.screenshot({ path: test.info().outputPath("appended-space-phone.png"), animations: "disabled" });
       } finally {
         if (made !== null) endAgent("host", made);
+        end(seeded);
+      }
+    });
+
+    test("a new tab that starts while the person types in the terminal on screen leaves that terminal there", async ({
+      page,
+    }) => {
+      const seeded = seed();
+      try {
+        const link = await routeHcSocket(page);
+        const session = await openDeploy(page, seeded);
+        await openSheet(page);
+        const release = link.hold("terminal.run");
+        await sheetOf(page).getByRole("button", { name: "New tab in website" }).click();
+        await expect.poll(() => link.sent().some((frame) => frame.includes('"method":"terminal.run"'))).toBe(true);
+        await expect(sheetOf(page)).toBeHidden();
+        await key(page, "Show keyboard").click();
+        await expect(page.locator(`[data-terminal="${seeded.deploy}"]`).getByRole("textbox")).toBeFocused();
+        await page.keyboard.type("ab");
+
+        const answered = link.received().length;
+        release();
+        await expect
+          .poll(
+            () =>
+              link
+                .received()
+                .slice(answered)
+                .some((frame) => frame.includes('"version"')),
+            { timeout: 15_000 },
+          )
+          .toBe(true);
+        await page.keyboard.type("cd");
+        await expect(page.locator(`[data-terminal="${seeded.deploy}"]`).getByRole("textbox")).toBeFocused();
+        expect(page.url()).toBe(session);
+
+        await page.goBack();
+        await expect(page.getByRole("region", { name: "Tabs" }).getByRole("button")).toHaveCount(3);
+      } finally {
         end(seeded);
       }
     });

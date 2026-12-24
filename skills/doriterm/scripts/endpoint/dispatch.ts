@@ -62,15 +62,17 @@ export const dispatcher = (deps: DispatchDeps) => {
   const invoke = async (request: InvokeRequest): Promise<Answer> => {
     // A denied call leaves no ledger row and runs nothing, agent.restart included. A call without a
     // token runs with the owner's authority and reaches the ledger in the same tick.
+    let { args } = request;
     if (request.capabilityToken !== undefined) {
-      const denied = await deps.tokens.refusal(request);
-      if (denied !== undefined) return refuse(denied);
+      const admission = await deps.tokens.admit(request);
+      if ("error" in admission) return refuse(admission.error);
+      args = admission.args;
     }
     // bunshin runs agent.restart outside its durable path: it is never ledgered.
     if (request.op === "agent.restart") return restart(request);
     const handler = deps.handlers.get(request.op);
     if (handler === undefined) return refuse(unsupported(request.op));
-    const admitted = await ledger.invoke(request, handler);
+    const admitted = await ledger.invoke(request, () => handler(args));
     if (!admitted.ok) return refuse(admitted.error);
     const { requestId } = request;
     return { reply: { ok: true, kind: "invoke", requestId, outcome: admitted.outcome, worker } };

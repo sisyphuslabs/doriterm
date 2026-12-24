@@ -22,11 +22,11 @@ Import `connect` from `scripts/herdr-bunshin.ts`. Below: `bunshin` = that client
   - `read(path, { startLine, endLine })`: UTF-8 text. Binary or invalid UTF-8: `usage` / `not_text`; use `readBytes` for binaries.
   - `readBytes(path, { limitBytes })`, `readHandle(path)`.
   - `write(path, content)`: atomic, creates missing parents; large content goes as a checked artifact.
-  - `edit(path, { oldText, newText, replaceAll })`: the rules of `box.files.edit`.
+  - `edit(path, { oldText, newText, replaceAll })`: the rules of `box.files.edit`. In a task it is one `fs.edit`, so a token needs that op.
   - `list(path)`, `delete(path, { recursive })`, `glob(pattern)`, `grep(path, pattern)`.
   - A folder moves as one archive: `tar -czf` it on one side, `write` or `readBytes` the archive, `tar -xzf` it on the other side with `m.exec`.
 - **Policy.** `bunshin.setPolicy(machineId, policy)`, `bunshin.getPolicy(machineId)` keep tags, alias and `pathAppend` on the device; rows, `bunshin.machines.fanout(targets, fn, { tag })` and `m.exec` follow them.
-- **Capability tokens.** `bunshin.mintCapabilityToken(input)` asks the named machine's executor to mint one with its own key; `m.withToken(token)` sends it with every executor call. The executor checks it before anything runs and refuses with a `HubTransportError`: `code` `capability_denied`, `detail.code` the reason. A token-scoped call that would run caller-side is a `CapabilityUnavailableError` instead. A token narrows herdr-bunshin calls, NOT a program that holds the hc socket.
+- **Capability tokens.** `bunshin.mintCapabilityToken(input)` asks the named machine's executor to mint one with its own key; `m.withToken(token)` sends it with every executor call. The executor checks it before anything runs and refuses with a `HubTransportError`: `code` `capability_denied`, `detail.code` the reason. A token-scoped call that would run caller-side is a `CapabilityUnavailableError` instead. Its folder limit (`pathJail`) covers every file call; of a command it limits where it starts, not where it goes, and a link swapped while a call runs is not caught. A token narrows herdr-bunshin calls, NOT a program that holds the hc socket.
 - **Invoke.** `m.invoke(op, args)` serves bunshin's invoke ops; `bunshin.listTools(idOrAlias)` and `m.tool(op)` give exactly what is served (`doctor.report` included). `service.restart`, `release`, `bridge.*` and an unknown name throw `CapabilityUnavailableError` directly, with why.
 - **Limits.** Results live on the executor: an offline machine cannot answer `resultOf`, and no call is promised exactly once.
 

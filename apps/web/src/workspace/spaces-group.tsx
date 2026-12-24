@@ -7,7 +7,7 @@ import { useConnectionSettings } from "../connection/store.ts";
 import { SpaceActions, SpaceMenuItems } from "./space-actions.tsx";
 import { type HeaderButton, MachineGroup } from "./machine-group.tsx";
 import { MachineNotice } from "./machine-notice.tsx";
-import { stateLabel, type MachineEntry } from "./machines.ts";
+import { stateLabel, type MachineEntry } from "../roster/machine-entries.ts";
 import { MachinesListError } from "./machines-list-error.tsx";
 import { useConnectionNotice } from "./reconnect-status.tsx";
 import { removable } from "./machine-removal.ts";
@@ -20,7 +20,7 @@ import { useCollapsed, useSpaceColors } from "./sidebar-prefs.ts";
 import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
 import { useMachineReorder } from "./use-machine-reorder.tsx";
 import { useSpaceSelection } from "./space-selection.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 
 export interface SpacesGroupProps {
   /** Opens a machine's first terminal, from its header. */

@@ -2,11 +2,15 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createConnection, type Socket } from "node:net";
+import type { LoopbackSupport } from "../shared/bridge.ts";
 
 const HEADER = 9;
 const DATA = 0;
 const CLOSE = 2;
 const MAX_FRAME = 1024 * 1024;
+/** How long a core may take to say hello before the page is told that nothing is known. */
+const HELLO_TIMEOUT_MS = 2_000;
+const FORWARD_METHOD = "net.forward";
 
 type Raw = Record<string, unknown>;
 type Forward = {
@@ -24,6 +28,33 @@ export class RemoteForwardClient {
   constructor(socketPath: string) {
     if (socketPath === "") throw new Error("hc socket path is empty");
     this.#socketPath = socketPath;
+  }
+
+  /**
+   * The core that would open a forward now and whether it can, from the methods its hello lists; null when no core says
+   * hello in time. Asked anew each time, as the core can be updated while the app runs.
+   */
+  async support(timeoutMs = HELLO_TIMEOUT_MS): Promise<LoopbackSupport | null> {
+    const socket = await connect(this.#socketPath).catch(() => null);
+    if (socket === null) return null;
+    const line = await new Promise<string | null>((resolve) => {
+      let buffered: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      socket.once("close", () => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+      socket.on("error", () => resolve(null));
+      socket.on("data", (chunk: Buffer) => {
+        buffered = concat(buffered, chunk);
+        const newline = buffered.indexOf(10);
+        if (newline >= 0) resolve(new TextDecoder().decode(buffered.subarray(0, newline)));
+        else if (buffered.length > MAX_FRAME) resolve(null);
+      });
+      socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "hello", params: {} })}\n`);
+    });
+    socket.destroy();
+    return line === null ? null : supportIn(line);
   }
 
   async forward(machine: string, port: number): Promise<Forward> {
@@ -90,7 +121,7 @@ export class RemoteForwardClient {
             JSON.stringify({
               jsonrpc: "2.0",
               id: 1,
-              method: "net.forward",
+              method: FORWARD_METHOD,
               params: { port, on: machine },
             }),
           ),
@@ -170,6 +201,21 @@ const connect = (path: string): Promise<Socket> =>
     socket.once("connect", () => resolve(socket));
     socket.once("error", reject);
   });
+
+const supportIn = (hello: string): LoopbackSupport | null => {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(hello);
+  } catch {
+    return null;
+  }
+  const result = isRaw(answer) ? answer["result"] : undefined;
+  const core = isRaw(result) ? result["core"] : undefined;
+  const methods = isRaw(result) ? result["methods"] : undefined;
+  const id = isRaw(core) ? text(core, "id") : undefined;
+  if (id === undefined || id === "" || !Array.isArray(methods)) return null;
+  return { core: id, net: methods.includes(FORWARD_METHOD) };
+};
 
 const isRaw = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: Raw, key: string): string | undefined => {

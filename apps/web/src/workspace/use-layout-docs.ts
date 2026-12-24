@@ -4,7 +4,7 @@ import { type DocEdit, type DocState, type EditShown, type LayoutDoc, storedPins
 import { readUiDoc, type UiDoc } from "@doriface/protocol/panels";
 import { docCalls } from "../roster/doc-calls.ts";
 import { useRoster } from "../roster/use-roster.ts";
-import { offlineReason, stateReason } from "./machine-state.ts";
+import { offlineReason, stateReason } from "../roster/machine-state.ts";
 
 export { docCalls };
 

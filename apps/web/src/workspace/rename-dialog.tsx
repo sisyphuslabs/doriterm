@@ -4,7 +4,7 @@ import { NotNowLine } from "./not-now-line.tsx";
 
 export interface RenameDialogProps {
   readonly title: string;
-  /** The name the field starts with, when that is not `title` (a tab shown by its program's title has no name). */
+  /** The name the field starts with, when that is not `title` (a tab that shows only its number has none). */
   readonly value?: string;
   readonly busy: boolean;
   readonly error: string | null;
@@ -26,7 +26,8 @@ export function RenameDialog({
   onCancel,
 }: RenameDialogProps) {
   const id = useId();
-  const [name, setName] = useState(value);
+  const [start] = useState(value);
+  const [name, setName] = useState(start);
   /** Why the name waits, while it does: a write in flight shows its own busy state instead. */
   const waiting = busy ? null : refused;
   return (
@@ -43,12 +44,21 @@ export function RenameDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (busy || waiting !== null) return;
-          onRename(name);
+          // The name it started with may be the program's title: saved, it would no longer follow the program (#5026).
+          if (name === start) onCancel();
+          else onRename(name);
         }}
         className="flex flex-col gap-5"
       >
         <Field label="Name" htmlFor={id} {...(error === null ? {} : { error })}>
-          <Input id={id} value={name} maxLength={80} autoFocus onValueChange={(next: string) => setName(next)} />
+          <Input
+            id={id}
+            value={name}
+            maxLength={80}
+            autoFocus
+            onFocus={(event) => event.currentTarget.select()}
+            onValueChange={(next: string) => setName(next)}
+          />
         </Field>
         {waiting === null ? null : <NotNowLine action="Rename" why={waiting} />}
         <div className="flex flex-wrap justify-end gap-2">

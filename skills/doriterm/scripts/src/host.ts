@@ -64,7 +64,7 @@ export const hostControl =
         new DoritermError(
           "host_failed",
           `the host closed the control socket${detail}`,
-          "check that the Doriterm host is running (dt.host.status()), then retry",
+          "the request may have taken effect: read dt.host.status() or dt.mesh.status() before you repeat it",
         ),
       timedOut: (ms) =>
         new DoritermError(

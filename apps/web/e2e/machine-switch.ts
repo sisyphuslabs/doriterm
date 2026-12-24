@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { OFFLINE_GRACE_MS } from "../src/workspace/machine-grace.ts";
+import { OFFLINE_GRACE_MS } from "../src/roster/machine-grace.ts";
 import { E2E_HOST_ENV } from "./config.ts";
 import { stopLines } from "./line-stop.ts";
 import { MACHINE_DIALING, MACHINE_ENV, MACHINE_LINE_PID, MACHINE_NAME, MACHINE_SWITCH } from "./machine.ts";

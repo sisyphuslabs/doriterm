@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { HcEvent } from "@doriface/protocol";
 import { type DocState, LAYOUT_DOC, ORDER_DOC, PINS_DOC, readPinsDocument } from "@doriface/protocol/layout";
 import { readUiDocument, UI_DOC } from "@doriface/protocol/panels";
-import { machineKey } from "../workspace/machines.ts";
+import { machineKey } from "./machine-entries.ts";
 import type { RosterChange } from "./changes.ts";
 import { displaySubscription } from "./display-subscription.ts";
 import { docCalls } from "./doc-calls.ts";
@@ -14,7 +14,7 @@ import type { RosterLink } from "./link.ts";
 import { MachineRoster, type MachinesRead } from "./machines.ts";
 import { SharedOrder } from "./shared-order.ts";
 import { NO_TERMINALS, sameShape, type TerminalsState } from "./terminals-state.ts";
-import type { TerminalMap } from "../workspace/terminals.ts";
+import type { TerminalMap } from "./terminals.ts";
 
 /**
  * hc sends no event when a machine's line comes up, drops or wants a login; `missed` covers a line that comes back

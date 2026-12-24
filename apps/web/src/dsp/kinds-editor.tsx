@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { DspNode } from "./document.ts";
-import { useSurfacePreedit } from "./interaction.tsx";
+import { useSurfacePaneFocused, useSurfacePreedit } from "./interaction.tsx";
 import { clampOffset } from "./kinds-input.tsx";
 import { str } from "./props.ts";
 
@@ -77,7 +77,8 @@ export function editorSegments(
 export function Editor({ node: { p } }: { readonly node: DspNode }): ReactNode {
   const text = str(p["text"]) ?? "";
   const placeholder = str(p["placeholder"]);
-  const focused = p["focused"] !== false;
+  const paneFocused = useSurfacePaneFocused();
+  const focused = p["focused"] !== false && paneFocused;
   const preedit = useSurfacePreedit();
   const segments = editorSegments(text, p["cursor"], preedit, focused, placeholder !== undefined);
   return (

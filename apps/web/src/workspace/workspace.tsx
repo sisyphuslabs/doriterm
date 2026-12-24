@@ -20,8 +20,8 @@ import { PhoneShell } from "./phone-shell.tsx";
 import type { SessionVerb } from "./use-app-actions.ts";
 import { PIN_LABEL } from "./sidebar-model.ts";
 import { PinContext, type PinTerminal } from "./use-pin.ts";
-import { MachinesContext } from "./use-machines.ts";
-import { afterEnd } from "./session-actions.ts";
+import { MachinesContext } from "../roster/use-machines.ts";
+import { afterEnd, expectToGo } from "./session-actions.ts";
 import { afterGrace } from "./use-dead-panes.ts";
 import { GitFactsContext } from "./git-facts.ts";
 import { HostInfoContext } from "./host-facts.ts";
@@ -100,6 +100,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     // ended in its first seconds before it started keeps its pane for the just-born grace, so its failure shows
     // (afterGrace); a shell the person used goes at once, whatever its exit status (#3844).
     if (!closesTab(end)) return;
+    if (end !== "finished") expectToGo(address);
     // The person closed the view that said it ended: its pane goes now, whatever an earlier drop met (#2986).
     if (end === "closed") return dropClosed(address);
     const created = terminals.find((terminal) => terminal.address === address)?.created_ms;
@@ -267,7 +268,6 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                 <textarea
                   ref={typeAhead.catcher}
                   {...CATCHER_ATTRIBUTES}
-                  aria-label="New terminal starting: what you type goes to it"
                   tabIndex={-1}
                   className="sr-only"
                   autoCapitalize="off"

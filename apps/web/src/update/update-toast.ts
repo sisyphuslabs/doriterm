@@ -43,6 +43,22 @@ export function updateToast(notice: DesktopUpdateNotice): UpdateToast | null {
       };
     case "postponed":
       return null;
+    case "refused":
+      return {
+        id: UPDATE_TOAST_ID,
+        type: "warning",
+        title: `Doriterm ${version} could not be installed`,
+        description: `${notice.message.replace(/[.\s]+$/, "")}. Doriterm keeps running on this version. Try again, or download ${version} from get.doriterm.com.`,
+        restart: false,
+      };
+    case "no-space":
+      return {
+        type: "warning",
+        title: `Doriterm ${version} was not installed`,
+        description: `It needs ${notice.needsMb} MB of free space${notice.drive === null ? "" : ` on ${notice.drive}`}, and ${notice.freeMb} MB were free. You still have the version from before. Free some space, then restart Doriterm to update.`,
+        timeout: 60_000,
+        restart: false,
+      };
     case "installed":
       return {
         type: "success",

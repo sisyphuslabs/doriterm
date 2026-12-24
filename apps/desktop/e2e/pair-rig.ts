@@ -34,7 +34,7 @@ for (let index = 0; index < args.length; index += 1) {
 }
 const child = Bun.spawn(
   [Bun.which("bun") ?? "bun", process.env["DORIFACE_E2E_HOST_CLI"] ?? "", "--relay", ${JSON.stringify(relay.url)}, ...passed],
-  { stdin: "ignore", stdout: "ignore", stderr: "inherit" },
+  { stdin: "inherit", stdout: "ignore", stderr: "inherit" },
 );
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => child.kill(signal));
 process.exit(await child.exited);

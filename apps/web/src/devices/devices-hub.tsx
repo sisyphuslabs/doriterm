@@ -6,7 +6,7 @@ import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-dev
 import { guardedLocalStorage } from "../storage/guarded.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { useHostInfoOf } from "../workspace/host-facts.ts";
-import { useMachinesContext } from "../workspace/use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { LiveTerminalsContext } from "../workspace/use-shown.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
 import { machineCounts } from "./machine-counts.ts";

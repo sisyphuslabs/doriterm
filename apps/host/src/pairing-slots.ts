@@ -59,10 +59,20 @@ export class PairingSlots {
 
   /**
    * Opens a new offer (replacing any pending one) and resolves once its slot is settled with the relay. Opens run one
-   * after another, so no caller is handed a code that a concurrent open is still drawing or registering.
+   * after another, so no caller is handed a code that a concurrent open is still drawing or registering. `before` runs
+   * right before the offer is replaced, so it sees the one that is; when it throws, that one stays.
    */
-  open(mesh = false, agent = false, ttlMs?: number, scope?: string): Promise<PendingPairing> {
-    const opened = this.#opening.then(() => this.#open(mesh, agent, ttlMs, scope));
+  open(
+    mesh = false,
+    agent = false,
+    ttlMs?: number,
+    scope?: string,
+    before: () => void = () => {},
+  ): Promise<PendingPairing> {
+    const opened = this.#opening.then(() => {
+      before();
+      return this.#open(mesh, agent, ttlMs, scope);
+    });
     this.#opening = opened.then(
       () => undefined,
       () => undefined,

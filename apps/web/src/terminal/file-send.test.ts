@@ -178,6 +178,39 @@ describe("sendFiles", () => {
     expect(puts()).toEqual([]);
   });
 
+  test("a file whose send the connection was lost under may have arrived; one never sent, and a host's refusal, did not", async () => {
+    const puts: string[] = [];
+    const connection = {
+      closed: false,
+      call: async (_method: string, params: Record<string, unknown>) => {
+        if (connection.closed) throw new Error("connection is closed");
+        puts.push(String(params["name"]));
+        if (params["name"] === "full.bin") throw new HcRpcError({ code: -32000, message: "no", data: { kind: "io" } });
+        connection.closed = true;
+        throw new Error("could not resume the session");
+      },
+    };
+    const send = async (name: string) => (await sendFiles(connection as never, "t1", [bin(name, 2)])).refused;
+    expect(await send("full.bin")).toEqual(["full.bin was not sent (io)"]);
+    expect(await send("f2.bin")).toEqual([
+      "The connection was interrupted while f2.bin was being sent. It may have arrived, so check before you send it again.",
+    ]);
+    expect(await send("late.bin")).toEqual(["late.bin was not sent (connection is closed)"]);
+    expect(puts).toEqual(["full.bin", "f2.bin"]);
+  });
+
+  test("a file for a machine the core lost or cannot reach is not said to be unsent: the core's own hint tells which", async () => {
+    const hints = ["it may have landed there; check before sending it again", "hc machine ls shows when it comes back"];
+    const refused = await Promise.all(
+      hints.map(async (hint) => {
+        const lost = new HcRpcError({ code: -32000, message: "lost the line", data: { kind: "unavailable", hint } });
+        const connection = { closed: false, call: () => Promise.reject(lost) };
+        return (await sendFiles(connection as never, "box/t1", [bin("f2.bin", 2)])).refused;
+      }),
+    );
+    expect(refused).toEqual(hints.map((hint) => [`f2.bin may not have been sent (unavailable: ${hint})`]));
+  });
+
   test("a failed put names herdr's error kind, and an image the browser cannot decode sends nothing", async () => {
     const finished = new HcRpcError({
       code: -32000,

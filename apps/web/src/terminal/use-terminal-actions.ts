@@ -20,8 +20,8 @@ const selectingAll = new WeakMap<WTerm, Promise<unknown>>();
 function copySelection(wt: WTerm): boolean {
   const text = wt.getSelectionText() ?? heldSelection(wt.element)?.text ?? null;
   if (text === null || text === "") return false;
-  const { trimCopy } = rendererOptions(terminalConfigStore.config);
-  void navigator.clipboard?.writeText(copiedText(text, trimCopy)).catch(() => undefined);
+  const copied = copiedText(text, rendererOptions(terminalConfigStore.config).trimCopy);
+  if (copied !== "") void navigator.clipboard?.writeText(copied).catch(() => undefined);
   return true;
 }
 

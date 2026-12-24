@@ -10,10 +10,13 @@ import { parseSync } from "oxc-parser";
 // file's count must match the baseline exactly. A rise fails, and so does a drop until the baseline
 // is lowered in the same change, so a removed site cannot come back. The old sites are rewritten
 // later, each reviewed as a behaviour change.
+// no-restricted-imports holds the import directions of docs/architecture.md, section 3. Its remaining
+// imports go as their owners move the shared file down.
 export const RATCHET_RULES = [
   "doriterm-testing/no-fixed-sleep",
   "doriterm-testing/no-flake-masking",
   "doriterm-testing/no-module-mock",
+  "eslint/no-restricted-imports",
 ] as const;
 
 // A disable comment hides a finding from the linter, so it is counted as an extra value: one that
@@ -22,7 +25,7 @@ export const SUPPRESSION = "disable-directive";
 // A directive is a comment whose text starts with the directive word, as bun lint reads it. The
 // comments come from the parser's tokens, so a directive inside a string or template never counts.
 const DIRECTIVE = /^[\s*]*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s|$)([\s\S]*)$/;
-const NAMES_A_RULE = /\b(?:no-fixed-sleep|no-flake-masking|no-module-mock)\b/;
+const NAMES_A_RULE = /\b(?:no-fixed-sleep|no-flake-masking|no-module-mock|no-restricted-imports)\b/;
 
 export const countSuppressions = (file: string, source: string): number => {
   let count = 0;

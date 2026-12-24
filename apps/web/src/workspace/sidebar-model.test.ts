@@ -1,6 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import { agentStatus, needsYouCount } from "./attention.ts";
 import { agentGroups, assignColors, foldAgentGroups, machineGroups, PIN_LABEL } from "./sidebar-model.ts";
 

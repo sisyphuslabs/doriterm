@@ -10,7 +10,7 @@ import { scratchDir } from "./support/scratch.ts";
 const stopped = (address: string, argv: readonly string[], reason: string): Raw =>
   terminalRow(address, { argv, cwd: "/srv/api", state: "finished", reason, finished_ms: 5 });
 
-const setup = () => {
+const setup = (commands?: readonly (readonly string[])[]) => {
   const removed: unknown[] = [];
   // hc lists the terminals restore starts beside the stopped ones.
   const started = (): readonly Raw[] => core.addresses().map((address) => terminalRow(address));
@@ -18,7 +18,7 @@ const setup = () => {
     spaces: [space("sp-home", "Home", [tab("tb-api", "api", "t4")])],
     answers: {
       "terminal.list": () => ({
-        terminals: [
+        terminals: commands?.map((argv, at) => stopped(`t${at}`, argv, "server_stop")) ?? [
           stopped("t4", ["bash"], "stopped_by_restart"),
           stopped("t6", ["env", "PORT=3000", "bun", "run", "dev"], "server_stop"),
           stopped("t7", ["make"], "exited"),
@@ -67,6 +67,29 @@ test("list names the terminals a restart stopped, with the pane that showed them
       rerun: false,
     },
   ]);
+});
+
+test("only an agent or a shell given nothing to run re-runs; a script or a command is typed", async () => {
+  const { sessions } = setup([
+    ["bash", "-l"],
+    ["env", "PS1=$ ", "zsh", "--login"],
+    ["sh", "-c", "omo --continue"],
+    ["bash", "deploy.sh"],
+    ["bash", "-l", "deploy.sh"],
+    ["bash", "-lc", "./deploy.sh"],
+    ["bash", "-l", "-c", "./deploy.sh"],
+    ["fish", "-c./deploy.sh"],
+    ["fish", "--command=./deploy.sh"],
+    ["sh", "-c", "bash deploy.sh"],
+    ["sh", "-c", "omo && ./deploy.sh"],
+  ]);
+  const rows = await sessions.list();
+  expect(rows.filter((row) => row.rerun).map((row) => row.command.join(" "))).toEqual([
+    "bash -l",
+    "env PS1=$  zsh --login",
+    "sh -c omo --continue",
+  ]);
+  expect(rows).toHaveLength(11);
 });
 
 test("restore re-runs a shell in its old pane and only types any other command; undo puts the pane back", async () => {

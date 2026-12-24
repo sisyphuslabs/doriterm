@@ -110,7 +110,9 @@ export function plaintextLink(secure: PlaintextSession, wire: Wire): Link {
       secure.send(bytes);
       await secure.attached();
       const current = secure.link;
-      await (isWire(current) ? current : wire).flushed();
+      // A lost write closes its wire. A session kept for a resume sends the record again, so it waits for that; one that
+      // is not kept has ended, which onClose reports.
+      await (isWire(current) ? current : wire).flushed().catch(() => secure.attached());
     },
     onData(handler: DataHandler) {
       inbox.setHandler(handler);

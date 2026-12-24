@@ -1,0 +1,21 @@
+--- a/src/terminal/parse_table.zig
++++ b/src/terminal/parse_table.zig
+@@ -117,6 +117,18 @@
+         range(&result, 0, 0x17, source, source, .apc_put);
+         range(&result, 0x1C, 0x1F, source, source, .apc_put);
+         range(&result, 0x20, 0x7F, source, source, .apc_put);
++
++        // High bytes are payload data, overriding the "anywhere" C1
++        // transitions, matching how dcs_passthrough and osc_string handle
++        // them. Ghostty is UTF-8 only, and an APC/PM/SOS payload can carry
++        // UTF-8 text (Doriterm's own DSP surface protocol sends JSON this
++        // way as an unrecognized APC command): without this, a UTF-8
++        // continuation byte in the C1 range ends the string early and the
++        // rest of the payload prints as literal ground-state text.
++        //
++        // APC/PM/SOS strings terminate via 7-bit ST (ESC \) and abort via
++        // CAN/SUB, which are unaffected here.
++        range(&result, 0x80, 0xFF, source, source, .apc_put);
+     }
+ 
+     // escape

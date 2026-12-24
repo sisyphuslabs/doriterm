@@ -64,6 +64,32 @@ async function ready(calls: DocCalls): Promise<{ doc: LayoutDoc; states: DocStat
   return { doc, states };
 }
 
+/** A document whose last read failed, with an edit and a later read both waiting for their answers. */
+async function overtaken() {
+  const core = store({ spaces: [] });
+  const reads: PromiseWithResolvers<void>[] = [];
+  const { doc } = await ready({
+    ...core.calls,
+    get: async (on) => {
+      const answer = Promise.withResolvers<void>();
+      if (reads.push(answer) === 1) throw new Error("relay blip (1011)");
+      await answer.promise;
+      return core.calls.get(on);
+    },
+  });
+  const edited = doc.edit((current) => named(current, "mine"));
+  // The edit reads the document again itself; the reconnect then reads it once more.
+  await Promise.resolve();
+  void doc.refresh();
+  expect(reads).toHaveLength(3);
+  const answer = async (read: 1 | 2, cause?: Error): Promise<void> => {
+    if (cause === undefined) reads[read]?.resolve();
+    else reads[read]?.reject(cause);
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+  return { core, edited, answer };
+}
+
 describe("the layout document sync", () => {
   test("writes an edit at the version it read", async () => {
     const core = store({ spaces: [] });
@@ -193,6 +219,30 @@ describe("the layout document sync", () => {
     const edit = doc.edit((current) => named(current, "mine"));
     await expect(edit).rejects.toThrow("The layout cannot take changes now: doc.get timed out");
     await expect(edit).rejects.toMatchObject({ kind: "unwritable", detail: "doc.get timed out" });
+    expect(core.writes).toEqual([]);
+  });
+
+  test.each([
+    ["its own read is answered first", [1, 2]],
+    ["the later read is answered first", [2, 1]],
+  ] as const)("an edit whose read a later one overtook is written once that one lands: %s", async (_name, order) => {
+    const { core, edited, answer } = await overtaken();
+    const done = edited.then(
+      (saved) => `saved: ${saved}`,
+      (cause: unknown) => String(cause),
+    );
+    await answer(order[0]);
+    await answer(order[1]);
+    expect(await done).toBe("saved: true");
+    expect(core.current()).toEqual({ spaces: [], mine: true });
+  });
+
+  test("an edit whose read was overtaken is refused with the later read's reason when that one fails", async () => {
+    const { core, edited, answer } = await overtaken();
+    const done = edited.catch((cause: unknown) => String(cause));
+    await answer(1);
+    await answer(2, new Error("doc.get timed out"));
+    expect(await done).toContain("doc.get timed out");
     expect(core.writes).toEqual([]);
   });
 

@@ -1,8 +1,8 @@
 import type { JsonObject } from "@doriface/protocol";
 import type { MachineView, Terminal } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
-import { machineEntries, machineKey, onlyThisMachine, orderMachines } from "./machines.ts";
-import { machineId, layoutSpaces, type SpacesSource } from "./model.ts";
+import { machineEntries, machineKey, onlyThisMachine, orderMachines } from "./machine-entries.ts";
+import { machineId, layoutSpaces, type SpacesSource } from "../workspace/model.ts";
 
 const terminal = (address: string, fields: Partial<Terminal> = {}): Terminal => ({
   address,

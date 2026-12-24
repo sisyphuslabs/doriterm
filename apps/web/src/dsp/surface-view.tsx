@@ -42,18 +42,26 @@ function SurfaceFrame({
   surface,
   blobs,
   preedit,
+  paneFocused,
   send,
   onPointerEnd,
 }: {
   readonly surface: DspSurface;
   readonly blobs: ReadonlyMap<string, DspBlob>;
   readonly preedit: LivePreedit | undefined;
+  readonly paneFocused: boolean | undefined;
   readonly send: (event: Record<string, unknown>) => void;
   readonly onPointerEnd: () => void;
 }) {
   const dock = region(surface.root, "dock");
   return (
-    <SurfaceProvider root={surface.root} blobs={blobs} {...(preedit === undefined ? {} : { preedit })} send={send}>
+    <SurfaceProvider
+      root={surface.root}
+      blobs={blobs}
+      {...(preedit === undefined ? {} : { preedit })}
+      {...(paneFocused === undefined ? {} : { paneFocused })}
+      send={send}
+    >
       <div
         className="absolute inset-0 z-[5] flex min-h-0 flex-col bg-term-bg text-prose text-term-fg"
         data-dsp-surface={surface.id}
@@ -78,10 +86,12 @@ function SurfaceFrame({
 export function DspSurfaceView({
   session,
   preedit,
+  paneFocused,
   onPointerEnd,
 }: {
   readonly session: DspSession;
   readonly preedit?: LivePreedit;
+  readonly paneFocused?: boolean;
   readonly onPointerEnd: () => void;
 }) {
   const { surface, blobs } = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -93,7 +103,14 @@ export function DspSurfaceView({
     [session, id],
   );
   return surface === null ? null : (
-    <SurfaceFrame surface={surface} blobs={blobs} preedit={preedit} send={send} onPointerEnd={onPointerEnd} />
+    <SurfaceFrame
+      surface={surface}
+      blobs={blobs}
+      preedit={preedit}
+      paneFocused={paneFocused}
+      send={send}
+      onPointerEnd={onPointerEnd}
+    />
   );
 }
 

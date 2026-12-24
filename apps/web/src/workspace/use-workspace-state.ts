@@ -5,10 +5,10 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { usePanelActions } from "./use-pane-actions.ts";
-import { useMachines } from "./use-machines.ts";
+import { useMachines } from "../roster/use-machines.ts";
 import { phoneView, useSourceView } from "../transitions/source.ts";
 import { useWorkspaceCompact } from "../transitions/presentation.ts";
-import { machineIds } from "./tab-keys.ts";
+import { machineIds } from "../layout/tab-keys.ts";
 import { findTerminal, newTabWait, type LayoutTab } from "./layout-model.ts";
 import { useLayout } from "./use-layout.ts";
 import { afterEnd } from "./session-actions.ts";
@@ -117,6 +117,7 @@ export function useWorkspaceState(connection: HcConnection) {
   const newDisabled = newWait !== null;
   return {
     connection,
+    linkUp,
     attachedName,
     fed,
     roster,

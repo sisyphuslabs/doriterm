@@ -16,7 +16,7 @@ import { useSpaceSelection } from "./space-selection.ts";
 import { useSteadyAgents } from "./steady-agents.ts";
 import { useTodoOf } from "./todo-progress.ts";
 import { useAgentPlaces } from "./use-agent-places.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { useNow } from "./use-now.ts";
 import { useShown } from "./use-shown.ts";
 

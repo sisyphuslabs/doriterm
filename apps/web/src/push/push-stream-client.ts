@@ -11,6 +11,7 @@ export class PushStreamClient {
   readonly #decoder = new TextDecoder();
   #buffer = "";
   #closed: Error | undefined;
+  readonly #ended = Promise.withResolvers<void>();
 
   constructor(link: ByteLink) {
     this.#link = link;
@@ -20,6 +21,11 @@ export class PushStreamClient {
 
   get closed(): boolean {
     return this.#closed !== undefined;
+  }
+
+  /** Settles once the stream is closed, by either side. */
+  get ended(): Promise<void> {
+    return this.#ended.promise;
   }
 
   request(line: PushClientLine): Promise<PushHostLine> {
@@ -59,6 +65,7 @@ export class PushStreamClient {
 
   #end(error: Error): void {
     this.#closed ??= error;
+    this.#ended.resolve();
     for (const waiting of this.#waiting.splice(0)) waiting.reject(this.#closed);
   }
 }

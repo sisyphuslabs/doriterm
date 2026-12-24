@@ -1,6 +1,6 @@
 {
   "name": "@doriface/desktop",
-  "version": "0.1.138",
+  "version": "0.1.152",
   "private": true,
   "description": "Doriterm desktop shell",
   "homepage": "https://github.com/sisyphuslabs/doriterm",
@@ -17,6 +17,8 @@
     "pack": "bun run build:web && bun run build && bun run build:host && electron-builder --dir",
     "pack:e2e": "bun run build:web && bun run build && bun run build:host && electron-builder --dir -c.electronFuses.enableNodeCliInspectArguments=true",
     "dist": "bun run build:web && bun run build && bun run build:host all && electron-builder",
+    "pack:rehearsal": "bun scripts/update-check/pack-rehearsal.ts",
+    "rehearse": "bun scripts/update-check/rehearse.ts",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

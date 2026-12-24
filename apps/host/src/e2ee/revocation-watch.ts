@@ -17,7 +17,13 @@ export function watchRevocations(stateDir: string, closeRevoked: () => void, log
     try {
       // An event without a name (some platforms) may be any authorization file, so it counts as a change.
       for await (const { filename } of watch(stateDir, { signal: stop.signal, persistent: false })) {
-        if (filename === null || AUTHORIZATION_FILES.has(filename)) closeRevoked();
+        if (filename !== null && !AUTHORIZATION_FILES.has(filename)) continue;
+        try {
+          closeRevoked();
+        } catch (error) {
+          // The file may read again after its next change, which this watch is still there for.
+          log(`state watch: a change could not be applied: ${String(error)}`);
+        }
       }
     } catch (error) {
       if (!stop.signal.aborted) {

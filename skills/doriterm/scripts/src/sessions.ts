@@ -1,6 +1,6 @@
 // `dt.sessions`: what the Sessions pane does (sisyphuslabs/doriterm#3162) for terminals a restart
 // stopped. hc lists them with the reason their program went with its core or machine; restore
-// starts each again in its folder (a shell or an agent re-runs, anything else is only typed at
+// starts each again in its folder (a bare shell or an agent re-runs, anything else is only typed at
 // the prompt, never run) and puts it in the pane its stopped terminal held, through the journal;
 // dismiss removes their records; peek reads their last lines. Show the pane with dt.panes.open.
 import { commit, type Deps } from "./commit.ts";
@@ -32,7 +32,7 @@ export type Restorable = {
   readonly folder: string;
   readonly command: readonly string[];
   readonly endedMs: number | null;
-  /** A shell or an agent re-runs; anything else is typed at the new shell's prompt, not run. */
+  /** A bare shell or an agent re-runs; anything else is typed at the new shell's prompt, not run. */
   readonly rerun: boolean;
   /** The pane that showed it, when a tab still does. */
   readonly pane?: string;
@@ -49,17 +49,37 @@ export type Restored = {
 
 const base = (word: string): string => word.split("/").at(-1) ?? word;
 
+/** The program and its arguments, past env wrappers with their options and settings. */
+const unwrapped = (argv: readonly string[]): readonly string[] => {
+  const at = argv.findIndex(
+    (word) => !WRAPPERS.has(base(word)) && !word.startsWith("-") && !word.includes("="),
+  );
+  return at < 0 ? [] : [base(argv[at] ?? ""), ...argv.slice(at + 1)];
+};
+
+/** The script a shell was given by `-c`, `-lc` or the like, which hc also starts a command line with. */
+const scriptOf = ([program = "", flag = "", script]: readonly string[]): string | undefined =>
+  SHELLS.has(program) && /^-[a-z]*c$/.test(flag) ? script : undefined;
+
 /** The program a person recognises in a command line, past shell and env wrappers. */
 const programOf = (argv: readonly string[]): string => {
-  const words = [...argv];
-  while (words.length > 0) {
-    const word = words.shift() ?? "";
-    if (SHELLS.has(base(word)) && words[0] === "-c" && words[1] !== undefined)
-      return programOf(words[1].split(" "));
-    if (WRAPPERS.has(base(word)) || word.startsWith("-") || word.includes("=")) continue;
-    return base(word);
-  }
-  return "";
+  const command = unwrapped(argv);
+  const script = scriptOf(command);
+  return script === undefined ? (command[0] ?? "") : programOf(script.split(" "));
+};
+
+/** An option that only sets a shell up: not `-c` with its command attached, nor `--command=...`. */
+const setsUp = (word: string): boolean =>
+  word.startsWith("-") && !word.includes("=") && !/^-[^-]*c/i.test(word);
+
+/** Whether running it again repeats nothing: an agent, or a shell given no script or command. */
+const rerunsSafely = (argv: readonly string[]): boolean => {
+  const command = unwrapped(argv);
+  const [program = "", ...rest] = command;
+  if (AGENTS.has(program)) return true;
+  const script = scriptOf(command);
+  if (script === undefined) return SHELLS.has(program) && rest.every(setsUp);
+  return !/[;&|<>`$()\n]/.test(script) && rerunsSafely(script.split(" "));
 };
 
 const quote = (word: string): string =>
@@ -75,15 +95,14 @@ const rowOf = (raw: Raw): Restorable | null => {
   const address = text(raw, "address");
   if (address === undefined || !WENT_WITH_ITS_MACHINE.has(text(raw, "reason") ?? "")) return null;
   const command = list(raw, "argv").filter((word) => typeof word === "string");
-  const program = programOf(command);
   return {
     address,
-    name: text(raw, "name") ?? text(raw, "title") ?? program,
+    name: text(raw, "name") ?? text(raw, "title") ?? programOf(command),
     machine: machineOf(address),
     folder: text(raw, "cwd") ?? "",
     command,
     endedMs: count(raw, "finished_ms") ?? null,
-    rerun: SHELLS.has(program) || AGENTS.has(program),
+    rerun: rerunsSafely(command),
   };
 };
 

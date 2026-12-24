@@ -1,6 +1,6 @@
 import type { HostInfo, MachineView } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
-import type { MachineEntry } from "../workspace/machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import type { ListedSpace } from "../workspace/model.ts";
 import { pairedDeviceOf } from "../desktop/pair-bridge.ts";
 import { deviceRows, machineRows, machineStateOf, reachableMachines } from "./devices-model.ts";

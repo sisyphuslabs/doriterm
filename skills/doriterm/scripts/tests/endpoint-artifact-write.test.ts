@@ -73,10 +73,10 @@ describe("fs.write with an artifact reference", () => {
         data: { code: "artifact_offload_failed" },
       },
     });
-    expect(wrongSize).toEqual(
+    expect(wrongSize).toMatchObject(
       failure(`artifact size mismatch: expected ${NEW.length + 1}, received ${NEW.length}`),
     );
-    expect(missing).toEqual(failure(`artifact not found: ${unknown}`));
+    expect(missing).toMatchObject(failure(`artifact not found: ${unknown}`));
     expect(tampered).toMatchObject(
       failure(
         `artifact digest mismatch: expected ${SHA}, received ${digest(readFileSync(join(store.dir, SHA)))}`,

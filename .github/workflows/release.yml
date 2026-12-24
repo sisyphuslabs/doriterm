@@ -223,6 +223,11 @@ jobs:
             exit 1
           fi
           echo "$reported"
+      # herdr-core has no build for Windows on ARM, so that installer carries Doriterm's own (#4744).
+      - name: Fetch the pinned herdr-core for Windows on ARM
+        if: matrix.os == 'win' && matrix.arch == 'arm64'
+        working-directory: apps/desktop
+        run: bun scripts/fetch-shipped-core.ts
       - name: Package (electron-builder ${{ matrix.targets }})
         if: matrix.os != 'mac'
         working-directory: apps/desktop

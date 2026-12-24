@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { Button, Notice, SegmentedControl, Spinner } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 import { joinShown, type JoinOffer, type JoinSystem, useJoinOffer } from "./join-command.ts";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 const STEPS = [
   { where: "On the machine to add, start a pairing. It prints a link and a code.", command: "doriface-host pair" },

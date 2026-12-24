@@ -12,7 +12,7 @@ import {
 } from "./file-plan.ts";
 import { base64Of, browserToPng, type Sendable, sendable, type ToPng } from "./paste-files.ts";
 
-type Calls = Pick<HcConnection, "call">;
+type Calls = Pick<HcConnection, "call" | "closed">;
 
 export interface SendOptions {
   readonly toPng?: ToPng;
@@ -23,7 +23,7 @@ export interface SendOptions {
 export interface SendOutcome {
   /** What to type, in the order the files were given: where each landed, or a reference to where it stays. */
   readonly texts: readonly string[];
-  /** One line per file that was not sent, for a warning. */
+  /** One line per file that was not sent, or may not have been, for a warning. */
   readonly refused: readonly string[];
   /** One line per file left where it is, for a notice. */
   readonly notes: readonly string[];
@@ -134,11 +134,18 @@ async function sendOne(
         return `${file.name || "The image"} could not be read as an image`;
       }
       if (ready.blob.size > MAX_PUT_BYTES) return tooLarge(ready.name, ready.blob.size);
+      let sent = false;
       try {
         const data = base64Of(new Uint8Array(await ready.blob.arrayBuffer()));
+        sent = !connection.closed;
         return { text: (await connection.call("terminal.put", { terminal, name: ready.name, data })).path };
       } catch (cause) {
-        return `${ready.name} was not sent (${failure(cause)})`;
+        // Lost after the call went out: the host may have written the file, and only its answer is missing.
+        if (sent && connection.closed && !(cause instanceof HcRpcError))
+          return `The connection was interrupted while ${ready.name} was being sent. It may have arrived, so check before you send it again.`;
+        // The core lost or cannot reach the terminal's machine: its hint says whether the file may be there.
+        const unknown = cause instanceof HcRpcError && cause.kind === "unavailable";
+        return `${ready.name} ${unknown ? "may not have been sent" : "was not sent"} (${failure(cause)})`;
       }
     }
   }

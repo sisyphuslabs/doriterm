@@ -7,21 +7,37 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 /**
  * The e2e web build behind a proxy on its own origin (so its service worker is this spec's alone). After `deploy()` its
- * /sw.js carries one more line: to the browser, the next build's worker. Neither Playwright's routes nor CDP's Fetch
+ * /sw.js names another revision of the page: to the browser, the next build's worker. Neither Playwright's routes nor CDP's Fetch
  * see a worker's own update check, so the change has to come from the server.
  */
-async function deployableSite(upstream: string): Promise<{ url: string; deploy(): void; close(): Promise<void> }> {
+async function deployableSite(
+  upstream: string,
+): Promise<{ url: string; deploy(): void; pageOfAnotherBuild(served: boolean): void; close(): Promise<void> }> {
   let deployed = false;
+  let otherPage = false;
   const server: Server = createServer((request, response) => {
     void (async () => {
-      const answer = await fetch(new URL(request.url ?? "/", upstream));
+      const path = request.url ?? "/";
+      if (path.startsWith("/index.html")) {
+        response.writeHead(307, { location: path.replace("/index.html", "/") });
+        response.end();
+        return;
+      }
+      const answer = await fetch(new URL(path, upstream));
       const body = Buffer.from(await answer.arrayBuffer());
-      const next = deployed && (request.url ?? "").startsWith("/sw.js");
+      const next = deployed && path.startsWith("/sw.js");
+      // The worker follows that redirect as a plain fetch; a visit to the same page is a navigation.
+      const other = otherPage && path === "/" && request.headers["sec-fetch-mode"] === "cors";
       response.writeHead(answer.status, {
         "content-type": answer.headers.get("content-type") ?? "application/octet-stream",
         "cache-control": "no-cache",
       });
-      response.end(next ? Buffer.concat([body, Buffer.from("\n// the next build\n")]) : body);
+      // The next build's page is a new entry of its list, so its worker fetches it instead of keeping the one it has.
+      if (next)
+        response.end(
+          String(body).replace(/"revision":"\w+","url":"index.html"/, `"revision":"next","url":"index.html"`),
+        );
+      else response.end(other ? Buffer.concat([body, Buffer.from("<!-- another build -->")]) : body);
     })().catch((error: unknown) => {
       response.writeHead(502);
       response.end(String(error));
@@ -33,6 +49,9 @@ async function deployableSite(upstream: string): Promise<{ url: string; deploy()
     url: `http://127.0.0.1:${port}/`,
     deploy: () => {
       deployed = true;
+    },
+    pageOfAnotherBuild: (served) => {
+      otherPage = served;
     },
     close: () =>
       new Promise<void>((resolve, reject) => {
@@ -138,6 +157,60 @@ test.describe("on the phone", () => {
       await site.close();
     }
   });
+});
+
+test("a worker whose page comes from another build is not installed, and is once both agree (#4995)", async ({
+  page,
+  baseURL,
+}) => {
+  const site = await deployableSite(baseURL ?? "");
+  try {
+    site.pageOfAnotherBuild(true);
+    await page.goto(site.url);
+    // Registers what the app registers and answers the state its install ends in.
+    const install = (): Promise<string> =>
+      page.evaluate(async () => {
+        const worker = (await navigator.serviceWorker.register("/sw.js")).installing;
+        if (worker === null) return "none installing";
+        return new Promise<string>((resolve) => {
+          const settle = (): void => {
+            if (worker.state === "activated" || worker.state === "redundant") resolve(worker.state);
+          };
+          worker.addEventListener("statechange", settle);
+          settle();
+        });
+      });
+    await expect.poll(install, { timeout: 20_000 }).toBe("redundant");
+    expect(await registration(page)).toEqual({ controlled: false, waiting: false });
+
+    site.pageOfAnotherBuild(false);
+    await page.reload();
+    await expect.poll(() => registration(page), { timeout: 20_000 }).toEqual({ controlled: true, waiting: false });
+
+    // An installed app keeps its worker and its page, and is offered nothing until a later visit finds both agree.
+    site.deploy();
+    site.pageOfAnotherBuild(true);
+    const refused = page.evaluate(async () => {
+      const found = await navigator.serviceWorker.getRegistration();
+      if (found === undefined) return "not registered";
+      return new Promise<string>((resolve) => {
+        found.addEventListener("updatefound", () => {
+          const worker = found.installing;
+          worker?.addEventListener("statechange", () => resolve(worker.state));
+        });
+        found.update().catch(() => undefined);
+      });
+    });
+    expect(await refused).toBe("redundant");
+    const settings = page.getByRole("complementary", { name: "Workspace" }).getByRole("link", { name: /^Settings\b/ });
+    await expect(settings).toHaveAccessibleName("Settings");
+    expect(await registration(page)).toEqual({ controlled: true, waiting: false });
+    site.pageOfAnotherBuild(false);
+    await page.reload();
+    await expect(settings).toHaveAccessibleName("Settings, update ready", { timeout: 20_000 });
+  } finally {
+    await site.close();
+  }
 });
 
 test("a stale chunk in a controlled app finds the new worker and reloads without a browser button (#4345)", async ({

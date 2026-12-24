@@ -1,5 +1,5 @@
 import type { HcEvent } from "@doriface/protocol";
-import { applyEvent, fromSnapshot, type TerminalMap } from "../workspace/terminals.ts";
+import { applyEvent, fromSnapshot, type TerminalMap } from "./terminals.ts";
 import type { FeedLink, RosterLink } from "./link.ts";
 import { machineCount, type TerminalsState } from "./terminals-state.ts";
 

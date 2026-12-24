@@ -1,3 +1,4 @@
+import { applyEdits, type Edit } from "../dialect/edits.ts";
 import { ComposedToolInputError, fail, ReadLimitError } from "./errors.ts";
 import { stat } from "./fs-info.ts";
 import { must, pathArg, run, type Remote } from "./remote.ts";
@@ -174,6 +175,10 @@ export const write = async (
   }
   return { path, bytesWritten: bytes.length };
 };
+
+/** The unified dialect's edit: all edits apply to the file as it was, or none does. */
+export const editText = async (remote: Remote, path: string, edits: readonly Edit[]) =>
+  write(remote, path, applyEdits(fail, path, await readText(remote, path), edits));
 
 export const edit = async (
   remote: Remote,

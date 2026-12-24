@@ -1,14 +1,14 @@
 import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal, TerminalRunParams } from "@doriface/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { MACHINE_REFRESH_MS } from "../roster/roster.ts";
-import type { ConnectDeviceTab } from "./connect-device-dialog.tsx";
-import { useRoster } from "../roster/use-roster.ts";
+import { MACHINE_REFRESH_MS } from "./roster.ts";
+import type { ConnectDeviceTab } from "../workspace/connect-device-dialog.tsx";
+import { useRoster } from "./use-roster.ts";
 import { graceEnds, graceViews } from "./machine-grace.ts";
-import { machineEntries, type MachineEntry } from "./machines.ts";
-import type { Session } from "./model.ts";
-import { withReach } from "./reach.ts";
-import { useSteady } from "./steady.ts";
+import { machineEntries, type MachineEntry } from "./machine-entries.ts";
+import type { Session } from "../workspace/model.ts";
+import { withReach } from "../workspace/reach.ts";
+import { useSteady } from "../workspace/steady.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 
 export { MACHINE_REFRESH_MS };

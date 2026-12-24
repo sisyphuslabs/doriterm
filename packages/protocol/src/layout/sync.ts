@@ -61,6 +61,8 @@ export class LayoutDoc {
   readonly #read: (value: JsonValue) => ReadDocument;
   #state: DocState = { phase: "loading" };
   #reads = 0;
+  /** The latest read of the document, settled or not. */
+  #newest: Promise<void> = Promise.resolve();
   #queue: Promise<unknown> = Promise.resolve();
   #writing = 0;
   /** The newest version a doc event named while our writes were in flight: read once they are done. */
@@ -88,7 +90,18 @@ export class LayoutDoc {
   }
 
   /** Reads the document; a read that an edit or a later read overtook is not shown. */
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    this.#newest = this.#readAgain();
+    return this.#newest;
+  }
+
+  /** Reads the document, and waits for every read that overtakes this one: only the last says what the document is. */
+  async #readNow(read = this.refresh()): Promise<void> {
+    await read;
+    if (read !== this.#newest) await this.#readNow(this.#newest);
+  }
+
+  async #readAgain(): Promise<void> {
     const read = ++this.#reads;
     try {
       const { value, version } = await this.#calls.get(this.#on);
@@ -149,7 +162,7 @@ export class LayoutDoc {
     // refused for that past failure: it writes if the read succeeds, and says the read's own reason if it fails (#2436).
     // A document last read unreadable is read again too: another device may have repaired it, and its doc event may not
     // have landed yet, so a Retry right after the repair is made on the repaired document, not refused for the old one.
-    if (this.#state.phase === "unavailable" || this.#state.phase === "unreadable") await this.refresh();
+    if (this.#state.phase === "unavailable" || this.#state.phase === "unreadable") await this.#readNow();
     const state = this.#state;
     if (left === 0) {
       throw new DocWriteError(

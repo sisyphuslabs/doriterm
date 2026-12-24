@@ -53,7 +53,9 @@ export const openLines = (
       drain: flush,
       data(_socket, chunk) {
         if (ended) return;
-        const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n");
+        // Only the new chunk is split: a line of many chunks must not be scanned again for each.
+        const [head = "", ...rest] = decoder.decode(chunk, { stream: true }).split("\n");
+        const lines = [pending + head, ...rest];
         pending = lines.pop() ?? "";
         for (const line of lines) deliver(line);
       },

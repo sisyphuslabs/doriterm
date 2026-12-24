@@ -1,7 +1,7 @@
 // #904: a mesh line that drops and comes back within the grace never reads offline, nor do the tabs on its machine; a
 // machine that is really gone reads offline once the grace ends, never before.
 import type { Page } from "@playwright/test";
-import { OFFLINE_GRACE_MS } from "../src/workspace/machine-grace.ts";
+import { OFFLINE_GRACE_MS } from "../src/roster/machine-grace.ts";
 import { agentRow, endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";

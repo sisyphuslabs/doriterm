@@ -12,13 +12,19 @@ import { failureNotice, startTerminal } from "./start-on.ts";
 import { withoutClaim } from "./use-layout.ts";
 import type { TypeAhead } from "./use-type-ahead.ts";
 
+/**
+ * Places a started terminal; a promise it returns settles once that placement's write has. `behind`: the person went to
+ * a pane while it started, so a new tab leaves the tab in view (TypeAhead.left).
+ */
+export type Place = (address: string, behind: boolean) => unknown;
+
 export interface MachineRuns {
   readonly newTerminalOn: (machine: string) => void;
   /**
    * New terminal with these run parameters, on this machine or the one `on` names; `place` puts it somewhere else than a
    * new tab, and `failed` runs when it did not start.
    */
-  readonly start: (params: TerminalRunParams, place?: (address: string) => unknown, failed?: () => void) => void;
+  readonly start: (params: TerminalRunParams, place?: Place, failed?: () => void) => void;
   /**
    * Whether this page's start of the terminal at `address` has not settled yet: its run has not failed, and the tab its
    * answer places has not been saved or refused (nor skipped, for a terminal closed or ended meanwhile).
@@ -37,8 +43,7 @@ export interface MachineRuns {
  */
 export function useMachineRuns(
   connection: HcConnection,
-  /** Places a started terminal; a promise it returns settles once that placement's write has. */
-  opened: (address: string) => unknown,
+  opened: Place,
   refresh: () => void,
   typeAhead: TypeAhead,
   terminals: readonly Terminal[],
@@ -82,7 +87,7 @@ export function useMachineRuns(
   // terminal is listed (shown alone in a transient tab), and a later placement would find it there and write no tab.
   const openedNow = useCommittedRef(opened);
   const start = useCallback(
-    (params: TerminalRunParams, place: (address: string) => unknown = openedNow.current, failed?: () => void): void => {
+    (params: TerminalRunParams, place: Place = openedNow.current, failed?: () => void): void => {
       const core = machineName(connection);
       const hold = typeAhead.hold();
       const display = readDisplay(document.documentElement);
@@ -96,9 +101,10 @@ export function useMachineRuns(
           settle(opening?.name);
           return typeAhead.release(hold);
         }
+        const behind = typeAhead.left(hold, address);
         let saving: unknown;
-        if (typeAhead.holds(hold, address)) saving = place(address);
-        else withoutClaim(() => (saving = place(address)));
+        if (typeAhead.holds(hold, address)) saving = place(address, behind);
+        else withoutClaim(() => (saving = place(address, behind)));
         typeAhead.deliver(hold, address);
         void Promise.resolve(saving).finally(() => settle(opening?.name));
       };

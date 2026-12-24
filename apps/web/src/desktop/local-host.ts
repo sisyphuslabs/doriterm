@@ -57,6 +57,37 @@ export async function startThisComputer(
 }
 
 /**
+ * On boot, an app that would reach this computer's own host over the relay starts that host when nothing else runs it
+ * (#5208). Nobody else would start it again: it was an earlier app's, which this app paired with, or the app was ended
+ * before its choice of this computer was on disk while the mesh it had joined was. The app is then on its own loopback
+ * host. With other machines paired it stays on the relay, which the started host answers.
+ */
+async function bootOnRelay(
+  startOwnHost: NonNullable<DesktopBridge["startOwnHost"]>,
+  target: SettingsTarget,
+  savedMachines: () => Promise<readonly string[]>,
+): Promise<void> {
+  const saved = target.settings;
+  target.restoring();
+  // A membership that cannot be read says so on its own (`restoreMembership`).
+  const known = saved.hostId === "" ? await savedMachines().catch(() => []) : [saved.hostId];
+  if (target.settings !== saved) return;
+  if (known.length === 0) return target.start();
+  try {
+    const own = await startOwnHost(known);
+    if (target.settings !== saved) return;
+    if (own === null || saved.members.some(({ hostId }) => hostId !== own.hostId)) return target.start();
+    const { hostId, url, token } = own;
+    target.update({ ...saved, mode: "loopback", loopbackUrl: url, token, hostId, hostKey: "", directUrl: "" });
+  } catch (cause) {
+    if (target.settings !== saved) return;
+    // Nothing is dialled for settings that name no machine, so there would be nothing to show the failure on.
+    if (saved.hostId === "") target.update({ ...saved, mode: "loopback", loopbackUrl: "", token: "" });
+    target.hostStartFailed(startFailure(cause));
+  }
+}
+
+/**
  * On boot in the desktop app, a saved loopback connection restarts the local host instead of reusing
  * a stale port. It shows as connecting meanwhile, and a choice the user makes before the host answers wins.
  * A host that does not start shows why; the saved link is never tried in its place. A host already running here as a
@@ -66,8 +97,14 @@ export async function bootConnection(
   bridge: DesktopBridge | null,
   target: SettingsTarget,
   pair: PairRunningHost = pairRunningHost,
+  /** The machines of the meshes this app has joined, as stored. */
+  savedMachines: () => Promise<readonly string[]> = async () => [],
 ): Promise<void> {
-  if (bridge === null || target.settings.mode !== "loopback") return target.start();
+  if (bridge === null) return target.start();
+  if (target.settings.mode !== "loopback") {
+    if (bridge.startOwnHost === undefined) return target.start();
+    return bootOnRelay(bridge.startOwnHost, target, savedMachines);
+  }
   const saved = target.settings;
   target.restoring();
   try {

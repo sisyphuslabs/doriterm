@@ -41,6 +41,10 @@
       "sha256": "502f57328bca574ab74d23572d5fc01fa7a5138911e031224d49afdb2c51b892"
     },
     {
+      "path": "patches/ghostty/0009-apc-pm-sos-strings-are-utf8-safe-on-high-bytes.patch",
+      "sha256": "a09e85885841703ac7f62e32114b825bdfc064b5b8cc76fd9bc6117c33bf5616"
+    },
+    {
       "path": "patches/wterm/0001-port-to-zig-0.17-and-ghostty-1.4.patch",
       "sha256": "5eec00033d6caebf09fafa6a222a9f6abcc9ae08ae40273cecf9af7a1310e30b"
     },
@@ -61,6 +65,6 @@
       "sha256": "9c870eccaf2e0f090a020f1941968151e13e1ed0a8ad4c8d11ea8ced8efc94d3"
     }
   ],
-  "sha256": "bd3f13146cefdb8e5510b486f81d0c9e85d8c4089e407735dfda0d43b81d0973",
+  "sha256": "e4f25a25f6ded579316c80511872697d8d56c0af74e695575414a0468473c5ba",
   "bytes": 671102
 }

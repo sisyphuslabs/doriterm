@@ -35,6 +35,17 @@ const STATES = {
   items: { enum: ["running", "exited", "killed", "lost"] },
 } as const;
 
+const EDITS = {
+  type: "array",
+  minItems: 1,
+  items: {
+    type: "object",
+    properties: { oldText: COMMAND, newText: STRING, replaceAll: FLAG },
+    required: ["oldText", "newText"],
+    additionalProperties: false,
+  },
+} as const;
+
 const object = (
   properties: Readonly<Record<string, unknown>>,
   required: readonly string[],
@@ -77,8 +88,11 @@ const TOOLS: Readonly<Record<Capability, readonly [string, Readonly<Record<strin
     },
   ],
   "fs.edit": [
-    "Replace every occurrence of an exact substring in a file",
-    object({ path: STRING, exact: STRING, replacement: STRING }, ["path", "exact", "replacement"]),
+    "Replace every occurrence of an exact substring in a file, or make edits whose oldText each occurs once",
+    {
+      ...object({ path: STRING, exact: STRING, replacement: STRING, edits: EDITS }, ["path"]),
+      oneOf: [{ required: ["exact", "replacement"] }, { required: ["edits"] }],
+    },
   ],
   "fs.glob": [
     "List paths matching a glob",

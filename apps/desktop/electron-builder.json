@@ -48,7 +48,8 @@
   "win": {
     "icon": "build/icon.ico",
     "extraResources": [
-      { "from": "dist/native", "to": "native", "filter": ["speech.node", "speech-whisper*", "*.dll"] }
+      { "from": "dist/native", "to": "native", "filter": ["speech.node", "speech-whisper*", "*.dll"] },
+      { "from": "dist/core/${arch}", "to": "core" }
     ],
     "target": [{ "target": "nsis", "arch": ["x64", "arm64"] }]
   },

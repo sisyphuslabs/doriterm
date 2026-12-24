@@ -119,8 +119,8 @@ CLI: `devices show|close`. MCP: `devices_show`, `devices_close`.
 
 What the Sessions pane does for terminals a restart stopped: hc `reason` `stopped_by_restart`, `server_stop`, `host_shutdown` or `holder_lost`. A program that exited or was killed stays out. Show the pane itself: `dt.panes.open({ kind: "sessions" })`.
 
-- `dt.sessions.list({ on })` → `{ address, name, machine, folder, command, endedMs, rerun, pane? }`. `rerun`: true for a shell or an agent (omo, claude, codex, opencode). `pane`: the pane that still shows it.
-- `dt.sessions.restore(addresses, { dryRun })` starts each again in its folder on its machine, in the pane its stopped terminal held (one journal entry each). A shell or agent re-runs its command. Anything else starts a shell and comes back as `typed`: the command for the person to run, NEVER sent. Result each: `{ stopped, address, placed, typed }`. Dry run starts nothing (`address: null`).
+- `dt.sessions.list({ on })` → `{ address, name, machine, folder, command, endedMs, rerun, pane? }`. `rerun`: true for a shell given no script or command, or an agent (omo, claude, codex, opencode). `pane`: the pane that still shows it.
+- `dt.sessions.restore(addresses, { dryRun })` starts each again in its folder on its machine, in the pane its stopped terminal held (one journal entry each). A row with `rerun` re-runs its command. Anything else starts a shell and comes back as `typed`: the command for the person to run, NEVER sent. Result each: `{ stopped, address, placed, typed }`. Dry run starts nothing (`address: null`).
 - `dt.sessions.dismiss(addresses)` removes their records (`terminal.rm`): gone from Sessions on every device, no longer restorable or peekable.
 - `dt.sessions.peek(address, { lines })` → `{ address, text }`, the last lines it printed (default 40).
 

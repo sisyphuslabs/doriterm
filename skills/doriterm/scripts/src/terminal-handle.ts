@@ -1,7 +1,7 @@
 // A terminal handle: read it, talk to it, wait on it, and end it. Every call that changes a
 // terminal refuses one a person opened (terminals.ts, openerOf).
 import { checkOptions } from "./dialect/refusals.ts";
-import { DoritermError, fail, NEXT_STEP } from "./errors.ts";
+import { DoritermError, fail, hasCode, NEXT_STEP } from "./errors.ts";
 import { compact, count, flag, rawOf, text } from "./json.ts";
 import { hcAddress, type Rpc } from "./rpc.ts";
 import { signalName } from "./signals.ts";
@@ -124,7 +124,14 @@ export const terminalHandle = (rpc: Rpc, address: string, caller?: string): Term
         timeout: options.timeoutSeconds,
         caller,
       });
-      const reply = rawOf(await rpc("terminal.send", params));
+      const reply = rawOf(
+        await rpc("terminal.send", params).catch(async (error: unknown) => {
+          // Nothing was typed, so the same send may come again; any other failure may have typed it.
+          if (sent !== undefined && hasCode(error, "still_starting"))
+            await rpc("terminal.label", { ...target, labels: { [sent]: "" } });
+          throw error;
+        }),
+      );
       const started = reply["started"];
       return {
         started: typeof started === "boolean" ? started : undefined,

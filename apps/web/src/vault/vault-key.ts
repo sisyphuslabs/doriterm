@@ -1,10 +1,12 @@
 import { generateKeyPair } from "@doriface/crypto";
-import type { DeviceKey } from "@doriface/vault";
+import { type DeviceKey, localKeyholder, serveKeyholder } from "@doriface/vault";
+import { bech32 } from "@scure/base";
 import { generateSecretKey, recipientOf, unseal } from "typevault/core";
 import { keepsStoredKeys } from "../connection/device-key.ts";
 import type { KeyValueStore } from "../storage/idb.ts";
+import { VAULT_KEY as KEY } from "./app-vault-key.ts";
+import { answerOn, type Port, startedWith } from "./vault-channel.ts";
 
-const KEY = "vault-key";
 const ALGORITHM = { name: "X25519" } as const;
 
 type StoredWebCrypto = { readonly kind: "webcrypto"; readonly privateKey: CryptoKey };
@@ -44,6 +46,16 @@ async function create(storage: KeyValueStore, subtle: SubtleCrypto | null): Prom
   return stored;
 }
 
+/** The worker's side of `appVaultKey`: the same key as the age identity that opens what is sealed to this phone. */
+export async function deviceKeyOfApp(privateKey: Uint8Array): Promise<DeviceKey> {
+  const identity = bech32.encodeFromBytes("AGE-SECRET-KEY-", privateKey).toUpperCase();
+  return {
+    recipient: await recipientOf(identity),
+    protection: "os-keystore",
+    unseal: (sealed) => unseal([identity], sealed),
+  };
+}
+
 /**
  * This browser's vault key: a non-extractable X25519 CryptoKey in IndexedDB, generated on first use, so script can use
  * it but never read it. It is loaded only in the vault worker, with the tier keys it opens (vault-worker.ts). It is a key apart from the
@@ -52,4 +64,15 @@ async function create(storage: KeyValueStore, subtle: SubtleCrypto | null): Prom
 export async function loadVaultKey(storage: KeyValueStore, subtle: SubtleCrypto | null): Promise<DeviceKey> {
   const held = storedOf(await storage.get(KEY));
   return deviceKeyOf(held ?? (await create(storage, subtle)));
+}
+
+/** The worker's side of `openVaultWorker`: answers with the key the page started it with, else with its own from `storage`. */
+export function serveVault(port: Port, storage: KeyValueStore, subtle: SubtleCrypto | null): void {
+  const key = startedWith(port).then((given) =>
+    given === undefined ? loadVaultKey(storage, subtle) : deviceKeyOfApp(given),
+  );
+  answerOn(
+    port,
+    key.then((held) => serveKeyholder(localKeyholder(held))),
+  );
 }

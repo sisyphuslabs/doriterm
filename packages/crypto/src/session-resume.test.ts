@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { concatBytes } from "./encoding.ts";
 import { type ByteLink, CloseCode, closeCodeOf } from "./link.ts";
 import { RECORD_RING_BYTES } from "./record-ring.ts";
 import { decodeResumeRequest, encodeResumeAnswer, encodeResumeRequest } from "./resume.ts";
@@ -33,6 +34,24 @@ async function resumable(setup: Setup = {}) {
 
 const texts = (chunks: readonly Uint8Array[]): string[] => chunks.map((chunk) => new TextDecoder().decode(chunk));
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+describe("a replay of batched records", () => {
+  test("goes out from the dialing side in the same 256 KiB messages as its sends", async () => {
+    const { client, server, clientEnd, hostEnd } = await resumable({ recordBatching: true });
+    const atServer = collect(server);
+    drop(clientEnd, hostEnd);
+    await flush();
+    const written = Array.from({ length: 10 }, () => crypto.getRandomValues(new Uint8Array(65_536)));
+    for (const chunk of written) client.send(chunk);
+    const [newClientEnd, newHostEnd] = memoryLinkPair();
+    const served = serve(server, newHostEnd);
+    await client.resume(newClientEnd);
+    expect(await served).toBe(true);
+    await flush();
+    expect(Math.max(...newClientEnd.sent.map((message) => message.byteLength))).toBeLessThanOrEqual(256 * 1024);
+    expect(concatBytes(...atServer)).toEqual(concatBytes(...written));
+  });
+});
 
 describe("a session whose link drops", () => {
   test("detaches when a resume is allowed, closes when it is not, and ends on a normal close either way", async () => {
@@ -74,6 +93,48 @@ describe("a session whose link drops", () => {
     expect(server.closed).toBe(false);
   });
 
+  test("keeps what is sent after the link stopped taking writes and before it reports its close", async () => {
+    const { client, server, clientEnd, hostEnd } = await resumable();
+    const received = collect(server);
+    const refused: Uint8Array[] = [];
+    const send = clientEnd.send.bind(clientEnd);
+    clientEnd.send = (message) => {
+      refused.push(message.slice());
+      send(message);
+    };
+    drop(clientEnd, hostEnd);
+    client.send(bytes("one"));
+    client.send(bytes("two"));
+    expect(client.closed).toBe(false);
+    await flush();
+    expect(client.detached).toBe(true);
+    client.send(bytes("three"));
+    const [nextClient, nextHost] = memoryLinkPair();
+    const served = serve(server, nextHost);
+    await client.resume(nextClient);
+    expect(await served).toBe(true);
+    await flush();
+    expect(texts(received)).toEqual(["one", "two", "three"]);
+    // The same sealed records go out again, after the request: none is sealed twice, and no number is used twice.
+    expect(refused).toHaveLength(2);
+    expect(nextClient.sent.slice(1, 3)).toEqual(refused);
+    // The key confirmation and the three texts.
+    expect(client.counters.sent).toBe(4);
+    expect(server.counters.received).toBe(4);
+
+    const plain = await established();
+    drop(plain.clientEnd, plain.hostEnd);
+    expect(() => plain.client.send(bytes("one"))).toThrow();
+  });
+
+  test("a message its open link can never take still throws", async () => {
+    const { client, clientEnd } = await resumable();
+    clientEnd.send = () => {
+      throw new RangeError("over the relay's message cap");
+    };
+    expect(() => client.send(bytes("one"))).toThrow(RangeError);
+  });
+
   test("lost() detaches an open session and closes its link once; the link's own close report is then a former one's", async () => {
     const { client, clientEnd } = await resumable();
     expect(client.lost(new Error("silent"))).toBe(true);
@@ -85,6 +146,26 @@ describe("a session whose link drops", () => {
     const plain = await established();
     expect(plain.client.lost(new Error("silent"))).toBe(false);
     expect(plain.client.closed).toBe(false);
+  });
+});
+
+/** Makes `end` say that it last heard from the peer at `at`. */
+const says = (end: ByteLink, at: number): ByteLink => Object.assign(end, { heardAt: () => at });
+
+describe("when a session last heard from the peer", () => {
+  test("it is what its link says, a new link never sets it back, and a link that cannot say leaves it open", async () => {
+    const { client, server, clientEnd, hostEnd } = await resumable();
+    expect(client.heardAt()).toBeUndefined();
+    says(clientEnd, 200);
+    drop(clientEnd, hostEnd);
+    await flush();
+    expect(client.heardAt()).toBe(200);
+    const [next, far] = memoryLinkPair();
+    void serve(server, far);
+    await client.resume(says(next, 150));
+    expect(client.heardAt()).toBe(200);
+    says(next, 300);
+    expect(client.heardAt()).toBe(300);
   });
 });
 

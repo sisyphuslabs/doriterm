@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent, Space } from "@doriface/ui";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import type { AgentGroup, MachineGroup } from "./sidebar-model.ts";
 import { filterAgentGroups, filterMachineGroups, filterSpaces, matchesQuery } from "./sidebar-filter.ts";
 

@@ -140,9 +140,10 @@ export function wordRangeAt(terminal: Element, at: Point): { readonly range: Ran
   for (const segment of segmenter.segment(text)) {
     if (caret.index < segment.index) break;
     if (caret.index >= segment.index + segment.segment.length) continue;
-    const word = segment.isWordLike === true;
-    start = word ? segment.index : caret.index;
-    end = word ? segment.index + segment.segment.length : Math.min(text.length, caret.index + 1);
+    // A run of spaces is one segment; an emoji is one too, of several characters that only make it together.
+    const spacing = /^\s/.test(segment.segment);
+    start = spacing ? caret.index : segment.index;
+    end = spacing ? caret.index + 1 : segment.index + segment.segment.length;
     break;
   }
   if (end <= start) {

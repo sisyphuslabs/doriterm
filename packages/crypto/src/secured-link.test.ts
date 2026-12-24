@@ -3,6 +3,23 @@ import { CloseCode } from "./link.ts";
 import { MAX_HELD_BYTES } from "./secured-link.ts";
 import { established } from "./testing/secure-link-fixture.ts";
 
+/** The largest message in `sent` from index `from` on. */
+const largest = (sent: readonly Uint8Array[], from: number): number =>
+  Math.max(...sent.slice(from).map((message) => message.byteLength));
+
+describe("batched messages", () => {
+  test("the dialing side packs at most 256 KiB, so it never waits on credit a host keeps back; the host packs 512 KiB", async () => {
+    const { client, server, clientEnd, hostEnd } = await established({ recordBatching: true });
+    const written = 2 * 1024 * 1024;
+    const [fromClient, fromHost] = [clientEnd.sent.length, hostEnd.sent.length];
+    client.send(new Uint8Array(written));
+    server.send(new Uint8Array(written));
+    // Exactly half the relay's 512 KiB window, so two messages in flight fill it.
+    expect(largest(clientEnd.sent, fromClient)).toBe(256 * 1024);
+    expect(largest(hostEnd.sent, fromHost)).toBeGreaterThan(256 * 1024);
+  });
+});
+
 describe("held data", () => {
   test("a record that arrives while a listener runs is delivered after the chunks already held", async () => {
     const { client, server } = await established({ synchronous: true });

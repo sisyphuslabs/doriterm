@@ -1,6 +1,7 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { base64urlEncode, generateKeyPair } from "@doriface/crypto";
 import { refusesToClone, type KeyValueStore } from "../storage/idb.ts";
+import { readStoredKey } from "../storage/stored-key.ts";
 
 export interface CardKey {
   readonly publicKey: Uint8Array;
@@ -70,7 +71,7 @@ async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<S
 
 /** Called while the device identity's Web Lock is held. Storage failures never downgrade custody. */
 export async function readOrCreateCardKey(storage: KeyValueStore, subtle: SubtleCrypto | null): Promise<CardKey> {
-  const held = await storage.get("mesh-sign-key");
+  const held = await readStoredKey(storage, "mesh-sign-key");
   if (storedKey(held) && held.kind === "webcrypto") return usable(held, subtle);
   let seed = storedKey(held) && held.kind === "raw" ? held.privateKey : undefined;
   // Keep the signing identity created by the first browser join release.

@@ -8,6 +8,7 @@ import {
   type Invite,
   type Joined,
   type OneLineInvite,
+  holdsLink,
   joinFromToken,
   type Offer,
   oneLineInvite,
@@ -201,7 +202,7 @@ export const meshApi = (control: Control, stateDir: () => string, relay = DEFAUL
     member: memberNamed,
     invite,
     join: (fileOrToken: string): Promise<Joined> =>
-      fileOrToken.startsWith("doriface://")
+      holdsLink(fileOrToken)
         ? joinFromToken(control, fileOrToken)
         : joinFromFile(control, fileOrToken),
     previewRevoke: async (

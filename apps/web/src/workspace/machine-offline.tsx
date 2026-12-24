@@ -3,12 +3,12 @@ import { Unplug, WifiOff } from "lucide-react";
 import { type ReactNode, use, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { runAction } from "../keys/dispatcher.ts";
 import { NO_TERMINALS } from "../roster/terminals-state.ts";
-import { machineCause } from "./machine-cause.ts";
+import { machineCause } from "../roster/machine-cause.ts";
 import { lastContact, stillRunning, stillRunningDetail } from "./machine-offline-copy.ts";
-import { unreachableTitle } from "./machine-state.ts";
+import { unreachableTitle } from "../roster/machine-state.ts";
 import { RetryButton } from "./retry-button.tsx";
 import { LiveTerminalsContext } from "./use-shown.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 
 export interface MachineOfflineProps {
   readonly machine: string;

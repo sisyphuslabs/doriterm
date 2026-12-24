@@ -77,9 +77,10 @@ const opFailure = (failure: WireError): Error => {
   const error = new Error(failure.message);
   if (failure.name !== undefined) error.name = failure.name;
   const data = rawOf(failure.data);
-  const code = text(data, "code");
-  if (code !== undefined) own(error, "code", code);
-  if (code !== undefined && data["result"] !== undefined) own(error, "result", data["result"]);
+  if (text(data, "code") === undefined) return error;
+  for (const key of ["code", "kind", "hint", "result"]) {
+    if (data[key] !== undefined) own(error, key, data[key]);
+  }
   return error;
 };
 

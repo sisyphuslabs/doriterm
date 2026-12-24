@@ -1,3 +1,4 @@
+import type { Edit } from "../dialect/edits.ts";
 import { toBase64 } from "../json.ts";
 import { CapabilityUnavailableError, direct, session } from "./errors.ts";
 import {
@@ -107,6 +108,9 @@ export const taskCalls = (binding: TaskBinding) => {
           writeResultOf,
         );
       },
+      // One op, so a re-driven task finds the edit in the ledger instead of making it again.
+      edit: (path: string, edits: readonly Edit[]) =>
+        call("files.edit", "fs.edit", { path, edits }, writeResultOf),
       glob: (pattern: string, options?: { readonly limit?: number }) =>
         call("files.glob", "fs.glob", { pattern, ...options }, globResultOf),
       grep: (path: string, pattern: string, options?: { readonly limit?: number }) =>

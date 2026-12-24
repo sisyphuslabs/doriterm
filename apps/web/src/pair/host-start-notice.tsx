@@ -12,9 +12,6 @@ import { HERDR_CORE_URL, hostStartCopy, installStepCopy } from "../desktop/host-
 /** The failures a different hc can fix. */
 const HC_FAILURES: ReadonlySet<string> = new Set(["hc-binary-missing", "hc-version-failed"]);
 
-/** The setup that runs herdr-core on Windows on ARM, through the system's x64 emulation (#4744). */
-const X64_SETUP_URL = "https://get.doriterm.com/dl/win-x64.exe";
-
 interface HostStartNoticeProps {
   readonly failure: HostStartFailure;
   readonly retrying: boolean;
@@ -53,22 +50,6 @@ export function HostStartNotice({
         setInstallError({ error: error instanceof Error ? error.message : String(error) });
       });
   };
-  if (installError?.noBuild === true)
-    return (
-      <Notice tone="error" title="This version of Doriterm can't run terminals here" className="w-full max-w-md">
-        <p data-hc-install-error className="text-foreground">
-          This is Doriterm for ARM64, and herdr-core, which runs the terminals, has no ARM64 build for Windows yet.
-        </p>
-        <p className="mt-1">
-          Install Doriterm for x64 instead: it runs on this computer too. Or pair another computer.
-        </p>
-        <div className="mt-3">
-          <Button size="sm" render={<a href={X64_SETUP_URL} target="_blank" rel="noreferrer" />}>
-            Download Doriterm for x64
-          </Button>
-        </div>
-      </Notice>
-    );
   return (
     <Notice tone="error" title="This computer's host did not start" className="w-full max-w-md">
       <p data-host-start-code={failure.code} className="text-foreground">

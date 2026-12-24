@@ -1,5 +1,6 @@
 import { admission, countSessions, type SessionCounts } from "./admission.ts";
 import { redialDelay } from "./backoff.ts";
+import { RELAY_CONNECT_TIMEOUT_MS } from "./connector.ts";
 import { AckCounter, keepAlive, watchLiveness } from "./flow-control.ts";
 import { FrameBatcher } from "./frame-batcher.ts";
 import { rethrowAfter } from "./inbox.ts";
@@ -74,6 +75,8 @@ export interface UplinkOptions {
   readonly createSocket?: CreateSocket;
   readonly random?: () => number;
   readonly pingIntervalMs?: number;
+  /** How long the socket has to open, as a client's has (#4770); default {@link RELAY_CONNECT_TIMEOUT_MS}. */
+  readonly openMs?: number;
   /** How long the uplink may hear nothing, not even a `pong`, before it counts as lost; default {@link UPLINK_SILENCE_MS}. */
   readonly silenceMs?: number;
   /** The clocks the uplink's wake watch reads (#3485); tests pass fake time. */
@@ -279,10 +282,10 @@ export class Uplink {
       },
     };
     this.#stopPings = keepAlive(ws, this.#options.pingIntervalMs ?? PING_INTERVAL_MS);
-    const silenceMs = this.#options.silenceMs ?? UPLINK_SILENCE_MS;
+    const { openMs = RELAY_CONNECT_TIMEOUT_MS, silenceMs = UPLINK_SILENCE_MS } = this.#options;
     // A half-open socket never fires close: the uplink drops it and redials as if the relay had closed it (#2378), within
     // seconds of waking when the machine slept (#3485).
-    this.#stopDeadline = watchLiveness(ws, silenceMs, this.#options.wakeClock, (reason) => {
+    this.#stopDeadline = watchLiveness(ws, { openMs, silenceMs }, this.#options.wakeClock, (reason) => {
       this.#stopPings?.();
       closeSocket(ws, CloseCode.IdleTimeout, "no answer from the relay");
       this.#lost(ws, CloseCode.IdleTimeout, reason);
