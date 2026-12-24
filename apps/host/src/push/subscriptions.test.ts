@@ -39,6 +39,15 @@ describe("push-subscriptions.json", () => {
     expect(endpoints).not.toContain("https://fcm.googleapis.com/0");
   });
 
+  test("a device that took itself off the host loses its subscriptions, and only it does (#707)", () => {
+    const { store: s } = store();
+    s.put("device-a", keys("https://fcm.googleapis.com/a"), DEFAULT_PUSH_PREFS);
+    s.put("device-a", keys("https://fcm.googleapis.com/a2"), DEFAULT_PUSH_PREFS);
+    s.put("device-b", keys("https://fcm.googleapis.com/b"), DEFAULT_PUSH_PREFS);
+    s.removeOwner("device-a");
+    expect(s.list().map((entry) => entry.owner)).toEqual(["device-b"]);
+  });
+
   test("a revoke drops that device's subscriptions and keeps the loopback client's", () => {
     const { store: s } = store();
     s.put("device-a", keys("https://fcm.googleapis.com/a"), DEFAULT_PUSH_PREFS);

@@ -16,6 +16,7 @@ import {
   removeSides,
   runJoin,
   side,
+  type Side,
 } from "../testing/join-harness.ts";
 import { PendingJoins } from "./pending-joins.ts";
 import { noiseOf, signPubOf } from "../testing/mesh-history.ts";
@@ -25,6 +26,7 @@ import { RosterAdmits, sweepRoster } from "./roster-admits.ts";
 afterEach(removeSides);
 
 import { setup, exchange } from "../testing/roster-harness.ts";
+import type { RosterDeps } from "./roster.ts";
 
 test("a paired device becomes a client and receives the host's record bundle", async () => {
   const { a, c, deps } = setup();
@@ -259,3 +261,42 @@ test.each([false, true])("a leave revokes only the session's own client when ano
   expect(a.mesh.read()?.records).toHaveLength(another ? 2 : 3);
   expect(a.mesh.authorizeIndex()?.client(noiseOf(c.m)) === undefined).toBe(!another);
 });
+
+/** The client's leave on a fresh roster session, and the host's answer to it. */
+async function leaveAs(deps: RosterDeps, key: Side, signer: Side) {
+  const [hostEnd, clientEnd] = memoryLinkPair(true);
+  const client = new MeshLines(clientEnd, JOINER_EXPECTS);
+  const served = failure(serveRoster(new MeshLines(hostEnd, ROSTER_EXPECTS), noiseBytes(key), deps));
+  const offer = await client.next();
+  if (offer.t !== "offer") return { served: await served, answer: offer };
+  const own = { name: "phone", hcId: "", devicePub: noiseOf(signer.m) };
+  const body = cardBody(signer.m.identity, own, offer.mesh, offer.inviter, offer.nonce, "client");
+  client.expect("records", "done", "refused");
+  client.send({ t: "leave", card: signCard(body, signer.m.identity.sign.secretKey) });
+  return { answer: await client.next(), served: await served };
+}
+const noiseBytes = (who: Side) => who.m.identity.noise.publicKey;
+
+test.each([false, true])(
+  "a leave takes only the session's own device off the host, in a mesh=%s (#707)",
+  async (found) => {
+    const { a, c, deps, devices } = setup(found);
+    const other = side("other");
+    devices.add(noiseBytes(other), "other");
+    const before = a.mesh.read()?.records;
+    const unpaired: string[] = [];
+    const served = { ...deps, unpaired: (key: string) => void unpaired.push(key) };
+
+    expect((await leaveAs(served, c, other)).served).toBe("the card is not the session's client");
+    expect(devices.list()).toHaveLength(2);
+    expect(unpaired).toEqual([]);
+
+    expect(await leaveAs(served, c, c)).toMatchObject({ answer: { t: "done" }, served: "resolved" });
+    expect(devices.list().map((device) => device.clientStaticPub)).toEqual([noiseOf(other.m)]);
+    expect(unpaired).toEqual([noiseOf(c.m)]);
+    expect(a.mesh.read()?.records).toEqual(before);
+
+    expect((await leaveAs(served, c, c)).answer).toMatchObject({ t: "refused" });
+    expect(unpaired).toHaveLength(1);
+  },
+);

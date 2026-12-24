@@ -79,6 +79,11 @@ async function strangerAgain(storage: KeyValueStore, claim: RetiringClaim): Prom
   if (!reset) return;
   connectionStore.stop();
   view.dropAll();
+  withoutHosts();
+}
+
+/** The app as it starts with no saved machine. */
+function withoutHosts(): void {
   connectionStore.update({ ...DEFAULT_SETTINGS, relayUrl: connectionStore.settings.relayUrl });
 }
 
@@ -170,7 +175,7 @@ async function restoreHeld(): Promise<void> {
   const { memberships } = await currentRecord(deviceStore);
   const present = await Promise.all(memberships.map((held) => hasBrowserIdentity(slotKeys(deviceStore, held.keySlot))));
   const lost = memberships.filter((_, index) => present[index] !== true);
-  await setEarlierAside(lost);
+  await setEarlierAside(lost, connectionStore.settings, withoutHosts);
   await Promise.all(lost.map((held) => retireSlot(held.keySlot, deviceStore, { generation: held.generation })));
   const kept = memberships.filter((_, index) => present[index] === true);
   const saved = await deviceStore.get(view.IN_VIEW_KEY);
