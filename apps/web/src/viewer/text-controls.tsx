@@ -1,9 +1,8 @@
 import { ViewerModesInMenu } from "./viewer-context.ts";
 import { Button, IconButton, Menu, MenuRadioGroup, MenuRadioItem, useSegmentHighlight } from "@doriface/ui";
 import { Check, Copy, Ellipsis, MoveHorizontal, WrapText } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useState } from "react";
-
-const COPIED_MS = 1500;
+import { type ReactNode, useContext } from "react";
+import { useCopiedMoment } from "./copy-path.tsx";
 
 /** The viewer's footer (AutoRAG-app's Quick Look): what the file is on the left, its counts on the right. */
 export function ViewerFooter({ start, end }: { readonly start: ReactNode; readonly end: ReactNode }) {
@@ -63,15 +62,10 @@ export function FullWidthToggle({
  * Wrap is, so a viewer header beside a terminal and the inspector keeps all its controls in view.
  */
 export function CopyButton({ text, label = "Copy file" }: { readonly text: string; readonly label?: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
+  const [copied, markCopied] = useCopiedMoment();
   const copy = async (): Promise<void> => {
     await navigator.clipboard.writeText(text);
-    setCopied(true);
+    markCopied();
   };
   return (
     <IconButton

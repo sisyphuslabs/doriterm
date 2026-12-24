@@ -11,7 +11,12 @@ import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 
 const { defaultBrowserType: _engine, ...phone } = devices["iPhone 14"];
-test.use({ ...phone, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+test.use({
+  ...phone,
+  viewport: { width: 390, height: 844 },
+  serviceWorkers: "block",
+  permissions: ["clipboard-read", "clipboard-write"],
+});
 
 /** The core's own home, which Files shortens to `~`. */
 const coreHome = (): string => {
@@ -112,6 +117,27 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
     const box = await back.boundingBox();
     expect(box !== null && Math.round(box.height) >= 44 && Math.round(box.width) >= 44).toBe(true);
     await capture(page, shot, "3-file");
+
+    // Copy path is in the header within the phone's width, 44 px each way, and copies the file's path on its machine;
+    // a clipboard that refuses gets the path into a notice, selected, to copy by hand.
+    const copyPath = viewer.getByRole("button", { name: /^(Copy path|Copied)$/ });
+    const copyBox = await copyPath.boundingBox();
+    expect(copyBox !== null && copyBox.x >= 0 && copyBox.x + copyBox.width <= 390).toBe(true);
+    expect(copyBox !== null && Math.round(copyBox.width) >= 44 && Math.round(copyBox.height) >= 44).toBe(true);
+    await copyPath.click();
+    await expect(copyPath).toHaveAccessibleName("Copied");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(join(dir, "src", "deploy.ts"));
+    await page.evaluate(() =>
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        value: () => Promise.reject(new DOMException("denied", "NotAllowedError")),
+      }),
+    );
+    await copyPath.click();
+    const notice = page.getByRole("dialog", { name: "Clipboard access denied" });
+    await expect(notice.locator('[data-selectable="all"]')).toHaveText(join(dir, "src", "deploy.ts"));
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe(join(dir, "src", "deploy.ts"));
+    await notice.locator("button").click();
+    await expect(notice).toHaveCount(0);
 
     // Back walks up the way it came: the file to its folder, the folder to the space's, that one to the space.
     await back.click();

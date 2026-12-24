@@ -6,6 +6,7 @@ import { useContext, type ReactNode } from "react";
 import { MARK_WORDS } from "../files/file-tree.ts";
 import { fileName, type ViewerKind } from "./viewer-kind.ts";
 import { crumbsOf } from "./viewer-place.ts";
+import { CopyPathButton } from "./copy-path.tsx";
 
 const ICONS: Readonly<Record<ViewerKind, LucideIcon>> = { text: FileText, image: FileImage, pdf: FileText };
 
@@ -27,6 +28,7 @@ function PlaceTitle({ path, place }: { readonly path: string; readonly place: Vi
       {named ? (
         <span className="shrink-0 truncate font-medium text-foreground">{crumbs?.name ?? fileName(path)}</span>
       ) : null}
+      <CopyPathButton path={path} />
       {place.git === undefined ? null : (
         <Badge tone="working" className="shrink-0">
           {capital(MARK_WORDS[place.git])}
@@ -73,6 +75,7 @@ export function ViewerHeader({
       {place === null || place === undefined ? (
         <>
           {named ? <span className="truncate font-medium text-foreground">{fileName(path)}</span> : null}
+          <CopyPathButton path={path} />
           <span data-slot="viewer-meta" className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">
             {meta}
           </span>
