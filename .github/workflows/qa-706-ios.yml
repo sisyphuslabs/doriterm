@@ -13,7 +13,7 @@ jobs:
   keyboard:
     name: Keyboard (iOS simulator)
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # The newest simulator here is iOS 26.2. The default Xcode 16.4 is older, and through it Appium saw no page in the app.
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -61,6 +61,14 @@ jobs:
           npm install --global appium@4.1.0
           appium driver install --source=npm appium-xcuitest-driver@13.11.2
           appium driver list --installed
+      - name: Driver app, built before the first session
+        run: |
+          # In a session this build and the boot took 605 s, and Appium cuts a connection after 600 s.
+          WDA="$HOME/.appium/node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent"
+          xcodebuild build-for-testing -project "$WDA/WebDriverAgent.xcodeproj" -scheme WebDriverAgentRunner \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/wda" CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/wda.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/wda.log" | head -n 20; exit 1; }
+          ls "$RUNNER_TEMP/wda/Build/Products"; echo "WDA_BUILD=$RUNNER_TEMP/wda" >> "$GITHUB_ENV"
       - name: Host and measurement
         env:
           DORITERM_DISABLE_TELEMETRY: "1"
@@ -72,7 +80,7 @@ jobs:
           wait_for http://127.0.0.1:7766/healthz
           xcrun simctl bootstatus "$UDID"
           # Without the page settings in its log: they carry this run's token.
-          nohup appium --address 127.0.0.1 --port 4723 --log-level error:info --log "$RUNNER_TEMP/appium.log" > /dev/null 2>&1 &
+          nohup appium --address 127.0.0.1 --port 4723 --keep-alive-timeout 1800 --log-level error:info --log "$RUNNER_TEMP/appium.log" > /dev/null 2>&1 &
           wait_for "$APPIUM/status"
           mkdir -p "$RUNNER_TEMP/out"
           cd apps/web && OUT="$RUNNER_TEMP/out" node qa-706-ios.mjs

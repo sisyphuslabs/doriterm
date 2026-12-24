@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { request } from "node:http";
 
 // Temporary, never merged (#706): drives the debug app in an iOS simulator through a local Appium server.
-const { OUT, UDID, APP, APPIUM, DORIFACE_HOST_TOKEN } = process.env;
+const { OUT, UDID, APP, APPIUM, WDA_BUILD, DORIFACE_HOST_TOKEN } = process.env;
 const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: 60_000 });
 /** Runs the steps one after another. */
 const inTurn = (items, run) => items.reduce((before, item) => before.then(() => run(item)), Promise.resolve());
@@ -44,6 +44,7 @@ const call = async (method, path, body, limit = 90_000) => {
   if (status < 200 || status > 299) throw new Error(`${path}: ${value?.error} ${String(value?.message).slice(0, 400)}`);
   return value;
 };
+const asked = Date.now();
 const { sessionId } = await call(
   "POST",
   "/session",
@@ -54,6 +55,8 @@ const { sessionId } = await call(
         "appium:automationName": "XCUITest",
         "appium:udid": UDID,
         "appium:app": APP,
+        "appium:usePrebuiltWDA": true,
+        "appium:derivedDataPath": WDA_BUILD,
         "appium:forceSimulatorSoftwareKeyboardPresence": true,
         "appium:simulatorStartupTimeout": 600_000,
         "appium:wdaLaunchTimeout": 600_000,
@@ -66,6 +69,7 @@ const { sessionId } = await call(
   },
   1_200_000,
 );
+say("session ready after s", Math.round((Date.now() - asked) / 1000));
 const wd = (method, path, body) => call(method, `/session/${sessionId}${path}`, body);
 const mobile = (command, args) => wd("POST", "/execute/sync", { script: `mobile: ${command}`, args: [args] });
 const context = (name) => wd("POST", "/context", { name });
