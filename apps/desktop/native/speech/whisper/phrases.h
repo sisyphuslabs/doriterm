@@ -32,6 +32,8 @@ class Phrases {
 
   /** The phrase being spoken, as Add() would return it if the voice stays silent from now on. */
   std::vector<float> SoFar() const { return {samples_.begin(), samples_.begin() + Offset(Spoken())}; }
+  /** How many samples SoFar() holds. */
+  size_t Length() const { return Spoken() * kWindow; }
   /** Whether SoFar() already holds the silence kept after a phrase. */
   bool Pausing() const { return Speaking() && quiet_ >= kTail; }
 

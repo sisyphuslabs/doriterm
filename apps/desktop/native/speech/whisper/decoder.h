@@ -30,6 +30,8 @@ class Decoder {
   Decoder(DecoderOptions options, std::function<void(const std::string&)> on_text);
   ~Decoder();
 
+  /** The speaker is still speaking: a first reading of the phrase so far, checked against the whole phrase later. */
+  void Preview(std::vector<float> samples);
   /** The speaker pauses: this may be the whole phrase, so it is recognized before the pause is long enough to end it. */
   void Pause(std::vector<float> samples);
   /** The speaker went on after a pause. */
@@ -46,6 +48,8 @@ class Decoder {
   enum class State { kWorking, kDone, kFailed };
 
   State Run();
+  /** Whether what is being decoded is no longer needed. */
+  bool Unwanted() const { return cancelled_.load() || resumed_.load() || overtaken_.load(); }
   /** The words in `samples`, given the words before them; nothing when that failed or was no longer wanted. */
   std::optional<std::string> Decode(whisper_context* context, std::vector<float> samples, const std::string& before);
 
@@ -55,6 +59,11 @@ class Decoder {
   std::condition_variable changed_;
   std::deque<Phrase> phrases_;
   std::vector<float> paused_; // the phrase at its latest pause; empty when there is none to look at
+  std::vector<float> preview_; // the phrase so far; empty when there is none to look at
+  std::vector<int> draft_; // the tokens of the latest reading of this phrase
+  bool previewing_ = false;
+  bool too_slow_ = false; // a preview took longer than the speech it reads, so it would only take time from the phrase
+  std::atomic<bool> overtaken_{false}; // the phrase paused or ended during its preview
   bool finished_ = false;
   bool ahead_ = false; // whether a pause is being decoded, not a phrase that ended
   std::atomic<bool> resumed_{false}; // that pause did not end the phrase

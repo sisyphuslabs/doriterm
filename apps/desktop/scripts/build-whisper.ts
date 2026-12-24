@@ -54,6 +54,134 @@ export function withLastingThreads(whisper: string): string {
   return parts.join(LASTING_THREADS);
 }
 
+/** Puts each text where the other stood; a whisper.cpp in which one of them moved fails the build. */
+function replaced(source: string, what: string, changes: readonly (readonly [string, string])[]): string {
+  return changes.reduce((text, [from, to]) => {
+    const parts = text.split(from);
+    if (parts.length !== 2) throw new Error(`whisper.cpp ${what} elsewhere; update its place in build-whisper.ts`);
+    return parts.join(to);
+  }, source);
+}
+
+const COMPUTE_HELPER = "static bool ggml_graph_compute_helper(\n      ggml_backend_sched_t   sched,";
+const BACKEND_THREADS = "        auto * fn_set_n_threads = (ggml_backend_set_n_threads_t)";
+const ENCODE_START = `                   void * abort_callback_data) {
+    const int64_t t_start_us = ggml_time_us();
+
+    // conv
+`;
+
+/** whisper.cpp asks whether to stop only after its whole listening step, 0.6 to 1.9 s; ggml can ask within it (#749). */
+export function withPromptStop(whisper: string): string {
+  return replaced(whisper, "listens", [
+    [
+      COMPUTE_HELPER,
+      `static thread_local ggml_abort_callback stop_wanted = nullptr;
+static thread_local void * stop_wanted_data = nullptr;
+
+${COMPUTE_HELPER}`,
+    ],
+    [
+      BACKEND_THREADS,
+      `        auto * fn_set_abort = (ggml_backend_set_abort_callback_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_set_abort_callback");
+        if (fn_set_abort) fn_set_abort(backend, stop_wanted, stop_wanted_data);
+${BACKEND_THREADS}`,
+    ],
+    [
+      ENCODE_START,
+      ENCODE_START.replace(
+        "\n\n",
+        "\n    stop_wanted = abort_callback;\n    stop_wanted_data = abort_callback_data;\n\n",
+      ),
+    ],
+  ]);
+}
+
+const FULL = "    WHISPER_API int whisper_full(\n";
+/** The function `withDraft` adds. */
+export function withDraftDeclared(header: string): string {
+  return replaced(header, "declares whisper_full", [
+    [
+      FULL,
+      `    WHISPER_API void whisper_set_draft(const whisper_token * tokens, int n_tokens);
+${FULL}`,
+    ],
+  ]);
+}
+
+const FULL_WITH_STATE = "int whisper_full_with_state(\n";
+const PROMPT =
+  "                whisper_batch_prep_legacy(state->batch, prompt.data(), prompt.size(), 0, 0);\n\n                if (";
+const NEXT_WORD =
+  "                    assert(batch.n_tokens > 0);\n\n                    if (!whisper_decode_internal(";
+
+/**
+ * Checks the words of an earlier reading many at a time instead of writing one at a time (#749): each stays only while
+ * the model, given the audio of this call, picks the same one. From the first other word on it writes as before, until
+ * the words it wrote are found in the draft again.
+ */
+export function withDraft(whisper: string): string {
+  return replaced(whisper, "writes words", [
+    [
+      FULL_WITH_STATE,
+      `static thread_local std::vector<whisper_token> draft;   // the earlier reading; empty writes word by word
+static thread_local std::vector<whisper_token> checked; // the words of the batch computed last
+static thread_local size_t checked_at = 0;              // the one of them the next word follows
+
+void whisper_set_draft(const whisper_token * tokens, int n_tokens) { draft.assign(tokens, tokens + n_tokens); }
+
+/** Where the draft goes on after the words written so far: past the longest run they end with, of 2 words or all. */
+static size_t draft_after(const std::vector<whisper_token_data> & written) {
+    size_t longest = 0, after = draft.size();
+    for (size_t end = 0; end < draft.size(); end++) {
+        size_t same = 0;
+        while (same <= end && same < written.size() && same < 8 && draft[end - same] == written[written.size() - 1 - same].id) same++;
+        if ((same >= 2 || (same > 0 && same == written.size() && same == end + 1)) && same > longest) {
+            longest = same;
+            after = end + 1;
+        }
+    }
+    return after;
+}
+
+${FULL_WITH_STATE}`,
+    ],
+    [
+      PROMPT,
+      `                checked.clear();
+${PROMPT}`,
+    ],
+    [
+      NEXT_WORD,
+      `                    assert(batch.n_tokens > 0);
+
+                    bool known = false;
+                    if (n_decoders_cur == 1 && !draft.empty()) {
+                        const auto & written = state->decoders[0].sequence.tokens;
+                        if (checked_at + 1 < checked.size() && checked[checked_at + 1] == written.back().id) {
+                            state->decoders[0].i_batch = (int) ++checked_at;
+                            known = true;
+                        } else {
+                            whisper_kv_cache_seq_rm(state->kv_self, 0, n_past, -1);
+                            checked.assign(1, written.back().id);
+                            checked_at = 0;
+                            for (size_t k = draft_after(written); k < draft.size() && checked.size() < 48; k++) {
+                                const int row = batch.n_tokens++;
+                                checked.push_back(draft[k]);
+                                batch.token[row] = draft[k];
+                                batch.pos[row] = n_past + row;
+                                batch.n_seq_id[row] = 1;
+                                batch.seq_id[row][0] = 0;
+                                batch.logits[row] = 1;
+                            }
+                        }
+                    }
+
+                    if (!known && !whisper_decode_internal(`,
+    ],
+  ]);
+}
+
 /**
  * What configures the build: MSVC on x64, whose headers refuse a clang older than they expect, and clang on arm64, where
  * ggml has no portable build with MSVC.
@@ -99,7 +227,8 @@ async function fetchSource(into: string): Promise<string> {
     await Bun.write(path, edit((await Bun.file(path).text()).replaceAll("\r\n", "\n")));
   };
   await change("ggml/src/CMakeLists.txt", withWindowsArm);
-  await change("src/whisper.cpp", withLastingThreads);
+  await change("src/whisper.cpp", (text) => withDraft(withPromptStop(withLastingThreads(text))));
+  await change("include/whisper.h", withDraftDeclared);
   return source;
 }
 

@@ -15,6 +15,7 @@
 #include "process.h"
 #include <ggml-backend.h>
 #include <whisper.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +32,8 @@ using std::chrono::milliseconds;
 
 // The endpointing speech-win.cc and speech.mm use.
 constexpr milliseconds kNoSpeech{8000}, kEndAfterSpeech{1500}, kLongestSession{60000};
+// A phrase is previewed from this much speech on, and again after each further step.
+constexpr size_t kFirstPreview = 3 * kSampleRate, kPreviewStep = 2 * kSampleRate; // samples
 constexpr size_t kLongestText = 10000; // characters the page accepts
 
 enum class Command { kListen, kStop, kAbort };
@@ -114,9 +117,11 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
 
   Phrases phrases;
   Level level;
-  const auto started = Clock::now();
-  auto spoken = started;
+  // Silence is counted in the audio: a PC that stands still for a moment has not heard any.
+  milliseconds listened{0}, voiced{0};
+  auto spoken = Clock::now();
   bool heard = false, paused = false;
+  size_t previewed = 0;
   std::vector<float> chunk, raised;
   while (true) {
     if (command.load() == Command::kAbort) return "aborted";
@@ -127,11 +132,22 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
     if (!whisper_vad_detect_speech_no_reset(detector.get(), raised.data(), static_cast<int>(raised.size())))
       return "service";
     const auto now = Clock::now();
+    listened += milliseconds(static_cast<int>(kChunk) * 1000 / kSampleRate);
     const float* probabilities = whisper_vad_probs(detector.get());
     for (size_t i = 0; i < kChunk / kWindow; i++) {
       auto phrase = phrases.Add(chunk.data() + i * kWindow, probabilities[i]);
-      if (phrases.Voice()) spoken = now;
-      if (phrase) decoder.Add({std::move(*phrase), spoken});
+      if (phrases.Voice()) {
+        spoken = now;
+        voiced = listened;
+      }
+      if (phrase) {
+        decoder.Add({std::move(*phrase), spoken});
+        previewed = 0;
+      }
+      if (phrases.Voice() && phrases.Length() >= std::max(kFirstPreview, previewed + kPreviewStep)) {
+        previewed = phrases.Length();
+        decoder.Preview(phrases.SoFar());
+      }
       if (phrases.Pausing() == paused) continue;
       paused = !paused;
       if (paused) decoder.Pause(phrases.SoFar());
@@ -141,9 +157,9 @@ static const char* Dictate(std::map<std::string, std::string>& options) {
       heard = true;
       Emit("\"speechstart\"");
     }
-    if (!heard && now - started >= kNoSpeech) return "no-speech";
-    if (command.load() == Command::kStop || now - started >= kLongestSession ||
-        (heard && now - spoken >= kEndAfterSpeech))
+    if (!heard && listened >= kNoSpeech) return "no-speech";
+    if (command.load() == Command::kStop || listened >= kLongestSession ||
+        (heard && listened - voiced >= kEndAfterSpeech))
       break;
   }
   input.reset(); // closes the microphone before the last words are recognized

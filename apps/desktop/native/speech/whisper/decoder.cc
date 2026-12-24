@@ -8,6 +8,9 @@
 
 using Clock = std::chrono::steady_clock;
 
+/** Speech between two previews. A PC that needs longer for one cannot keep up. */
+constexpr std::chrono::milliseconds kSlowPreview{2000};
+
 static long long Milliseconds(Clock::duration duration) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
 }
@@ -21,10 +24,21 @@ Decoder::~Decoder() {
   worker_.join();
 }
 
+void Decoder::Preview(std::vector<float> samples) {
+  {
+    std::lock_guard lock(mutex_);
+    if (too_slow_ || previewing_) return;
+    preview_ = std::move(samples);
+  }
+  changed_.notify_one();
+}
+
 void Decoder::Pause(std::vector<float> samples) {
   {
     std::lock_guard lock(mutex_);
     paused_ = std::move(samples);
+    preview_.clear();
+    if (previewing_) overtaken_.store(true);
   }
   changed_.notify_one();
 }
@@ -39,6 +53,8 @@ void Decoder::Add(Phrase phrase) {
   {
     std::lock_guard lock(mutex_);
     paused_.clear(); // it was a pause of this phrase
+    preview_.clear();
+    if (previewing_) overtaken_.store(true);
     phrases_.push_back(std::move(phrase));
   }
   changed_.notify_one();
@@ -75,16 +91,24 @@ std::optional<std::string> Decoder::Decode(whisper_context* context, std::vector
   options.audio_ctx = std::min(count / (kSampleRate / 50) + 192, 1500);
   options.abort_callback = [](void* self) {
     const auto* decoder = static_cast<Decoder*>(self);
-    return decoder->cancelled_.load() || decoder->resumed_.load();
+    return decoder->Unwanted();
   };
   options.abort_callback_user_data = this;
+  whisper_set_draft(draft_.data(), static_cast<int>(draft_.size()));
   const bool failed = whisper_full(context, options, samples.data(), count) != 0;
-  if (resumed_.load()) std::fprintf(stderr, "timing dropped_ms=%lld\n", Milliseconds(Clock::now() - started));
-  if (failed || cancelled_.load() || resumed_.load()) return std::nullopt;
-  std::fprintf(stderr, "timing phrase_ms=%d decode_ms=%lld\n", count / (kSampleRate / 1000),
+  if (resumed_.load() || overtaken_.load()) std::fprintf(stderr, "timing dropped_ms=%lld\n", Milliseconds(Clock::now() - started));
+  if (failed || Unwanted()) return std::nullopt;
+  std::fprintf(stderr, "timing %s_ms=%d decode_ms=%lld\n", previewing_ ? "preview" : "phrase", count / (kSampleRate / 1000),
                Milliseconds(Clock::now() - started));
   std::string text;
-  for (int i = 0; i < whisper_full_n_segments(context); i++) text += whisper_full_get_segment_text(context, i);
+  draft_.clear();
+  for (int i = 0; i < whisper_full_n_segments(context); i++) {
+    text += whisper_full_get_segment_text(context, i);
+    for (int k = 0; k < whisper_full_n_tokens(context, i); k++) {
+      const int token = whisper_full_get_token_id(context, i, k);
+      if (token < whisper_token_eot(context)) draft_.push_back(token);
+    }
+  }
   return text;
 }
 
@@ -105,18 +129,30 @@ Decoder::State Decoder::Run() {
     bool ended;
     {
       std::unique_lock lock(mutex_);
-      changed_.wait(lock, [this] { return finished_ || !phrases_.empty() || !paused_.empty(); });
+      changed_.wait(lock, [this] { return finished_ || !phrases_.empty() || !paused_.empty() || !preview_.empty(); });
       ended = !phrases_.empty();
       if (cancelled_.load() || (!ended && finished_)) return State::kDone;
       if (ended) {
         phrase = std::move(phrases_.front());
         phrases_.pop_front();
       } else {
-        phrase.samples = std::move(paused_);
-        paused_.clear();
+        previewing_ = paused_.empty();
+        std::vector<float>& next = previewing_ ? preview_ : paused_;
+        phrase.samples = std::move(next);
+        next.clear();
       }
-      ahead_ = !ended;
+      ahead_ = !ended && !previewing_;
       resumed_.store(false);
+      overtaken_.store(false);
+    }
+    if (previewing_) {
+      const auto started = Clock::now();
+      const bool failed = !Decode(context.get(), std::move(phrase.samples), words) && !Unwanted();
+      std::lock_guard lock(mutex_);
+      previewing_ = false;
+      if (Clock::now() - started >= kSlowPreview) too_slow_ = true;
+      if (failed) return State::kFailed;
+      continue;
     }
     if (!ended || !ahead || ahead_size != phrase.samples.size()) {
       ahead_size = phrase.samples.size();
@@ -128,6 +164,7 @@ Decoder::State Decoder::Run() {
     words += *ahead;
     on_text_(*ahead);
     ahead.reset();
+    draft_.clear();
     std::fprintf(stderr, "timing text_after_speech_ms=%lld\n", Milliseconds(Clock::now() - phrase.spoken));
   }
 }
