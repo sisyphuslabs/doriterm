@@ -1,7 +1,7 @@
-import { ViewerMachine, ViewerNamesFile } from "./viewer-context.ts";
+import { ViewerMachine, ViewerNamesFile, ViewerReload } from "./viewer-context.ts";
 import type { ChangeStatus } from "@doriface/protocol/panels";
-import { Badge } from "@doriface/ui";
-import { FileImage, FileText, type LucideIcon } from "lucide-react";
+import { Badge, IconButton } from "@doriface/ui";
+import { FileImage, FileText, type LucideIcon, RotateCw } from "lucide-react";
 import { useContext, type ReactNode } from "react";
 import { MARK_WORDS } from "../files/file-tree.ts";
 import { fileName, type ViewerKind } from "./viewer-kind.ts";
@@ -40,10 +40,26 @@ function PlaceTitle({ path, place }: { readonly path: string; readonly place: Vi
   );
 }
 
+/** Reads the file again in place; it turns while the read runs. */
+function ReloadButton() {
+  const reload = useContext(ViewerReload);
+  if (reload === null) return null;
+  return (
+    <IconButton
+      size="sm"
+      variant="ghost"
+      label="Reload"
+      aria-busy={reload.reading}
+      icon={<RotateCw aria-hidden className={reload.reading ? "motion-safe:animate-spin" : undefined} />}
+      onClick={reload.reload}
+    />
+  );
+}
+
 /**
  * A viewer pane's header: kind icon, name, what the file is (size, dimensions, pages), and its controls (screen 5).
  * A file opened from Files (`place`) shows its path from the space root, its change mark and "Read-only · machine"
- * instead (mockup 01).
+ * instead (mockup 01). Reload, last, reads the file again.
  */
 export function ViewerHeader({
   kind,
@@ -86,6 +102,7 @@ export function ViewerHeader({
         <PlaceTitle path={path} place={place} />
       )}
       {children}
+      <ReloadButton />
     </header>
   );
 }
