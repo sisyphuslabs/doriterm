@@ -1,0 +1,64 @@
+name: QA who ended it
+on:
+  push:
+    branches: ["qa/5210-who-ended-it-2"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  first80:
+    name: "${{ matrix.n }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: "first starts, x64 A", r: windows-2025, rounds: 35 }
+          - { n: "first starts, x64 B", r: windows-2025, rounds: 35 }
+          - { n: "first starts, x64 C", r: windows-2025, rounds: 35 }
+          - { n: "first starts, x64 D", r: windows-2025, rounds: 35 }
+          - { n: "first starts, x64 E", r: windows-2025, rounds: 35 }
+    runs-on: ${{ matrix.r }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    env: { KIND: nsis, OLD: "0.1.149", NEW: "0.1.199", RESTARTS: "${{ matrix.rounds == 1 && 5 || 2 }}", MSYS2_ARG_CONV_EXCL: "*" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: setup, path: apps/desktop/in, run-id: "51525429407", github-token: "${{ github.token }}" }
+      - name: Install
+        run: |
+          in/setup.exe /S
+          for _ in $(seq 1 300); do app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1); [ -n "$app" ] && break; sleep 2; done
+          test -n "$app"; sleep 8; echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
+      - name: Starts after hard ends
+        run: |
+          set +e
+          cat > patch.ts <<'EOF'
+          const put = async (f: string, a: string, b: string) => { const t = await Bun.file(f).text(); if (t.split(a).length !== 2) throw new Error("patch " + f); await Bun.write(f, t.replace(a, () => b)); };
+          await put("scripts/perf/launch-timing.ts", "      if (log.length < 400) log.push(", "      appendFileSync(process.env[\"APPLOG\"] ?? \"app.log\", new Date().toISOString().slice(11, 23) + \" \" + line + \"\\n\");\n      if (log.length < 400) log.push(");
+          await put("scripts/perf/launch-timing.ts", "import { createInterface } from \"node:readline\";", "import { createInterface } from \"node:readline\";\nimport { appendFileSync } from \"node:fs\";");
+          await put("scripts/update-check/check.ts", "  for (const pid of app.mainPids()) process.kill(pid);", "  if (start > 1) await sleep(Number(process.env[\"KILL_DELAY\"] ?? \"0\"));\n  for (const pid of app.mainPids()) process.kill(pid);");
+          EOF
+          bun patch.ts || exit 1
+          D=(0 300 800 1500 2200 3000); red=0; began=$SECONDS
+          for i in $(seq 1 "${{ matrix.rounds }}"); do
+            [ $((SECONDS - began)) -gt 2100 ] && { echo "TIME UP before round $i"; break; }
+            for p in Doriterm.exe doriface-host.exe herdr-core.exe hc.exe; do taskkill /F /T /IM "$p" > /dev/null 2>&1; done; sleep 1
+            rm -rf "$USERPROFILE/.local/state/doriface-host"; for b in "$APPDATA" "$LOCALAPPDATA"; do find "$b" -maxdepth 1 -type d -iname '*dori*' -exec rm -rf {} + 2>/dev/null; done
+            export KILL_DELAY="${D[$(( (i + 0) % 6 ))]}" APPLOG="$PWD/app-$i.log"
+            bun scripts/update-check/first80.ts "$APP" > "out-$i.txt" 2>&1; code=$?
+            echo "ROUND $i delay $KILL_DELAY exit $code $(grep -o 'FIRST80.*' "out-$i.txt" | cut -c1-330)"
+            if [ "$code" != 0 ]; then
+              red=$((red + 1)); cat "out-$i.txt" | cut -c1-2900
+              echo "##F state"; find "$USERPROFILE/.local/state/doriface-host" -maxdepth 2 -type f -printf '%TH:%TM:%.5TS %s %P\n' 2>/dev/null | sort
+              echo "##P processes"; tasklist | grep -i 'dori\|herdr\|^hc' | cut -c1-60
+              echo "##L app and host output"; sed -E 's/[A-Za-z0-9_+=-]{20,}/<long>/g' "$APPLOG" | grep -v 'nothing-left-out\|gpu\|VERBOSE' | cut -c1-260 | tail -130
+              [ "$red" -ge 9 ] && break
+            fi
+          done
+          echo "TOTAL rounds red: $red"; [ "$red" = 0 ]
