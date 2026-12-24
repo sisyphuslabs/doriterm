@@ -10,6 +10,7 @@ import { CrashScreen } from "./crash/crash-screen.tsx";
 import { RenderBoundary } from "./crash/render-boundary.tsx";
 import { DIRECT_PATH_ENABLED } from "./connection/direct-switch.ts";
 import { bootState } from "./connection/boot-state.ts";
+import { connectionChosen } from "./connection/connection-chosen.ts";
 import { captureRelayTraffic } from "./connection/relay-traffic.ts";
 import { connectionStore } from "./connection/store.ts";
 import {
@@ -140,6 +141,8 @@ const desktop = desktopBridge();
 // This computer's host, if it dies while the app runs, is started again before the link to it is tried again (#515).
 if (desktop !== null)
   connectionStore.restartsLocalHost({ start: () => desktop.startLocalHost(), failure: startFailure });
+/** How long the desktop app's first screen waits for the saved mesh to say whether this computer is in it. */
+const SAVED_MESH_MS = 2_000;
 // The workspace route waits for bootState, so it never chooses Join a mesh from a connection not loaded yet (#3022).
 if (desktop === null) {
   void (keyVault?.opened ?? Promise.resolve())
@@ -164,9 +167,23 @@ if (desktop === null) {
   // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
   // Its memberships are restored and its sessions followed once the host's endpoint is in, so a restore cannot edit
   // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
-  void bootConnection(desktop, connectionStore, pairRunningHost, savedMachineIds)
-    .finally(() => {
+  let late = false;
+  const savedMachines = (): Promise<readonly string[]> => {
+    const answer = Promise.withResolvers<readonly string[]>();
+    const limit = setTimeout(() => {
+      late = true;
+      answer.resolve([]);
+    }, SAVED_MESH_MS);
+    savedMachineIds()
+      .then(answer.resolve, answer.reject)
+      .finally(() => clearTimeout(limit));
+    return answer.promise;
+  };
+  void bootConnection(desktop, connectionStore, pairRunningHost, savedMachines)
+    .finally(async () => {
       bootState.settle();
+      // Use this computer is on screen by now: a mesh read later would take it away. It comes in with the choice made.
+      if (late) await connectionChosen(connectionStore);
       return restoreMembership();
     })
     .then(() => {

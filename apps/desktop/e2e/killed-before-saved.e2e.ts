@@ -67,8 +67,8 @@ function onDisk(profile: string, store: string, text: string): boolean {
     .some((bytes) => bytes.includes(text) || bytes.includes(wide));
 }
 
-test("an app killed before its choice of this computer was on disk has its terminal at the next start", async () => {
-  test.setTimeout(180_000);
+/** The home of an app killed once its mesh was on disk and its choice of this computer was not. */
+async function homeWithoutItsChoice(): Promise<ReturnType<typeof freshHome>> {
   const home = freshHome();
   const app = await home.launch();
   const first = await app.firstWindow();
@@ -93,11 +93,12 @@ test("an app killed before its choice of this computer was on disk has its termi
   cpSync(unwritten, settings, { recursive: true });
   expect(onDisk(home.profile, "Local Storage", "doriface.connection")).toBe(false);
   expect(onDisk(home.profile, "IndexedDB", "mesh-memberships")).toBe(true);
-  const before = home.hosts().length;
+  return home;
+}
 
-  const page = await (await home.launch()).firstWindow();
+/** This computer's terminal answers, and the choice is saved again, so the next start needs no saved mesh. */
+async function expectThisComputer(page: Page): Promise<void> {
   await expect(page.getByRole("contentinfo").getByText("Connected", { exact: true })).toBeVisible({ timeout: 60_000 });
-  expect(home.hosts().length).toBeGreaterThan(before);
   await page.getByRole("button", { name: "New terminal" }).first().click();
   const terminal = page.locator('[data-focused="true"] [data-terminal]');
   await expect(terminal.getByRole("textbox")).toBeFocused({ timeout: 60_000 });
@@ -110,4 +111,56 @@ test("an app killed before its choice of this computer was on disk has its termi
     mode: "loopback",
     hostId: expect.stringMatching(/^[a-z2-7]{26}$/),
   });
+}
+
+test("an app killed before its choice of this computer was on disk has its terminal at the next start", async () => {
+  test.setTimeout(180_000);
+  const home = await homeWithoutItsChoice();
+  const before = home.hosts().length;
+  await expectThisComputer(await (await home.launch()).firstWindow());
+  expect(home.hosts().length).toBeGreaterThan(before);
+});
+
+test("a saved mesh read too late leaves the start screen as it is, and Use this computer brings the mesh in", async () => {
+  test.setTimeout(180_000);
+  const home = await homeWithoutItsChoice();
+  const app = await home.launch();
+  const page = await app.firstWindow();
+  // The app may have healed itself before the storage below is slow: its choice is taken away once more.
+  await app.context().addInitScript(() => {
+    if (sessionStorage.getItem("e2e-lost") === null) localStorage.removeItem("doriface.connection");
+    sessionStorage.setItem("e2e-lost", "1");
+    const screens: string[] = [];
+    Reflect.set(globalThis, "__screens", screens);
+    new MutationObserver(() => {
+      const start = document.querySelector("main")?.textContent?.includes("Use this computer") === true;
+      const now = start ? "start screen" : document.querySelector("#root > *") === null ? "" : "something else";
+      if (now !== "" && screens.at(-1) !== now) screens.push(now);
+    }).observe(document, { childList: true, subtree: true });
+    const { open } = IDBFactory.prototype;
+    const slow = performance.now() + 5_000;
+    IDBFactory.prototype.open = function (this: IDBFactory, ...args: Parameters<IDBFactory["open"]>) {
+      const request = open.apply(this, args);
+      const { addEventListener } = request;
+      request.addEventListener = (type: string, listener: EventListenerOrEventListenerObject, options?: unknown) => {
+        const late = (event: Event): void => {
+          setTimeout(
+            () => (typeof listener === "function" ? listener.call(request, event) : listener.handleEvent(event)),
+            Math.max(0, slow - performance.now()),
+          );
+        };
+        addEventListener.call(request, type, type === "success" ? late : listener, options as AddEventListenerOptions);
+      };
+      return request;
+    };
+  });
+  await page.reload();
+  const use = page.getByRole("button", { name: "Use this computer" });
+  await expect(use).toBeVisible({ timeout: 4_500 });
+  const screens = (): Promise<unknown> => page.evaluate(() => Reflect.get(globalThis, "__screens"));
+  // Past the moment the storage answers.
+  await page.waitForFunction(() => performance.now() > 7_000);
+  expect(await screens()).toEqual(["something else", "start screen"]);
+  await use.click();
+  await expectThisComputer(page);
 });
