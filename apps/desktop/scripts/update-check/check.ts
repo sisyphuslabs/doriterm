@@ -55,8 +55,10 @@ async function until(what: string, ms: number, holds: () => boolean): Promise<vo
 /** Opens this computer's terminal from whatever the app shows, and runs a command whose answer its echo cannot match. */
 async function useThisComputer(page: Page): Promise<void> {
   const pane = page.locator("[data-focused='true'] [data-terminal]").first();
-  const use = page.getByRole("button", { name: "Use this computer" });
-  const newTerminal = page.getByRole("button", { name: "New terminal" }).first();
+  // The first-run choice can open over the page between two looks. It hides the page from `getByRole`, not its buttons.
+  const button = (name: string) => page.getByRole("button", { name, includeHidden: true });
+  const use = button("Use this computer");
+  const newTerminal = button("New terminal").first();
   const refused = page.locator("[data-hc-install-error], [data-host-start-code]").first();
   await pane.or(use).or(newTerminal).first().waitFor({ timeout: 90_000 });
   if (await use.isVisible()) {
@@ -70,6 +72,46 @@ async function useThisComputer(page: Page): Promise<void> {
   }
   if (!(await pane.isVisible())) await newTerminal.click({ timeout: 60_000 });
   await runCommand(page, PROMPT, WINDOWS ? " cls; echo ok-$(40+2)" : " clear; echo ok-$((40+2))", "ok-42");
+}
+
+/** What the page shows, written down each time it changes; it only reads, so the check runs as before. */
+function film(page: Page, start: number): () => Promise<void> {
+  const began = Date.now();
+  let on = true;
+  let last = "";
+  const reel = (async () => {
+    while (on) {
+      const now = await page
+        .evaluate(() => {
+          const dialog = document.querySelector('[role="alertdialog"]');
+          const buttons = [...document.querySelectorAll("button")].map((b) => (b.textContent ?? "").trim() || (b.getAttribute("aria-label") ?? ""));
+          const named = buttons.filter((b) => /^(Use this computer|New terminal|Try now|Retry|Decline all)$/.test(b));
+          const text = (dialog?.textContent ?? "").replace(/\s+/g, " ").slice(0, 60);
+          return (dialog === null ? "no dialog" : "DIALOG " + text) + " | buttons " + [...new Set(named)].join(", ") + " | terminals " + document.querySelectorAll("[data-terminal]").length;
+        })
+        .catch(() => "page not readable");
+      if (now !== last) say(`FILM ${start} +${Date.now() - began} ms ${now}`);
+      last = now;
+      await sleep(25);
+    }
+  })();
+  return async () => {
+    on = false;
+    await reel;
+  };
+}
+
+/** After a failed start: does a person get the terminal once the question on top is answered? */
+async function afterwards(page: Page, start: number): Promise<void> {
+  try {
+    const decline = page.getByRole("button", { name: "Decline all" });
+    const asked = await decline.isVisible();
+    if (asked) await decline.click({ timeout: 10_000 });
+    await useThisComputer(page);
+    say(`AFTERWARDS ${start} question on top ${asked}: the terminal is fine`);
+  } catch (error) {
+    say(`AFTERWARDS ${start} NOT FINE: ${reason(error)}`);
+  }
 }
 
 /** From the old release to the new one through the app's own banner. */
@@ -110,7 +152,18 @@ for (let start = 1; start <= restarts; start++) {
     // oxlint-disable-next-line no-await-in-loop -- as above
     const page = await openApp(app.exe());
     // oxlint-disable-next-line no-await-in-loop -- as above
-    await useThisComputer(page).finally(() => page.screenshot({ path: `shots/start-${start}.png` }));
+    const stopFilm = film(page, start);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await useThisComputer(page)
+      .catch(async (error: unknown) => {
+        await page.screenshot({ path: `shots/start-${start}-failed.png` });
+        await afterwards(page, start);
+        throw error;
+      })
+      .finally(async () => {
+        await stopFilm();
+        await page.screenshot({ path: `shots/start-${start}.png` });
+      });
     say(`START ${start}/${restarts} PASS: a command ran in this computer's terminal`);
   } catch (error) {
     failed += 1;
