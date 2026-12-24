@@ -8,6 +8,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import java.security.KeyStore;
+import java.security.UnrecoverableKeyException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -24,6 +25,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class IdentityKeys {
     /** How long a prompt opens LOCK below Android 11, which cannot tie a passcode to one use of a key. */
     private static final int PROMPT_SECONDS = 30;
+    private static final String REMOVED_BEFORE_ANDROID_11 = "User changed or deleted their auth credentials";
     private static final String PREFS = "doriface-keys";
     private static final String LOCK = "doriface-keys-lock";
     private static final String OPEN = "doriface-keys-open";
@@ -43,15 +45,16 @@ final class IdentityKeys {
 
     /**
      * The cipher the prompt has to allow. A phone that had no screen lock moves from OPEN to LOCK here. Taking the screen
-     * lock away destroys LOCK for good, and only then are the stored keys, which nothing can open any more, forgotten;
-     * every other failure throws and leaves them as they are.
+     * lock away destroys LOCK for good, also when a new one is set later, and only then are the stored keys, which nothing
+     * can open any more, forgotten; every other failure throws and leaves them as they are.
      */
     synchronized Cipher start(boolean hasScreenLock) throws Exception {
         dataKey = null;
         carried = null;
         nextWrap = null;
         String held = prefs.getString(WRAP, null);
-        Cipher opening = held == null ? null : opening(held);
+        boolean lockRemoved = LOCK.equals(held) && !hasScreenLock;
+        Cipher opening = held == null || lockRemoved ? null : opening(held);
         if (held != null && opening == null) {
             if (!prefs.edit().clear().commit()) throw new IllegalStateException("The app's key store could not be written.");
             held = null;
@@ -63,7 +66,6 @@ final class IdentityKeys {
             carried = held == null ? KeyBox.random(32) : openDataKey(opening);
             return sealing;
         }
-        if (held.equals(LOCK) && !hasScreenLock) throw new IllegalStateException("This phone's screen lock could not be read.");
         return opening;
     }
 
@@ -103,14 +105,18 @@ final class IdentityKeys {
 
     /** The cipher that opens the stored data key, or null when its Keystore key is gone for good. */
     private Cipher opening(String alias) throws Exception {
-        SecretKey wrap = (SecretKey) keystore().getKey(alias, null);
-        if (wrap == null) return null;
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         try {
+            SecretKey wrap = (SecretKey) keystore().getKey(alias, null);
+            if (wrap == null) return null;
             byte[] nonce = Arrays.copyOf(sealedDataKey(), KeyBox.NONCE_BYTES);
             cipher.init(Cipher.DECRYPT_MODE, wrap, new GCMParameterSpec(128, nonce));
         } catch (KeyPermanentlyInvalidatedException screenLockRemoved) {
             return null;
+        } catch (UnrecoverableKeyException error) {
+            // Android 10 says it only in this text; any other reason may pass, so the stored keys stay.
+            if (REMOVED_BEFORE_ANDROID_11.equals(error.getMessage())) return null;
+            throw error;
         }
         return cipher;
     }
