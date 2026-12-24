@@ -60,6 +60,7 @@ function SurfaceFrame({
       blobs={blobs}
       {...(preedit === undefined ? {} : { preedit })}
       {...(paneFocused === undefined ? {} : { paneFocused })}
+      slashKeys={surface.slashKeys}
       send={send}
     >
       <div

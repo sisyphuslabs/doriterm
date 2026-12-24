@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { DspNode } from "./document.ts";
 import { useSurface } from "./interaction.tsx";
 import { num, str } from "./props.ts";
+import { slashIndex } from "./slash-highlight.ts";
 import { records } from "./spans.tsx";
 
 const DEFAULT_ROW_HEIGHT = 28;
@@ -24,7 +25,9 @@ export function SlashMenu({ node: { id, p } }: { readonly node: DspNode }): Reac
   const [scrollTop, setScrollTop] = useState(0);
   const [rowHeight, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
   const items = records(p["items"]);
-  const index = num(p["index"]) ?? 0;
+  const answer = { index: num(p["index"]) ?? 0, mark: num(p["mark"]), moves: num(p["moves"]) ?? 0 };
+  const keys = surface?.slashKeys;
+  const index = keys === undefined ? answer.index : slashIndex(answer, keys, items.length);
   const activeIndex = items.length === 0 ? -1 : Math.min(Math.max(index, 0), items.length - 1);
   const stride = rowHeight + ROW_GAP;
   const totalHeight = items.length === 0 ? 0 : LIST_PAD * 2 + items.length * stride - ROW_GAP;

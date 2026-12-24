@@ -1,4 +1,4 @@
-import type { DspSession } from "./session.ts";
+import type { AroundInput, DspSession } from "./session.ts";
 
 /**
  * The terminal's door to a pane's surface session. The session's modules load only once the setting is on, so the pane
@@ -11,6 +11,10 @@ export interface DspBridge {
   readonly settle: (bytes: Uint8Array, write: (part: Uint8Array) => void) => void;
   /** Drops what the last stream left when the program's connection closes or the setting goes off. */
   readonly reset: () => void;
+  /** Told of each input of the person before it is sent; what goes out around it. */
+  readonly typed: (data: string | Uint8Array) => AroundInput;
+  /** Input that waited for a lost link was not sent. */
+  readonly dropped: () => void;
   readonly attach: (session: DspSession) => () => void;
   readonly subscribe: (listener: () => void) => () => void;
   /** Whether a surface is drawn over the grid, so the terminal's own overlays give way to it. */
@@ -41,6 +45,12 @@ export function createDspBridge(): DspBridge {
     reset() {
       pending = [];
       session?.reset();
+    },
+    typed(data) {
+      return session?.typed(data) ?? {};
+    },
+    dropped() {
+      session?.dropped();
     },
     attach(next) {
       stopWatching?.();

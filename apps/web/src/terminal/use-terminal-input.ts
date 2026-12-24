@@ -3,6 +3,7 @@ import { useCommittedRef, useToastManager } from "@doriface/ui";
 import type { TerminalHandle, WTerm } from "@wterm/react";
 import { type RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
+import type { DspBridge } from "../dsp/bridge.ts";
 import { unprovenLinks } from "../connection/wake.ts";
 import { machineOf } from "../workspace/model.ts";
 import { type Dropped, type HeldEntry, HeldInput, HOLD_MS, streamSink } from "./held-input.ts";
@@ -56,6 +57,8 @@ interface InputSources {
   readonly typesComposition: boolean;
   /** Told of every input before it is sent or queued, in the order it reaches the program: the predictor (#1595). */
   readonly predict?: RefObject<((data: TerminalInput) => void) | null>;
+  /** The program's native surface, which may put messages of its own around an input and hears of input not sent. */
+  readonly surface?: Pick<DspBridge, "typed" | "dropped">;
   /** Told before each input is sent or queued: the person is using this view, so its grid may size the host (D1). */
   readonly inputStarts?: () => void;
 }
@@ -91,11 +94,13 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
           // Closing the old viewer on the wire can go unanswered. Retire it locally before draining.
           renewViewer: () => stream.current?.retireForReconnect(),
           machine: () => machineOf(latest.current.address),
-          dropped: (why, machine) =>
+          dropped: (why, machine) => {
+            latest.current.surface?.dropped();
             unsentInput.note(
               latest.current.address,
               why === "unconfirmed" ? MAY_BE_LOST : notSentNote(notSent(why, machine)),
-            ),
+            );
+          },
         },
       ),
   );
@@ -112,7 +117,10 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
         latest.current.predict?.current?.(data);
         connectionStore.acted(latest.current.connection);
       }
+      const { before, behind } = (person ? latest.current.surface?.typed(data) : undefined) ?? {};
+      if (before !== undefined) held.send(before, false);
       held.send(data, person);
+      if (behind !== undefined) held.send(behind, false);
     }),
   );
   const send = order.send;

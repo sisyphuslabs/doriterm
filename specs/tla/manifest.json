@@ -2,6 +2,12 @@
   "version": 1,
   "models": [
     {
+      "id": "slash-highlight",
+      "spec": "specs/tla/slash-highlight.tla.ts",
+      "watch": ["apps/web/src/dsp/slash-highlight.ts", "extensions/doriterm-dsp/index.ts"],
+      "description": "The slash menu's highlight moves at once, agrees with the extension once it answers, and Enter picks what was shown"
+    },
+    {
       "id": "file-pieces",
       "spec": "specs/tla/file-pieces.tla.ts",
       "watch": ["apps/web/src/terminal/file-pieces.ts", "apps/web/src/terminal/file-send.ts"],

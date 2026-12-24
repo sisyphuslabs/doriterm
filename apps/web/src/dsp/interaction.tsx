@@ -3,6 +3,7 @@ import type { LivePreedit } from "../terminal/use-preedit.ts";
 import { formAround, formValues, radioGroup, valueOf, type CheckedOf } from "./controls.ts";
 import type { DspNode } from "./document.ts";
 import type { DspBlob } from "./session.ts";
+import type { SlashKeys } from "./slash-highlight.ts";
 
 const NO_PREEDIT: LivePreedit = {
   text: () => "",
@@ -18,6 +19,7 @@ export interface SurfaceAccess {
   readonly blobs: ReadonlyMap<string, DspBlob>;
   readonly preedit: LivePreedit;
   readonly paneFocused: boolean;
+  readonly slashKeys: SlashKeys | undefined;
   readonly checkedOf: CheckedOf;
   readonly flip: (node: DspNode) => void;
   readonly send: (event: Record<string, unknown>) => void;
@@ -52,6 +54,7 @@ export function SurfaceProvider({
   blobs,
   preedit = NO_PREEDIT,
   paneFocused = true,
+  slashKeys,
   send,
   children,
 }: {
@@ -59,6 +62,7 @@ export function SurfaceProvider({
   readonly blobs: ReadonlyMap<string, DspBlob>;
   readonly preedit?: LivePreedit;
   readonly paneFocused?: boolean;
+  readonly slashKeys?: SlashKeys;
   readonly send: (event: Record<string, unknown>) => void;
   readonly children: ReactNode;
 }): ReactNode {
@@ -73,6 +77,7 @@ export function SurfaceProvider({
       blobs,
       preedit,
       paneFocused,
+      slashKeys,
       checkedOf,
       send,
       valuesAt: (id) => valuesIn(id, checkedOf),
@@ -99,6 +104,6 @@ export function SurfaceProvider({
         });
       },
     };
-  }, [flips, root, blobs, preedit, paneFocused, send]);
+  }, [flips, root, blobs, preedit, paneFocused, slashKeys, send]);
   return <SurfaceContext.Provider value={access}>{children}</SurfaceContext.Provider>;
 }
