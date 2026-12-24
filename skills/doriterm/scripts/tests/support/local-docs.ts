@@ -1,5 +1,6 @@
 import { coreError } from "../../src/errors.ts";
 import { text, type Raw } from "../../src/json.ts";
+import { asStored } from "./hc-shapes.ts";
 
 type Doc = { value: unknown; version: number };
 
@@ -21,7 +22,7 @@ export const docHandlers = (): Readonly<Record<string, (params: Raw) => unknown>
         throw coreError("conflict", "document version moved");
       }
       const version = current.version + 1;
-      docs.set(keyOf(params), { value: params["value"] ?? null, version });
+      docs.set(keyOf(params), { value: asStored(params["value"] ?? null), version });
       return { version };
     },
   };

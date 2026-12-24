@@ -35,8 +35,8 @@
     "entitlementsInherit": "build/entitlements.mac.plist",
     "extraResources": [{ "from": "dist/native", "to": "native", "filter": ["speech.node"] }],
     "extendInfo": {
-      "NSMicrophoneUsageDescription": "Doriterm listens only while you dictate into a terminal. macOS recognizes your speech on this Mac; the audio never leaves it.",
-      "NSSpeechRecognitionUsageDescription": "Doriterm turns what you dictate into text with macOS's on-device speech recognition. The audio never leaves this Mac."
+      "NSMicrophoneUsageDescription": "Doriterm listens only while you dictate into a terminal. Settings > Voice input shows where your speech is recognized.",
+      "NSSpeechRecognitionUsageDescription": "Doriterm turns what you dictate into text with macOS's speech recognition. For a language macOS can't recognize on this Mac, it asks before it uses Apple's servers."
     },
     "notarize": false,
     "target": [

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdir, rename } from "node:fs/promises";
+import { link, readdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { hasCode } from "../src/errors.ts";
 import { fileJournal, type JournalClock } from "../src/journal.ts";
@@ -31,6 +31,71 @@ const once = (work: () => Promise<void>): (() => Promise<void>) => {
     await work();
   };
 };
+
+describe("a holder that lets go after its lock was broken", () => {
+  test("a lock it moved by mistake is not put back once that owner has let go", async () => {
+    const { dir, path } = where();
+    const [bHolds, bMayEnd] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const [puttingBack, mayPutBack] = [
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+    ];
+    let taken = false;
+    const files = {
+      link: async (existing: string, created: string) => {
+        if (taken) {
+          puttingBack.resolve();
+          await mayPutBack.promise;
+        }
+        taken = true;
+        await link(existing, created);
+      },
+    };
+    let b: Promise<void> | undefined;
+
+    const a = withLock(
+      path,
+      frozenAt(START),
+      processes,
+      async () => {
+        b = withLock(path, later, processes, async () => {
+          bHolds.resolve();
+          await bMayEnd.promise;
+        });
+        await bHolds.promise;
+      },
+      files,
+    );
+    await puttingBack.promise;
+    bMayEnd.resolve();
+    await b;
+    mayPutBack.resolve();
+    await a;
+
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  test("a lock it moved by mistake is put back while that owner still holds it", async () => {
+    const { path } = where();
+    const [aMayEnd, aHolds] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const a = withLock(path, frozenAt(START), processes, async () => {
+      aHolds.resolve();
+      await aMayEnd.promise;
+    });
+    await aHolds.promise;
+
+    const held = await withLock(path, later, processes, async (check) => {
+      aMayEnd.resolve();
+      await a;
+      return check().then(
+        () => "held",
+        (error: unknown) => String(error),
+      );
+    });
+
+    expect(held).toBe("held");
+  });
+});
 
 describe("a holder that stalls before it writes", () => {
   test("held() refuses once another session broke the lock", async () => {

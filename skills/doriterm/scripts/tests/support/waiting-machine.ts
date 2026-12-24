@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitingApi } from "../../src/agents-waiting.ts";
-import { DoritermError } from "../../src/errors.ts";
+import { coreError, DoritermError } from "../../src/errors.ts";
 import { fromBase64, rawOf, text, toBase64, type Raw } from "../../src/json.ts";
 import type { Rpc } from "../../src/rpc.ts";
 
@@ -80,7 +80,14 @@ export const createThreadSdk = async ({ agentDir }) => ({
 });
 `;
 
-export type Term = { readonly address: string; readonly name?: string; readonly status?: Raw };
+export type Term = {
+  readonly address: string;
+  readonly name?: string;
+  readonly status?: Raw;
+  readonly statusMs?: number;
+  /** What it is once a message is typed; by default at work, `gone` when it exits and is removed. */
+  readonly then?: Omit<Term, "address"> | "gone";
+};
 
 const wire = (term: Term): Raw => ({
   address: term.address,
@@ -89,7 +96,7 @@ const wire = (term: Term): Raw => ({
   labels: {},
   cwd: "/w",
   argv: ["omo"],
-  ...(term.status === undefined ? {} : { status: term.status }),
+  ...(term.status === undefined ? {} : { status: term.status, status_ms: term.statusMs ?? 1 }),
 });
 
 const stringsOf = (raw: Raw): Record<string, string> =>
@@ -113,10 +120,16 @@ export const waitingMachine = (terms: readonly Term[] = []) => {
     if (method === "terminal.list")
       return { terminals: [...live.values()].map(wire), machines: [] };
     const term = live.get(address);
+    if (method.startsWith("terminal.") && term === undefined)
+      throw coreError("not_found", `hc ${method}: no terminal "${address}"`);
     if (method === "terminal.get" && term !== undefined) return wire(term);
-    if (method === "terminal.send") {
+    if (method === "terminal.send" && term !== undefined) {
+      if (text(term.status ?? {}, "state") === "blocked" && params["force"] !== true)
+        throw coreError("blocked", `hc terminal.send: ${address} is blocked`);
       typed.push(`${address}:${text(params, "text") ?? ""}`);
-      live.set(address, { ...term, address, status: { state: "working" } });
+      const next = term.then ?? { status: { state: "working" }, statusMs: 2 };
+      if (next === "gone") live.delete(address);
+      else live.set(address, { name: term.name ?? address, ...next, address });
       return { started: true, turn: 1 };
     }
     if (method === "machine.exec") {
@@ -145,6 +158,10 @@ export const waitingMachine = (terms: readonly Term[] = []) => {
       const [row] = (await api.waiting()).rows;
       if (row === undefined) throw new Error("nothing waits");
       return row;
+    },
+    /** The program moves on by itself, as when the person answers it. */
+    becomes: (term: Term): void => {
+      live.set(term.address, term);
     },
     sdkSends: (): string => {
       try {

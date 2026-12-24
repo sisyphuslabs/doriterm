@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 /**
- * Reads and attaches one file of a draft release by the release's id, for release.yml's Sign job. `gh release` finds a
- * draft by its tag in the list of releases, and that list can lack a draft for a while after another job has used it
- * (#4513). GitHub's answers can still be late, so a file that is not there yet is waited for, but not for long.
+ * Reads and attaches one file of a draft release and publishes it, all by the release's id, for release.yml's Sign and
+ * Publish jobs. `gh release` finds a draft by its tag in the list of releases, and that list can lack a draft for a while
+ * after another job has used it (#4513); an edit that leaves the tag's name out takes it off the draft for good (#5267).
+ * GitHub's answers can still be late, so what is not there yet is waited for, but not for long.
  *
  *   GITHUB_REPOSITORY=... GH_TOKEN=... bun .github/scripts/draft-asset.ts download <release id> <name> <dir>
  *   GITHUB_REPOSITORY=... GH_TOKEN=... bun .github/scripts/draft-asset.ts attach <release id> <file>
+ *   GITHUB_REPOSITORY=... GH_TOKEN=... bun .github/scripts/draft-asset.ts publish <release id> <tag>
  */
 import { mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -86,6 +88,21 @@ export const attach = (draft: Draft, name: string, bytes: Uint8Array<ArrayBuffer
     await ask(draft, url, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } });
   });
 
+const SIGNATURE = "SHA256SUMS.txt.sig";
+
+/** Makes a signed draft public under `tag`; one without its signature stays a draft (#2297). */
+export async function publish(draft: Draft, tag: string): Promise<void> {
+  await patiently(draft, `the signature of release ${draft.id}`, async () => {
+    if (!(await assets(draft)).some((one) => one.name === SIGNATURE && one.state === "uploaded"))
+      throw new NotYet(`the release does not list ${SIGNATURE}`);
+  });
+  await patiently(draft, `publishing release ${draft.id}`, async () => {
+    // GitHub drops a draft's tag name in an edit that does not send it, so it is always sent.
+    const body = JSON.stringify({ tag_name: tag, draft: false });
+    await ask(draft, `${api(draft)}/${draft.id}`, { method: "PATCH", body });
+  });
+}
+
 if (import.meta.main) {
   const [verb, id = "", file = "", dir = ""] = Bun.argv.slice(2);
   const { GITHUB_REPOSITORY: repository = "", GH_TOKEN: token = "" } = process.env;
@@ -98,7 +115,11 @@ if (import.meta.main) {
       mkdirSync(dir, { recursive: true });
       await Bun.write(join(dir, file), bytes);
     } else if (verb === "attach" && file !== "") await attach(draft, basename(file), await Bun.file(file).bytes());
-    else throw new Error("usage: draft-asset.ts download <release id> <name> <dir> | attach <release id> <file>");
+    else if (verb === "publish" && file !== "") await publish(draft, file);
+    else
+      throw new Error(
+        "usage: draft-asset.ts download <release id> <name> <dir> | attach <release id> <file> | publish <release id> <tag>",
+      );
     console.log(`${verb} ${basename(file)}: done`);
   } catch (error) {
     console.error(`::error title=Draft release::${error instanceof Error ? error.message : String(error)}`);

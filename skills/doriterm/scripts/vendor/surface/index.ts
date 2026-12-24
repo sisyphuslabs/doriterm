@@ -25,6 +25,7 @@ export type {
   Described,
   Entry,
   Op,
+  OpContext,
   Ops,
   SurfaceDefinition,
 } from "./surface.ts";

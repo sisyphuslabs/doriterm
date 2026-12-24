@@ -7,6 +7,7 @@ import { setting, type HcOptions } from "../src/hc-socket.ts";
 import type { Rpc } from "../src/rpc.ts";
 import type { Clock } from "./clock.ts";
 import { DOCTOR_OP, machineDoctor } from "./doctor-host.ts";
+import { waitingForSlots } from "./exec-slots.ts";
 import type { Handler } from "./ledger.ts";
 import { resolveRoots } from "./pty/paths.ts";
 import { recorderDial } from "./terminal-ops-dial.ts";
@@ -54,17 +55,18 @@ const terminalsOf = (core: LocalCore, remote: Remote): TerminalCalls => {
 };
 
 export const localHandlers = (core: LocalCore): Handlers => {
-  let local: { readonly remote: Remote; readonly terminals: TerminalCalls };
+  let local: { readonly rpc: Rpc; readonly remote: Remote; readonly terminals: TerminalCalls };
   const ready = () => {
     if (local === undefined) {
-      const hc = hcClient(core.rpcOf(localSocket(core.env)));
+      const rpc = core.rpcOf(localSocket(core.env));
+      const hc = hcClient(rpc);
       const remote: Remote = {
         hc,
         on: undefined,
         alias: "local",
         policy: () => policyStore(hc, undefined).get(),
       };
-      local = { remote, terminals: terminalsOf(core, remote) };
+      local = { rpc, remote, terminals: terminalsOf(core, remote) };
     }
     return local;
   };
@@ -72,8 +74,15 @@ export const localHandlers = (core: LocalCore): Handlers => {
     ...CAPABILITIES.map((name): [string, Handler] => [
       name,
       (args) => {
-        const { remote, terminals } = ready();
-        return invokeCall(remote, name, args, terminals, core.now);
+        const { rpc, remote, terminals } = ready();
+        const hc = hcClient(waitingForSlots(rpc, core.recorder.clock));
+        return invokeCall(
+          { ...remote, hc, schedule: core.recorder.clock.after },
+          name,
+          args,
+          terminals,
+          core.now,
+        );
       },
     ]),
     [DOCTOR_OP, () => machineDoctor(core.env, ready().remote.hc)],

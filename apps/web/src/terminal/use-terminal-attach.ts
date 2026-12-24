@@ -11,7 +11,7 @@ import { CursorResets } from "./cursor-reset.ts";
 import { readDisplay } from "./display.ts";
 import { reattachClear, useRepaintingCore } from "./reattach-clear.ts";
 import { countReattach } from "../perf/reattach-counts.ts";
-import { type Backfill, backfillBytes, catchUp, viewHistoryLines } from "./history-backfill.ts";
+import { type Backfill, backfillBytes, catchUp, leftOffOf, viewHistoryLines } from "./history-backfill.ts";
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
 import { RepaintLines } from "./repaint-lines.ts";
 import { notSentNote, unsentInput } from "./unsent-notice.ts";
@@ -272,11 +272,11 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     // (Try again after a refused reattach) holds no history, so it asks for it as a first attach does.
     const keepsHistory = paintedView.current === ready;
     const history = keepsHistory ? 0 : historyLinesLimit();
-    // The view's history as it stands before the reattach writes anything: where it left off. The old stream's output
+    // The view's history and screen as they stand before the reattach writes anything: where it left off. The old stream's output
     // still waiting to be written is part of it: written first, so the view's place counts it and the core's history is
     // not taken twice (#2033).
     if (keepsHistory) pacer.writePending();
-    const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? viewHistoryLines(ready) : null;
+    const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? leftOffOf(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
     if (!attachedBefore.current) setOpening(true);
     // A view gone while it waited sends no attach of its own, which would only resize the pty to its size (#2496

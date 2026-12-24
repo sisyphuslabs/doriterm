@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitCalls } from "../src/machine-git.ts";
 import type { Rpc } from "../src/rpc.ts";
@@ -29,8 +29,41 @@ test("discard keeps what it drops in a ref and leaves the person's own stash alo
   expect(dropped.saved).toMatch(/^refs\/doriterm\/discarded\//);
   expect(existsSync(join(dir, "b.md"))).toBe(false);
   expect(git(dir, "rev-parse", "refs/stash").trim()).toBe(theirs);
-  git(dir, "checkout", `${dropped.saved ?? ""}^3`, "--", "b.md");
+  git(dir, "restore", `--source=${dropped.saved ?? ""}`, "--", "b.md");
   expect(readFileSync(join(dir, "b.md"), "utf8")).toBe("new\n");
+});
+
+test("discard works while another worktree of the repository holds the stash", async () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".git", "refs", "stash.lock"), "");
+  const dropped = await gitCalls(localExec, {}).discard(dir, ["a.ts"]);
+  expect(git(dir, "status", "--porcelain", "--", "a.ts")).toBe("");
+  expect(git(dir, "diff", "--name-only", "HEAD", dropped.saved ?? "").trim()).toBe("a.ts");
+});
+
+test("discard keeps what was staged apart from what was in the file, and other staged files", async () => {
+  const dir = repo();
+  writeFileSync(join(dir, "a.ts"), "staged\n");
+  git(dir, "add", "a.ts", "b.md");
+  writeFileSync(join(dir, "a.ts"), "in the file\n");
+  const { saved } = await gitCalls(localExec, {}).discard(dir, ["a.ts"]);
+  expect(git(dir, "show", `${saved ?? ""}:a.ts`)).toBe("in the file\n");
+  expect(git(dir, "show", `${saved ?? ""}^2:a.ts`)).toBe("staged\n");
+  expect(staged(dir)).toBe("b.md");
+});
+
+test("a write works again once the core that was down is back", async () => {
+  const dir = repo();
+  let down = true;
+  const rpc: Rpc = (method, params) =>
+    down ? Promise.reject(new Error("the core is down")) : localExec(method, params);
+  const box = gitCalls(rpc, {});
+  await expect(box.stage(dir, ["a.ts"])).rejects.toThrow("the core is down");
+  down = false;
+
+  await box.stage(dir, ["a.ts"]);
+
+  expect(staged(dir)).toBe("a.ts");
 });
 
 test("worktrees.add makes a worktree on a new branch that worktrees.list shows", async () => {

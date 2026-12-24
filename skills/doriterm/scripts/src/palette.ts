@@ -2,18 +2,24 @@
 // actions.ts, workspace/shell-actions.ts), run against the window's layout. The app runs an action
 // on the pane in view; an agent names that pane. Actions that only change one device's own view
 // (its sidebar, text size, the palette itself) have no document the app follows, so they say so.
-import type { Change } from "./commit.ts";
-import { DoritermError } from "./errors.ts";
-import { compact, rawOf, text } from "./json.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail } from "./errors.ts";
+import { commit, type Change, type Deps } from "./commit.ts";
+import { showNewShell } from "./new-shell.ts";
+import { placePanel, type PanelPlace } from "./panel-open.ts";
 import type { PaneOpened, PanesApi } from "./panes-api.ts";
 import type { Side } from "./panes.ts";
-import { onOf, type Rpc } from "./rpc.ts";
+import { LOCAL } from "./rpc.ts";
+import { wordsOf } from "./targets.ts";
+import { terminalBlock } from "./vendor/doriterm-layout/layout/tree.ts";
+import { paneOf } from "./viewer-model.ts";
 import type { workspaceApi } from "./workspace.ts";
 
 type WorkspaceApi = ReturnType<typeof workspaceApi>;
 
 /** What an action acts on, where the app takes it from the pane, tab or space in view. */
 export type PaletteRun = {
+  /** The terminal it shows, or its address, which names the window and the tab too. */
   readonly pane?: string;
   readonly tab?: string;
   readonly space?: string;
@@ -28,6 +34,18 @@ export type PaletteRun = {
   readonly asked?: string;
   readonly dryRun?: boolean;
 };
+const RUN = [
+  "pane",
+  "tab",
+  "space",
+  "name",
+  "path",
+  "url",
+  "folder",
+  "on",
+  "asked",
+  "dryRun",
+] as const satisfies readonly (keyof PaletteRun)[];
 export type PaletteAction = {
   readonly id: string;
   readonly label: string;
@@ -98,31 +116,33 @@ const need = (given: PaletteRun, key: keyof PaletteRun, id: string): string => {
 };
 
 export const paletteApi = (
-  deps: { readonly rpc: Rpc; readonly caller: string | undefined },
+  deps: Deps & { readonly caller: string | undefined },
   panes: PanesApi,
   workspace: WorkspaceApi,
 ) => {
-  /** A new shell in `folder` on the window's machine, as the app's New tab and Split start one. */
-  const shell = async (given: PaletteRun): Promise<string> => {
+  /** Shows a new shell in `folder`, as the app's New tab and Split do; a place refused starts none. */
+  const shell = async (given: PaletteRun, place: PanelPlace): Promise<PaneOpened> => {
     if (given.dryRun === true)
       throw new DoritermError(
         "usage",
         "a dry run cannot start the new shell this action shows",
         "start one with dt.run, then plan dt.panes.open or split with its terminal",
       );
-    const started = rawOf(
-      await deps.rpc(
-        "terminal.run",
-        compact({
-          cwd: given.folder,
-          ...(given.on === undefined ? {} : onOf(given.on)),
-          outlive_parent: true,
-          caller: deps.caller,
-        }),
-      ),
+    const machine = given.on ?? LOCAL;
+    const asked = wordsOf(given.asked);
+    const at = { ...place, ...(asked === undefined ? {} : { asked }) };
+    const planned = terminalBlock("p-planned", "(new shell)");
+    await commit(deps, {
+      machine,
+      label: "place a new shell",
+      plan: (snap) => placePanel(snap, machine, planned, "", at).plan,
+      dryRun: true,
+    });
+    return showNewShell(
+      deps.rpc,
+      { machine, folder: given.folder, caller: deps.caller },
+      (terminal) => panes.open({ kind: "terminal", terminal, ...at, on: machine }),
     );
-    const address = text(started, "address") ?? "";
-    return address.slice(address.lastIndexOf("/") + 1);
   };
   const at = (given: PaletteRun) => ({
     ...(given.on === undefined ? {} : { on: given.on }),
@@ -133,40 +153,35 @@ export const paletteApi = (
     ...(given.asked === undefined ? {} : { asked: given.asked }),
   });
   const split = async (given: PaletteRun, side: Side, id: string): Promise<PaneOpened> =>
-    panes.split(need(given, "pane", id), { terminal: await shell(given), side, ...where(given) });
+    shell(given, { beside: need(given, "pane", id), side });
   const RUNS: Readonly<Record<string, (given: PaletteRun) => Promise<Change>>> = {
-    "tab.new": async (given) =>
-      panes.open({
-        kind: "terminal",
-        terminal: await shell(given),
-        ...(given.space === undefined ? {} : { space: given.space }),
-        ...where(given),
-      }),
+    "tab.new": (given) => shell(given, given.space === undefined ? {} : { space: given.space }),
     "app.open_file": (given) =>
       panes.open({
         kind: "viewer",
         path: need(given, "path", "app.open_file"),
-        ...beside(given),
+        ...placeOf(given),
         ...where(given),
       }),
     "app.open_browser": (given) =>
       panes.open({
         kind: "browser",
         url: need(given, "url", "app.open_browser"),
-        ...beside(given),
+        ...placeOf(given),
         ...where(given),
       }),
     "app.open_files": (given) =>
       panes.open({
         kind: "files",
         folder: need(given, "folder", "app.open_files"),
+        ...placeOf(given),
         ...where(given),
       }),
     "pane.split:right": (given) => split(given, "right", "pane.split:right"),
     "pane.split:down": (given) => split(given, "down", "pane.split:down"),
     "pane.close": (given) => panes.close(need(given, "pane", "pane.close"), where(given)),
     "pane.equalize": (given) =>
-      workspace.equalize(need(given, "pane", "pane.equalize"), where(given)),
+      workspace.equalize(given.tab ?? need(given, "pane", "pane.equalize"), where(given)),
     "tab.close": (given) =>
       workspace.hide(given.tab ?? need(given, "pane", "tab.close"), at(given)),
     "tab.rename": (given) =>
@@ -182,8 +197,8 @@ export const paletteApi = (
         need(given, "name", "space.rename"),
         at(given),
       ),
-    "app.devices": (given) => panes.open({ kind: "devices", ...where(given) }),
-    "app.sessions": (given) => panes.open({ kind: "sessions", ...where(given) }),
+    "app.devices": (given) => panes.open({ kind: "devices", ...placeOf(given), ...where(given) }),
+    "app.sessions": (given) => panes.open({ kind: "sessions", ...placeOf(given), ...where(given) }),
   };
   return {
     /** Every action the desktop palette lists, with `instead` on those the SDK does not run. */
@@ -204,9 +219,20 @@ export const paletteApi = (
           `${id} is not run through the SDK`,
           action.instead ?? OWN_VIEW,
         );
-      return runs(given);
+      checkOptions(fail, `palette.run ${id}`, given, RUN);
+      return runs(located(given));
     },
   };
 };
 
-const beside = (given: PaletteRun) => (given.pane === undefined ? {} : { beside: given.pane });
+/** A pane's address says which window and tab the action runs in, whatever `on` says. */
+const located = (given: PaletteRun): PaletteRun => {
+  if (given.pane === undefined) return given;
+  const { machine, tab } = paneOf(given.pane);
+  return tab === undefined ? given : { ...given, on: machine, tab: given.tab ?? tab };
+};
+
+const placeOf = (given: PaletteRun) => ({
+  ...(given.pane === undefined ? {} : { beside: given.pane }),
+  ...(given.space === undefined ? {} : { space: given.space }),
+});

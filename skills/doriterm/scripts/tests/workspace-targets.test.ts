@@ -71,6 +71,15 @@ describe("an address on another machine", () => {
     },
   );
 
+  test("a split that finds no such terminal names that machine", async () => {
+    const work = workspaceApi(depsFor(twoMachines()), NO_CONFIG).split("build/t1", "build/t99");
+
+    await expect(work).rejects.toMatchObject({
+      code: "missing",
+      message: expect.stringContaining("on build"),
+    });
+  });
+
   test("targets on two machines without a named machine are a usage error and nothing is written", async () => {
     const core = twoMachines();
     const local = core.value();

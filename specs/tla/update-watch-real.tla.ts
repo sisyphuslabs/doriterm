@@ -4,10 +4,17 @@
 // and resolves, or emits error and rejects; a finished download is forgotten, so a later downloadUpdate reports it
 // again. The feed can answer with either of two releases (a newer one published during a stall, or the other channel's).
 // As in 6.8.11, downloading a release other than the one in the cache empties the cache first, and quitAndInstall
-// installs the file downloaded last. The stall timer and each verify promise are fakes the model holds: a verification
+// installs the file downloaded last. The stall timer, the timer that makes a failed check again (told apart by their
+// length) and each verify promise are fakes the model holds: a verification
 // settles in its own step, after whatever ran meanwhile, which is the await in #downloaded split into its two halves,
 // and one that fails deletes the file it checked, unless the checksum list never arrived, as update-verify.ts does.
-import { UpdateWatch, isBelow, type AvailableUpdate, type Updater } from "../../apps/desktop/src/main/updater.ts";
+import {
+  RETRY_MS,
+  UpdateWatch,
+  isBelow,
+  type AvailableUpdate,
+  type Updater,
+} from "../../apps/desktop/src/main/updater.ts";
 
 type Floor = "none" | "older" | "newer";
 type Release = "first" | "second";
@@ -43,6 +50,7 @@ let checksAsked = 0;
 let offered: Floor | undefined = undefined;
 let offeredRelease: Release = "first";
 let stallTimers: { readonly run: () => void }[] = [];
+let retryTimers: { readonly run: () => void }[] = [];
 let verifications: (Settle & { readonly release: Release })[] = [];
 let staged = false;
 let installs = 0;
@@ -118,8 +126,14 @@ let watch = new UpdateWatch(updater, {
   onReady: () => undefined,
   onStatus: () => undefined,
   log: () => undefined,
-  timer: (run) => {
+  timer: (run, ms) => {
     const timer = { run };
+    if (RETRY_MS.includes(ms)) {
+      retryTimers = [...retryTimers, timer];
+      return () => {
+        retryTimers = retryTimers.filter((other) => other !== timer);
+      };
+    }
     stallTimers = [...stallTimers, timer];
     return () => {
       stallTimers = stallTimers.filter((other) => other !== timer);
@@ -183,6 +197,12 @@ export const stall = () => {
   const timer = stallTimers[0];
   if (timer === undefined) return;
   stallTimers = stallTimers.slice(1);
+  timer.run();
+};
+export const retry = () => {
+  const timer = retryTimers[0];
+  if (timer === undefined || checksAsked >= MAX_CHECKS) return;
+  retryTimers = retryTimers.slice(1);
   timer.run();
 };
 // A file that is gone cannot match its checksum: only verifyFails settles its verification.
@@ -251,4 +271,12 @@ export const anAnswerCountsForItsOwnChannel = () => !downloadedOtherChannel;
 export const neverDownloadsBelowFloor = () => !downloadedBelowFloor;
 export const stallTimerOnlyWhileDownloading = () =>
   stallTimers.length === 0 || (stallTimers.length === 1 && state() === "downloading");
+export const retryTimerOnlyAfterAFailure = () =>
+  retryTimers.length === 0 || (retryTimers.length === 1 && state() === "failed");
+// While a finished download is verified no check may start: that download answers instead.
+export const aFailedCheckIsMadeAgain = () =>
+  watch.status.state !== "failed" ||
+  watch.status.reason !== "check" ||
+  retryTimers.length === 1 ||
+  verifications.length > 0;
 export const floorsBracketTheRunningVersion = () => isBelow(CURRENT, NEWER_FLOOR) && !isBelow(CURRENT, OLDER_FLOOR);

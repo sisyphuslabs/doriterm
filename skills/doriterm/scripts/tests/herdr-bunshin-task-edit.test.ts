@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { connect } from "../sdk.ts";
 import { invokeCall, type TerminalCalls } from "../src/bunshin/invoke.ts";
 import { hcClient } from "../src/hc/client.ts";
 import { caught } from "./support/fake-endpoint.ts";
@@ -16,7 +17,7 @@ const noTerminals: TerminalCalls = {
 };
 
 /** A machine whose executor is the real dispatcher and ledger over a local core. */
-const machine = async (content: string) => {
+const machine = async (content: string | Uint8Array) => {
   const files = localCore();
   const remote = { hc: hcClient(files.rpc), on: "box", alias: "box" };
   const op = (name: "fs.read" | "fs.write" | "fs.edit") => (args: unknown) =>
@@ -74,4 +75,49 @@ describe("files.edit in a task is one op of its ledger", () => {
     ]);
     expect(content()).toBe("a a\n");
   });
+});
+
+describe("a file read as text", () => {
+  test.each([
+    ["bytes that are no UTF-8", [0x89, 0x50, 0x4e, 0x47, 0xff]],
+    ["a NUL byte", [0x61, 0, 0x62]],
+  ])("%s are refused in a task as outside one, never returned changed", async (_, bytes) => {
+    const { box, path } = await machine(new Uint8Array(bytes));
+
+    const refused = [
+      await caught(box.files.read(path)),
+      await caught(box.withTask("look").files.read(path)),
+    ];
+
+    const told = { kind: "usage", code: "not_text", name: "BunshinSessionError" };
+    expect(refused).toMatchObject([told, told]);
+  });
+
+  test("a byte order mark survives an edit, and a read that is written back", async () => {
+    const { box, path, content } = await machine("\ufeffone\n");
+
+    await box.files.edit(path, { oldText: "one", newText: "two" });
+    const task = box.withTask("mark");
+    await task.files.edit(path, { oldText: "two", newText: "three" });
+    await box.files.write(path, await box.files.read(path));
+    await task.files.write(path, await task.files.read(path));
+
+    expect(content()).toBe("\ufeffthree\n");
+  });
+});
+
+test("dt.machines refuses to read a file that is no text and names the call that can", async () => {
+  const core = localCore([{ name: "box" }]);
+  const path = join(core.home("box"), "a.png");
+  writeFileSync(path, new Uint8Array([0x89, 0x50, 0xff]));
+  const box = await connect({ rpc: core.rpc }).machines.get("box");
+
+  const refused = await caught(box.files.read(path));
+
+  expect(refused).toMatchObject({
+    kind: "usage",
+    code: "not_text",
+    hint: expect.stringContaining("files.readBytes"),
+  });
+  expect([...(await box.files.readBytes(path))]).toEqual([0x89, 0x50, 0xff]);
 });

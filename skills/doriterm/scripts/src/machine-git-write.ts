@@ -3,7 +3,8 @@
 // git with fixed flags and checks the person's grant for an agent's commit, checkout or worktree
 // removal. Without it, the writes that need no grant run git through machine.exec with the same
 // discipline as the reads; the ones that do are refused, since only hc can check the grant.
-import { DoritermError } from "./errors.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail } from "./errors.ts";
 import { list, rawOf, text } from "./json.ts";
 import type { Rpc } from "./rpc.ts";
 
@@ -41,21 +42,31 @@ export type WorktreeWrites = {
 const usage = (what: string, hint: string) => new DoritermError("usage", what, hint);
 
 const ROOT = `cd "$1" || exit 3
-git rev-parse --git-dir >/dev/null 2>&1 || exit 128
+git rev-parse --git-dir >/dev/null || exit 9
 cd "$(git rev-parse --show-toplevel)" || exit 3
 shift
 export GIT_LITERAL_PATHSPECS=1 GIT_TERMINAL_PROMPT=0 LC_ALL=C`;
 const STAGE = `${ROOT}\ngit add -A -- "$@"`;
 const UNSTAGE = `${ROOT}\ngit reset -q -- "$@" >/dev/null`;
-// The dropped changes go to a stash entry first and from there to a ref of their own, so nothing
-// is lost; an older stash entry of the person's is never touched when there was nothing to drop.
+// `refs/stash` belongs to every worktree of the repository and to the person, so it is never used.
+// What is dropped becomes a commit (its second parent holds what was staged) under a ref of its own
+// before a file changes. `read-tree -m -u` then takes the files from that commit back to HEAD, and
+// refuses, changing nothing, when one of them was edited after it was saved.
 const DISCARD = `${ROOT}
-before=$(git rev-parse -q --verify refs/stash)
-git stash push -q --include-untracked -m doriterm-discard -- "$@" || exit 1
-after=$(git rev-parse -q --verify refs/stash)
-[ "$after" = "$before" ] && exit 0
+export GIT_AUTHOR_NAME=doriterm GIT_AUTHOR_EMAIL=doriterm@localhost
+export GIT_COMMITTER_NAME=doriterm GIT_COMMITTER_EMAIL=doriterm@localhost
+head=$(git rev-parse --verify HEAD) && staged=$(git write-tree) || exit 1
+index=$(git rev-parse --git-path "doriterm-discard.$$")
+trap 'rm -f "$index"' EXIT
+apart() { GIT_INDEX_FILE="$index" git "$@"; }
+apart read-tree "$head" && apart add -A -- "$@" && tree=$(apart write-tree) || exit 1
+[ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git diff --cached --quiet "$head" -- "$@" && exit 0
+staged=$(git commit-tree "$staged" -p "$head" -m "staged before doriterm-discard") || exit 1
+saved=$(git commit-tree "$tree" -p "$head" -p "$staged" -m doriterm-discard) || exit 1
 ref="refs/doriterm/discarded/$(date -u +%Y%m%dT%H%M%SZ)-$$"
-git update-ref "$ref" "$after" && git stash drop -q && printf '%s' "$ref"`;
+git update-ref "$ref" "$saved" "" && apart read-tree -m -u "$saved" "$head" || exit 1
+git reset -q -- "$@" >/dev/null || { echo "the dropped changes are in $ref" >&2; exit 1; }
+printf '%s' "$ref"`;
 const WORKTREE_ADD = `${ROOT}
 git check-ref-format --branch "$2" >/dev/null 2>&1 || exit 6
 if [ "$3" = 1 ]; then git worktree add -q -b "$2" "$1"; else git worktree add -q "$1" "$2"; fi`;
@@ -91,8 +102,13 @@ export const gitWrites = (
 ): { readonly git: GitWrites; readonly worktrees: WorktreeWrites } => {
   let methods: Promise<readonly string[]> | undefined;
   const has = async (method: string): Promise<boolean> => {
-    methods ??= rpc("rpc.discover").then((reply) =>
-      list(rawOf(reply), "methods").flatMap((each) => text(rawOf(each), "name") ?? []),
+    methods ??= rpc("rpc.discover").then(
+      (reply) => list(rawOf(reply), "methods").flatMap((each) => text(rawOf(each), "name") ?? []),
+      (error: unknown) => {
+        // The core may be back by the next write.
+        methods = undefined;
+        throw error;
+      },
     );
     return (await methods).includes(method);
   };
@@ -132,7 +148,9 @@ export const gitWrites = (
         }));
         return { saved: text(rawOf(done), "saved") ?? null };
       },
-      commit: async (folder, { message, paths: only }) => {
+      commit: async (folder, options) => {
+        checkOptions(fail, "git.commit", options, ["message", "paths"]);
+        const { message, paths: only } = options;
         if (message.trim() === "") throw usage("an empty commit message", "say what changed");
         const done = await granted("git.commit", "commit", folder, {
           message,
@@ -141,6 +159,7 @@ export const gitWrites = (
         return { sha: text(rawOf(done), "sha") ?? "" };
       },
       checkout: async (folder, branch, options = {}) => {
+        checkOptions(fail, "git.checkout", options, ["create"]);
         await granted("git.checkout", "checkout", folder, {
           branch: branchName(branch),
           create: options.create === true,
@@ -148,7 +167,9 @@ export const gitWrites = (
       },
     },
     worktrees: {
-      add: async (folder, path, { branch, create }) => {
+      add: async (folder, path, options) => {
+        checkOptions(fail, "git.worktrees.add", options, ["branch", "create"]);
+        const { branch, create } = options;
         if (path === "" || path.startsWith("-"))
           throw usage(`'${path}' is no worktree path`, "pass a folder path");
         const named = branchName(branch);
@@ -160,6 +181,7 @@ export const gitWrites = (
         );
       },
       remove: async (folder, path, options = {}) => {
+        checkOptions(fail, "git.worktrees.remove", options, ["force"]);
         await granted("git.worktree.remove", "worktrees.remove", folder, {
           path,
           force: options.force === true,

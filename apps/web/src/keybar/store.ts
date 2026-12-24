@@ -1,65 +1,50 @@
 import { useSyncExternalStore } from "react";
-import { deviceStore, memoryStore, type KeyValueStore } from "../storage/idb.ts";
-import { defaultSettings, type KeyBarSettings, reviveSettings } from "./settings.ts";
+import { DeviceDocStore } from "../storage/device-doc.ts";
+import { deviceStore, memoryStore, type DocumentStore } from "../storage/idb.ts";
+import { defaultSettings, type KeyBarSettings, KEYBAR_VERSION, reviveSettings } from "./settings.ts";
 
 const KEY = "key-bar";
 
-/**
- * This device's keys bar. Loaded once from IndexedDB and saved on every change; changes are updaters applied in order
- * on top of the loaded document, so one made before the load finishes keeps every stored key.
- */
-export class KeyBarStore {
-  #settings: KeyBarSettings = defaultSettings();
-  #queue: Promise<void>;
-  #error: Error | null = null;
-  #listeners = new Set<() => void>();
-  readonly #storage: KeyValueStore;
-  readonly loaded: Promise<void>;
+/** The stored keys bar is a newer build's: this one shows its defaults and writes nothing, as with the keymap. */
+export class NewerKeyBarError extends Error {
+  constructor() {
+    super("The key bar was saved by a newer version of Doriterm; it is left as it is.");
+    this.name = "NewerKeyBarError";
+  }
+}
 
-  constructor(storage: KeyValueStore) {
-    this.#storage = storage;
-    this.loaded = this.#load().catch((cause: unknown) => {
-      this.#error = cause instanceof Error ? cause : new Error(String(cause));
-      for (const listener of this.#listeners) listener();
-    });
-    this.#queue = this.loaded;
+function readKeyBar(stored: unknown): KeyBarSettings {
+  const version: unknown = typeof stored === "object" && stored !== null ? Reflect.get(stored, "version") : undefined;
+  if (typeof version === "number" && version > KEYBAR_VERSION) throw new NewerKeyBarError();
+  return reviveSettings(stored);
+}
+
+/** What is saved over `stored`: ids and fields of a newer build of this version stay, each id after the one before it. */
+function writeKeyBar(settings: KeyBarSettings, stored: unknown): unknown {
+  if (typeof stored !== "object" || stored === null || Reflect.get(stored, "version") !== KEYBAR_VERSION)
+    return settings;
+  const read = reviveSettings(stored);
+  const withUnknown = (list: "keys" | "packs"): readonly string[] => {
+    const held: unknown = Reflect.get(stored, list);
+    const was = Array.isArray(held) ? held.filter((id): id is string => typeof id === "string") : [];
+    const now = [...settings[list]];
+    for (const [at, id] of was.entries()) {
+      if (read[list].includes(id)) continue;
+      now.splice(now.indexOf(was.slice(0, at).findLast((each) => now.includes(each)) ?? "") + 1, 0, id);
+    }
+    return now;
+  };
+  return { ...stored, ...settings, keys: withUnknown("keys"), packs: withUnknown("packs") };
+}
+
+/** This device's keys bar. */
+export class KeyBarStore extends DeviceDocStore<KeyBarSettings> {
+  constructor(storage: DocumentStore) {
+    super(storage, KEY, { initial: defaultSettings(), read: readKeyBar, write: writeKeyBar });
   }
 
   get settings(): KeyBarSettings {
-    return this.#settings;
-  }
-
-  /** Set when the stored document could not be read; writes are refused so nothing stored is overwritten. */
-  get error(): Error | null {
-    return this.#error;
-  }
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-
-  update(change: (current: KeyBarSettings) => KeyBarSettings): Promise<void> {
-    const applied = this.#queue.then(async () => this.#apply(change));
-    this.#queue = applied.catch(() => undefined);
-    return applied;
-  }
-
-  async #apply(change: (current: KeyBarSettings) => KeyBarSettings): Promise<void> {
-    if (this.#error !== null) return;
-    const next = change(this.#settings);
-    if (next === this.#settings) return;
-    this.#set(next);
-    await this.#storage.put(KEY, next);
-  }
-
-  async #load(): Promise<void> {
-    this.#set(reviveSettings(await this.#storage.get(KEY)));
-  }
-
-  #set(settings: KeyBarSettings): void {
-    this.#settings = settings;
-    for (const listener of this.#listeners) listener();
+    return this.value;
   }
 }
 

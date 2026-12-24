@@ -1,7 +1,7 @@
 import { rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { DoritermError } from "./errors.ts";
-import { isRaw, parseJson, rawOf, text, type Raw } from "./json.ts";
+import { count, isRaw, parseJson, rawOf, text, type Raw } from "./json.ts";
 import {
   LockLost,
   SYSTEM_CLOCK,
@@ -23,15 +23,27 @@ export type Entry = {
   readonly ops: readonly Op[];
   /** The person's own words when the change moved their tabs on their word; undo may move them back. */
   readonly asked?: string;
+  /** The document version the change made; entries of older SDKs have none. */
+  readonly version?: number;
+};
+
+/** The write an entry stands for. */
+export type Written = {
+  readonly asked?: string | undefined;
+  readonly version: number;
+  /** When the write was sent, in ms since the epoch. */
+  readonly sentAt: number;
 };
 
 export type Stacks = { readonly done: readonly Entry[]; readonly undone: readonly Entry[] };
 
 export type Journal = {
-  record(machine: string, label: string, ops: readonly Op[], asked?: string): Promise<Entry>;
+  record(machine: string, label: string, ops: readonly Op[], written?: Written): Promise<Entry>;
   stacks(machine: string): Promise<Stacks>;
   markUndone(machine: string, id: string): Promise<void>;
   markRedone(machine: string, id: string): Promise<void>;
+  /** Runs an undo or redo once the one before it is done, in this session or another. */
+  inTurn<T>(step: () => Promise<T>): Promise<T>;
 };
 
 export const HISTORY_LIMIT = 50;
@@ -60,6 +72,25 @@ const sameIdentity = (a: Identity, b: Identity): boolean =>
 
 const EMPTY: Stacks = { done: [], undone: [] };
 
+/**
+ * `done` with `entry` where its write belongs: below a change another session wrote later and
+ * recorded first. Such a change was recorded after `sentAt`; a higher version recorded before
+ * that is from a document that started over since.
+ */
+const inWriteOrder = (
+  done: readonly Entry[],
+  entry: Entry,
+  written: Written | undefined,
+): readonly Entry[] => {
+  if (written === undefined) return [...done, entry];
+  const isLater = (each: Entry): boolean =>
+    each.version !== undefined &&
+    each.version > written.version &&
+    Date.parse(each.at) >= written.sentAt;
+  const at = done.findLastIndex((each) => !isLater(each)) + 1;
+  return [...done.slice(0, at), entry, ...done.slice(at)];
+};
+
 const parseEntry = (value: unknown): Entry | undefined => {
   const raw = rawOf(value);
   const [id, at, label] = [text(raw, "id"), text(raw, "at"), text(raw, "label")];
@@ -68,9 +99,16 @@ const parseEntry = (value: unknown): Entry | undefined => {
     return undefined;
   }
   const ops = given.map(parseOp).filter((op) => op !== undefined);
-  const asked = text(raw, "asked");
   if (ops.length !== given.length) return undefined;
-  return asked === undefined ? { id, at, label, ops } : { id, at, label, ops, asked };
+  const [asked, version] = [text(raw, "asked"), count(raw, "version")];
+  return {
+    id,
+    at,
+    label,
+    ops,
+    ...(asked === undefined ? {} : { asked }),
+    ...(version === undefined ? {} : { version }),
+  };
 };
 
 export const fileJournal = (
@@ -190,7 +228,7 @@ export const fileJournal = (
       );
     });
   return {
-    record: (machine, label, ops, asked) =>
+    record: (machine, label, ops, written) =>
       typed(() =>
         locked(async (held) => {
           const all = await load();
@@ -199,9 +237,11 @@ export const fileJournal = (
             at: clock.now().toISOString(),
             label,
             ops,
-            ...(asked === undefined ? {} : { asked }),
+            ...(written === undefined ? {} : { version: written.version }),
+            ...(written?.asked === undefined ? {} : { asked: written.asked }),
           };
-          const done = [...(all.stacks.get(machine) ?? EMPTY).done, entry].slice(-HISTORY_LIMIT);
+          const before = (all.stacks.get(machine) ?? EMPTY).done;
+          const done = inWriteOrder(before, entry, written).slice(-HISTORY_LIMIT);
           await save(held, all, machine, { done, undone: [] });
           return entry;
         }),
@@ -209,5 +249,6 @@ export const fileJournal = (
     stacks: (machine) => typed(async () => (await load()).stacks.get(machine) ?? EMPTY),
     markUndone: (machine, id) => typed(() => move(machine, id, "done")),
     markRedone: (machine, id) => typed(() => move(machine, id, "undone")),
+    inTurn: (step) => typed(() => withLock(`${path}.step`, clock, processes, step, options.files)),
   };
 };

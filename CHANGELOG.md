@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+## v0.1.154 - 2026-12-24
+
+### Workspace
+
+- Swapping panes or moving a divider just as the connection closes is no longer undone or doubled after the reconnect.
+  When another device changed the layout meanwhile and Doriterm cannot tell whether your change was saved, it says so. The notice about
+  a moved machine says so too. (#4826)
+- With many terminals open, an agent that starts or finishes working no longer makes every terminal draw again.
+- The command palette opens sooner: opening it no longer draws the whole workspace first.
+
+### Machine mesh
+
+- A machine that is online but answers no new connection connects to the relay again by itself after about a minute, as
+  long as nothing else is connected to it. Devices that had been failing to reach it for minutes then come back by
+  themselves. If that does not help, it waits longer each time. (#4095)
+
+### Pairing from a phone
+
+- A computer you pair in one window stays paired when another open window saves its own settings. (#4814)
+
+### Phone
+
+- Opening a tab from a space no longer draws the space's screen again underneath it.
+- Opening an agent from a long list answers the tap sooner: the list it covers is no longer drawn again.
+
+### Desktop app
+
+- On a Mac, the microphone and speech recognition prompts no longer promise that audio never leaves the Mac. For a
+  language macOS can't recognize on the Mac, dictation can use Apple's servers, and Doriterm asks you first. (#5250)
+
+### Known issues
+
+- **The very first terminal after "Use this computer" can stay empty or close by itself.** This is rare and older than
+  this version. Quit Doriterm and open it again. (#5210)
+- If the connection drops while a large paste is being sent, part of it can be lost without a notice (#5183). After a
+  large paste, check that it arrived in full.
+- If the connection is cut while a large paste is being sent and you keep typing, the paste can arrive shortened with
+  your keys right behind it, without a notice. Check a large paste before you press Enter. (#5183)
+- When a machine that had stopped answering connects again by itself, the rest of a large paste that was on its way to it
+  is missing, without a notice. Check the paste before you type on. (#5183)
+- When the network changes without the connection being reported as lost, for example on a laptop that leaves its Wi-Fi,
+  it can still take up to 45 seconds until typing reaches the terminal again. (#5149)
+- If an update is interrupted, the app can be missing afterwards. Download it again from this page and install it. Your
+  settings and open terminals are kept when you install it again.
+
 ## v0.1.153 - 2026-12-24
 
 ### Terminal

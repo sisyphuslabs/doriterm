@@ -2,13 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import type { Clock } from "../endpoint/clock.ts";
-import { ptyPaths, type Roots, UnsafePathError } from "../endpoint/pty/paths.ts";
-import {
-  pruneSnapshots,
-  realPruneIo,
-  removeSnapshot,
-  SNAPSHOT_RETENTION_MS,
-} from "../endpoint/pty-prune.ts";
+import { ptyPaths, removeOwned, type Roots, UnsafePathError } from "../endpoint/pty/paths.ts";
+import { pruneSnapshots, realPruneIo, SNAPSHOT_RETENTION_MS } from "../endpoint/pty-prune.ts";
 import { TerminalInvokeError } from "../endpoint/pty/frame.ts";
 import {
   endedRecording,
@@ -76,10 +71,10 @@ describe("pruneSnapshots", () => {
   });
 });
 
-describe("removeSnapshot", () => {
+describe("removing a snapshot", () => {
   const refused = (roots: Roots, session: string): void => {
     const unlinked: string[] = [];
-    expect(() => removeSnapshot(roots, session, (path) => unlinked.push(path))).toThrow(
+    expect(() => removeOwned(roots, session, "snapshot", (path) => unlinked.push(path))).toThrow(
       UnsafePathError,
     );
     expect(unlinked).toEqual([]);
@@ -98,8 +93,8 @@ describe("removeSnapshot", () => {
   test("builds the path from the roots and the name, and a missing file is not an error", () => {
     const roots = freshRoots();
     const unlinked: string[] = [];
-    removeSnapshot(roots, "t1", (path) => unlinked.push(path));
+    removeOwned(roots, "t1", "snapshot", (path) => unlinked.push(path));
     expect(unlinked).toEqual([join(roots.state, "endpoint", "pty", "t1.json")]);
-    removeSnapshot(roots, "t1", realPruneIo.unlink);
+    removeOwned(roots, "t1", "snapshot", realPruneIo.unlink);
   });
 });

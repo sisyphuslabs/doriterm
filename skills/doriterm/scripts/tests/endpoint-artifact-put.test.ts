@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SETTLED_RETENTION_MS, WIRE_VERSION } from "../src/bunshin/wire.ts";
+import { uploadArtifact } from "../src/bunshin/artifact-upload.ts";
+import type { EndpointTransport } from "../src/bunshin/endpoint-transport.ts";
+import { ARTIFACT_CHUNK_BYTES, SETTLED_RETENTION_MS, WIRE_VERSION } from "../src/bunshin/wire.ts";
 import { artifactStore } from "../endpoint/artifacts.ts";
 import { freshPaths, line, rig, table } from "./support/endpoint-rig.ts";
 
@@ -97,7 +99,33 @@ describe("artifact.put", () => {
     ]);
   });
 
-  test("a chunk at another offset than the upload holds is refused and changes nothing", async () => {
+  test("uploads of the same bytes at once all store them", async () => {
+    const parts = rig(table({}));
+    const bytes = new Uint8Array(2 * ARTIFACT_CHUNK_BYTES + 1).fill(7);
+    const transport: EndpointTransport = async (request) =>
+      (await parts.dispatch(line(request))).reply;
+
+    const refs = await Promise.all([1, 2, 3].map(() => uploadArtifact(transport, "m1", bytes)));
+
+    expect(refs.map((ref) => ref.sha256)).toEqual(Array.from({ length: 3 }, () => digest(bytes)));
+    expect(parts.artifacts.sizeOf(digest(bytes))).toBe(bytes.length);
+    expect(leftovers(parts)).toEqual([]);
+  });
+
+  test("a chunk sent again after its reply was lost is taken", async () => {
+    const parts = rig(table({}));
+    await parts.dispatch(put({ offset: 0, bytes: BYTES.subarray(0, 5), final: false }));
+    const middle = put({ offset: 5, bytes: BYTES.subarray(5, 9), final: false });
+    await parts.dispatch(middle);
+
+    const again = await parts.dispatch(middle);
+    const last = await parts.dispatch(put({ offset: 9, bytes: BYTES.subarray(9), final: true }));
+
+    expect(again.reply).toMatchObject({ ok: true, received: 9, stored: false });
+    expect(last.reply).toMatchObject({ ok: true, stored: true });
+  });
+
+  test("a chunk past what the upload holds is refused and changes nothing", async () => {
     const parts = rig(table({}));
 
     const cold = await parts.dispatch(put({ offset: 3, bytes: BYTES.subarray(3), final: true }));
@@ -141,6 +169,20 @@ describe("artifact.put", () => {
     }
   });
 });
+
+test.skipIf(!existsSync("/dev/full"))(
+  "an upload the disk has no room for leaves no file",
+  async () => {
+    const parts = rig(table({}));
+    // Every write to /dev/full is refused as on a full disk.
+    const upload = parts.artifacts.uploadPath(SHA);
+    symlinkSync("/dev/full", upload);
+
+    await parts.dispatch(put({ offset: 0, bytes: BYTES, final: true })).catch(() => undefined);
+
+    expect(leftovers(parts)).toEqual([]);
+  },
+);
 
 describe("the store's sweep", () => {
   test("removes what nothing placed for a day, an unfinished upload too, and keeps the rest", async () => {

@@ -9,7 +9,7 @@ import { fsRead } from "./fs-read.ts";
 import { scriptsOn, type Remote } from "./remote.ts";
 import { editsOf } from "../dialect/edits.ts";
 import { glob, grep } from "../dialect/search.ts";
-import { shell } from "./shell.ts";
+import { runShell } from "./shell.ts";
 
 export const CAPABILITIES = [
   "echo",
@@ -90,8 +90,9 @@ export const invokeCall = (
   const args = rawOf(given);
   const calls: Readonly<Record<Capability, () => Promise<unknown>>> = {
     echo: () => Promise.resolve(given),
+    // A run past its limit is a result, so what it printed crosses the wire (shellAnswer).
     shell: () =>
-      shell(
+      runShell(
         remote,
         need(args, "command"),
         { ...cwdOf(args), ...envOf(args), ...timeoutOf(args) },

@@ -26,7 +26,7 @@ export type ReplayJournalEntry = {
 };
 
 export type MachineTaskOptions = {
-  /** A prior journal: a step whose opSeq maps to another opId aborts with LedgerMismatchError. */
+  /** A prior journal: a step it recorded, re-driven to another opId, aborts with LedgerMismatchError. */
   readonly journal?: ReadonlyMap<string, ReplayJournalEntry>;
   /** Replaces the clock pinned from the task id. */
   readonly clock?: StepClock;
@@ -63,7 +63,7 @@ const createPinnedClock = (taskId: string): StepClock => {
 export class TaskContext {
   readonly taskId: string;
   private readonly clock: StepClock;
-  private readonly priorBySeq = new Map<number, string>();
+  private readonly priorBySeq = new Map<number, readonly string[]>();
   private readonly seqByName = new Map<string, number>();
   private nextSeq = 0;
   private nextWireSeq = 0;
@@ -73,7 +73,7 @@ export class TaskContext {
     this.taskId = taskId;
     this.clock = options?.clock ?? createPinnedClock(taskId);
     for (const entry of options?.journal?.values() ?? []) {
-      this.priorBySeq.set(entry.opSeq, entry.opId);
+      this.priorBySeq.set(entry.opSeq, [...(this.priorBySeq.get(entry.opSeq) ?? []), entry.opId]);
     }
   }
 
@@ -124,13 +124,16 @@ export class TaskContext {
   }
 
   private assertJournalConsistent(name: string, opSeq: number, opId: string): void {
-    const recorded = this.priorBySeq.get(opSeq);
-    if (recorded !== undefined && recorded !== opId) {
+    // Runs of one step name share its opSeq; those past what the journal holds are new work.
+    const recorded = this.priorBySeq.get(opSeq) ?? [];
+    const ran = this.journal.filter((entry) => entry.opSeq === opSeq).length;
+    const last = recorded.at(-1);
+    if (last !== undefined && ran < recorded.length && !recorded.includes(opId)) {
       throw new LedgerMismatchError({
         taskId: this.taskId,
         stepName: name,
         opSeq,
-        expectedOpId: recorded,
+        expectedOpId: last,
         actualOpId: opId,
       });
     }

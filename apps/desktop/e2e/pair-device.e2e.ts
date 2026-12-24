@@ -115,7 +115,7 @@ test("Settings offers this computer, and a fresh browser pairs with the code it 
   await expect(terminal).toContainText("$", { timeout: 60_000 });
   // The pane takes the keys through its own focus; a click that misses during a reflow is not a failure.
   await terminal.click({ timeout: 15_000 }).catch(() => undefined);
-  await browser.page.keyboard.type("echo paired-ok");
+  await browser.page.keyboard.type("echo paired-$((40+2))");
   await browser.page.keyboard.press("Enter");
-  await expect(terminal).toContainText("paired-ok", { timeout: 60_000 });
+  await expect(terminal).toContainText("paired-42", { timeout: 60_000 });
 });

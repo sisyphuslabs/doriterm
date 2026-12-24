@@ -92,6 +92,35 @@ export const viewOf = (head: Uint8Array, tail: Uint8Array, totalBytes: number): 
   tailOffset: totalBytes - tail.byteLength,
 });
 
+/** How many of the last bytes begin a UTF-8 character whose rest has not come. */
+const unfinished = (last: Uint8Array): number => {
+  for (let back = 1; back <= Math.min(3, last.byteLength); back += 1) {
+    const byte = last[last.byteLength - back] ?? 0;
+    if (byte >= 0x80 && byte < 0xc0) continue;
+    const needs = byte >= 0xf8 ? 1 : byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return needs > back ? back : 0;
+  }
+  return 0;
+};
+
+/** The view without a last character that is still arriving, but never ending before `cursor`. */
+export const wholeCharacters = (view: RetainedView, cursor = 0): RetainedView => {
+  const { head, tail, totalBytes, tailOffset } = view;
+  const cut = Math.min(
+    unfinished(join(head.subarray(-3), tail.subarray(-3))),
+    Math.max(0, totalBytes - cursor),
+  );
+  if (cut === 0) return view;
+  const fromTail = Math.min(cut, tail.byteLength);
+  return {
+    ...view,
+    head: head.subarray(0, head.byteLength - (cut - fromTail)),
+    tail: tail.subarray(0, tail.byteLength - fromTail),
+    totalBytes: totalBytes - cut,
+    tailOffset,
+  };
+};
+
 export const textAfter = (view: RetainedView, cursor?: number): string => {
   if (cursor === undefined) return decode(join(view.head, view.tail));
   if (cursor > view.totalBytes) {

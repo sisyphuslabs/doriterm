@@ -60,7 +60,7 @@ export const translate = (core: Core, error: unknown): Error => {
   if (machineCode(error) === "unknown_handle" && error instanceof Error) {
     const lost = lostLifecycle(error);
     const status: CommandStatus = {
-      ...statusOf(core, core.latest, core.statusOmitted),
+      ...statusOf(core, core.latest, core.statusReader.omitted),
       state: lost.state,
       lifecycle: lost,
     };

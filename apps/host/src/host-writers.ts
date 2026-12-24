@@ -125,6 +125,8 @@ export function coreWriters({
     () => meshDoc?.stop(),
     () => pids(meshDoc?.kill()),
   );
+  // A waiting join is on every client at once, not at the next tick: the person beside it waits to compare its code.
+  e2ee?.hostMesh.pending.onChange(() => void meshDoc?.tick());
   const start = (): void => {
     info ??= publishHostInfo(core, options.platform ?? process.platform, options.log, undefined, skill?.status);
     git ??= publishGitFacts(core, options.log);

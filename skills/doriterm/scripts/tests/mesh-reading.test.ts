@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { fingerprintOf, hostIdOf, parseMeshStatus } from "../src/mesh.ts";
+import { DoritermError } from "../src/errors.ts";
+import { fingerprintOf, hostIdOf, meshApi, parseMeshStatus } from "../src/mesh.ts";
 
 const HOST_ID_VECTOR = "mmg42klgyqzwneiskrelxms3j4";
 const FINGERPRINT_VECTOR = "630D CD29 66C4 3366 9112 5448 BBB2 5B4F F412 A49C";
@@ -49,6 +50,19 @@ describe("reading the mesh", () => {
     expect(fingerprintOf(key)).toBe(FINGERPRINT_VECTOR);
   });
 
+  test("a host that cannot read its mesh state is reported with its own reason", () => {
+    const why = "mesh state unreadable: /home/me/mesh.json (JSON Parse error); fix or remove it";
+    const read = (): unknown => {
+      try {
+        return parseMeshStatus({ unreadable: why });
+      } catch (error) {
+        return error instanceof DoritermError ? [error.code, error.message] : error;
+      }
+    };
+
+    expect(read()).toEqual(["host_unreadable", expect.stringContaining(why)]);
+  });
+
   test("a member admitted by a member with no name shows that member's hostId", () => {
     const status = parseMeshStatus({
       meshId: "mesh1",
@@ -61,4 +75,23 @@ describe("reading the mesh", () => {
 
     expect(status.members.map((each) => each.admittedBy)).toEqual([undefined, "h1"]);
   });
+});
+
+test("a hostId names its machine even when another member carries it as a name", async () => {
+  const sent: unknown[] = [];
+  const mesh = meshApi(
+    async (request) => {
+      sent.push(request["op"]);
+      if (request["op"] !== "mesh-status") return { subjects: [{ hostId: "h2", name: "stolen" }] };
+      const members = [
+        { hostId: "h2", name: "stolen", line: "connected" },
+        { hostId: "h3", name: "h2", line: "connected" },
+      ];
+      return { meshId: "m", self: "h1", members };
+    },
+    () => "/nowhere",
+  );
+
+  expect((await mesh.member("h2")).name).toBe("stolen");
+  expect((await mesh.previewRevoke("h2")).expect).toEqual(["h2"]);
 });

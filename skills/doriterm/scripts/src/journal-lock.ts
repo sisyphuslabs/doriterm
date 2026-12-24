@@ -97,25 +97,27 @@ const isStale = (owner: Owner, clock: JournalClock, processes: LockProcesses): b
   return dead || now - Math.min(owner.at, now) > LOCK_BACKSTOP_MS;
 };
 
+/** The holder's own name for its lock file, there from before it takes the lock until it lets go. */
+const claimOf = (lock: string, token: string): string => `${lock}.${token}.new`;
+
 /** `link` fails when anything is already at `lock`. */
-const tryTake = async (lock: string, owner: Owner, files: LockFiles): Promise<boolean> => {
-  const fresh = `${lock}.${owner.token ?? "x"}.new`;
-  await writeFile(fresh, JSON.stringify(owner));
+const tryTake = async (session: Session, lock: string): Promise<boolean> => {
+  const claim = claimOf(lock, session.token);
+  await writeFile(claim, JSON.stringify(ownerFor(session)));
   try {
-    await files.link(fresh, lock);
+    await session.files.link(claim, lock);
     return true;
   } catch (error) {
+    await discard(claim);
     if (codeOf(error) === "EEXIST") return false;
     throw error;
-  } finally {
-    await discard(fresh);
   }
 };
 
 /**
  * Moves the lock aside if it is still the one owned by `token` (undefined: an owner-less lock).
  * The rename is atomic, so of several sessions only one moves a given lock; one that moved a
- * newer lock by mistake links it back.
+ * newer lock by mistake links it back from its owner's claim, which is gone once that owner let go.
  */
 const removeIfOwned = async (
   lock: string,
@@ -130,13 +132,21 @@ const removeIfOwned = async (
     throw error;
   }
   const moved = await ownerOf(aside);
-  if (moved !== "gone" && moved.token !== token) {
-    await files.link(aside, lock).catch((error: unknown) => {
-      // A third session took the lock meanwhile; the one moved aside learns it lost at Held.
-      if (codeOf(error) !== "EEXIST") throw error;
+  if (moved !== "gone" && moved.token !== undefined && moved.token !== token) {
+    await files.link(claimOf(lock, moved.token), lock).catch((error: unknown) => {
+      const code = codeOf(error);
+      // ENOENT: its owner let go. EEXIST: a third session took the lock meanwhile; the one moved
+      // aside learns it lost at Held.
+      if (code !== "ENOENT" && code !== "EEXIST") throw error;
     });
   }
   await discard(aside);
+};
+
+/** The claim goes first: a lock put back after that finds none, one put back before it is removed. */
+const letGo = async ({ token, files }: Session, lock: string): Promise<void> => {
+  await discard(claimOf(lock, token));
+  await removeIfOwned(lock, token, files);
 };
 
 type Session = {
@@ -157,7 +167,7 @@ const ownerFor = ({ token, clock, processes }: Session): Owner => ({
 /** Runs `work` while holding the guard that breakers and sweepers take turns through. */
 const underGuard = async (session: Session, work: () => Promise<void>): Promise<void> => {
   const guard = `${session.lock}.break`;
-  if (!(await tryTake(guard, ownerFor(session), session.files))) {
+  if (!(await tryTake(session, guard))) {
     const breaker = await ownerOf(guard);
     if (breaker !== "gone" && isStale(breaker, session.clock, session.processes)) {
       await removeIfOwned(guard, breaker.token, session.files);
@@ -167,7 +177,7 @@ const underGuard = async (session: Session, work: () => Promise<void>): Promise<
   try {
     await work();
   } finally {
-    await removeIfOwned(guard, session.token, session.files);
+    await letGo(session, guard);
   }
 };
 
@@ -222,7 +232,7 @@ export const withLock = async <T>(
   await mkdir(dirname(path), { recursive: true });
   const wait = lockWait(LOCK_WAIT_MS);
   for (;;) {
-    if (await tryTake(lock, ownerFor(session), session.files)) break;
+    if (await tryTake(session, lock)) break;
     const owner = await ownerOf(lock);
     if (owner === "gone") continue;
     if (isStale(owner, clock, processes) && (await breakStale(session))) continue;
@@ -246,6 +256,6 @@ export const withLock = async <T>(
     return await work(held);
   } finally {
     // Best effort: the work's outcome stands, and a lock left behind is broken once stale.
-    await removeIfOwned(lock, token, session.files).catch(() => undefined);
+    await letGo(session, lock).catch(() => undefined);
   }
 };

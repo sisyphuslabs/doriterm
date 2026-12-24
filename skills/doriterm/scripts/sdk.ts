@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { bunshinClient } from "./src/bunshin/client.ts";
+import type * as BunshinModule from "./src/bunshin/client.ts";
 import { enroll, type EnrollOptions } from "./src/enroll.ts";
 import { browserHostApi } from "./src/browser-host.ts";
 import { browserOpen } from "./src/browser-open.ts";
@@ -125,15 +125,26 @@ export const connect = (options: ConnectOptions = {}) => {
   const where = { home, env: process.env, exists: existsSync };
   const hostState = () => locateStateDir(where, options.hostStateDir);
   const control = hostControl(hostState);
-  const { offer, ...mesh } = meshApi(control, hostState);
+  const { offered, ...mesh } = meshApi(control, hostState);
   const hc = defineGuesses(hcClient(protectPersonsTerminals(rpc)), "dt.hc", HC_GUESSES, fail);
   const eventSource: EventSource =
     options.events ?? ((filter, signal) => hcEvents(filter, options.hc, undefined, { signal }));
   const subscriptions = ownedEvents(eventSource);
   const socket = () => hcSocketPath(options.hc);
-  const bunshin = bunshinClient(hcClient(rpc));
+  let bunshin: BunshinModule.BunshinClient | undefined;
+  let closed = false;
+  // A third of the SDK's import time, so it loads with the first dt.bunshin. A plain call needs the
+  // module at once: events() and the promises of machines.get() cannot wait for an import().
+  const bunshinOnUse = (): BunshinModule.BunshinClient => {
+    if (bunshin !== undefined) return bunshin;
+    const { bunshinClient }: typeof BunshinModule = import.meta.require("./src/bunshin/client.ts");
+    bunshin = bunshinClient(hcClient(rpc));
+    if (closed) void bunshin.close();
+    return bunshin;
+  };
   const close = async (): Promise<void> => {
-    const results = await Promise.allSettled([subscriptions.close(), bunshin.close()]);
+    closed = true;
+    const results = await Promise.allSettled([subscriptions.close(), bunshin?.close()]);
     const errors = results.flatMap((result) =>
       result.status === "rejected" ? [result.reason] : [],
     );
@@ -150,7 +161,9 @@ export const connect = (options: ConnectOptions = {}) => {
   const panes = panesApi(windowDeps, focus);
   const client = {
     hc,
-    bunshin,
+    get bunshin() {
+      return bunshinOnUse();
+    },
     close,
     [Symbol.asyncDispose]: close,
     machines: machinesApi(rpc, caller),
@@ -167,7 +180,7 @@ export const connect = (options: ConnectOptions = {}) => {
     agents: { ...agentsApi(rpc, caller), ...waitingApi(rpc, caller) },
     workspace,
     panes,
-    palette: paletteApi({ rpc, caller }, panes, workspace),
+    palette: paletteApi({ ...windowDeps, caller }, panes, workspace),
     devices: devicesApi(windowDeps),
     sessions: sessionsApi(windowDeps, caller),
     viewer: viewerApi(windowDeps),
@@ -177,8 +190,8 @@ export const connect = (options: ConnectOptions = {}) => {
     panels,
     net: netApi(socket, caller),
     browser: {
-      ...browserHostApi({ rpc, socket, caller, events: eventSource }),
-      ...browserPaneApi({ rpc, caller, events: eventSource }),
+      ...browserHostApi({ rpc, socket, caller, events: subscriptions.events }),
+      ...browserPaneApi({ rpc, caller, events: subscriptions.events }),
       open: browserOpen(windowDeps),
       zoom: browserZoom(windowDeps),
     },
@@ -187,7 +200,7 @@ export const connect = (options: ConnectOptions = {}) => {
       ...mesh,
       enroll: (target: string, enrollOptions?: EnrollOptions) =>
         enroll(
-          { hc, status: mesh.status, offer, sleep: Bun.sleep, now: Date.now },
+          { hc, status: mesh.status, offered, sleep: Bun.sleep, now: Date.now },
           target,
           enrollOptions,
         ),

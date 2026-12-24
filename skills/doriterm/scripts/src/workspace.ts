@@ -26,9 +26,8 @@ import { AT, checked, PLACED } from "./workspace-options.ts";
 import { openFolder, type OpenAt } from "./workspace-open.ts";
 import { paneCalls } from "./workspace-panes.ts";
 import {
-  LIST_TERMINALS,
+  liveTerminal,
   localOf,
-  missing,
   movableTab,
   notOurs,
   ownedTab,
@@ -125,10 +124,7 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
       );
       return pending.run((snap, [target]) => {
         const local = target === undefined ? terminal : localOf(snap, target);
-        const live = snap.terminals.get(local);
-        if (live === undefined) {
-          throw missing(`no terminal ${local} on ${pending.at.machine}`, LIST_TERMINALS);
-        }
+        const live = liveTerminal(snap, local, pending.at.machine);
         const why = notOurs(snap, [local]);
         if (why !== undefined) {
           throw new DoritermError(
@@ -138,10 +134,19 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
           );
         }
         const into = destination(snap, space);
-        const shown = snap.spaces
-          .find((candidate) => candidate.id === into.id)
-          ?.tabs.some((tab) => tab.terminals.includes(local));
-        if (shown === true) return { ops: [], notes: [`${terminal} is already shown in ${space}`] };
+        const showing = snap.spaces.filter((each) =>
+          each.tabs.some((tab) => tab.terminals.includes(local)),
+        );
+        if (showing.some((each) => each.id === into.id))
+          return { ops: [], notes: [`${terminal} is already shown in ${space}`] };
+        const [elsewhere] = showing;
+        if (elsewhere !== undefined) {
+          throw new DoritermError(
+            "usage",
+            `${terminal} is already shown in ${elsewhere.name || "an unnamed space"}`,
+            `move it with dt.workspace.move(["${terminal}"], "${space}", { create: true })`,
+          );
+        }
         const tab = tabFor(given.name ?? tabNameOf(live) ?? local, local);
         const slot = placed(given)
           ? { at: tabSlot(snap, into.id, given, tabIn(snap, into.id)) }

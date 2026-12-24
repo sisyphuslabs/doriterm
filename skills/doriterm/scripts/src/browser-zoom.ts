@@ -4,7 +4,7 @@
 import { BROWSER_MOD } from "./browser-pane.ts";
 import type { Change, Deps } from "./commit.ts";
 import { DoritermError } from "./errors.ts";
-import { patchPanelProps } from "./panel-props.ts";
+import { patchPanelProps, type DryRun } from "./panel-props.ts";
 
 /** The app's bounds (doriterm packages/protocol/src/panels/browser-zoom.ts, Chromium's page zoom). */
 export const BROWSER_ZOOM = { min: 0.25, max: 5 } as const;
@@ -22,7 +22,7 @@ const acceptBrowser = (mod: string | undefined): string => {
 
 export const browserZoom =
   (deps: Deps) =>
-  (pane: string, factor: number, given: { readonly dryRun?: boolean } = {}): Promise<Change> => {
+  async (pane: string, factor: number, given: DryRun = {}): Promise<Change> => {
     if (!Number.isFinite(factor) || factor < BROWSER_ZOOM.min || factor > BROWSER_ZOOM.max) {
       throw new DoritermError(
         "usage",
@@ -35,6 +35,6 @@ export const browserZoom =
       pane,
       { label: "browser zoom", props: { zoom: factor } },
       acceptBrowser,
-      given.dryRun,
+      given,
     );
   };
