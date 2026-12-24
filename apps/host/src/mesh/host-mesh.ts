@@ -15,6 +15,7 @@ import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
 import type { PendingPairing } from "../state/pairing.ts";
+import { messageOf } from "./add-refusal.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
 import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import { serveJoin } from "./invite.ts";
@@ -123,7 +124,7 @@ export class HostMesh {
           return this.#resume(lines, key, line.nonce);
         })
         .catch((error: unknown) => {
-          const reason = error instanceof Error ? error.message : String(error);
+          const reason = messageOf(error);
           this.#options.log(`mesh: close code=4401 source=join-resume: ${reason}`);
           lines.refuse(CloseCode.UnknownDevice, reason);
         });
@@ -138,8 +139,7 @@ export class HostMesh {
       secure.onClose(() => this.#removedReads.delete(key));
     } else if (!this.#options.sessions.add(secure)) return;
     void serveRoster(new MeshLines(secure, ROSTER_EXPECTS), secure.remoteStatic, this.#rosterDeps()).catch(
-      (error: unknown) =>
-        this.#options.log(`mesh: roster refused: ${error instanceof Error ? error.message : String(error)}`),
+      (error: unknown) => this.#options.log(`mesh: roster refused: ${messageOf(error)}`),
     );
   }
 

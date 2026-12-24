@@ -1,6 +1,7 @@
 import { CloseCode } from "@doriface/crypto";
 import { hashOf, MAX_STORED_RECORDS, type Signed } from "@doriface/mesh";
 import { headsOf } from "../state/mesh-tx.ts";
+import { messageOf } from "./add-refusal.ts";
 import { countersOf, missingSince, signerFirst } from "./anti-entropy.ts";
 import type { Clock } from "./clock.ts";
 import { deadline } from "./deadline.ts";
@@ -146,7 +147,7 @@ export class SyncSession {
         try {
           this.#receive(line);
         } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
+          const reason = messageOf(error);
           return this.close(INTERNAL_ERROR, `sync failed: ${reason}`.slice(0, 120));
         }
         return this.#read();

@@ -4,6 +4,7 @@ import { byDeadline, joinCode, joinCommit, JoinRefused, MeshProtocolError } from
 import { type PlanPolicy, requireWithin } from "@doriface/policy";
 import type { MeshCandidate, MeshStore, OwnCard } from "../state/mesh.ts";
 import type { MeshFile } from "../state/mesh-file.ts";
+import { messageOf } from "./add-refusal.ts";
 import { AuthorizeIndex, indexOf } from "./authorize-index.ts";
 import { clientDeviceCount, isRejoin } from "./admission.ts";
 import { announceChange } from "./announce.ts";
@@ -227,7 +228,7 @@ export async function serveJoin(lines: MeshLines, peerStatic: Uint8Array, deps: 
       lines.closed instanceof MeshProtocolError
         ? new JoinRefused(`the session closed before the join was decided: ${lines.closed.message}`)
         : error;
-    const reason = failure instanceof Error ? failure.message : String(failure);
+    const reason = messageOf(failure);
     deps.log(`mesh: close code=4401 source=invite: ${reason}`);
     lines.refuse(CloseCode.UnknownDevice, reason);
     throw failure;

@@ -1,5 +1,5 @@
 import type { ByteLink } from "./link.ts";
-import { type CreateSocket, defaultCreateSocket, relaySocketUrl } from "./socket.ts";
+import { type CreateSocket, defaultCreateSocket, isConnecting, relaySocketUrl } from "./socket.ts";
 import { WebSocketLink } from "./websocket-link.ts";
 import { HOST_ID_PATTERN } from "./wire/identity.ts";
 
@@ -28,7 +28,7 @@ export async function restoreLink(
     return link;
   } catch (error) {
     // The link closes only an open wire, so a handshake the relay never completes is ended here.
-    if (wire.readyState === WebSocket.CONNECTING) wire.close();
+    if (isConnecting(wire)) wire.close();
     link.close();
     throw error;
   } finally {

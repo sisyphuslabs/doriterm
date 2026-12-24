@@ -61,7 +61,7 @@ export const isSigned = (value: unknown): value is Signed =>
   isObject(value) && typeof value["body"] === "string" && typeof value["sig"] === "string";
 const isRecordType = (value: unknown): value is RecordType => RECORD_TYPES.some((type) => type === value);
 const distinct = (items: readonly string[]): boolean => new Set(items).size === items.length;
-const strings = (value: unknown): readonly string[] | undefined =>
+export const strings = (value: unknown): readonly string[] | undefined =>
   Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
 
 function subjectOf(type: Exclude<RecordType, "readmit">, raw: unknown): Subject | undefined | false {

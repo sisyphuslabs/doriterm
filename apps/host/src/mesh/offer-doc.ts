@@ -7,6 +7,7 @@ import {
   parseMeshOfferDoc,
   SKILL_REQUEST_DOC,
 } from "@doriface/protocol";
+import { messageOf } from "./add-refusal.ts";
 import { type Clock, monotonicClock } from "./clock.ts";
 import { type ChildByteLink, type HcTarget, openOnCore, spawnHcLink } from "./hc-machines.ts";
 import { answerMeshApproval, type MeshDecision } from "./approval-doc.ts";
@@ -174,7 +175,7 @@ export function serveMeshOffers(
         unfollow();
       }
     } catch (error) {
-      await write(connection, { request, error: error instanceof Error ? error.message : String(error) }, doc.version);
+      await write(connection, { request, error: messageOf(error) }, doc.version);
     } finally {
       answering = undefined;
     }

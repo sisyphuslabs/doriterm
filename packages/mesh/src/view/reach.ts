@@ -7,8 +7,6 @@ export type Bits = Uint32Array;
 
 const EMPTY_BITS: Bits = new Uint32Array(0);
 
-export const bitAt = (bits: Bits, i: number): boolean => ((bits[i >>> 5] ?? 0) & (1 << (i & 31))) !== 0;
-
 /**
  * A past-closed set of one Reach as its arrival bits: membership and size, n/32 words instead of a Set of ids. Records
  * appended later are never in it (their bits lie past its words), so it stays exact as the history grows.

@@ -1,5 +1,5 @@
 import type { ByteLink } from "@doriface/crypto";
-import { checkName } from "@doriface/crypto";
+import { checkName, concatBytes } from "@doriface/crypto";
 import type { Socket, UnixSocketListener } from "bun";
 import { chmodSync, existsSync, rmSync } from "node:fs";
 import { isRecord } from "../state/files.ts";
@@ -47,13 +47,6 @@ function parseRequest(line: string): LineRequest | undefined {
     return undefined;
   }
 }
-
-const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
-  const out = new Uint8Array(a.byteLength + b.byteLength);
-  out.set(a);
-  out.set(b, a.byteLength);
-  return out;
-};
 
 function send(socket: Socket<Connection>, bytes: Uint8Array | string): void {
   const state = socket.data;
@@ -154,7 +147,7 @@ export async function listenLineSocket(options: {
         const state = socket.data;
         if (state.link !== undefined) return state.link.send(chunk);
         if (state.requested) return hold(socket, chunk);
-        state.request = concat(state.request, chunk);
+        state.request = concatBytes(state.request, chunk);
         const end = state.request.indexOf(0x0a);
         if (end === -1) {
           if (state.request.byteLength > MAX_REQUEST_BYTES) socket.end();

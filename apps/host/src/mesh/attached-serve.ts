@@ -1,5 +1,5 @@
 import { LinkClosedError } from "@doriface/client";
-import { type ByteLink, CloseCode, SecureLinkError, type Unsubscribe } from "@doriface/crypto";
+import { type ByteLink, CloseCode, concatBytes, SecureLinkError, type Unsubscribe } from "@doriface/crypto";
 import type { MachineView } from "@doriface/protocol";
 import { isRecord } from "../state/files.ts";
 import { shellQuote } from "./via.ts";
@@ -57,13 +57,6 @@ function nameOf(line: Uint8Array): string | undefined {
     return undefined;
   }
 }
-
-const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
-  const out = new Uint8Array(a.byteLength + b.byteLength);
-  out.set(a);
-  out.set(b, a.byteLength);
-  return out;
-};
 
 /**
  * A member's line to a machine attached to this core (#2997). Its first line names the machine; the name must be one
@@ -137,7 +130,7 @@ export function serveAttached(secure: ByteLink, from: string, options: AttachedS
       if (!open) return;
       if (reach !== undefined) return forward(reach, bytes);
       if (head === undefined) return void early.push(bytes);
-      head = concat(head, bytes);
+      head = concatBytes(head, bytes);
       const end = head.indexOf(0x0a);
       if (end === -1) {
         if (head.byteLength > MAX_NAME_LINE) refuse("an attached line starts with one JSON line {v:1,name}");

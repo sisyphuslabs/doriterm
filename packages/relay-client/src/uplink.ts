@@ -12,7 +12,7 @@ import { SessionLink } from "./session-link.ts";
 import { SessionProgress } from "./session-progress.ts";
 import { systemWakeClock, type WakeClock } from "./wake-watch.ts";
 import type { HostSigner } from "./signer.ts";
-import { closeSocket, type CreateSocket, defaultCreateSocket, isOpen, relaySocketUrl } from "./socket.ts";
+import { closeSocket, type CreateSocket, defaultCreateSocket, isConnecting, isOpen, relaySocketUrl } from "./socket.ts";
 import {
   authMessage,
   BATCH_QUERY,
@@ -111,7 +111,6 @@ interface Wire {
  * redial with backoff answers a fresh challenge instead of leaving the host off the relay until a restart (#2669).
  */
 const FINAL_CODES: ReadonlySet<number> = new Set([CloseCode.UplinkReplaced]);
-const CONNECTING = 0;
 /** How long a pair-slot request waits for the relay's reply; a host's stop waits this long to release its slot. */
 export const PAIR_SLOT_REPLY_TIMEOUT_MS = 10_000;
 /** An uplink that stayed up this long after answering redials within one backoff floor, then backs off from the bottom. */
@@ -477,7 +476,7 @@ export class Uplink {
     this.#batcher?.flush();
     this.#batcher = undefined;
     // A socket still connecting is closed too; otherwise it could authenticate after the stop.
-    if (ws !== undefined && (ws.readyState === CONNECTING || isOpen(ws))) ws.close(CloseCode.Normal, "host stopping");
+    if (ws !== undefined && (isConnecting(ws) || isOpen(ws))) ws.close(CloseCode.Normal, "host stopping");
     this.#options.onState?.({ state: "stopped", code, reason });
     this.#stop.resolve(code);
     this.#endSessions(code);

@@ -1,4 +1,5 @@
 import { isRecord, readJson, writePrivateJson } from "../state/files.ts";
+import { messageOf } from "./add-refusal.ts";
 import type { FormatSupport } from "./format-readiness.ts";
 
 /** In the host's state dir: what each machine last said it reads, kept across restarts. */
@@ -24,7 +25,7 @@ function loaded(file: AnswerFile): readonly (readonly [string, readonly number[]
         : [],
     );
   } catch (error) {
-    file.log(`mesh: format answers not read, asked again: ${error instanceof Error ? error.message : String(error)}`);
+    file.log(`mesh: format answers not read, asked again: ${messageOf(error)}`);
     return [];
   }
 }
@@ -77,7 +78,7 @@ export class FormatAnswers {
     try {
       writePrivateJson(file.path, { v: 1, reads });
     } catch (error) {
-      file.log(`mesh: format answers not kept: ${error instanceof Error ? error.message : String(error)}`);
+      file.log(`mesh: format answers not kept: ${messageOf(error)}`);
     }
   }
 }

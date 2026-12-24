@@ -1,3 +1,4 @@
+import { messageOf } from "./add-refusal.ts";
 /** What a committed membership write needs of a host to tell the running sync layer, and to say so when it cannot. */
 export interface ChangeAnnouncer {
   /** Announces a committed membership write so sync pushes the new records; absent when nothing is running. */
@@ -14,6 +15,6 @@ export function announceChange(deps: ChangeAnnouncer): void {
   try {
     deps.changed();
   } catch (error) {
-    deps.log(`mesh: cannot announce the membership change: ${error instanceof Error ? error.message : String(error)}`);
+    deps.log(`mesh: cannot announce the membership change: ${messageOf(error)}`);
   }
 }

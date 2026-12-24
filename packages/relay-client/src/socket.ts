@@ -52,7 +52,12 @@ export const defaultCreateSocket: CreateSocket = createRelaySocket(
   typeof process === "undefined" ? undefined : process.env,
 );
 
+const CONNECTING = 0;
 const OPEN = 1;
+
+export function isConnecting(ws: WebSocket): boolean {
+  return ws.readyState === CONNECTING;
+}
 
 export function isOpen(ws: WebSocket): boolean {
   return ws.readyState === OPEN;

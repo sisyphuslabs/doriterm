@@ -27,6 +27,7 @@ import { MeshStore } from "../state/mesh.ts";
 import { PairingStore } from "../state/pairing.ts";
 import { SuitePins } from "../state/suite-pins.ts";
 import { type JoinTarget, type MeshInvite, meshInviteOf } from "@doriface/mesh/join";
+import { messageOf } from "./add-refusal.ts";
 import { JoinRefused } from "./invite.ts";
 import { JOINER_EXPECTS, MeshLines } from "./lines.ts";
 import { JOIN_DEADLINE_MS, runJoiner } from "./join.ts";
@@ -148,7 +149,7 @@ export async function joinMesh(options: JoinOptions): Promise<Joined> {
     return { ...(await dialAndJoin(options, invite, inviter)), withdrewOffer };
   } catch (error) {
     // The offer stays withdrawn: reopening it would hand out an invite the person may no longer want (#2136).
-    const reason = (error instanceof Error ? error.message : String(error)).replace(/\.$/, "");
+    const reason = messageOf(error).replace(/\.$/, "");
     throw new JoinRefused(`${reason}. ${OFFER_WITHDRAWN}`, { cause: error });
   }
 }

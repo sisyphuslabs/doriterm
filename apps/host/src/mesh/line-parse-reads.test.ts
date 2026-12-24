@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { base64urlEncode } from "@doriface/crypto";
-import { parseLine } from "./line-parse.ts";
+import { parseLine } from "@doriface/mesh/join";
 
 const MESH = "meshid";
 const hash = (seed: string): string => base64urlEncode(new TextEncoder().encode(seed.padEnd(32, ".")));

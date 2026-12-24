@@ -47,7 +47,8 @@ function leaderOf<T>(standings: readonly Standing<T>[]): number | undefined {
   return index;
 }
 
-function cancelledBy(signal: AbortSignal): Error {
+/** The abort's own reason, or a plain error when it was aborted with something else. */
+export function cancelledBy(signal: AbortSignal): Error {
   const reason: unknown = signal.reason;
   return reason instanceof Error ? reason : new Error("the relay session was cancelled");
 }

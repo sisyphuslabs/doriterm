@@ -1,4 +1,5 @@
 import { HcRpcError, type MachineView } from "@doriface/protocol";
+import { kindOf, messageOf } from "./add-refusal.ts";
 import type { HcMachines } from "./hc-machines.ts";
 import type { AddReservation } from "./line-grants.ts";
 
@@ -28,9 +29,6 @@ export interface MigrationParts {
   readonly reserve: (() => Promise<AddReservation>) | undefined;
   readonly log: (line: string) => void;
 }
-
-const kindOf = (error: unknown): string => (error instanceof HcRpcError ? error.kind : "unreachable");
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 async function addNamed(machines: HcMachines, names: readonly string[], via: string): Promise<string> {
   const [name, ...rest] = names;

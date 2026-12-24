@@ -11,6 +11,7 @@ import {
   runJoinCeremony,
 } from "@doriface/mesh/join";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
+import { messageOf } from "./add-refusal.ts";
 
 export { JOIN_DEADLINE_MS };
 
@@ -50,7 +51,7 @@ export async function runJoiner(lines: MeshLines, ctx: JoinerContext): Promise<s
     clearAnchor: async () => undefined,
   }).catch((error: unknown) => {
     // The shared ceremony owns its close; distinguish its failure from checking/storing the welcome below.
-    ctx.log(`mesh: join failed source=join-ceremony: ${error instanceof Error ? error.message : String(error)}`);
+    ctx.log(`mesh: join failed source=join-ceremony: ${messageOf(error)}`);
     throw error;
   });
   try {
@@ -61,7 +62,7 @@ export async function runJoiner(lines: MeshLines, ctx: JoinerContext): Promise<s
     ctx.log(`mesh: joined mesh ${welcome.offer.mesh} via ${ctx.dialed.hostId} on a mesh ${inviteKindOf(ctx.invite)}`);
     return welcome.offer.mesh;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = messageOf(error);
     ctx.log(`mesh: close code=4401 source=join-welcome: ${reason}`);
     lines.close(4401, reason);
     throw error;

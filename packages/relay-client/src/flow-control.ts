@@ -1,4 +1,4 @@
-import { isOpen } from "./socket.ts";
+import { isConnecting, isOpen } from "./socket.ts";
 import { systemWakeClock, type WakeClock, watchWake } from "./wake-watch.ts";
 import { ACK_INTERVAL_BYTES, encodeAck, PING } from "./wire/index.ts";
 
@@ -60,8 +60,6 @@ export function readDeadline(
   return stop;
 }
 
-const CONNECTING = 0;
-
 /**
  * Calls `onLost` once, with why, when `ws` is lost without a close: still connecting after `openMs` (#4770), silent for
  * `silenceMs` ({@link readDeadline}), or woken from a sleep it cannot have survived ({@link watchWake}, within 3 s of the
@@ -85,8 +83,7 @@ export function watchLiveness(
   );
   const stopWake = watchWake(ws, lost, wakeClock);
   const stopOpen = (wakeClock ?? systemWakeClock).after(openMs, () => {
-    if (ws.readyState === CONNECTING)
-      lost(`the connection to the relay did not open within ${Math.ceil(openMs / 1000)} s`);
+    if (isConnecting(ws)) lost(`the connection to the relay did not open within ${Math.ceil(openMs / 1000)} s`);
   });
   ws.addEventListener("close", stopOpen, { once: true });
   const stop = (): void => {

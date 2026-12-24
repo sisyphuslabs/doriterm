@@ -3,6 +3,7 @@ import { MAX_REVOKE_SUBJECTS } from "@doriface/mesh";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord, readJson, removeFile, stringField, writePrivateJson } from "../state/files.ts";
+import { messageOf } from "./add-refusal.ts";
 import type { RosterDeps } from "./roster.ts";
 import { announceChange } from "./announce.ts";
 import { checkFloor } from "./merge.ts";
@@ -91,6 +92,6 @@ export function sweepRoster(deps: RosterDeps): void {
     });
     if (changed === true) announceChange(deps);
   } catch (error) {
-    deps.log(`mesh: roster sweep stopped: ${error instanceof Error ? error.message : String(error)}`);
+    deps.log(`mesh: roster sweep stopped: ${messageOf(error)}`);
   }
 }

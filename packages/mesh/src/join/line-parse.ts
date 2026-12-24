@@ -1,5 +1,7 @@
 import { base64urlDecode, base64urlEncode } from "@doriface/crypto";
-import { MAX_BODY_BYTES, type Signed } from "../records/types.ts";
+import { fitsBody, strings } from "../records/codec.ts";
+import { isObject } from "../records/json.ts";
+import type { Signed } from "../records/types.ts";
 import type { MeshLine } from "./lines.ts";
 
 // The contract's shapes (transport section on mesh lines, design section 3.1), checked as a line is parsed so that a
@@ -7,14 +9,9 @@ import type { MeshLine } from "./lines.ts";
 // signature, a hash or key is 43. The spelling must be the one canonical unpadded base64url form.
 const HASH_CHARS = 43;
 const SIG_CHARS = 86;
-const encoder = new TextEncoder();
 const canonical = (value: string, chars: number): boolean =>
   value.length === chars && /^[A-Za-z0-9_-]*$/.test(value) && base64urlEncode(base64urlDecode(value)) === value;
-const fitsBody = (text: string): boolean =>
-  text.length <= MAX_BODY_BYTES && encoder.encode(text).byteLength <= MAX_BODY_BYTES;
 
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const stringOf = (value: Readonly<Record<string, unknown>>, key: string): string | undefined => {
   const field = value[key];
   return typeof field === "string" ? field : undefined;
@@ -25,8 +22,6 @@ const signedOf = (value: unknown): Signed | undefined => {
   return body === undefined || sig === undefined ? undefined : { body, sig };
 };
 
-const stringsOf = (value: unknown): string[] | undefined =>
-  Array.isArray(value) && value.every((item) => typeof item === "string") ? value : undefined;
 /**
  * The mesh-file formats a peer says it reads. A hello without the field is a peer that did not say; a malformed one is
  * refused rather than read as support, because the point of the field is the gate that keeps an old reader from holding
@@ -37,8 +32,8 @@ const readsOf = (value: unknown): number[] | undefined | false => {
   if (!Array.isArray(value)) return false;
   return value.every((item) => typeof item === "number" && Number.isSafeInteger(item) && item > 0) ? value : false;
 };
-const hashesOf = (value: unknown): string[] | undefined => {
-  const hashes = stringsOf(value);
+const hashesOf = (value: unknown): readonly string[] | undefined => {
+  const hashes = strings(value);
   return hashes?.every((hash) => canonical(hash, HASH_CHARS)) === true ? hashes : undefined;
 };
 
