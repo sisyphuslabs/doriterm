@@ -148,7 +148,8 @@ test.describe("the device of the terminal leaves the workspace", () => {
     for (const address of there.splice(0)) hcOn("machine", ["kill", address]);
   });
 
-  test("keys typed as it leaves are not sent to the next terminal, and the person is told", async ({ page }) => {
+  /** The keyboard is in the device's terminal, with `ab` typed there; another terminal waits on this machine. */
+  async function typingThere(page: Page): Promise<string> {
     const [next, local] = [startShell("host", "next-to-it"), startShell("machine", "typed-in")];
     there.push(local);
     seed([{ id: "tb-next", name: "", terminal: next }]);
@@ -164,7 +165,11 @@ test.describe("the device of the terminal leaves the workspace", () => {
     await input(page, here).focus();
     await page.keyboard.type("ab");
     await expect(paneOf(page, here)).toContainText("$ ab");
+    return next;
+  }
 
+  test("keys typed as it leaves are not sent to the next terminal, and the person is told", async ({ page }) => {
+    const next = await typingThere(page);
     hcOn("host", ["machine", "rm", MACHINE_NAME]);
     const typeOn = async (): Promise<boolean> => {
       await page.keyboard.press("c");
@@ -177,5 +182,17 @@ test.describe("the device of the terminal leaves the workspace", () => {
     await expect(input(page, next)).toBeFocused();
     await page.keyboard.type("ef");
     await expect(paneOf(page, next)).toContainText("$ ef");
+  });
+
+  test("removed on this screen, it hands the keyboard on at once, and nothing is said", async ({ page }) => {
+    const next = await typingThere(page);
+    await page.locator("[data-machine-row]", { has: machineRow(page) }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: `Remove ${MACHINE_NAME}…` }).click();
+    const dialog = page.getByRole("dialog", { name: `Remove ${MACHINE_NAME}?` });
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(input(page, next)).toBeFocused();
+    await page.keyboard.type("ef");
+    await expect(paneOf(page, next)).toContainText("$ ef");
+    await expect(notice(page)).not.toContainText("The device of the terminal in view");
   });
 });
