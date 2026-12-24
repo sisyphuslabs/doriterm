@@ -99,7 +99,10 @@ async function throwawayHost(program: string, folder: string, line: string, core
   const out = createWriteStream(log);
   child.stderr.pipe(out);
   const read = (): string => (existsSync(log) ? readFileSync(log, "utf8") : "");
-  await until("the host on the relay", 90_000, () => read().includes("relay: connected"));
+  await until("the host on the relay", 90_000, () => read().includes("relay: connected")).catch((error: unknown) => {
+    const last = read().trim().split("\n").slice(-4).join(" / ");
+    throw new Error(`${String(error)}; the host's last words: ${last.slice(0, 600)}`);
+  });
   // Not a call that waits: the host's line to the relay runs in this program.
   const pairing = spawn(program, ["pair", "--no-qr", "--wait-host", "60", ...options], {
     env,

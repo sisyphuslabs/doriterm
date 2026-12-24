@@ -32,7 +32,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: ${{ fromJSON(inputs.what == 'all' && '[1, 2, 3]' || '[1]') }}
+        # The gate has a machine of its own: it leaves the relay's name and addresses changed behind it.
+        machine: ${{ fromJSON(inputs.what == 'all' && '["gate", 1, 2, 3]' || '[1]') }}
     runs-on: macos-15
     timeout-minutes: 75
     defaults:
@@ -40,8 +41,8 @@ jobs:
         shell: bash
         working-directory: apps/desktop
     env:
-      # Each machine alone; three together stay under the relay's limit too.
-      LIMIT: "14"
+      # Three machines with cases, and six connections of the gate: 42 a minute together.
+      LIMIT: "12"
       WIDTH: "1"
       TRACE: "1"
     steps:
@@ -76,15 +77,15 @@ jobs:
         if: inputs.what == 'probe' && !cancelled()
         run: bun scripts/input-check-safari/check.ts safari 1 "line stays,60 KB:1"
       - name: The line proves itself
-        if: inputs.what == 'all'
+        if: inputs.what == 'all' && matrix.machine == 'gate'
         env:
           RELAY_WAY: ${{ inputs.way }}
         run: bun scripts/input-check-safari/gate.ts
       - name: The cases
-        if: inputs.what == 'all'
+        if: inputs.what == 'all' && matrix.machine != 'gate'
         env:
-          # The gate has shut the relay's own addresses on this computer, and its name leads here: the host, which starts
-          # before the browser, needs the other address from the beginning.
+          # From the first browser on, the relay's own addresses are shut on this computer and its name leads here: the host,
+          # which starts before the browser, needs the other address from the beginning.
           RELAY_ADDRESS: ${{ inputs.way == 'hosts' && '104.16.1.1' || '' }}
           RELAY_WAY: ${{ inputs.way }}
           RUNS: ${{ inputs.runs }}

@@ -176,6 +176,8 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
     failure = String(error).split("\n")[0] ?? "";
   }
   rows.push({ way, name, outcome, empty: empty.length > 0 });
+  // What kept one run from happening keeps the next ones, too: 90 s each for nothing.
+  if (outcome === undefined) budget.stopped ??= `a run did not happen: ${failure}`;
   const words =
     outcome === undefined
       ? `NOT RUN: ${failure}`
@@ -211,7 +213,7 @@ for (const way of ways.split(",") as Way[])
     );
   }
 console.log(`\nConnections to the hosted relay: ${budget.total}, at most ${budget.most} in a minute.`);
-if (budget.stopped !== undefined) console.log(`STOPPED AT A REFUSAL: ${budget.stopped}`);
+if (budget.stopped !== undefined) console.log(`STOPPED: ${budget.stopped}`);
 if (rows.length < jobs.length) console.log(`${jobs.length - rows.length} runs were not started.`);
 process.exit(
   budget.stopped !== undefined ||
