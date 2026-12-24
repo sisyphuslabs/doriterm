@@ -3,10 +3,10 @@ import { Button, EmptyState, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { PlugZap } from "lucide-react";
 import { hostFailure } from "../connection/host-failure.ts";
-import { heldOffline, isConfigured } from "../connection/settings.ts";
+import { heldOffline } from "../connection/settings.ts";
 import { type ConnectionState, connectionStore, useConnection } from "../connection/store.ts";
 import { desktopBridge, type HostStartFailure } from "../desktop/bridge.ts";
-import { startFailure, startThisComputer } from "../desktop/local-host.ts";
+import { opensOnWorkspace, startFailure, startThisComputer } from "../desktop/local-host.ts";
 import { FirstRun } from "../pair/first-run.tsx";
 import { HostStartNotice } from "../pair/host-start-notice.tsx";
 import { useOnline } from "../pwa/use-online.ts";
@@ -41,11 +41,7 @@ const RestoreMemberNotices = lazy(() =>
 // not suspend and then wait out React's 300 ms Suspense fallback throttle (#3459 S5, a desktop launch's largest step).
 // The desktop app restarts its local host on boot for a saved loopback link (bootConnection, desktop/local-host.ts), even
 // after the old URL and token were cleared, so that launch preloads too.
-if (
-  isConfigured(connectionStore.settings) ||
-  (connectionStore.settings.mode === "loopback" && desktopBridge() !== null)
-)
-  void workspace.preload();
+if (opensOnWorkspace(connectionStore.settings, desktopBridge() !== null)) void workspace.preload();
 
 /** This computer's host did not start at launch: why, with Retry to start it again and Settings to choose another. */
 function HostStartFailed({ failure }: { readonly failure: HostStartFailure }) {

@@ -1,4 +1,4 @@
-import type { ConnectionSettings } from "../connection/settings.ts";
+import { type ConnectionSettings, isConfigured } from "../connection/settings.ts";
 import { pairAndOpen, type PairedConnections } from "../pair/handshake.ts";
 import { deviceName } from "../pair/device-name.ts";
 import { parsePairingFragment } from "../pair/fragment.ts";
@@ -24,6 +24,10 @@ export const pairRunningHost: PairRunningHost = async (link, target) => {
   if (!parsed.ok) throw new HostStartError({ code: "already-running", message: parsed.reason, details: parsed.reason });
   await pairAndOpen(parsed.offer, deviceName(), target);
 };
+
+/** Whether a start with these settings opens on the workspace: they name a machine, or this computer's own host. */
+export const opensOnWorkspace = (settings: ConnectionSettings, desktop: boolean): boolean =>
+  isConfigured(settings) || (desktop && settings.mode === "loopback");
 
 /** Why this computer's host did not start: the shell's typed failure, or any other error as an unknown one. */
 export function startFailure(cause: unknown): HostStartFailure {

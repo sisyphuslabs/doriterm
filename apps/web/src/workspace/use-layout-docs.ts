@@ -1,10 +1,20 @@
 import type { HcConnection } from "@doriface/client";
+import { useMemo } from "react";
 import type { JsonObject, MachineView } from "@doriface/protocol";
-import { type DocEdit, type DocState, type EditShown, type LayoutDoc, storedPins } from "@doriface/protocol/layout";
+import {
+  type DocEdit,
+  type DocState,
+  type EditShown,
+  type LayoutDoc,
+  type SentWrite,
+  storedPins,
+} from "@doriface/protocol/layout";
 import { readUiDoc, type UiDoc } from "@doriface/protocol/panels";
 import { docCalls } from "../roster/doc-calls.ts";
+import type { Roster } from "../roster/roster.ts";
 import { useRoster } from "../roster/use-roster.ts";
 import { offlineReason, stateReason } from "../roster/machine-state.ts";
+import { useSteady } from "./steady.ts";
 
 export { docCalls };
 
@@ -27,7 +37,7 @@ export interface MachineLayout {
   readonly readOnly: string | null;
   /** No terminal can start there now (`layoutFreeze`); a reachable machine whose layout is frozen can (#2569). */
   readonly offline?: boolean;
-  readonly edit: (change: DocEdit, shown?: EditShown) => Promise<boolean>;
+  readonly edit: (change: DocEdit, shown?: EditShown, sent?: SentWrite) => Promise<boolean>;
   /** The ids of its pinned tabs (#1561), from the machine's own pins document, never from herdr-app's. */
   readonly pins?: ReadonlySet<string>;
   /** Edits the machine's pins document (`pinEdit`). */
@@ -81,16 +91,11 @@ export function noEditsWhy(id: string | null, shown: readonly MachineView[]): st
 export function docEdit(
   live: Pick<LayoutDoc, "edit"> | undefined,
   why: string = offlineReason(),
-): (change: DocEdit, shown?: EditShown) => Promise<boolean> {
+): MachineLayout["edit"] {
   if (live === undefined) return () => Promise.reject(new Error(`The layout cannot take changes now: ${why}`));
-  return (change, shown) => live.edit(change, shown);
+  return (change, shown, sent) => live.edit(change, shown, sent);
 }
 
-/**
- * The herdr-app document of this core and of every connected added machine, as the shared roster holds them: read
- * again on each `doc` event and on every gap in the feed. A machine that is not connected shows the last document
- * read from it and takes no edits.
- */
 /**
  * Why a machine's layout takes no edits now, in the words its refusal shows; null when an edit may go ahead. `why` is
  * the reason when the machine has no live document at all; `linkUp` is false while the link to it is down.
@@ -127,6 +132,11 @@ export function layoutFreeze(
   return { offline: !linkUp && readOnly !== null, readOnly };
 }
 
+/**
+ * The herdr-app document of this core and of every connected added machine, as the shared roster holds them: read
+ * again on each `doc` event and on every gap in the feed. A machine that is not connected shows the last document
+ * read from it and takes no edits.
+ */
 export function useLayoutDocs(
   connection: HcConnection,
   machines: readonly MachineView[],
@@ -134,34 +144,56 @@ export function useLayoutDocs(
   shown: readonly MachineView[] = machines,
 ): { readonly layouts: readonly MachineLayout[] } {
   const { roster } = useRoster(connection);
-  const layouts = [null, ...machines].map((view): MachineLayout => {
-    const machine = view === null ? null : view.name;
-    const machineId = view === null ? null : view.id;
-    const live = roster.docs.live(machineId);
-    const livePins = roster.pins.live(machineId);
-    const liveUi = roster.ui.live(machineId);
-    const state = live?.state;
-    const kept = roster.docs.kept(machineId);
-    const why = machineId === null ? LAYOUT_LOADING : noEditsWhy(machineId, shown);
-    // The page's own reading first (it holds a redialing machine as reconnecting through the grace), else hc's.
-    const machineState = view === null ? undefined : (shown.find((one) => one.id === machineId)?.state ?? view.state);
-    const { offline, readOnly } = layoutFreeze(machineState, state, why, !connection.closed);
-    return {
-      machine,
-      machineId,
-      coreId: machineId ?? connection.hello.core.id,
-      doc: state?.phase === "ready" ? state.doc : (kept ?? null),
-      loaded: state?.phase === "ready" || kept !== undefined,
-      unread: unreadOf(state, kept),
-      readOnly,
-      offline,
-      edit: docEdit(live, why),
-      pins: storedPins(roster.pins.kept(machineId) ?? null),
-      editPins: docEdit(livePins, why),
-      ui: readUiDoc(roster.ui.kept(machineId) ?? null),
-      uiLoaded: roster.ui.kept(machineId) !== undefined,
-      editUi: docEdit(liveUi, why),
-    };
-  });
-  return { layouts };
+  // The same array until something it is made from changes: the tabs, the spaces and every edit callback hang on it.
+  const reads = useSteady([null, ...machines].map((view) => readMachine(connection, roster, view, shown)));
+  return { layouts: useMemo(() => reads.map(layoutOf), [reads]) };
+}
+
+/** What a machine's layout is made from, as the roster holds it now. */
+function readMachine(
+  connection: HcConnection,
+  roster: Roster,
+  view: MachineView | null,
+  shown: readonly MachineView[],
+) {
+  const machineId = view === null ? null : view.id;
+  const live = roster.docs.live(machineId);
+  const state = live?.state;
+  const why = machineId === null ? LAYOUT_LOADING : noEditsWhy(machineId, shown);
+  // The page's own reading first (it holds a redialing machine as reconnecting through the grace), else hc's.
+  const machineState = view === null ? undefined : (shown.find((one) => one.id === machineId)?.state ?? view.state);
+  return {
+    machine: view === null ? null : view.name,
+    machineId,
+    coreId: machineId ?? connection.hello.core.id,
+    live,
+    state,
+    kept: roster.docs.kept(machineId),
+    livePins: roster.pins.live(machineId),
+    keptPins: roster.pins.kept(machineId),
+    liveUi: roster.ui.live(machineId),
+    keptUi: roster.ui.kept(machineId),
+    why,
+    ...layoutFreeze(machineState, state, why, !connection.closed),
+  };
+}
+
+function layoutOf(read: ReturnType<typeof readMachine>): MachineLayout {
+  const { machine, machineId, coreId, state, kept, readOnly, offline, why } = read;
+  return {
+    machine,
+    machineId,
+    coreId,
+    doc: state?.phase === "ready" ? state.doc : (kept ?? null),
+    loaded: state?.phase === "ready" || kept !== undefined,
+    unread: unreadOf(state, kept),
+    readOnly,
+    offline,
+    edit: docEdit(read.live, why),
+    pins: storedPins(read.keptPins ?? null),
+    editPins: docEdit(read.livePins, why),
+    ui: readUiDoc(read.keptUi ?? null),
+    uiLoaded: read.keptUi !== undefined,
+    editUi: docEdit(read.liveUi, why),
+  };
 }

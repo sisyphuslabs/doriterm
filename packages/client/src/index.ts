@@ -32,5 +32,6 @@ export { createMemoryLinkPair, LinkClosedError, type ByteLink } from "./link.ts"
 export type { Unsubscribe } from "./listeners.ts";
 export type { StreamClose } from "./stream-close.ts";
 export { TerminalStream, type TerminalSize } from "./terminal-stream.ts";
+export { PUT_CHUNKS_FEATURE, PUT_PIECE_METHODS, type PutPieceMethod, type PutPieceMethods } from "./put-pieces.ts";
 export { POSITIONS_FEATURE, resumeOf, type Resume, type ResumeParams } from "./resume-position.ts";
 export { SIZE_CONTROL_FEATURE, type SizeControlParams } from "./size-control.ts";

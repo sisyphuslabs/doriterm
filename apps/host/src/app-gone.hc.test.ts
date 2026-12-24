@@ -35,6 +35,17 @@ const alive = (pid: number): boolean => {
   }
 };
 
+/** Freezes `pid`; false when it has ended by itself, as the host's short-lived children do at any moment. */
+const freeze = (pid: number): boolean => {
+  try {
+    process.kill(pid, "SIGSTOP");
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ESRCH") return false;
+    throw error;
+  }
+};
+
 async function hostOfKilledApp(
   extra: readonly string[],
   beforeTheKill: (url: string, hcPids: () => number[]) => Promise<void> = async () => {},
@@ -97,8 +108,7 @@ test.skipIf(process.platform === "win32")("it ends as well when the core answers
       client.addEventListener("message", () => resolve(), { once: true });
       client.addEventListener("error", () => reject(new Error("the host refused the client")));
     });
-    frozen.push(...children());
-    for (const child of frozen) process.kill(child, "SIGSTOP");
+    frozen.push(...children().filter(freeze));
   });
   expect(frozen.length).toBeGreaterThan(0);
   expect(await goneWithin(pid, 15_000)).toBe(true);

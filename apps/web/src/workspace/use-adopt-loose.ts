@@ -24,7 +24,7 @@ export function useAdoptLoose(
   failed: (message: string) => void,
 ): void {
   const looks = useRef(new Map<string, Look>());
-  const [, lookAgain] = useState(0);
+  const [looked, lookAgain] = useState(0);
   useEffect(() => {
     for (const [machine, look] of looks.current) looks.current.set(machine, { ...look, tried: new Set() });
   }, [connection]);
@@ -62,5 +62,5 @@ export function useAdoptLoose(
     // No feed event may come before a waiting terminal is due, so the look is repeated then.
     const timer = setTimeout(() => lookAgain((count) => count + 1), Math.max(0, Math.min(...wakes) - Date.now()));
     return () => clearTimeout(timer);
-  }, [failed, layouts, terminals]);
+  }, [connection, failed, layouts, looked, terminals]);
 }

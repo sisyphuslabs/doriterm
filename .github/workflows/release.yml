@@ -730,6 +730,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -762,6 +764,7 @@ jobs:
       - name: Release notes
         run: bun .github/scripts/release-notes.ts "$VERSION" assets > "$RUNNER_TEMP/notes.md"
       - name: Create or refresh the draft release
+        id: draft
         run: |
           pre=()
           [ "$PRERELEASE" = true ] && pre=(--prerelease)
@@ -787,6 +790,8 @@ jobs:
               ;;
           esac
           gh release upload "$TAG" assets/*
+          # Sign finds the draft by this: the list its tag is looked up in can lack a draft for a while (#4513).
+          gh release view "$TAG" --json databaseId --jq '"id=\(.databaseId)"' >> "$GITHUB_OUTPUT"
       - name: Every asset is attached at its size
         run: |
           (cd assets && for file in *; do echo "$file $(wc -c < "$file" | tr -d ' ')"; done) | sort > "$RUNNER_TEMP/local.txt"
@@ -1353,7 +1358,7 @@ jobs:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
     # sentry too: a release whose source maps did not reach Sentry stays a draft.
-    needs: [version, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sentry]
+    needs: [version, release, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sentry]
     # A GitHub-hosted runner: it holds the release signing key, so it builds nothing and installs only what
     # release-r2.ts imports (@doriface/crypto), without install scripts (#3832).
     runs-on: ubuntu-latest
@@ -1363,8 +1368,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.version.outputs.tag }}
+      DRAFT: ${{ needs.release.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1374,13 +1378,13 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile --ignore-scripts --filter @doriface/crypto
       - name: Download the draft's checksums
-        run: gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/sign"
+        run: bun .github/scripts/draft-asset.ts download "$DRAFT" SHA256SUMS.txt "$RUNNER_TEMP/sign"
       - name: Sign them
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: bun .github/scripts/release-r2.ts sign --dir "$RUNNER_TEMP/sign"
       - name: Attach the signature to the draft
-        run: gh release upload "$TAG" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig" --clobber
+        run: bun .github/scripts/draft-asset.ts attach "$DRAFT" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig"
 
   publish:
     name: Publish

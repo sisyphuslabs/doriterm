@@ -26,10 +26,10 @@ let url: string;
 beforeAll(async () => {
   hc = createHcSession("dying-core");
   stateDir = mkdtempSync(join(tmpdir(), "dh-dying-core-"));
-  const listen = ["--listen", "127.0.0.1:0", "--no-relay", "--token", token];
+  const listen = ["--listen", "127.0.0.1:0", "--no-relay"];
   const own = ["--session", hc.name, "--state-dir", stateDir];
   host = Bun.spawn([process.execPath, join(import.meta.dir, "cli.ts"), ...listen, ...own], {
-    env: { ...hc.env, HC_BIN: hc.hc },
+    env: { ...hc.env, HC_BIN: hc.hc, DORIFACE_HOST_TOKEN: token },
     stdin: "ignore",
     stdout: "ignore",
     stderr: "pipe",

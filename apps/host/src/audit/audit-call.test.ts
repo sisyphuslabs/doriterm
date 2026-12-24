@@ -83,6 +83,11 @@ describe("auditCallOf copies only named fields", () => {
       on: "studio",
     });
   });
+  test("a put in pieces is kept once, with its terminal; its pieces name neither", () => {
+    const begin = { terminal: "t1", name: SECRET, bytes: 9, transfer: "ab".repeat(16) };
+    expect(auditCallOf("terminal.put_begin", begin)).toEqual({ op: "input", terminal: "t1" });
+    expect(auditCallOf("terminal.put_chunk", { transfer: begin.transfer, offset: 0, data: SECRET })).toBeUndefined();
+  });
   test("file and input calls keep where, never what", () => {
     expect(auditCallOf("file.write", { path: "/tmp/a", data: SECRET })).toEqual({ op: "file-write", path: "/tmp/a" });
     expect(auditCallOf("terminal.put", { terminal: "t1", data: SECRET, name: "x" })).toEqual({

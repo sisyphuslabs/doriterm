@@ -24,6 +24,8 @@ export const declinedTelemetry = (origin: string) => ({
           name: TELEMETRY_PREFERENCES_KEY,
           value: DECLINED_PREFERENCES,
         },
+        // The page notes that it has asked, so that its next start waits for nothing (first-question.ts).
+        { name: "doriface.telemetry.asked.v1", value: "1" },
       ],
     },
   ],

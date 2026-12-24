@@ -6,16 +6,12 @@ import { useActionHandler } from "../keys/dispatcher.ts";
 import { ShortcutsHelp } from "../keys/shortcuts-dialog.tsx";
 import { closesTab, type TerminalEnd } from "../terminal/terminal-end.ts";
 import { ConnectDeviceDialog } from "./connect-device-dialog.tsx";
-import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
-import { Palette, type PaletteMode } from "./palette.tsx";
-import { fileRootOf } from "./palette-files.ts";
+import { showPalette, togglePalette } from "./palette-store.ts";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
 import { SpaceClose } from "./space-close-dialog.tsx";
 import { SpaceRename } from "./space-rename-dialog.tsx";
-import { availableActions } from "./shell-actions.ts";
-import { someoneElseNeedsYou } from "./attention.ts";
 import { PhoneShell } from "./phone-shell.tsx";
 import type { SessionVerb } from "./use-app-actions.ts";
 import { PIN_LABEL } from "./sidebar-model.ts";
@@ -43,6 +39,7 @@ import { useWorkspaceDevices } from "./use-workspace-devices.ts";
 import { useWorkspaceSpaces, usePhoneSpace, phoneTabClose } from "./use-workspace-spaces.ts";
 import { useWorkspaceLaunch, terminalCommands } from "./use-workspace-launch.ts";
 import { WorkspaceCloseDialogs } from "./workspace-close-dialogs.tsx";
+import { WorkspacePalette } from "./workspace-palette.tsx";
 
 export interface WorkspaceProps {
   readonly connection: HcConnection;
@@ -59,10 +56,11 @@ export function Workspace({ connection }: WorkspaceProps) {
   );
 }
 
+const openPalette = (): void => showPalette("all");
+
 function WorkspaceScreen({ connection }: WorkspaceProps) {
   const workspace = useWorkspaceState(connection);
   const {
-    attachedName,
     fed,
     roster: { terminals },
     layouts,
@@ -76,19 +74,17 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     drops,
     narrow,
     ids,
-    newWait,
     newDisabled,
   } = workspace;
   const { dropEnded, dropClosed, closing: closingSessions, kept } = drops;
   const route = useWorkspaceRoute(workspace);
   const { phone, phoneOpen, showOnPhone, phonePanes, phoneTitle, panelActions } = route;
-  const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
   const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
-    setPalette((shown) => (shown === null ? "all" : null));
+    togglePalette();
     return true;
   });
   const launch = useWorkspaceLaunch(workspace, route);
@@ -112,7 +108,6 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const sessions = useAttention(terminals, layout, narrow ? phoneOpen : null);
   const spaces = useSteady(useMemo(() => layoutSpaces(layouts, sessions, gitOf), [layouts, sessions, gitOf]));
   const { newTerminal, newTab, newTabIn, split, splitBelow } = terminalCommands(workspace, launch, spaces);
-  const onPalette = (): void => setPalette("all");
   const onSession: SessionVerb = (verb) => {
     const space = inView === null ? undefined : spaceOfAddress(spaces, inView);
     if (inView === null || (verb === "rename-space" && space === undefined)) return false;
@@ -232,7 +227,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                               openPanel: layout.openPanel,
                               onBack: phone.back,
                             })}
-                            onPalette={onPalette}
+                            onPalette={openPalette}
                             onSession={onSession}
                           />
                         ) : (
@@ -254,9 +249,9 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onClosePane={closePane}
                             closeWaiting={holding}
                             onEnd={onEnd}
-                            onPalette={onPalette}
+                            onPalette={openPalette}
                             // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
-                            onQuickOpen={(mode) => queueMicrotask(() => setPalette(mode))}
+                            onQuickOpen={(mode) => queueMicrotask(() => showPalette(mode))}
                             onSession={onSession}
                           />
                         )}
@@ -289,34 +284,16 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                   done={done}
                   spaces={spaces}
                 />
-                {palette !== null ? (
-                  <Palette
-                    key={palette}
-                    mode={palette}
-                    terminals={sessions}
-                    spaces={spaces}
-                    host={attachedName}
-                    connection={connection}
-                    fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
-                    onOpenFile={openFileTab}
-                    onOpenDiff={openDiffTab}
-                    machines={entries.map((entry) => entry.name)}
-                    actions={availableActions(
-                      narrow ? "phone" : "desktop",
-                      inView !== null,
-                      layout.active?.readOnly ?? null,
-                      {
-                        keys: layout.shown.map((tab) => tab.key),
-                        active: layout.active?.key ?? null,
-                      },
-                      someoneElseNeedsYou(sessions, inView),
-                      desktopBrowser() !== null,
-                      newWait,
-                    )}
-                    onOpenTerminal={opened}
-                    onClose={() => setPalette(null)}
-                  />
-                ) : null}
+                <WorkspacePalette
+                  workspace={workspace}
+                  sessions={sessions}
+                  spaces={spaces}
+                  machines={entries}
+                  inView={inView}
+                  onOpenFile={openFileTab}
+                  onOpenDiff={openDiffTab}
+                  onOpenTerminal={opened}
+                />
                 <ShortcutsHelp />
                 <AgentFocusNotice layout={layout} />
               </CountsReadContext>

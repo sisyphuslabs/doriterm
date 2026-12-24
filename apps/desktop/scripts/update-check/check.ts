@@ -55,8 +55,10 @@ async function until(what: string, ms: number, holds: () => boolean): Promise<vo
 /** Opens this computer's terminal from whatever the app shows, and runs a command whose answer its echo cannot match. */
 async function useThisComputer(page: Page): Promise<void> {
   const pane = page.locator("[data-focused='true'] [data-terminal]").first();
-  const use = page.getByRole("button", { name: "Use this computer" });
-  const newTerminal = page.getByRole("button", { name: "New terminal" }).first();
+  // The first-run choice can open over the page between two looks. It hides the page from `getByRole`, not its buttons.
+  const button = (name: string) => page.getByRole("button", { name, includeHidden: true });
+  const use = button("Use this computer");
+  const newTerminal = button("New terminal").first();
   const refused = page.locator("[data-hc-install-error], [data-host-start-code]").first();
   await pane.or(use).or(newTerminal).first().waitFor({ timeout: 90_000 });
   if (await use.isVisible()) {

@@ -4,11 +4,14 @@ import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState 
 import {
   type Axis,
   type DocEdit,
+  DocWriteError,
   freshId,
   renameTab as renameDocTab,
   closeSet,
   pinEdit,
   placePinned,
+  type SentWrite,
+  UnansweredWriteError,
 } from "@doriface/protocol/layout";
 import { dropPerHostViews, loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
 import { seenOn, storedSeen, storedView, viewOn } from "../layout/view-keys.ts";
@@ -149,6 +152,24 @@ export function withoutClaim(place: () => void): void {
   }
 }
 
+/** An edit caught by a lost link. `sent`: its write the core may have taken all the same, so the replay looks for it. */
+interface Pending {
+  readonly machine: string | null;
+  readonly change: DocEdit;
+  interrupted: boolean;
+  tries: number;
+  sent?: SentWrite;
+}
+
+/**
+ * Notes the write a refused edit may have left behind, and returns whether the edit may be made again: one that another
+ * device's write hides could be made twice, so the person is told instead.
+ */
+function noteRefusal(pending: Pending, cause: unknown): boolean {
+  if (cause instanceof UnansweredWriteError) pending.sent = cause.sent;
+  return !(cause instanceof DocWriteError && cause.kind === "unconfirmed");
+}
+
 /** How many times an edit the link went down under is made again after the reconnect before it is said to have failed. */
 const REPLAY_TRIES = 5;
 
@@ -275,10 +296,9 @@ export function useLayout(
   // edit not refused is still under way, even with the link back: a session carried on over a new socket (contract
   // v1.11) keeps its calls, and making that edit again would swap two panes back or move a divider twice. Only an edit
   // refused on a live link, or refused again after the reconnect, is said to have failed.
-  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean; tries: number };
   const afterReconnect = useRef<Pending[]>([]);
   // Counts the edits refused, so one refused only after the link is back is made again without waiting for a read.
-  const [refusals, setRefusals] = useState(0);
+  const [, setRefusals] = useState(0);
   const inFlight = useRef(new Set<Pending>());
   const linkUpNow = useCommittedRef(linkUp);
   const byMachine = useMemo(() => {
@@ -296,7 +316,7 @@ export function useLayout(
         return layout
           .edit(change)
           .catch((cause: unknown) => {
-            if (pending.interrupted || !linkUpNow.current) {
+            if (noteRefusal(pending, cause) && (pending.interrupted || !linkUpNow.current)) {
               afterReconnect.current.push(pending);
               setRefusals((count) => count + 1);
             } else failed(cause instanceof Error ? cause.message : String(cause));
@@ -308,6 +328,8 @@ export function useLayout(
     },
     [byMachine, failed, linkUpNow],
   );
+  // After every render, not only when a layout changed: an edit refused here goes back on the list after the read it
+  // waited for may already have been drawn.
   useEffect(() => {
     if (!linkUp) {
       for (const pending of inFlight.current) pending.interrupted = true;
@@ -322,13 +344,13 @@ export function useLayout(
         pending.tries += 1;
         // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
         // the next read, a few times, before it is said to have failed.
-        void layout.edit(change).catch((cause: unknown) => {
-          if (pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
+        void layout.edit(change, "at once", pending.sent).catch((cause: unknown) => {
+          if (noteRefusal(pending, cause) && pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
           else failed(cause instanceof Error ? cause.message : String(cause));
         });
       }
     }
-  }, [byMachine, failed, linkUp, refusals]);
+  });
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
