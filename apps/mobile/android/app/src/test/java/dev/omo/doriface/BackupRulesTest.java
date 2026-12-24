@@ -33,12 +33,14 @@ public class BackupRulesTest {
     }
 
     @Test
-    public void everyPathOutExcludesThePushKeys() throws Exception {
-        String exclude = "<exclude domain=\"sharedpref\" path=\"doriface-push.xml\" />";
-        assertEquals(1, count(read("src/main/res/xml/backup_rules.xml"), exclude));
+    public void everyPathOutExcludesThePushAndIdentityKeys() throws Exception {
         String extraction = read("src/main/res/xml/data_extraction_rules.xml");
-        assertEquals(2, count(extraction, exclude));
-        assertTrue(extraction.indexOf("<cloud-backup>") < extraction.indexOf(exclude));
+        for (String file : new String[] { "doriface-push", "doriface-keys" }) {
+            String exclude = "<exclude domain=\"sharedpref\" path=\"" + file + ".xml\" />";
+            assertEquals(1, count(read("src/main/res/xml/backup_rules.xml"), exclude));
+            assertEquals(2, count(extraction, exclude));
+            assertTrue(extraction.indexOf("<cloud-backup>") < extraction.indexOf(exclude));
+        }
         assertTrue(extraction.contains("<device-transfer>"));
     }
 
@@ -59,5 +61,6 @@ public class BackupRulesTest {
     @Test
     public void thePreferencesFileIsTheOneTheKeysUse() throws Exception {
         assertTrue(read("src/main/java/dev/omo/doriface/NoticeKeys.java").contains("PREFS = \"doriface-push\""));
+        assertTrue(read("src/main/java/dev/omo/doriface/IdentityKeys.java").contains("PREFS = \"doriface-keys\""));
     }
 }
