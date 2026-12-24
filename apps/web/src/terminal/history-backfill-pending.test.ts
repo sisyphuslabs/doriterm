@@ -13,7 +13,7 @@ const numbered = (from: number, to: number): string =>
 test("output still paced when the link drops is in the view's history before its place is read", async () => {
   const grid = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
   grid.init(40, 5);
-  const view = { bridge: grid } as never;
+  const view = { bridge: grid };
   const frames = manualFrames();
   const pacer = new OutputPacer((batch) => grid.writeRaw(batch), frames.frame);
   pacer.push(new TextEncoder().encode(numbered(1, 20)));

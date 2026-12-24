@@ -66,7 +66,7 @@ async function reattach(meanwhile: string): Promise<string[]> {
   const repaint = new RepaintLines({ cols: COLS, rows: ROWS }, load);
   repaint.read(Uint8Array.from([...paint, ...encoder.encode(meanwhile)]));
   core.writeString(meanwhile);
-  const found = await catchUp(readsOf(core) as never, "t1", leftOff, repaint.lines);
+  const found = await catchUp(readsOf(core), "t1", leftOff, repaint.lines);
   view.writeString(`\u001b[H\u001b[J${backfillBytes("lines" in found ? found.lines : [], ROWS)}`);
   view.writeRaw(paint);
   view.writeString(meanwhile);

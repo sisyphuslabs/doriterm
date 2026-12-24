@@ -1,4 +1,5 @@
-import type { HcConnection, TerminalSize } from "@doriface/client";
+import type { TerminalSize } from "@doriface/client";
+import type { ReadResult, TerminalReadParams } from "@doriface/protocol";
 import type { WTerm } from "@wterm/react";
 
 /**
@@ -44,7 +45,7 @@ const lineOf = (text: string): string => text.trimEnd();
  * The view's newest history lines, oldest first, at most `limit`: soft-wrapped rows joined into the line they belong to
  * and trailing blanks trimmed, as hc's `terminal.read` gives them, so the two can be compared line by line.
  */
-export function viewHistoryLines(term: WTerm, limit = ANCHOR_LINES + CONTEXT_LINES): string[] {
+export function viewHistoryLines(term: Pick<WTerm, "bridge">, limit = ANCHOR_LINES + CONTEXT_LINES): string[] {
   return term.bridge === null ? [] : historyLinesOf(term.bridge, limit);
 }
 
@@ -149,13 +150,12 @@ export function backfillBytes(lines: readonly string[], rows: number): string {
   return `\u001b[0m\u001b[?7h${lines.join("\r\n")}${"\n".repeat(rows)}\r\u001b[H\u001b[J`;
 }
 
-interface Read {
-  readonly text: string;
-  readonly complete: boolean;
-  readonly how: string;
+/** Both screen and history reads specify a line count, including zero for the screen alone. */
+interface HistoryReader {
+  call(method: "terminal.read", params: Required<Pick<TerminalReadParams, "terminal" | "lines">>): Promise<ReadResult>;
 }
 
-const historyOf = (all: Read, screen: Read): string[] | null => {
+const historyOf = (all: ReadResult, screen: ReadResult): string[] | null => {
   if (!all.text.endsWith(screen.text)) return null;
   const above = all.text.slice(0, all.text.length - screen.text.length);
   if (above === "") return [];
@@ -170,7 +170,7 @@ const historyOf = (all: Read, screen: Read): string[] | null => {
  * when the core kept printing through every try.
  */
 export async function readCoreHistory(
-  connection: Pick<HcConnection, "call">,
+  connection: HistoryReader,
   address: string,
   lines: number,
   tries = 3,
@@ -196,7 +196,7 @@ interface ReadBack {
 }
 
 async function readBack(
-  connection: Pick<HcConnection, "call">,
+  connection: HistoryReader,
   address: string,
   view: readonly string[],
   steps: readonly number[],
@@ -219,7 +219,7 @@ async function readBack(
  * core could not be read or would not hold still, since then nothing is known to be whole.
  */
 export async function catchUp(
-  connection: Pick<HcConnection, "call">,
+  connection: HistoryReader,
   address: string,
   view: readonly string[],
   repaint: Promise<readonly string[] | null> = Promise.resolve(null),

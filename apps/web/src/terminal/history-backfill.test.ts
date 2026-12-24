@@ -48,12 +48,12 @@ test("backfillBytes adds exactly its lines to a terminal's history, after what i
   expect(backfillBytes([], 24)).toBe("");
   const grid = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
   grid.init(40, 5);
-  const view = { bridge: grid } as never;
+  const view = { bridge: grid };
   grid.writeString("old-1\r\nold-2\r\nold-3\r\nold-4\r\nold-5\r\nold-6\r\n");
   const held = viewHistoryLines(view);
   grid.writeString("\u001b[H\u001b[J" + backfillBytes(["new-1", "new-2", "new-3"], grid.getRows()));
   expect(viewHistoryLines(view)).toEqual([...held, "new-1", "new-2", "new-3"]);
-  expect(screenText(view as never).trim()).toBe("");
+  expect(screenText(view).trim()).toBe("");
 });
 
 /** A core whose history is `history` above `screen`, read as hc does: at most the rows asked for. */
@@ -82,11 +82,11 @@ describe("catchUp", () => {
   test("a taller screen can hold the view's anchor and missed lines above the original repaint", async () => {
     const reads = core(["one"], ["two", "three", "four", "five", "$"]);
     const repaint = Promise.resolve(["four", "five", "$"]);
-    expect(await catchUp(reads as never, "t1", ["one", "two"], repaint, streamAt(3, 5))).toEqual({
+    expect(await catchUp(reads, "t1", ["one", "two"], repaint, streamAt(3, 5))).toEqual({
       kind: "recovered",
       lines: ["three"],
     });
-    expect(await catchUp(reads as never, "t1", ["one", "two", "three"], repaint, streamAt(3, 5))).toEqual({
+    expect(await catchUp(reads, "t1", ["one", "two", "three"], repaint, streamAt(3, 5))).toEqual({
       kind: "none",
     });
   });
@@ -95,7 +95,7 @@ describe("catchUp", () => {
     const paint = ["A".repeat(41), "B".repeat(41), "$"];
     const reads = core(["one"], ["two", "three", ...paint]);
     const stream = streamAt(5, 5);
-    const pending = catchUp(reads as never, "t1", ["one"], Promise.resolve(paint), stream);
+    const pending = catchUp(reads, "t1", ["one"], Promise.resolve(paint), stream);
     stream.size = { cols: 40, rows: 7 };
     expect(await pending).toEqual({ kind: "recovered", lines: ["two", "three"] });
   });
@@ -103,30 +103,30 @@ describe("catchUp", () => {
   test("a repeat lower on a screen that did not grow is not extra history", async () => {
     const reads = core(["one"], ["two", "three", "four", "five", "$"]);
     const repaint = Promise.resolve(["four", "five", "$"]);
-    expect(await catchUp(reads as never, "t1", ["one"], repaint, streamAt(5, 5))).toEqual({ kind: "none" });
+    expect(await catchUp(reads, "t1", ["one"], repaint, streamAt(5, 5))).toEqual({ kind: "none" });
   });
 
   test("reads more of the core's history until it reaches the view's place", async () => {
     const reads = core(numbered("l", 1, 3_000), ["$"]);
-    const found = await catchUp(reads as never, "t1", numbered("l", 1, 2_000));
+    const found = await catchUp(reads, "t1", numbered("l", 1, 2_000));
     expect(found).toEqual({ kind: "recovered", lines: numbered("l", 2_001, 3_000) });
     expect(reads.asked.filter((lines) => lines > 0)).toEqual([READ_STEPS[0], READ_STEPS[1]]);
   });
 
   test("stops at a read the core could not fill: nothing older is there to find", async () => {
     const reads = core(numbered("l", 200, 300), ["$"]);
-    const found = await catchUp(reads as never, "t1", numbered("l", 1, 100));
+    const found = await catchUp(reads, "t1", numbered("l", 1, 100));
     expect(found.kind).toBe("gap");
     expect(reads.asked.filter((lines) => lines > 0)).toEqual([READ_STEPS[0]]);
   });
 
   test("is a gap when the place lies beyond the largest read", async () => {
-    const found = await catchUp(core(numbered("l", 1, 9_000), ["$"]) as never, "t1", numbered("l", 1, 100));
+    const found = await catchUp(core(numbered("l", 1, 9_000), ["$"]), "t1", numbered("l", 1, 100));
     expect(found.kind).toBe("gap");
   });
 
   test("is a gap with nothing added when the core cannot be read", async () => {
     const failing = { call: async () => Promise.reject(new Error("closed")) };
-    expect(await catchUp(failing as never, "t1", ["a"])).toEqual({ kind: "gap", lines: [] });
+    expect(await catchUp(failing, "t1", ["a"])).toEqual({ kind: "gap", lines: [] });
   });
 });
