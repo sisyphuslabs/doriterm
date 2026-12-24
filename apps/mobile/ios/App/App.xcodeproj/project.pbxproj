@@ -19,6 +19,8 @@
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		5D7DCBC7D3B7311E6214CB3C /* NoticeCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504DA7ABB559265C95FFC940 /* NoticeCategory.swift */; };
 		7C67620B0D99D053BC35F002 /* DorifaceShellPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 728D736107B1F43E192A67FF /* DorifaceShellPlugin.swift */; };
+		707A00000000000000000012 /* IdentityKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707A00000000000000000002 /* IdentityKeys.swift */; };
+		707A00000000000000000011 /* DorifaceKeysPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707A00000000000000000001 /* DorifaceKeysPlugin.swift */; };
 		7D1719B84D5721F6676CDA14 /* NoticeService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7F6D48E8CA3FF8611AD39BCB /* NoticeService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		804651C20A1B5161D361FD22 /* NoticeKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C34D6694708C19AA054782C /* NoticeKeys.swift */; };
 		812B66DB47CABA30E7A6775B /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66BA9D09E5CF9915E40C5111 /* MainViewController.swift */; };
@@ -73,6 +75,8 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		66BA9D09E5CF9915E40C5111 /* MainViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		728D736107B1F43E192A67FF /* DorifaceShellPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DorifaceShellPlugin.swift; sourceTree = "<group>"; };
+		707A00000000000000000002 /* IdentityKeys.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IdentityKeys.swift; sourceTree = "<group>"; };
+		707A00000000000000000001 /* DorifaceKeysPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DorifaceKeysPlugin.swift; sourceTree = "<group>"; };
 		7F6D48E8CA3FF8611AD39BCB /* NoticeService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NoticeService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		811B7F8C583CFB63D4DD7F4B /* App.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
@@ -150,6 +154,8 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 				980E92E0B45F052574812D5E /* DorifacePushPlugin.swift */,
 				728D736107B1F43E192A67FF /* DorifaceShellPlugin.swift */,
+				707A00000000000000000002 /* IdentityKeys.swift */,
+				707A00000000000000000001 /* DorifaceKeysPlugin.swift */,
 				66BA9D09E5CF9915E40C5111 /* MainViewController.swift */,
 				811B7F8C583CFB63D4DD7F4B /* App.entitlements */,
 			);
@@ -295,6 +301,8 @@
 				5D7DCBC7D3B7311E6214CB3C /* NoticeCategory.swift in Sources */,
 				189A7E1AC7CEE0358F73CD5C /* DorifacePushPlugin.swift in Sources */,
 				7C67620B0D99D053BC35F002 /* DorifaceShellPlugin.swift in Sources */,
+				707A00000000000000000012 /* IdentityKeys.swift in Sources */,
+				707A00000000000000000011 /* DorifaceKeysPlugin.swift in Sources */,
 				812B66DB47CABA30E7A6775B /* MainViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

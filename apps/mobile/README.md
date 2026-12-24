@@ -25,6 +25,8 @@ bun run --cwd apps/mobile sync:ios
 cd apps/mobile/ios/App && xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
 ```
 
-Needs Xcode 16 on macOS. The app target registers `DorifacePush` and `DorifaceShell` (`MainViewController`); `AppDelegate` hands the APNs token to the plugin and a tapped notice (or its Allow or Deny) to the page. The `NoticeService` extension opens each notice the bridge forwards (`p` in the APNs payload) with the app's keys, which `NoticeKeys` keeps in a Keychain group the two targets share, and replaces APNs' fixed alert with the notice's own text. `Shared/` holds the decryption and the notice parser both targets compile.
+Needs Xcode 16 on macOS. The app target registers `DorifaceKeys`, `DorifacePush` and `DorifaceShell` (`MainViewController`); `AppDelegate` hands the APNs token to the plugin and a tapped notice (or its Allow or Deny) to the page. The `NoticeService` extension opens each notice the bridge forwards (`p` in the APNs payload) with the app's keys, which `NoticeKeys` keeps in a Keychain group the two targets share, and replaces APNs' fixed alert with the notice's own text. `Shared/` holds the decryption and the notice parser both targets compile.
+
+Identity keys (#707): `DorifaceKeys` keeps the page's keys in one Keychain item, on this device only and in the app's own access group, which the notice extension cannot read. Face ID, Touch ID or the passcode opens it, asked once as the app opens. A phone without a passcode keeps the item without a prompt, and moves to the lock the next time the app opens after one is set. iOS deletes the locked item when the passcode is removed, so the phone then has to pair again.
 
 A real APNs delivery needs the Apple Developer team, the app's bundle ids with Push Notifications and the shared Keychain group, and the APNs key on the bridge (owner steps, #708).

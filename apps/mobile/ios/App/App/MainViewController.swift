@@ -16,6 +16,7 @@ class MainViewController: CAPBridgeViewController {
     }
 
     override open func capacitorDidLoad() {
+        bridge?.registerPluginInstance(DorifaceKeysPlugin())
         bridge?.registerPluginInstance(DorifacePushPlugin())
         bridge?.registerPluginInstance(DorifaceShellPlugin())
     }

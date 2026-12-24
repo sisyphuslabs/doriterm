@@ -46,13 +46,11 @@ export function nativePush(): NativePushPlugin | null {
 }
 
 /**
- * The app's own key store, or null in a browser, the desktop app and an iOS build without the plugin. Every Android build
- * carries it, so one that does not answer leaves the app locked: its keys never go to the page's storage instead (#707).
+ * The app's own key store, or null in a browser and the desktop app. Both apps carry it, so one that does not answer
+ * leaves the app locked: its keys never go to the page's storage instead (#707).
  */
 export const nativeKeyVault = (): KeyVault | null =>
-  isNativeShell() && (Capacitor.getPlatform() === "android" || Capacitor.isPluginAvailable("DorifaceKeys"))
-    ? new KeyVault(registerPlugin<NativeKeysPlugin>("DorifaceKeys"))
-    : null;
+  isNativeShell() ? new KeyVault(registerPlugin<NativeKeysPlugin>("DorifaceKeys")) : null;
 
 interface NativeShellPlugin {
   setBackground(options: { readonly color: string }): Promise<void>;
