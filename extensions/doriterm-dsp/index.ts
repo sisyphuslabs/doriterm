@@ -18,6 +18,8 @@ const SURFACE = "omo";
 // A plain CR/LF in legacy mode, or a kitty-protocol CSI (ESC [ 13 u, with an optional modifier field) in extended mode.
 const ENTER_KEY = /^(?:\r|\n|\u001b\[13(?:;\d+)?u)$/;
 const isEnterKey = (data: string): boolean => ENTER_KEY.test(data);
+/** What the slash menu acts on: Up, Down, Enter, Tab and Escape, as `keyOf` gives them. */
+const SLASH_MENU_KEYS: ReadonlySet<string | null> = new Set([`${ESC}[A`, `${ESC}[B`, "\r", "\n", "\t", ESC]);
 const SWALLOWS_APC = ["TMUX", "STY", "ZELLIJ"] as const;
 const CHUNK_CHARS = 48_000;
 const FRAME_DELAY_MS = 24;
@@ -1098,6 +1100,13 @@ export default function (pi: ExtensionAPI) {
       if (picker.open) {
         pickerKey(data);
         return { consume: true };
+      }
+      // The menu follows the text a moment later, and a slow link delivers letters and the key behind them together:
+      // Enter then picked from the list as it was before those letters (#4689).
+      if (editorSyncTimer !== null && SLASH_MENU_KEYS.has(keyOf(data))) {
+        clearTimeout(editorSyncTimer);
+        editorSyncTimer = null;
+        syncEditor();
       }
       if (opened && slashMenu.open && slashMenuKey(data)) return { consume: true };
       if (opened && isEnterKey(data)) {
