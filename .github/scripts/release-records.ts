@@ -3,7 +3,11 @@
  * the channel pointer, and the channel's signed host manifest. Shared by the mirror (release-mirror.ts) and the channel
  * operations (release-channel.ts); the Worker (apps/get) reads all three.
  */
-import { signRelease } from "../../packages/crypto/src/release.ts";
+import {
+  RELEASE_SIGNATURE_SUFFIX,
+  type ReleaseSecret,
+  signRelease,
+} from "../../packages/crypto/src/release-signing.ts";
 import { type Pointer, parsePointer } from "../../apps/get/src/channel.ts";
 import { type Channel, completeKey, hostManifestKey, isVersion, pointerKey } from "../../apps/get/src/names.ts";
 import type { ObjectStore, StoredItem } from "./r2-store.ts";
@@ -100,17 +104,22 @@ export function hostManifest(
   };
 }
 
-/** Writes the manifest and its detached signature; the Worker serves the pair only while it matches the pointer. */
+/** Writes the manifest and its detached signatures; the Worker serves the manifest only while it matches the pointer. */
 export async function writeHostManifest(
   store: ObjectStore,
   channel: Channel,
   manifest: HostManifest,
-  secretKey: Uint8Array,
+  secretKey: ReleaseSecret,
 ): Promise<void> {
   const body = json(manifest);
   const key = hostManifestKey(channel);
   await store.put(key, body, { any: true }, "application/json");
-  await store.put(`${key}.sig`, utf8(signRelease(body, secretKey)), { any: true }, "text/plain; charset=utf-8");
+  const signature = signRelease(body, secretKey);
+  for (const algorithm of ["ed25519", "mldsa65"] as const) {
+    const file = `${key}${RELEASE_SIGNATURE_SUFFIX[algorithm]}`;
+    // oxlint-disable-next-line no-await-in-loop -- one small object after another, in a fixed order
+    await store.put(file, utf8(signature[algorithm]), { any: true }, "text/plain; charset=utf-8");
+  }
 }
 
 export interface CurrentPointer {

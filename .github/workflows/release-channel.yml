@@ -78,6 +78,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_KEY_MLDSA65: ${{ secrets.RELEASE_SIGNING_KEY_MLDSA65 }}
         run: >-
           bun .github/scripts/release-r2.ts channel --bucket "$BUCKET" --origin "$ORIGIN" --channel "$CHANNEL"
           --op "$OPERATION" --version "$VERSION" --percent "$PERCENT"

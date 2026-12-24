@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { releasePublicKey, verifyRelease } from "../../packages/crypto/src/release.ts";
+import { releasePublicKeys, verifyRelease } from "../../packages/crypto/src/release-signing.ts";
+import { releaseSecret } from "../../packages/crypto/src/testing/release-fixture.ts";
 import { runOperation } from "../../.github/scripts/release-channel.ts";
 import { mirrorRelease } from "../../.github/scripts/release-mirror.ts";
 import { fakeRelease, MemoryBucket } from "./support/release-bucket.ts";
 
-// Any 32 bytes are an Ed25519 seed.
-const key = crypto.getRandomValues(new Uint8Array(32));
-const trusted = [releasePublicKey(key)];
+const key = releaseSecret();
+const trusted = releasePublicKeys(key);
 
 async function twoReleases(): Promise<MemoryBucket> {
   const bucket = new MemoryBucket();
@@ -46,7 +46,10 @@ const ctx = (bucket: MemoryBucket) => ({
 
 async function signedManifest(bucket: MemoryBucket): Promise<{ version: string; rollout: number }> {
   const text = await (await bucket.worker("/host/stable/manifest.json")).text();
-  const signature = await (await bucket.worker("/host/stable/manifest.json.sig")).text();
+  const signature = {
+    ed25519: await (await bucket.worker("/host/stable/manifest.json.sig")).text(),
+    mldsa65: bucket.text("channels/stable.host-manifest.json.mldsa65.sig") ?? "",
+  };
   expect(verifyRelease(new TextEncoder().encode(text), signature, trusted)).toBe(true);
   return JSON.parse(text);
 }
@@ -111,11 +114,13 @@ test("a key the shipped builds do not trust re-signs nothing and moves nothing",
   const bucket = await twoReleases();
   const before = new Map(bucket.objects);
   await expect(
-    runOperation({ ...ctx(bucket), trustedKeys: [] }, { op: "rollback", version: "0.1.17" }),
+    runOperation({ ...ctx(bucket), trustedKeys: { ed25519: [], mldsa65: [] } }, { op: "rollback", version: "0.1.17" }),
   ).rejects.toThrow("RELEASE_PUBLIC_KEYS");
   // With no trustedKeys the operation uses the shipped RELEASE_PUBLIC_KEYS, which does not hold the test's random key.
   const { trustedKeys: _unused, ...shipped } = ctx(bucket);
   await expect(runOperation(shipped, { op: "rollback", version: "0.1.17" })).rejects.toThrow("RELEASE_PUBLIC_KEYS");
   expect(bucket.objects).toEqual(before);
-  expect(await runOperation({ ...ctx(bucket), trustedKeys: [] }, { op: "head" })).toContain('"version":"0.1.17"');
+  expect(await runOperation({ ...ctx(bucket), trustedKeys: { ed25519: [], mldsa65: [] } }, { op: "head" })).toContain(
+    '"version":"0.1.17"',
+  );
 });

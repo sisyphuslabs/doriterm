@@ -11,13 +11,20 @@
  *      a production run also requires the sha256 in the manifest staging signed, so it mirrors only what staging did
  *   3. the signing key is one the shipped builds trust
  *   4. each archive is uploaded to core/v<version>/, created once, then read back and hashed again
- *   5. core/v<version>/manifest.json is written once, naming the archives on Doriterm's origin; its .sig is the
- *      current signer's: a re-run after a key rotation replaces it with the new key's signature over the same bytes
+ *   5. core/v<version>/manifest.json is written once, naming the archives on Doriterm's origin; its signatures are the
+ *      current signer's: a re-run after a key rotation replaces them with the new keys' signatures over the same bytes
  *      (docs/releasing.md), and nothing else is ever replaced
  *   6. core/latest moves to this version, never back to an older one (an older version is mirrored for HC_VERSION pins)
  */
 import { compareVersions, CORE_POINTER_KEY, coreObjectKey } from "../../apps/get/src/names.ts";
-import { signRelease, verifyRelease } from "../../packages/crypto/src/release.ts";
+import {
+  RELEASE_SIGNATURE_SUFFIX,
+  type ReleasePublicKeys,
+  type ReleaseSecret,
+  type ReleaseSignature,
+  signRelease,
+  verifyRelease,
+} from "../../packages/crypto/src/release-signing.ts";
 import { type ObjectStore, sha256Hex } from "./r2-store.ts";
 import { assertTrustedSigner, putImmutable } from "./release-mirror.ts";
 
@@ -101,10 +108,10 @@ export function pinsFor(text: string, version: string): CorePins | undefined {
   );
 }
 
-/** The manifest and signature staging serves for a version, which a production run must match. */
+/** The manifest and signatures staging serves for a version, which a production run must match. */
 export interface StagedCore {
   readonly manifest: string;
-  readonly signature: string;
+  readonly signature: ReleaseSignature;
 }
 
 async function get(url: string): Promise<Uint8Array> {
@@ -129,7 +136,7 @@ export async function fetchUpstreamCore(version: string, dir: string, upstream =
   );
 }
 
-/** What `stagedOrigin` (staging's Worker) serves for `version`: the manifest it signed and that signature. */
+/** What `stagedOrigin` (staging's Worker) serves for `version`: the manifest it signed and its signatures. */
 export async function fetchStagedCore(stagedOrigin: string, version: string): Promise<StagedCore> {
   const text = async (file: string) =>
     new TextDecoder().decode(
@@ -137,7 +144,13 @@ export async function fetchStagedCore(stagedOrigin: string, version: string): Pr
         throw new Error(`staging does not serve herdr-core ${version} (${String(error)}); mirror it to staging first`);
       }),
     );
-  return { manifest: await text("manifest.json"), signature: await text("manifest.json.sig") };
+  return {
+    manifest: await text("manifest.json"),
+    signature: {
+      ed25519: await text(`manifest.json${RELEASE_SIGNATURE_SUFFIX.ed25519}`),
+      mldsa65: await text(`manifest.json${RELEASE_SIGNATURE_SUFFIX.mldsa65}`),
+    },
+  };
 }
 
 /** The manifest hosts read at <origin>/core/<version>/manifest.json: herdr's shape, the archives on Doriterm's origin. */
@@ -161,8 +174,8 @@ export interface CoreMirrorPlan {
   readonly upstreamManifest: string;
   /** Where the archives were downloaded, each under its upstream file name. */
   readonly dir: string;
-  readonly secretKey: Uint8Array;
-  readonly trustedKeys: readonly string[];
+  readonly secretKey: ReleaseSecret;
+  readonly trustedKeys: ReleasePublicKeys;
   /** The version's entry in .github/core-pins.json; a version with none is never mirrored. */
   readonly pins: CorePins | undefined;
   /** Production only: what staging signed for the version; every archive must be the one it names. */
@@ -212,20 +225,12 @@ function assertVouched(plan: CoreMirrorPlan, core: UpstreamCore, hashes: readonl
 }
 
 /**
- * The signature beside a write-once manifest: created, kept when identical, and otherwise replaced (only over the copy
+ * One signature beside a write-once manifest: created, kept when identical, and otherwise replaced (only over the copy
  * read, by etag) with this run's, which a trusted key made over the very bytes stored. That is how a key rotation
  * re-signs every mirrored version without ever replacing a manifest or an archive.
  */
-async function putSignature(
-  store: ObjectStore,
-  key: string,
-  manifest: Uint8Array,
-  signature: Uint8Array,
-  trustedKeys: readonly string[],
-): Promise<void> {
-  if (!verifyRelease(manifest, new TextDecoder().decode(signature), trustedKeys)) {
-    throw new Error(`${key}: this run's signature does not verify under RELEASE_PUBLIC_KEYS`);
-  }
+async function putSignature(store: ObjectStore, key: string, text: string): Promise<void> {
+  const signature = new TextEncoder().encode(text);
   if (await store.put(key, signature, { create: true }, "text/plain; charset=utf-8")) return;
   const existing = await store.get(key);
   if (existing !== null && sha256Hex(existing.body) === sha256Hex(signature)) return;
@@ -259,9 +264,16 @@ export async function mirrorCore(store: ObjectStore, plan: CoreMirrorPlan, log: 
   log(`uploaded, read back and re-hashed ${builds.length} archives`);
 
   const manifest = coreManifest(plan.origin, core);
-  const signature = new TextEncoder().encode(signRelease(manifest, plan.secretKey));
+  const signature = signRelease(manifest, plan.secretKey);
+  if (!verifyRelease(manifest, signature, plan.trustedKeys)) {
+    throw new Error(`${plan.version}: this run's signatures do not verify under RELEASE_PUBLIC_KEYS`);
+  }
   await putImmutable(store, coreObjectKey(plan.version, "manifest.json"), manifest, "application/json");
-  await putSignature(store, coreObjectKey(plan.version, "manifest.json.sig"), manifest, signature, plan.trustedKeys);
+  for (const algorithm of ["ed25519", "mldsa65"] as const) {
+    const file = `manifest.json${RELEASE_SIGNATURE_SUFFIX[algorithm]}`;
+    // oxlint-disable-next-line no-await-in-loop -- one small object after another, in a fixed order
+    await putSignature(store, coreObjectKey(plan.version, file), signature[algorithm]);
+  }
   log(`wrote the signed manifest for herdr-core ${plan.version}`);
 
   const current = await store.get(CORE_POINTER_KEY);

@@ -1314,8 +1314,8 @@ jobs:
           export LC_ALL=C
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort > "$RUNNER_TEMP/remote.txt"
           awk '{ print $2 }' "$RUNNER_TEMP/SHA256SUMS.txt" | sort > "$RUNNER_TEMP/listed.txt"
-          # Neither checksum file lists itself; the signature is there when this job is re-run after Sign (#2695).
-          cut -d ' ' -f 1 "$RUNNER_TEMP/remote.txt" | grep -v -x -e SHA256SUMS.txt -e SHA256SUMS.txt.sig \
+          # No checksum file lists itself; the signatures are there when this job is re-run after Sign (#2695).
+          cut -d ' ' -f 1 "$RUNNER_TEMP/remote.txt" | grep -v -x -e SHA256SUMS.txt -e SHA256SUMS.txt.sig -e SHA256SUMS.txt.mldsa65.sig \
             | comm -23 - "$RUNNER_TEMP/listed.txt" > "$RUNNER_TEMP/unlisted.txt"
           if [ -s "$RUNNER_TEMP/unlisted.txt" ]; then
             echo "::error title=Unlisted asset::not in SHA256SUMS.txt: $(tr '\n' ' ' < "$RUNNER_TEMP/unlisted.txt")"
@@ -1346,15 +1346,15 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Signs the draft's SHA256SUMS.txt before Publish, apart from any mirror, so neither a staging bucket that already holds
-  # this version nor a channel that offers a newer one can keep a release unsigned (#2297). The key lives only in the
-  # release-mirror environments (staging's allows release tags); Ed25519 is deterministic, so the production mirror's
-  # signature is the same bytes.
+  # this version nor a channel that offers a newer one can keep a release unsigned (#2297). The keys live only in the
+  # release-mirror environments (staging's allows release tags); both signatures, Ed25519 and ML-DSA-65 (#3404), are
+  # deterministic, so the production mirror's are the same bytes.
   sign:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
     # sentry too: a release whose source maps did not reach Sentry stays a draft.
     needs: [version, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sentry]
-    # A GitHub-hosted runner: it holds the release signing key, so it builds nothing and installs only what
+    # A GitHub-hosted runner: it holds the release signing keys, so it builds nothing and installs only what
     # release-r2.ts imports (@doriface/crypto), without install scripts (#3832).
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1378,14 +1378,17 @@ jobs:
       - name: Sign them
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_KEY_MLDSA65: ${{ secrets.RELEASE_SIGNING_KEY_MLDSA65 }}
         run: bun .github/scripts/release-r2.ts sign --dir "$RUNNER_TEMP/sign"
-      - name: Attach the signature to the draft
-        run: gh release upload "$TAG" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig" --clobber
+      - name: Attach the signatures to the draft
+        run: >-
+          gh release upload "$TAG" "$RUNNER_TEMP/sign/SHA256SUMS.txt.sig"
+          "$RUNNER_TEMP/sign/SHA256SUMS.txt.mldsa65.sig" --clobber
 
   publish:
     name: Publish
     if: github.event_name == 'push'
-    # The sign job puts SHA256SUMS.txt.sig on the draft, and the first step refuses without it: a release is never public
+    # The sign job puts both signatures on the draft, and the first step refuses without either: a release is never public
     # unsigned (#2297).
     needs: [version, smoke-linux, smoke-mac, smoke-mac-x64, smoke-windows, attach-bench, sign]
     runs-on: blacksmith-2vcpu-ubuntu-2404
@@ -1398,12 +1401,15 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - name: The draft carries its signature
+      - name: The draft carries its signatures
         run: |
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS.txt.sig; then
-            echo "::error title=Publish::$TAG has no SHA256SUMS.txt.sig, so it stays a draft; re-run the Sign job"
-            exit 1
-          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/assets.txt"
+          for signature in SHA256SUMS.txt.sig SHA256SUMS.txt.mldsa65.sig; do
+            if ! grep -qx "$signature" "$RUNNER_TEMP/assets.txt"; then
+              echo "::error title=Publish::$TAG has no $signature, so it stays a draft; re-run the Sign job"
+              exit 1
+            fi
+          done
       - name: Publish the draft
         run: gh release edit "$TAG" --draft=false
       # Every asset is now permanently attached to the published release (and mirror reads from the release, not Actions

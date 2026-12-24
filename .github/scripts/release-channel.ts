@@ -9,8 +9,13 @@
  *                             never see an honest manifest older than a week (release-channel.yml runs it weekly)
  */
 import { type Channel, yankedKey } from "../../apps/get/src/names.ts";
-import { RELEASE_PUBLIC_KEYS, releasePublicKey } from "../../packages/crypto/src/release.ts";
+import {
+  RELEASE_PUBLIC_KEYS,
+  type ReleasePublicKeys,
+  type ReleaseSecret,
+} from "../../packages/crypto/src/release-signing.ts";
 import type { ObjectStore } from "./r2-store.ts";
+import { assertTrustedSigner } from "./release-mirror.ts";
 import { hostManifest, readComplete, readCurrentPointer, writeHostManifest, writePointer } from "./release-records.ts";
 
 export type Operation =
@@ -24,10 +29,10 @@ export interface ChannelContext {
   readonly store: ObjectStore;
   readonly channel: Channel;
   readonly origin: string;
-  readonly secretKey: Uint8Array;
+  readonly secretKey: ReleaseSecret;
   readonly now: string;
   /** The keys shipped builds trust; a manifest signed by any other is refused before anything is written. */
-  readonly trustedKeys?: readonly string[];
+  readonly trustedKeys?: ReleasePublicKeys;
 }
 
 async function resign(ctx: ChannelContext, version: string, rollout: number): Promise<void> {
@@ -41,11 +46,7 @@ async function resign(ctx: ChannelContext, version: string, rollout: number): Pr
 }
 
 export async function runOperation(ctx: ChannelContext, operation: Operation): Promise<string> {
-  if (operation.op !== "head" && !(ctx.trustedKeys ?? RELEASE_PUBLIC_KEYS).includes(releasePublicKey(ctx.secretKey))) {
-    throw new Error(
-      "the signing key is not one of RELEASE_PUBLIC_KEYS, so no shipped build would accept its manifests",
-    );
-  }
+  if (operation.op !== "head") assertTrustedSigner(ctx.secretKey, ctx.trustedKeys ?? RELEASE_PUBLIC_KEYS);
   const current = await readCurrentPointer(ctx.store, ctx.channel);
   const pointer = current.pointer;
   if (operation.op === "head") return JSON.stringify(pointer);

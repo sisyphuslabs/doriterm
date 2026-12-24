@@ -96,19 +96,23 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_KEY_MLDSA65: ${{ secrets.RELEASE_SIGNING_KEY_MLDSA65 }}
         run: >-
           bun .github/scripts/release-r2.ts mirror --bucket "$BUCKET" --origin "$ORIGIN"
           --version "$VERSION" --channel "$CHANNEL" --rollout "$ROLLOUT" --minimum "$MINIMUM"
           --dir "$RUNNER_TEMP/release" --assets "$RUNNER_TEMP/assets.json" --run-id "$GITHUB_RUN_ID"
-      # install.sh fetches it beside SHA256SUMS.txt; Ed25519 is deterministic, so every run produces the same bytes.
-      # release.yml's sign job attaches it to the draft before Publish (#2297); a production run attaches it only when it
-      # is still missing, as for a release published before that job existed.
-      - name: Attach the checksums signature
+      # install.sh fetches them beside SHA256SUMS.txt; both are deterministic, so every run produces the same bytes.
+      # release.yml's sign job attaches them to the draft before Publish (#2297); a production run attaches one only when
+      # it is still missing, as for a release published before that job signed it.
+      - name: Attach the checksums signatures
         if: inputs.target == 'production'
         run: |
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS.txt.sig; then
-            gh release upload "$TAG" "$RUNNER_TEMP/release/SHA256SUMS.txt.sig"
-          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/attached.txt"
+          for signature in SHA256SUMS.txt.sig SHA256SUMS.txt.mldsa65.sig; do
+            if ! grep -qx "$signature" "$RUNNER_TEMP/attached.txt"; then
+              gh release upload "$TAG" "$RUNNER_TEMP/release/$signature"
+            fi
+          done
       - name: The origin offers it
         run: bun .github/scripts/release-r2.ts probe --origin "$ORIGIN" --channel "$CHANNEL" --version "$VERSION"
       - name: Workflow summary

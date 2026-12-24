@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { RELEASE_PUBLIC_KEYS, releasePublicKey, verifyRelease } from "../../packages/crypto/src/release.ts";
+import { RELEASE_PUBLIC_KEYS, releasePublicKeys, verifyRelease } from "../../packages/crypto/src/release-signing.ts";
+import { releaseSecret } from "../../packages/crypto/src/testing/release-fixture.ts";
 import {
   eachLimited,
   MIRROR_CONCURRENCY,
@@ -9,9 +10,8 @@ import {
 } from "../../.github/scripts/release-mirror.ts";
 import { type FakeRelease, fakeRelease, MemoryBucket } from "./support/release-bucket.ts";
 
-// Any 32 bytes are an Ed25519 seed.
-const key = crypto.getRandomValues(new Uint8Array(32));
-const trusted = [releasePublicKey(key)];
+const key = releaseSecret();
+const trusted = releasePublicKeys(key);
 const releases: FakeRelease[] = [];
 afterEach(() => releases.splice(0).forEach((release) => release.cleanup()));
 
@@ -32,6 +32,10 @@ const plan = (version: string, tamper?: string, rollout = 100): MirrorPlan => {
   };
 };
 const quiet = () => undefined;
+const signatureOf = async (bucket: MemoryBucket, path: string) => ({
+  ed25519: await (await bucket.worker(`${path}.sig`)).text(),
+  mldsa65: await (await bucket.worker(`${path}.mldsa65.sig`)).text(),
+});
 const location = async (bucket: MemoryBucket, path: string) => (await bucket.worker(path)).headers.get("location");
 
 test("a mirrored release is what get.doriterm.com serves: /dl, the signed checksums and the signed host manifest", async () => {
@@ -48,10 +52,14 @@ test("a mirrored release is what get.doriterm.com serves: /dl, the signed checks
   ]);
 
   const sums = new Uint8Array(await (await bucket.worker("/v/0.1.17/SHA256SUMS.txt")).arrayBuffer());
-  expect(verifyRelease(sums, await (await bucket.worker("/v/0.1.17/SHA256SUMS.txt.sig")).text(), trusted)).toBe(true);
+  expect(verifyRelease(sums, await signatureOf(bucket, "/v/0.1.17/SHA256SUMS.txt"), trusted)).toBe(true);
 
   const manifestText = await (await bucket.worker("/host/stable/manifest.json")).text();
-  const signature = await (await bucket.worker("/host/stable/manifest.json.sig")).text();
+  const signature = {
+    ed25519: await (await bucket.worker("/host/stable/manifest.json.sig")).text(),
+    // The Worker serves this one once clients read it (#3404).
+    mldsa65: bucket.text("channels/stable.host-manifest.json.mldsa65.sig") ?? "",
+  };
   expect(verifyRelease(new TextEncoder().encode(manifestText), signature, trusted)).toBe(true);
   const manifest: unknown = JSON.parse(manifestText);
   expect(manifest).toMatchObject({
@@ -94,7 +102,12 @@ test("a file that does not match SHA256SUMS.txt or GitHub's digest stops the run
 
 test("a signing key the shipped builds do not trust is refused before anything is uploaded", async () => {
   const bucket = new MemoryBucket();
-  await expect(mirrorRelease(bucket, { ...plan("0.1.17"), trustedKeys: [] }, quiet)).rejects.toThrow(
+  await expect(
+    mirrorRelease(bucket, { ...plan("0.1.17"), trustedKeys: { ed25519: [], mldsa65: [] } }, quiet),
+  ).rejects.toThrow("RELEASE_PUBLIC_KEYS");
+  // One half trusted is not enough: every client would refuse the other (#3404).
+  const foreignMldsa = { ...trusted, mldsa65: releasePublicKeys(releaseSecret()).mldsa65 };
+  await expect(mirrorRelease(bucket, { ...plan("0.1.17"), trustedKeys: foreignMldsa }, quiet)).rejects.toThrow(
     "RELEASE_PUBLIC_KEYS",
   );
   // The list builds actually ship refuses the test's random key too.
@@ -141,17 +154,20 @@ test("an object already in the bucket with other bytes is never replaced, and a 
   expect(racing.text("channels/stable.host-manifest.json")).toBe(manifest);
 });
 
-test("release.yml's sign job writes the same signature the mirror attaches, and refuses an untrusted key (#2297)", async () => {
+test("release.yml's sign job writes the same signatures the mirror attaches, and refuses an untrusted key (#2297)", async () => {
   const release = fakeRelease("0.1.18");
   releases.push(release);
-  const signature = await signChecksums(release.dir, key, trusted);
+  await signChecksums(release.dir, key, trusted);
   const sums = await Bun.file(`${release.dir}/SHA256SUMS.txt`).bytes();
-  expect(verifyRelease(sums, new TextDecoder().decode(signature), trusted)).toBe(true);
-  expect(await Bun.file(`${release.dir}/SHA256SUMS.txt.sig`).text()).toBe(new TextDecoder().decode(signature));
+  const signature = {
+    ed25519: await Bun.file(`${release.dir}/SHA256SUMS.txt.sig`).text(),
+    mldsa65: await Bun.file(`${release.dir}/SHA256SUMS.txt.mldsa65.sig`).text(),
+  };
+  expect(verifyRelease(sums, signature, trusted)).toBe(true);
   const bucket = new MemoryBucket();
   await mirrorRelease(bucket, plan("0.1.18"), quiet);
-  expect(await (await bucket.worker("/v/0.1.18/SHA256SUMS.txt.sig")).text()).toBe(new TextDecoder().decode(signature));
-  const other = crypto.getRandomValues(new Uint8Array(32));
+  expect(await signatureOf(bucket, "/v/0.1.18/SHA256SUMS.txt")).toEqual(signature);
+  const other = releaseSecret();
   expect(signChecksums(release.dir, other, trusted)).rejects.toThrow("not one of RELEASE_PUBLIC_KEYS");
 });
 

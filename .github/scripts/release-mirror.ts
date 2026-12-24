@@ -3,7 +3,7 @@
  * failure anywhere leaves the previous pointer in place, so get.doriterm.com keeps offering the previous version and
  * /v/<new version>/ redirects to GitHub until a re-run completes:
  *   1. every downloaded file matches SHA256SUMS.txt and GitHub's own digest, and every listed file was downloaded
- *   2. SHA256SUMS.txt is signed with the release key, which must be one the shipped builds trust
+ *   2. SHA256SUMS.txt is signed with the release keys (Ed25519 and ML-DSA-65), which must be ones the shipped builds trust
  *   3. each file is uploaded with its SHA-256 as the signed payload hash, created once (a re-run accepts an identical
  *      object and refuses a different one); MIRROR_CONCURRENCY uploads at a time (#3832)
  *   4. each object is read back and hashed again, as many at a time
@@ -12,7 +12,13 @@
  *   7. the channel's host manifest is written and signed, so it never names a version the pointer does not offer
  */
 import { type Channel, compareVersions, completeKey, objectKey } from "../../apps/get/src/names.ts";
-import { releasePublicKey, signRelease } from "../../packages/crypto/src/release.ts";
+import {
+  RELEASE_SIGNATURE_SUFFIX,
+  type ReleasePublicKeys,
+  releasePublicKeys,
+  type ReleaseSecret,
+  signRelease,
+} from "../../packages/crypto/src/release-signing.ts";
 import { type ObjectStore, sha256Hex } from "./r2-store.ts";
 import {
   type CompleteRecord,
@@ -43,11 +49,14 @@ export interface MirrorPlan {
   /** Where the release's files were downloaded. */
   readonly dir: string;
   readonly assets: readonly GitHubAsset[];
-  readonly secretKey: Uint8Array;
-  readonly trustedKeys: readonly string[];
+  readonly secretKey: ReleaseSecret;
+  readonly trustedKeys: ReleasePublicKeys;
 }
 
-const SIGNATURE = "SHA256SUMS.txt.sig";
+const SIGNATURES = {
+  ed25519: `SHA256SUMS.txt${RELEASE_SIGNATURE_SUFFIX.ed25519}`,
+  mldsa65: `SHA256SUMS.txt${RELEASE_SIGNATURE_SUFFIX.mldsa65}`,
+} as const;
 /**
  * Objects uploaded, and read back, at once. One at a time, v0.1.63's ~1.8 GB took six minutes (run 49214704655), every
  * one of them after Publish; each body is held in memory, so this stays small: a few hundred MB per file at most.
@@ -103,7 +112,7 @@ export async function verifyAssets(dir: string, assets: readonly GitHubAsset[]):
   const files: Record<string, FileRecord> = {};
   const problems: string[] = [];
   for (const asset of assets) {
-    if (asset.name === SIGNATURE) continue;
+    if (Object.values(SIGNATURES).some((name) => name === asset.name)) continue;
     const github = /^sha256:([0-9a-f]{64})$/.exec(asset.digest)?.[1];
     const listed = asset.name === "SHA256SUMS.txt" ? github : sums.get(asset.name);
     // oxlint-disable-next-line no-await-in-loop -- one large file at a time keeps the runner's memory flat
@@ -144,9 +153,13 @@ async function putComplete(store: ObjectStore, record: CompleteRecord): Promise<
   }
 }
 
-/** Refuses a signing key no shipped build trusts, before anything is signed with it. */
-export function assertTrustedSigner(secretKey: Uint8Array, trustedKeys: readonly string[]): void {
-  if (!trustedKeys.includes(releasePublicKey(secretKey))) {
+/** Refuses signing keys no shipped build trusts, before anything is signed with them. */
+export function assertTrustedSigner(secretKey: ReleaseSecret, trustedKeys: ReleasePublicKeys): void {
+  const signer = releasePublicKeys(secretKey);
+  const trusted = (["ed25519", "mldsa65"] as const).every((algorithm) =>
+    signer[algorithm].every((key) => trustedKeys[algorithm].includes(key)),
+  );
+  if (!trusted) {
     throw new Error(
       "the signing key is not one of RELEASE_PUBLIC_KEYS, so no shipped build would accept its signatures",
     );
@@ -154,31 +167,37 @@ export function assertTrustedSigner(secretKey: Uint8Array, trustedKeys: readonly
 }
 
 /**
- * Signs `<dir>/SHA256SUMS.txt` into `<dir>/SHA256SUMS.txt.sig` and answers the signature, refusing a key no shipped
- * build trusts. Ed25519 is deterministic, so the mirror and release.yml's sign job write the same bytes (#2297).
+ * Signs `<dir>/SHA256SUMS.txt` into its two signature files beside it and answers them by name, refusing a key no
+ * shipped build trusts. Both are deterministic, so the mirror and release.yml's sign job write the same bytes (#2297).
  */
 export async function signChecksums(
   dir: string,
-  secretKey: Uint8Array,
-  trustedKeys: readonly string[],
-): Promise<Uint8Array> {
+  secretKey: ReleaseSecret,
+  trustedKeys: ReleasePublicKeys,
+): Promise<ReadonlyMap<string, Uint8Array>> {
   assertTrustedSigner(secretKey, trustedKeys);
   const sums = await Bun.file(`${dir}/SHA256SUMS.txt`).bytes();
-  const signature = new TextEncoder().encode(signRelease(sums, secretKey));
-  await Bun.write(`${dir}/${SIGNATURE}`, signature);
-  return signature;
+  const signature = signRelease(sums, secretKey);
+  const files = new Map(
+    (["ed25519", "mldsa65"] as const).map((algorithm) => [
+      SIGNATURES[algorithm],
+      new TextEncoder().encode(signature[algorithm]),
+    ]),
+  );
+  await Promise.all([...files].map(([name, bytes]) => Bun.write(`${dir}/${name}`, bytes)));
+  return files;
 }
 
 export async function mirrorRelease(store: ObjectStore, plan: MirrorPlan, log: (line: string) => void): Promise<void> {
   const files = await verifyAssets(plan.dir, plan.assets);
   log(`checked ${Object.keys(files).length} files against SHA256SUMS.txt and GitHub's digests`);
 
-  const signature = await signChecksums(plan.dir, plan.secretKey, plan.trustedKeys);
-  files[SIGNATURE] = { sha256: sha256Hex(signature), size: signature.byteLength };
+  const signatures = await signChecksums(plan.dir, plan.secretKey, plan.trustedKeys);
+  for (const [name, bytes] of signatures) files[name] = { sha256: sha256Hex(bytes), size: bytes.byteLength };
 
   const names = Object.keys(files).toSorted();
-  const bodyOf = (name: string): Promise<Uint8Array> =>
-    name === SIGNATURE ? Promise.resolve(signature) : Bun.file(`${plan.dir}/${name}`).bytes();
+  const bodyOf = async (name: string): Promise<Uint8Array> =>
+    signatures.get(name) ?? Bun.file(`${plan.dir}/${name}`).bytes();
   await eachLimited(names, MIRROR_CONCURRENCY, async (name) =>
     putImmutable(store, objectKey(plan.version, name), await bodyOf(name), CONTENT_TYPE(name)),
   );

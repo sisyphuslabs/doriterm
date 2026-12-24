@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releasePublicKey, signRelease, verifyRelease } from "../../packages/crypto/src/release.ts";
+import { releasePublicKeys, signRelease, verifyRelease } from "../../packages/crypto/src/release-signing.ts";
+import { releaseSecret, withForeignMldsa } from "../../packages/crypto/src/testing/release-fixture.ts";
 import {
   CORE_TARGETS,
   coreArchiveName,
@@ -16,9 +17,9 @@ import {
 import { sha256Hex } from "../../.github/scripts/r2-store.ts";
 import { MemoryBucket } from "./support/release-bucket.ts";
 
-const key = crypto.getRandomValues(new Uint8Array(32));
-const rotated = crypto.getRandomValues(new Uint8Array(32));
-const trusted = [releasePublicKey(key)];
+const key = releaseSecret();
+const rotated = releaseSecret();
+const trusted = releasePublicKeys(key);
 // The staging origin: a run for production must also carry what staging signed (the case below).
 const ORIGIN = "https://staging.get.doriterm.com";
 const dirs: string[] = [];
@@ -67,17 +68,22 @@ const plan = (
   pins: pinsOf(release),
 });
 
+const signatureOf = async (bucket: MemoryBucket, path: string) => ({
+  ed25519: await (await bucket.worker(`${path}.sig`)).text(),
+  mldsa65: await (await bucket.worker(`${path}.mldsa65.sig`)).text(),
+});
+
 const signedText = async (bucket: MemoryBucket, path: string, keys = trusted) => {
   const body = await (await bucket.worker(path)).text();
-  const signature = await (await bucket.worker(`${path}.sig`)).text();
+  const signature = await signatureOf(bucket, path);
   return { body, valid: verifyRelease(new TextEncoder().encode(body), signature, keys) };
 };
 
-/** As a host checks latest.json: against the immutable signature of the version its body names. */
+/** As a host checks latest.json: against the immutable signatures of the version its body names. */
 const latestAsHostsCheck = async (bucket: MemoryBucket, body?: string) => {
   const text = body ?? (await (await bucket.worker("/core/latest.json")).text());
   const version: string = JSON.parse(text).version;
-  const signature = await (await bucket.worker(`/core/${version}/manifest.json.sig`)).text();
+  const signature = await signatureOf(bucket, `/core/${version}/manifest.json`);
   return { version, valid: verifyRelease(new TextEncoder().encode(text), signature, trusted), body: text };
 };
 
@@ -124,7 +130,7 @@ test.each([
     if (fault === "version") Reflect.set(manifest, "version", "0.1.21");
   });
   if (fault === "tamper") writeFileSync(join(release.dir, coreArchiveName("linux-aarch64")), "tampered");
-  const secret = fault === "untrusted" ? crypto.getRandomValues(new Uint8Array(32)) : key;
+  const secret = fault === "untrusted" ? releaseSecret() : key;
   await expect(mirrorCore(bucket, plan("0.1.22", release, secret), quiet)).rejects.toThrow(message);
   expect(bucket.puts).toEqual([]);
   expect((await bucket.worker("/core/latest.json")).status).toBe(404);
@@ -166,7 +172,7 @@ test("production mirrors only the bytes staging signed, and never without them",
   await mirrorCore(staging, plan("0.1.22", release), quiet);
   const staged = {
     manifest: await (await staging.worker("/core/0.1.22/manifest.json")).text(),
-    signature: await (await staging.worker("/core/0.1.22/manifest.json.sig")).text(),
+    signature: await signatureOf(staging, "/core/0.1.22/manifest.json"),
   };
 
   // Different bytes, pinned and matching herdr's manifest, that staging never signed.
@@ -180,8 +186,10 @@ test("production mirrors only the bytes staging signed, and never without them",
   const differs = plan("0.1.22", { dir: other.dir, manifest: JSON.stringify(swapped) });
   await refused(differs, staged, "herdr-core-linux-x86_64.tar.gz: sha256 ");
   await refused(plan("0.1.22", release), undefined, "needs the manifest staging signed");
-  const forged = { ...staged, signature: `${"A".repeat(86)}==\n` };
+  const forged = { ...staged, signature: { ...staged.signature, ed25519: `${"A".repeat(86)}==\n` } };
   await refused(plan("0.1.22", release), forged, "staging's manifest for 0.1.22 is not signed");
+  const halfSigned = { ...staged, signature: withForeignMldsa(staged.manifest, staged.signature) };
+  await refused(plan("0.1.22", release), halfSigned, "staging's manifest for 0.1.22 is not signed");
   await refused(
     plan("0.1.22", release),
     { manifest: "<html>", signature: signRelease(new TextEncoder().encode("<html>"), key) },
@@ -231,10 +239,13 @@ test("after a key rotation a re-run re-signs a mirrored version with the new key
   const release = upstream("0.1.22");
   await mirrorCore(bucket, plan("0.1.22", release), quiet);
   const manifest = bucket.text("core/v0.1.22/manifest.json");
-  const both = [...trusted, releasePublicKey(rotated)];
+  const onlyNew = releasePublicKeys(rotated);
+  const both = {
+    ed25519: [...trusted.ed25519, ...onlyNew.ed25519],
+    mldsa65: [...trusted.mldsa65, ...onlyNew.mldsa65],
+  };
   await mirrorCore(bucket, plan("0.1.22", release, rotated, both), quiet);
   expect(bucket.text("core/v0.1.22/manifest.json")).toBe(manifest);
-  const onlyNew = [releasePublicKey(rotated)];
   expect((await signedText(bucket, "/core/0.1.22/manifest.json", onlyNew)).valid).toBe(true);
   expect((await signedText(bucket, "/core/0.1.22/manifest.json", trusted)).valid).toBe(false);
   // A signer that is not trusted cannot re-sign: the signature stays the rotated key's.
@@ -275,5 +286,6 @@ test("a version's manifest and archives are cached as immutable, and its signatu
   expect(await cache("/core/0.1.22/manifest.json")).toBe("public, max-age=31536000, immutable");
   expect(await cache("/core/0.1.22/herdr-core-linux-x86_64.tar.gz")).toBe("public, max-age=31536000, immutable");
   expect(await cache("/core/0.1.22/manifest.json.sig")).toBe("public, max-age=60");
+  expect(await cache("/core/0.1.22/manifest.json.mldsa65.sig")).toBe("public, max-age=60");
   expect(await cache("/core/latest.json")).toBe("public, max-age=60");
 });

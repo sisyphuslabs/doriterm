@@ -6,17 +6,22 @@
  *           A is `gh release view <tag> --json assets` saved to a file; D holds the downloaded files (release-mirror.ts)
  *   channel --bucket B --origin O --channel stable|beta --op head|promote|rollback|yank|resign [--version V] [--percent N]
  *   probe   --origin O --channel stable|beta --version V   waits up to five minutes for /dl to name V
- *   sign    --dir D   signs D/SHA256SUMS.txt into D/SHA256SUMS.txt.sig, for release.yml's draft before Publish (#2297)
+ *   sign    --dir D   signs D/SHA256SUMS.txt into D/SHA256SUMS.txt.sig and D/SHA256SUMS.txt.mldsa65.sig, for release.yml's draft before Publish (#2297)
  *   core-fetch  --version V --dir D   downloads herdr-core V's manifest (D/upstream.json) and archives (core-mirror.ts)
  *   core-mirror --bucket B --origin O --version V --dir D [--staged-origin S]   checks them against .github/core-pins.json
  *           (and, given S, the manifest S signed for V), uploads and signs them, then moves core/latest
  *
  * Secrets come from the environment and are never printed: R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (an R2 token
- * scoped to the one bucket), CLOUDFLARE_ACCOUNT_ID (the R2 endpoint) and RELEASE_SIGNING_KEY (base64 Ed25519 seed).
+ * scoped to the one bucket), CLOUDFLARE_ACCOUNT_ID (the R2 endpoint), RELEASE_SIGNING_KEY (base64 Ed25519 seed) and
+ * RELEASE_SIGNING_KEY_MLDSA65 (base64 ML-DSA-65 seed).
  */
 import { parseArgs } from "node:util";
 import { type Channel, isChannel, isVersion } from "../../apps/get/src/names.ts";
-import { parseReleaseSecret, RELEASE_PUBLIC_KEYS } from "../../packages/crypto/src/release.ts";
+import {
+  parseReleaseSecret,
+  RELEASE_PUBLIC_KEYS,
+  type ReleaseSecret,
+} from "../../packages/crypto/src/release-signing.ts";
 import { R2Store } from "./r2-store.ts";
 import { type Operation, runOperation } from "./release-channel.ts";
 import { fetchStagedCore, fetchUpstreamCore, mirrorCore, pinsFor } from "./core-mirror.ts";
@@ -28,6 +33,9 @@ const fail = (message: string): never => {
 };
 
 const env = (name: string): string => process.env[name] || fail(`${name} is not set`);
+
+const signingSecret = (): ReleaseSecret =>
+  parseReleaseSecret({ ed25519: env("RELEASE_SIGNING_KEY"), mldsa65: env("RELEASE_SIGNING_KEY_MLDSA65") });
 
 const { positionals, values } = parseArgs({
   args: Bun.argv.slice(2),
@@ -116,7 +124,7 @@ try {
         origin: origin(),
         dir: arg("dir"),
         assets,
-        secretKey: parseReleaseSecret(env("RELEASE_SIGNING_KEY")),
+        secretKey: signingSecret(),
         trustedKeys: RELEASE_PUBLIC_KEYS,
         ...(minimum === undefined || minimum === "" ? {} : { minimum }),
       },
@@ -139,7 +147,7 @@ try {
           store: store(),
           channel: channelArg(),
           origin: origin(),
-          secretKey: needsKey ? parseReleaseSecret(env("RELEASE_SIGNING_KEY")) : new Uint8Array(32),
+          secretKey: needsKey ? signingSecret() : { ed25519: new Uint8Array(32), mldsa65: new Uint8Array(32) },
           now,
         },
         operation,
@@ -148,7 +156,7 @@ try {
   } else if (command === "probe") {
     await probe();
   } else if (command === "sign") {
-    await signChecksums(arg("dir"), parseReleaseSecret(env("RELEASE_SIGNING_KEY")), RELEASE_PUBLIC_KEYS);
+    await signChecksums(arg("dir"), signingSecret(), RELEASE_PUBLIC_KEYS);
     console.log(`signed ${arg("dir")}/SHA256SUMS.txt`);
   } else if (command === "core-fetch") {
     await fetchUpstreamCore(versionArg(), arg("dir"));
@@ -161,7 +169,7 @@ try {
         origin: origin(),
         upstreamManifest: await Bun.file(`${arg("dir")}/upstream.json`).text(),
         dir: arg("dir"),
-        secretKey: parseReleaseSecret(env("RELEASE_SIGNING_KEY")),
+        secretKey: signingSecret(),
         trustedKeys: RELEASE_PUBLIC_KEYS,
         // The checkout's own file: the digests a reviewed change committed, never anything fetched.
         pins: pinsFor(await Bun.file(new URL("../core-pins.json", import.meta.url)).text(), versionArg()),

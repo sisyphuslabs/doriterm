@@ -74,13 +74,15 @@ test("a release is never public unsigned: a sign job signs the draft, and Publis
   expect(publish?.needs).toContain("sign");
   expect(publish?.needs).not.toContain("mirror-staging");
   const steps = (publish?.steps ?? []).map((step) => step.name ?? "");
-  const guard = steps.indexOf("The draft carries its signature");
+  const guard = steps.indexOf("The draft carries its signatures");
   expect([guard >= 0, guard < steps.indexOf("Publish the draft")]).toEqual([true, true]);
-  expect(publish?.steps?.[guard]?.run).toContain("grep -qx SHA256SUMS.txt.sig");
+  const check = publish?.steps?.[guard]?.run ?? "";
+  expect(check).toContain("for signature in SHA256SUMS.txt.sig SHA256SUMS.txt.mldsa65.sig; do");
+  expect(check).toContain('grep -qx "$signature"');
   expect([sign?.if, sign?.environment]).toEqual(["github.event_name == 'push'", "release-mirror-staging"]);
   expect(runs(sign).join("\n")).toContain("release-r2.ts sign --dir");
   expect(staging?.if).toBe("github.event_name == 'workflow_dispatch'");
-  expect(mirror?.steps?.find((step) => step.name === "Attach the checksums signature")?.if).toBe(
+  expect(mirror?.steps?.find((step) => step.name === "Attach the checksums signatures")?.if).toBe(
     "inputs.target == 'production'",
   );
 });
@@ -98,12 +100,15 @@ test("run by hand it mirrors a published release from dev only, in the environme
 });
 
 test("the R2 key pair and the signing key reach only the mirror job, the channel job and release.yml's sign job", () => {
-  // The sign job holds the signing key alone, in its step, and no R2 key (#2297).
+  // The sign job holds the signing keys alone, in its step, and no R2 key (#2297).
   expect(holders(release)).toEqual(["sign"]);
   const sign = release.jobs["sign"];
   const names = [sign, ...(sign?.steps ?? [])].flatMap((scope) => Object.keys(scope?.env ?? {}));
-  expect(names.filter((name) => /^(R2_|RELEASE_SIGNING_KEY)/.test(name))).toEqual(["RELEASE_SIGNING_KEY"]);
-  expect(Object.keys(sign?.env ?? {})).not.toContain("RELEASE_SIGNING_KEY");
+  expect(names.filter((name) => /^(R2_|RELEASE_SIGNING_KEY)/.test(name))).toEqual([
+    "RELEASE_SIGNING_KEY",
+    "RELEASE_SIGNING_KEY_MLDSA65",
+  ]);
+  expect(Object.keys(sign?.env ?? {}).filter((name) => name.startsWith("RELEASE_SIGNING_KEY"))).toEqual([]);
   expect(holders(mirrorFlow)).toEqual(["mirror"]);
   expect(holders(channel)).toEqual(["channel"]);
 });
