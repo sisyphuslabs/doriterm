@@ -1,0 +1,210 @@
+name: QA cure
+on:
+  push:
+    branches: ["qa/first-screen-153"]
+permissions:
+  contents: read
+env: { VERSION: "0.1.199", CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+jobs:
+  build:
+    name: Build the x64 installer
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: |
+          export DORIFACE_BUILD_VERSION=$VERSION
+          bun run build:web && bun run build && bun run build:host win-x64
+          bun x electron-builder --win nsis --x64 --publish never "-c.extraMetadata.version=$VERSION"
+          mkdir out && cp dist/release/*"$VERSION"*-setup.exe out/setup.exe && ls -la out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: setup, path: apps/desktop/out/setup.exe, retention-days: 2 }
+  windows:
+    name: "${{ matrix.n }}"
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: "x64 Windows", r: windows-2025, rounds: 25 }
+          - { n: "x64 app on ARM 1", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 2", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 3", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 4", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 5", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 6", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 7", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 8", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 9", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 10", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 11", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 12", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 13", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 14", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 15", r: windows-11-arm, rounds: 1 }
+          - { n: "x64 app on ARM 16", r: windows-11-arm, rounds: 1 }
+    runs-on: ${{ matrix.r }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    env: { KIND: nsis, OLD: "0.1.149", NEW: "0.1.199", RESTARTS: "${{ matrix.rounds == 1 && 5 || 2 }}", MSYS2_ARG_CONV_EXCL: "*" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: setup, path: apps/desktop/in }
+      - name: Install
+        run: |
+          in/setup.exe /S
+          for _ in $(seq 1 300); do app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1); [ -n "$app" ] && break; sleep 2; done
+          test -n "$app"; sleep 8; echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
+      - name: Starts after hard ends
+        run: |
+          set +e
+          cat > patch.ts <<'EOF'
+          const put = async (f: string, a: string, b: string) => { const t = await Bun.file(f).text(); if (t.split(a).length !== 2) throw new Error("patch " + f); await Bun.write(f, t.replace(a, () => b)); };
+          await put("scripts/perf/launch-timing.ts", "      if (log.length < 400) log.push(", "      appendFileSync(process.env[\"APPLOG\"] ?? \"app.log\", new Date().toISOString().slice(11, 23) + \" \" + line + \"\\n\");\n      if (log.length < 400) log.push(");
+          await put("scripts/perf/launch-timing.ts", "import { createInterface } from \"node:readline\";", "import { createInterface } from \"node:readline\";\nimport { appendFileSync } from \"node:fs\";");
+          await put("scripts/update-check/check.ts", "  for (const pid of app.mainPids()) process.kill(pid);", "  if (start > 1) await sleep(Number(process.env[\"KILL_DELAY\"] ?? \"0\"));\n  for (const pid of app.mainPids()) process.kill(pid);");
+          EOF
+          bun patch.ts || exit 1
+          D=(0 200 500 1000 2000 4000); red=0; began=$SECONDS
+          for i in $(seq 1 "${{ matrix.rounds }}"); do
+            [ $((SECONDS - began)) -gt 1500 ] && { echo "TIME UP before round $i"; break; }
+            for p in Doriterm.exe doriface-host.exe herdr-core.exe hc.exe; do taskkill /F /T /IM "$p" > /dev/null 2>&1; done; sleep 1
+            rm -rf "$USERPROFILE/.local/state/doriface-host"; for b in "$APPDATA" "$LOCALAPPDATA"; do find "$b" -maxdepth 1 -type d -iname '*dori*' -exec rm -rf {} + 2>/dev/null; done
+            export KILL_DELAY="${D[$(( (i + 0) % 6 ))]}" APPLOG="$PWD/app-$i.log"
+            bun scripts/update-check/check.ts "$APP" > "out-$i.txt" 2>&1; code=$?
+            echo "ROUND $i delay $KILL_DELAY exit $code $(grep -o 'START [1-5]/[25] [A-Z]*' "out-$i.txt" | tr '\n' ' ')"
+            if [ "$code" != 0 ]; then
+              red=$((red + 1)); cat "out-$i.txt" | cut -c1-300
+              echo "##F state"; find "$USERPROFILE/.local/state/doriface-host" -maxdepth 2 -type f -printf '%TH:%TM:%.5TS %s %P\n' 2>/dev/null | sort
+              echo "##P processes"; tasklist | grep -i 'dori\|herdr\|^hc' | cut -c1-60
+              echo "##L app and host output"; sed -E 's/[A-Za-z0-9_+=-]{20,}/<long>/g' "$APPLOG" | grep -v 'ERROR:\|gpu\|VERBOSE' | cut -c1-260 | tail -130
+              [ "$red" -ge 3 ] && break
+            fi
+          done
+          grep -h 'FILM 1 ' out-1.txt | head -12
+          echo "TOTAL rounds red: $red"; [ "$red" = 0 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "pictures-${{ strategy.job-index }}", path: apps/desktop/shots, if-no-files-found: ignore, retention-days: 7 }
+  first80:
+    name: "${{ matrix.n }}"
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: "80 first starts, x64 A", r: windows-2025, rounds: 27 }
+          - { n: "80 first starts, x64 B", r: windows-2025, rounds: 27 }
+          - { n: "80 first starts, x64 C", r: windows-2025, rounds: 27 }
+    runs-on: ${{ matrix.r }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    env: { KIND: nsis, OLD: "0.1.149", NEW: "0.1.199", RESTARTS: "${{ matrix.rounds == 1 && 5 || 2 }}", MSYS2_ARG_CONV_EXCL: "*" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: setup, path: apps/desktop/in }
+      - name: Install
+        run: |
+          in/setup.exe /S
+          for _ in $(seq 1 300); do app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1); [ -n "$app" ] && break; sleep 2; done
+          test -n "$app"; sleep 8; echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
+      - name: Starts after hard ends
+        run: |
+          set +e
+          cat > patch.ts <<'EOF'
+          const put = async (f: string, a: string, b: string) => { const t = await Bun.file(f).text(); if (t.split(a).length !== 2) throw new Error("patch " + f); await Bun.write(f, t.replace(a, () => b)); };
+          await put("scripts/perf/launch-timing.ts", "      if (log.length < 400) log.push(", "      appendFileSync(process.env[\"APPLOG\"] ?? \"app.log\", new Date().toISOString().slice(11, 23) + \" \" + line + \"\\n\");\n      if (log.length < 400) log.push(");
+          await put("scripts/perf/launch-timing.ts", "import { createInterface } from \"node:readline\";", "import { createInterface } from \"node:readline\";\nimport { appendFileSync } from \"node:fs\";");
+          await put("scripts/update-check/check.ts", "  for (const pid of app.mainPids()) process.kill(pid);", "  if (start > 1) await sleep(Number(process.env[\"KILL_DELAY\"] ?? \"0\"));\n  for (const pid of app.mainPids()) process.kill(pid);");
+          EOF
+          bun patch.ts || exit 1
+          D=(0 300 800 1500 2200 3000); red=0; began=$SECONDS
+          for i in $(seq 1 "${{ matrix.rounds }}"); do
+            [ $((SECONDS - began)) -gt 2100 ] && { echo "TIME UP before round $i"; break; }
+            for p in Doriterm.exe doriface-host.exe herdr-core.exe hc.exe; do taskkill /F /T /IM "$p" > /dev/null 2>&1; done; sleep 1
+            rm -rf "$USERPROFILE/.local/state/doriface-host"; for b in "$APPDATA" "$LOCALAPPDATA"; do find "$b" -maxdepth 1 -type d -iname '*dori*' -exec rm -rf {} + 2>/dev/null; done
+            export KILL_DELAY="${D[$(( (i + 0) % 6 ))]}" APPLOG="$PWD/app-$i.log"
+            bun scripts/update-check/first80.ts "$APP" > "out-$i.txt" 2>&1; code=$?
+            echo "ROUND $i delay $KILL_DELAY exit $code $(grep -o 'FIRST80.*' "out-$i.txt" | cut -c1-330)"
+            if [ "$code" != 0 ]; then
+              red=$((red + 1)); cat "out-$i.txt" | cut -c1-300
+              echo "##F state"; find "$USERPROFILE/.local/state/doriface-host" -maxdepth 2 -type f -printf '%TH:%TM:%.5TS %s %P\n' 2>/dev/null | sort
+              echo "##P processes"; tasklist | grep -i 'dori\|herdr\|^hc' | cut -c1-60
+              echo "##L app and host output"; sed -E 's/[A-Za-z0-9_+=-]{20,}/<long>/g' "$APPLOG" | grep -v 'ERROR:\|gpu\|VERBOSE' | cut -c1-260 | tail -130
+              [ "$red" -ge 9 ] && break
+            fi
+          done
+          echo "TOTAL rounds red: $red"; [ "$red" = 0 ]
+  heal:
+    name: "Heal, ${{ matrix.n }}"
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: "x64 Windows", r: windows-2025, from: "" }
+          - { n: "x64 app on ARM", r: windows-11-arm, from: "" }
+          - { n: "x64 Windows, updated from 0.1.151", r: windows-2025, from: "0.1.151" }
+    runs-on: ${{ matrix.r }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    env: { FROM: "${{ matrix.from }}", MSYS2_ARG_CONV_EXCL: "*" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: setup, path: apps/desktop/in }
+      - name: A lost setting heals by itself
+        run: |
+          S=in/setup.exe
+          if [ -n "$FROM" ]; then S=old.exe; curl --retry 5 --retry-all-errors -fsSL "https://github.com/sisyphuslabs/doriterm/releases/download/v$FROM/Doriterm-$FROM-x64-setup.exe" -o old.exe; fi
+          "./$S" /S
+          for _ in $(seq 1 300); do app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1); [ -n "$app" ] && break; sleep 2; done
+          test -n "$app"; sleep 8
+          if [ -n "$FROM" ]; then bun scripts/update-check/heal.ts "$(cygpath -w "$app")" "$(cygpath -w "$PWD/in/setup.exe")"; else bun scripts/update-check/heal.ts "$(cygpath -w "$app")"; fi
+  mac:
+    name: "macOS arm64"
+    runs-on: blacksmith-6vcpu-macos-26
+    timeout-minutes: 35
+    defaults: { run: { shell: bash, working-directory: apps/desktop } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0, no-cache: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: |
+          if ! xcodebuild -version | grep -q '^Xcode 27\.'; then x=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort -V | tail -1); test -n "$x"; echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"; fi
+      - run: |
+          export DORIFACE_BUILD_VERSION=$VERSION
+          bun run build:web && bun run build && bun run build:host mac-arm64
+          bun x electron-builder --mac dir --arm64 --publish never "-c.extraMetadata.version=$VERSION" -c.mac.identity=null
+          A=$(find dist/release -maxdepth 2 -name Doriterm.app | head -1); codesign --force --deep --sign - "$A"; ditto "$A" /Applications/Doriterm.app
+      - run: bun scripts/update-check/mac-ends.ts

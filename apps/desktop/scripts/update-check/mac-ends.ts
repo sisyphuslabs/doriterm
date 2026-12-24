@@ -1,0 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { PROMPT } from "../perf/app-session.ts";
+import { openApp, reason, runCommand, say } from "./terminal.ts";
+const EXE = "/Applications/Doriterm.app/Contents/MacOS/Doriterm"; const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const pids = (what: string): number[] => { try { return execFileSync("pgrep", ["-f", what], { encoding: "utf8" }).split("\n").filter((x) => x !== "").map(Number); } catch { return []; } };
+let bad = 0; for (let n = 1; n <= 8; n++) { try { const page = await openApp(EXE); const pane = page.locator("[data-focused='true'] [data-terminal]").first(), use = page.getByRole("button", { name: "Use this computer", includeHidden: true }), more = page.getByRole("button", { name: "New terminal", includeHidden: true }).first();
+  await pane.or(use).or(more).first().waitFor({ timeout: 60_000 }); if (await use.isVisible()) { await use.click(); await pane.or(more).first().waitFor({ timeout: 180_000 }); } if (!(await pane.isVisible())) await more.click(); await runCommand(page, PROMPT, " clear; echo ok-$((40+2))", "ok-42"); if (n === 2) await sleep(20_000);
+  const alive = pids("doriface-host").length; const app = pids(EXE + "$"); for (const p of pids(EXE)) if (app.length === 0 || app.includes(p)) try { process.kill(p, "SIGKILL"); } catch { /* gone */ } const t = Date.now(); while (pids("doriface-host --listen").length > 0 && Date.now() - t < 30_000) await sleep(50);
+  say("START " + n + "/8 PASS, hosts while it ran " + alive + ", HOSTLIFE " + (Date.now() - t) + " ms"); await sleep(1000); } catch (error) { bad += 1; say("START " + n + "/8 FAIL: " + reason(error)); for (const p of pids(EXE)) try { process.kill(p, "SIGKILL"); } catch { /* gone */ } await sleep(2000); } }
+say("RESULT " + (8 - bad) + " of 8"); process.exit(bad === 0 ? 0 : 1);
