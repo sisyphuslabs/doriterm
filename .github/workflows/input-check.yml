@@ -15,6 +15,9 @@ on:
       cases:
         description: Only cases whose names hold one of these words, comma-separated; empty runs the usual twelve
         default: ""
+      ways:
+        description: app (through the relay), app-own-host (the app with its own host), or both, comma-separated
+        default: app,app-own-host
   push:
     branches: ["qa/input-check*"]
 
@@ -41,6 +44,7 @@ jobs:
       VERSION: ${{ inputs.version || '0.1.154' }}
       RUNS: ${{ inputs.runs || '5' }}
       CASES: ${{ inputs.cases || 'back after,typed into,5 MB,60 KB,cut in a large,cut in a slow large,line shut 15,while the line,four keys,the same' }}
+      WAYS: ${{ inputs.ways || 'app-own-host' }}
       DORIFACE_TELEMETRY_DISABLED: "1"
       MSYS2_ARG_CONV_EXCL: "*"
     steps:
@@ -75,7 +79,7 @@ jobs:
       - name: Install herdr-core as the released host does
         run: '"$HOST" --install-hc'
       - name: Check the input
-        run: bun scripts/input-check/check.ts app,app-own-host "$RUNS" "$CASES" 2>&1 | tee check.txt; exit "${PIPESTATUS[0]}"
+        run: bun scripts/input-check/check.ts "$WAYS" "$RUNS" "$CASES" 2>&1 | tee check.txt; exit "${PIPESTATUS[0]}"
       - name: Show the table
         if: always()
         run: grep -E '^\||^Connections|^#5183|^RESULT|FAILED|NOT RUN' check.txt >> "$GITHUB_STEP_SUMMARY"

@@ -26,17 +26,14 @@ export function treeOf(root: number | undefined): readonly number[] {
 /** The app's own host among `pids`. */
 export function hostsAmong(pids: readonly number[]): readonly number[] {
   if (pids.length === 0) return [];
-  const query =
-    "Get-CimInstance Win32_Process -Filter \"Name='doriface-host.exe'\" | ForEach-Object { $_.ProcessId }";
+  const query = "Get-CimInstance Win32_Process -Filter \"Name='doriface-host.exe'\" | ForEach-Object { $_.ProcessId }";
   const listed = WINDOWS
     ? said("powershell", ["-NoProfile", "-Command", query])
     : said("ps", ["-o", "pid=,args=", "-p", pids.join(",")])
         .split("\n")
         .filter((row) => /doriface-host\s/.test(row))
         .join("\n");
-  return [...listed.matchAll(/^\s*(\d+)/gm)]
-    .map(([, pid]) => Number(pid))
-    .filter((pid) => pids.includes(pid));
+  return [...listed.matchAll(/^\s*(\d+)/gm)].map(([, pid]) => Number(pid)).filter((pid) => pids.includes(pid));
 }
 
 export const runs = (pid: number): boolean => {

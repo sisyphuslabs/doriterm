@@ -28,10 +28,7 @@ export class Budget {
   used(now = Date.now()): number {
     const shared = process.env["COUNT_FILE"];
     if (shared !== undefined)
-      this.#opened = (existsSync(shared) ? readFileSync(shared, "utf8") : "")
-        .split("\n")
-        .filter(Boolean)
-        .map(Number);
+      this.#opened = (existsSync(shared) ? readFileSync(shared, "utf8") : "").split("\n").filter(Boolean).map(Number);
     this.#opened = this.#opened.filter((at) => at > now - MINUTE_MS);
     return this.#opened.length;
   }
@@ -106,8 +103,7 @@ export class Line {
     near.on("error", () => near.destroy());
     if (!this.#up) return void near.destroy();
     near.once("data", (head) => {
-      const [, host = "", port = ""] =
-        /^CONNECT ([^:\s]+):(\d+) /.exec(head.toString("latin1")) ?? [];
+      const [, host = "", port = ""] = /^CONNECT ([^:\s]+):(\d+) /.exec(head.toString("latin1")) ?? [];
       if (host === "") near.end("HTTP/1.1 405 only CONNECT\r\n\r\n");
       else void this.#open(near, host, Number(port));
     });

@@ -101,12 +101,8 @@ const chosen = only.split(",").map((part) => {
   const [words = "", count = runs] = part.split(":");
   return { words, count: Number(count) };
 });
-const wanted = (name: string): number =>
-  chosen.find(({ words }) => name.includes(words))?.count ?? 0;
-const jobs = Array.from(
-  { length: Math.max(...chosen.map(({ count }) => count)) },
-  (_, at) => at + 1,
-).flatMap((run) =>
+const wanted = (name: string): number => chosen.find(({ words }) => name.includes(words))?.count ?? 0;
+const jobs = Array.from({ length: Math.max(...chosen.map(({ count }) => count)) }, (_, at) => at + 1).flatMap((run) =>
   ways.split(",").flatMap((way) =>
     Object.keys(CASES)
       .filter((name) => run <= wanted(name) && possible(way as Way, name))
@@ -128,9 +124,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
   const from = Date.now();
   const trace: string[] = [];
   const say = (line: string): void =>
-    void trace.push(
-      `${new Date().toISOString().slice(11, 23)} ${((Date.now() - from) / 1000).toFixed(1)} s ${line}`,
-    );
+    void trace.push(`${new Date().toISOString().slice(11, 23)} ${((Date.now() - from) / 1000).toFixed(1)} s ${line}`);
   const title = `${way} | ${name} | run ${run}`;
   let outcome: Outcome | undefined;
   let failure = "";
@@ -147,9 +141,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
       failure = String(error).split("\n")[0] ?? "";
     }
     if (outcome?.ok !== true) {
-      await opened.page
-        .screenshot({ path: `shots/${at}.png`, timeout: 5_000 })
-        .catch(() => undefined);
+      await opened.page.screenshot({ path: `shots/${at}.png`, timeout: 5_000 }).catch(() => undefined);
       // What the terminal was given: the run's own folder is removed at its end.
       const given = join(opened.folder, "received");
       if (existsSync(given)) copyFileSync(given, `shots/${at}.received`);
@@ -166,8 +158,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
       ? `NOT RUN: ${failure}`
       : `${outcome.ok ? "ok" : "FAILED"}: arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
   console.log(`${title} | ${words} | ${tail}`);
-  if (outcome?.ok !== true || process.env["TRACE"] === "1")
-    for (const line of trace) console.log(`    ${line}`);
+  if (outcome?.ok !== true || process.env["TRACE"] === "1") for (const line of trace) console.log(`    ${line}`);
 }
 
 const queue = jobs.entries();
@@ -178,9 +169,7 @@ await Promise.all(
   }),
 );
 
-console.log(
-  `\n| Place | Case | Runs | Arrived whole, once | Not or not all, with a notice | FAILED | Not run |`,
-);
+console.log(`\n| Place | Case | Runs | Arrived whole, once | Not or not all, with a notice | FAILED | Not run |`);
 console.log(`| --- | --- | ---: | ---: | ---: | ---: | ---: |`);
 for (const way of ways.split(",") as Way[])
   for (const name of Object.keys(CASES)) {
@@ -194,18 +183,13 @@ for (const way of ways.split(",") as Way[])
       `| ${way} | ${name}${KNOWN.has(name) ? " (KNOWN, #5183)" : ""} | ${mine.length} | ${whole} | ${good.length - whole} | ${failed} | ${none} |`,
     );
   }
-console.log(
-  `\nConnections to the hosted relay: ${budget.total}, at most ${budget.most} in a minute.`,
-);
-const saysTwice = ({ outcome }: Row): boolean =>
-  /TWICE|TIMES/.test(`${outcome?.arrived} ${outcome?.note}`);
+console.log(`\nConnections to the hosted relay: ${budget.total}, at most ${budget.most} in a minute.`);
+const saysTwice = ({ outcome }: Row): boolean => /TWICE|TIMES/.test(`${outcome?.arrived} ${outcome?.note}`);
 const failed = rows.filter(({ outcome }) => outcome?.ok === false);
 const wrong = [
   budget.stopped === undefined ? "" : `STOPPED AT A REFUSAL: ${budget.stopped}`,
   rows.length < jobs.length ? `${jobs.length - rows.length} runs were not started` : "",
-  ...rows
-    .filter(({ outcome }) => outcome === undefined)
-    .map(({ way, name }) => `did not happen: ${way}, ${name}`),
+  ...rows.filter(({ outcome }) => outcome === undefined).map(({ way, name }) => `did not happen: ${way}, ${name}`),
   ...failed.filter(saysTwice).map(({ way, name }) => `arrived TWICE: ${way}, ${name}`),
   ...failed
     .filter((row) => !saysTwice(row) && !KNOWN.has(row.name))
@@ -213,7 +197,5 @@ const wrong = [
 ].filter(Boolean);
 const known = failed.filter((row) => !saysTwice(row) && KNOWN.has(row.name)).length;
 console.log(`#5183, silent losses in its own rows: ${known}`);
-console.log(
-  `RESULT: ${wrong.length === 0 ? "GREEN, nothing outside #5183" : `RED: ${wrong.join("; ")}`}`,
-);
+console.log(`RESULT: ${wrong.length === 0 ? "GREEN, nothing outside #5183" : `RED: ${wrong.join("; ")}`}`);
 process.exit(wrong.length === 0 ? 0 : 1);

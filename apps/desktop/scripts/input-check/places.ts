@@ -1,15 +1,7 @@
 /** Where the input check runs: the published web page or the installed app, against a released host of this run's own. */
 import { type BrowserType, chromium, devices, type Page, webkit } from "@playwright/test";
 import { spawn } from "node:child_process";
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UPDATES_ENV } from "../../src/main/update-mode.ts";
@@ -38,10 +30,7 @@ export const noteRefusals = (page: Page): Promise<unknown> =>
     globalThis.WebSocket = class extends Native {
       constructor(...given: ConstructorParameters<typeof WebSocket>) {
         super(...given);
-        this.addEventListener(
-          "close",
-          ({ code }) => code === 4429 && console.warn("a socket was closed with 4429"),
-        );
+        this.addEventListener("close", ({ code }) => code === 4429 && console.warn("a socket was closed with 4429"));
       }
     };
   });
@@ -77,12 +66,7 @@ interface Host {
 }
 
 /** A released host of this run's own, on the hosted relay as test traffic, and its pairing link. */
-async function throwawayHost(
-  program: string,
-  folder: string,
-  line: string,
-  core: Core,
-): Promise<Host> {
+async function throwawayHost(program: string, folder: string, line: string, core: Core): Promise<Host> {
   const state = join(folder, "host-state");
   const log = join(folder, "host.log");
   const env = {
@@ -121,20 +105,15 @@ async function throwawayHost(
   for (const stream of [pairing.stdout, pairing.stderr])
     stream.on("data", (bytes: Buffer) => (printed += bytes.toString()));
   const linkIn = (): string | undefined => /doriface:\/\/pair#(\S+)\s/.exec(printed)?.[1];
-  await until("the host's pairing link", 60_000, () => linkIn() !== undefined).finally(() =>
-    pairing.kill(),
-  );
+  await until("the host's pairing link", 60_000, () => linkIn() !== undefined).finally(() => pairing.kill());
   const link = linkIn() ?? "";
-  const version =
-    / (doriface-host \S+) listening/.exec(read())?.[1] ?? "a host that says no version";
+  const version = / (doriface-host \S+) listening/.exec(read())?.[1] ?? "a host that says no version";
   return { version, link, log: read, stop: () => void child.kill() };
 }
 
 async function answerQuestions(page: Page): Promise<void> {
   const question = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
-  await page.addLocatorHandler(question, (shown) =>
-    shown.getByRole("button", { name: "Decline all" }).click(),
-  );
+  await page.addLocatorHandler(question, (shown) => shown.getByRole("button", { name: "Decline all" }).click());
 }
 
 async function throughPairing(page: Page, address: string): Promise<void> {
@@ -232,7 +211,6 @@ export async function open(
       if (process.platform === "linux") args.push("--no-sandbox", "--disable-gpu");
       const own = {
         ...core.env,
-        XDG_STATE_HOME: join(folder, "state"),
         HTTPS_PROXY: hostProxy,
         https_proxy: hostProxy,
         DORIFACE_RELAY_TRAFFIC: "test",
@@ -247,16 +225,11 @@ export async function open(
     }
     page.on("websocket", (socket) => socket.on("socketerror", (error) => heard.push(error)));
     page.on("console", (message) => heard.push(message.text()));
-    page.on(
-      "response",
-      (answer) => answer.status() === 429 && heard.push(`${answer.url()} status of 429`),
-    );
+    page.on("response", (answer) => answer.status() === 429 && heard.push(`${answer.url()} status of 429`));
     await answerQuestions(page);
     await noteRefusals(page);
     if (host === undefined)
-      await page
-        .getByRole("button", { name: "Use this computer", includeHidden: true })
-        .click({ timeout: 60_000 });
+      await page.getByRole("button", { name: "Use this computer", includeHidden: true }).click({ timeout: 60_000 });
     else {
       const origin = way === "app" ? "app://doriface" : WEB;
       await throughPairing(page, `${origin}/pair?traffic=test#${host.link}`);
@@ -284,8 +257,7 @@ export async function open(
     folder,
     core,
     versions: `page ${await builtFrom(page)}, ${host?.version ?? "its own host"}`,
-    connections: () =>
-      `${line.opened} + ${hostLine.opened}, held ${Math.max(line.heldMs, hostLine.heldMs)} ms`,
+    connections: () => `${line.opened} + ${hostLine.opened}, held ${Math.max(line.heldMs, hostLine.heldMs)} ms`,
     refusal: async () =>
       refusalIn(
         [

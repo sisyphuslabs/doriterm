@@ -19,8 +19,7 @@ const coreProgram = (): string => {
   const dir = hcInstallDir(process.platform, homedir(), process.env);
   const names = WINDOWS ? ["herdr-core.exe", "hc.exe"] : ["herdr-core", "hc"];
   const found = names.map((name) => join(dir, name)).find((path) => existsSync(path));
-  if (found === undefined)
-    throw new Error(`no herdr-core in ${dir}: run the host's --install-hc first`);
+  if (found === undefined) throw new Error(`no herdr-core in ${dir}: run the host's --install-hc first`);
   return found;
 };
 
@@ -39,14 +38,15 @@ export function ownCore(folder: string, session: string): OwnCore {
   const hc = coreProgram();
   const home = join(folder, "home");
   mkdirSync(home);
-  const inherited = Object.entries(process.env).filter(
-    (entry): entry is [string, string] => entry[1] !== undefined,
-  );
+  const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined);
   const env = {
     ...Object.fromEntries(inherited),
     ...(process.env["GITHUB_ACTIONS"] === "true" ? {} : { HOME: home, USERPROFILE: home }),
     HC_BIN: hc,
     HC_SESSION: session,
+    XDG_STATE_HOME: join(folder, "state"),
+    // Named and short: in the state folder of a Mac's temporary folder the socket's path is longer than macOS allows.
+    HC_SOCKET: join(folder, "c.sock"),
   };
   const core = { hc, session, env };
   return { ...core, id: idOf(core) };
@@ -81,9 +81,7 @@ export async function record({
   await until("a prompt", 60_000, async () => /[>$%#]\s*$/.test(await screen()));
   const file = join(folder, "received");
   // Forward slashes: PowerShell takes them too, and no shell reads them as an escape.
-  const command = [process.execPath, join(import.meta.dirname, "recorder.ts"), file]
-    .join(" ")
-    .replaceAll("\\", "/");
+  const command = [process.execPath, join(import.meta.dirname, "recorder.ts"), file].join(" ").replaceAll("\\", "/");
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
   await until("the recorder", 60_000, () => existsSync(file));

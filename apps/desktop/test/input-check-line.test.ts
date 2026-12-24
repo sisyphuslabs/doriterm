@@ -22,15 +22,12 @@ async function through(...lines: readonly Line[]) {
     undo.push(() => socket.destroy());
     socket.write(`CONNECT 127.0.0.1:${address.port} HTTP/1.1\r\n\r\n`);
     await new Promise<void>((resolve, reject) => {
-      socket
-        .once("data", () => resolve())
-        .once("close", () => reject(new Error("the line is closed")));
+      socket.once("data", () => resolve()).once("close", () => reject(new Error("the line is closed")));
     });
     return socket;
   });
 }
-const closed = (socket: Socket): Promise<void> =>
-  new Promise((resolve) => socket.on("close", () => resolve()));
+const closed = (socket: Socket): Promise<void> => new Promise((resolve) => socket.on("close", () => resolve()));
 const echo = async (socket: Socket, text: string): Promise<string> => {
   socket.write(text);
   const [bytes]: unknown[] = await once(socket, "data");

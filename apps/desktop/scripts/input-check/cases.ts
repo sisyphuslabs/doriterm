@@ -45,11 +45,7 @@ const FILE_BYTES = 5_000_000;
 /** Enough that some has arrived, far from the end. */
 const MIDWAY_BYTES = 400_000;
 
-export const until = async (
-  what: string,
-  ms: number,
-  holds: () => boolean | Promise<boolean>,
-): Promise<void> => {
+export const until = async (what: string, ms: number, holds: () => boolean | Promise<boolean>): Promise<void> => {
   const deadline = Date.now() + ms;
   // oxlint-disable-next-line no-await-in-loop -- the condition is asked again until it holds
   while (!(await holds())) {
@@ -58,11 +54,7 @@ export const until = async (
     await Bun.sleep(25);
   }
 };
-const came = (
-  what: string,
-  ms: number,
-  holds: () => boolean | Promise<boolean>,
-): Promise<boolean> =>
+const came = (what: string, ms: number, holds: () => boolean | Promise<boolean>): Promise<boolean> =>
   until(what, ms, holds).then(
     () => true,
     () => false,
@@ -104,18 +96,14 @@ const observe = (page: Page): Promise<void> =>
         });
         [...note.querySelectorAll<HTMLElement>("button")].at(-1)?.click();
       }
-      const words =
-        /[^.\n]*(?:was not sent|may not have arrived|may not have been sent|were not sent)[^\n]*/gi;
+      const words = /[^.\n]*(?:was not sent|may not have arrived|may not have been sent|were not sent)[^\n]*/gi;
       const others = note === null ? (document.body.innerText.match(words) ?? []) : [];
-      for (const what of others)
-        if (!standing.has(what)) seen.push({ at: Date.now(), what, unsent: true });
+      for (const what of others) if (!standing.has(what)) seen.push({ at: Date.now(), what, unsent: true });
       if (note === null) standing = new Set(others);
       const waiting = [...document.querySelectorAll<HTMLElement>('[role="status"]')]
         .map((item) => item.innerText.trim())
         .find((text) => /^(?:Reconnecting|Offline|Connecting)/.test(text));
-      const now =
-        waiting ??
-        (document.querySelector("[data-connected]") === null ? "says nothing" : "Connected");
+      const now = waiting ?? (document.querySelector("[data-connected]") === null ? "says nothing" : "Connected");
       if (now !== last) seen.push({ at: Date.now(), what: (last = now), unsent: false });
     }, 50);
   });
@@ -144,9 +132,7 @@ async function watch({ page, say }: Place): Promise<Notices> {
   const look = async (): Promise<void> => {
     const seen = await seenBy(page).catch(() => []);
     for (const item of seen.slice(told)) {
-      say(
-        `${item.unsent ? "NOTICE" : "page"} at ${new Date(item.at).toISOString().slice(11, 23)}: ${item.what}`,
-      );
+      say(`${item.unsent ? "NOTICE" : "page"} at ${new Date(item.at).toISOString().slice(11, 23)}: ${item.what}`);
       if (item.unsent) all.push(item);
     }
     told = Math.max(told, seen.length);
@@ -223,21 +209,14 @@ async function settled(
   };
 }
 
-const verdict = (
-  times: number,
-  rest: string,
-  notices: readonly string[],
-  note?: string,
-): Outcome => ({
+const verdict = (times: number, rest: string, notices: readonly string[], note?: string): Outcome => ({
   ok: times <= 1 && rest === "" && (times === 1 || notices.length > 0) && note === undefined,
   arrived: times === 1 ? "once" : times > 1 ? `${times} TIMES` : "no",
   notices,
   ...(rest === "" && note === undefined
     ? {}
     : {
-        note: [note, rest === "" ? undefined : `in part: ${rest.slice(0, 40)}`]
-          .filter(Boolean)
-          .join("; "),
+        note: [note, rest === "" ? undefined : `in part: ${rest.slice(0, 40)}`].filter(Boolean).join("; "),
       }),
 });
 const counted = (text: string, typed: string): { times: number; rest: string } => ({
@@ -261,11 +240,7 @@ export const typedAway =
     await Bun.sleep(from + seconds * 1000 - Date.now());
     fault.back();
     say("the line is back");
-    await came(
-      "the text or a notice",
-      30_000,
-      () => received(file).includes(typed) || notices.all().length > 0,
-    );
+    await came("the text or a notice", 30_000, () => received(file).includes(typed) || notices.all().length > 0);
     await Bun.sleep(3_000);
     const { text, note } = await settled(place, notices);
     const { times, rest } = counted(text, typed);
@@ -320,9 +295,7 @@ export const pasted =
       data.setData("text/plain", text);
       terminal
         .querySelector("textarea, [role=textbox]")
-        ?.dispatchEvent(
-          new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
-        );
+        ?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     }, paste);
     // The program reads raw, so the page asks before it pastes many lines.
     await page.getByRole("button", { name: "Paste", exact: true }).click({ timeout: 30_000 });
@@ -332,8 +305,7 @@ export const pasted =
       say(`typed behind it with ${received(file).length} bytes in the terminal`);
     }
     const whole = paste + typed;
-    if (ends === "none")
-      await came("all of it", 90_000, () => received(file).length >= whole.length);
+    if (ends === "none") await came("all of it", 90_000, () => received(file).length >= whole.length);
     else {
       await ended;
       say(`the line is ${ends} with ${received(file).length} bytes in the terminal`);
@@ -344,19 +316,14 @@ export const pasted =
       }
       // A silent line is given up only after missed heartbeats, in 45 s at the latest.
       const wait = ends === "cut" ? 30_000 : 75_000;
-      await came(
-        "all of it or a notice",
-        wait,
-        () => notices.all().length > 0 || received(file) === whole,
-      );
+      await came("all of it or a notice", wait, () => notices.all().length > 0 || received(file) === whole);
     }
     await Bun.sleep(2_000);
     const { text, note } = await settled(place, notices);
     const numbers = text.match(/\d{8}:/g) ?? [];
     const twice = numbers.length - new Set(numbers).size;
     const inOrder = whole.startsWith(text);
-    const wrong =
-      twice > 0 ? `${twice} lines TWICE` : inOrder ? note : "WITH A GAP or out of order";
+    const wrong = twice > 0 ? `${twice} lines TWICE` : inOrder ? note : "WITH A GAP or out of order";
     return {
       ok: wrong === undefined && (text === whole || notices.all().length > 0),
       arrived: text === whole ? "whole" : `the first ${text.length} of ${whole.length} bytes`,
@@ -384,8 +351,7 @@ export const pasteOverStop =
   }) =>
   async (place: Place): Promise<Outcome> => {
     const { page, file, fault, say } = place;
-    if (fault.stopMidway === undefined || fault.dials === undefined)
-      throw new Error("this place has no line to stop");
+    if (fault.stopMidway === undefined || fault.dials === undefined) throw new Error("this place has no line to stop");
     const block = Array.from(
       { length: Math.floor(bytes / 64) },
       (_, at) => `${String(at).padStart(8, "0")}:${"x".repeat(54)}\n`,
@@ -398,9 +364,7 @@ export const pasteOverStop =
       data.setData("text/plain", text);
       terminal
         .querySelector("textarea, [role=textbox]")
-        ?.dispatchEvent(
-          new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
-        );
+        ?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     }, block);
     await page.getByRole("button", { name: "Paste", exact: true }).click({ timeout: 30_000 });
     say(`pasted ${paste.length} bytes`);
@@ -429,21 +393,14 @@ export const pasteOverStop =
     await Bun.sleep(3_000);
     const { text, note } = await settled(place, notices);
     const behind = text.startsWith(block) ? text.slice(block.length) : "";
-    say(
-      `behind the whole paste stands ${JSON.stringify(behind.slice(0, 40))}; typed was ${JSON.stringify(typed)}`,
-    );
+    say(`behind the whole paste stands ${JSON.stringify(behind.slice(0, 40))}; typed was ${JSON.stringify(typed)}`);
     const rest = text.replaceAll(/\d{8}:x{54}\n/g, "");
     say(
       `besides whole lines of the paste: ${JSON.stringify(rest.slice(0, 120))}; the text ends in ${JSON.stringify(text.slice(-30))}`,
     );
     const numbers = text.match(/\d{8}:/g) ?? [];
     const twice = numbers.length - new Set(numbers).size;
-    const wrong =
-      twice > 0
-        ? `${twice} lines TWICE`
-        : paste.startsWith(text)
-          ? note
-          : "WITH A GAP or out of order";
+    const wrong = twice > 0 ? `${twice} lines TWICE` : paste.startsWith(text) ? note : "WITH A GAP or out of order";
     const more = fault.dials() - dials;
     return {
       ok: wrong === undefined && (text === paste || notices.all().length > 0),
@@ -463,11 +420,7 @@ export async function silentLine(place: Place): Promise<Outcome> {
   const typed = "typed-into-silence;";
   const from = Date.now();
   await type(page, typed);
-  await came(
-    "the text or a notice",
-    90_000,
-    () => received(file).includes(typed) || notices.all().length > 0,
-  );
+  await came("the text or a notice", 90_000, () => received(file).includes(typed) || notices.all().length > 0);
   const after = `${((Date.now() - from) / 1000).toFixed(1)} s after the first key`;
   say(after);
   await Bun.sleep(3_000);
@@ -487,9 +440,7 @@ export async function fileCut(place: Place): Promise<Outcome> {
       const data = new DataTransfer();
       data.items.add(new File([new Uint8Array(size).fill(7)], called));
       for (const kind of ["dragenter", "dragover", "drop"])
-        terminal.dispatchEvent(
-          new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true }),
-        );
+        terminal.dispatchEvent(new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true }));
     },
     { size: FILE_BYTES, called: name },
   );
@@ -499,11 +450,7 @@ export async function fileCut(place: Place): Promise<Outcome> {
   await Bun.sleep(5_000);
   fault.back();
   say("the line is back");
-  await came(
-    "the path or a notice",
-    60_000,
-    () => received(file).includes(".bin") || notices.all().length > 0,
-  );
+  await came("the path or a notice", 60_000, () => received(file).includes(".bin") || notices.all().length > 0);
   await Bun.sleep(3_000);
   const { text, note } = await settled(place, notices);
   const paths = text.match(/[^\s'"]+\.bin/g) ?? [];
@@ -511,9 +458,7 @@ export async function fileCut(place: Place): Promise<Outcome> {
   const size = path !== undefined && existsSync(path) ? statSync(path).size : 0;
   return {
     ok:
-      paths.length <= 1 &&
-      (paths.length === 0 ? notices.all().length > 0 : size === FILE_BYTES) &&
-      note === undefined,
+      paths.length <= 1 && (paths.length === 0 ? notices.all().length > 0 : size === FILE_BYTES) && note === undefined,
     arrived:
       path === undefined
         ? "no"
@@ -553,8 +498,7 @@ export const keysAtReturn =
       await came(
         "the text or a notice",
         30_000,
-        async () =>
-          received(file).includes(first) || (await seenBy(page)).some(({ unsent }) => unsent),
+        async () => received(file).includes(first) || (await seenBy(page)).some(({ unsent }) => unsent),
       );
       await Bun.sleep(3_000);
       for (const letter of "abcdefghijklmnopqrst") {
@@ -586,28 +530,18 @@ export const keysAtReturn =
       return false;
     });
     const after = (time: number): string => ((time - back) / 1000).toFixed(2);
-    const state = (time: number): string =>
-      seen.findLast((item) => !item.unsent && item.at <= time)?.what ?? "?";
-    say(
-      `times are seconds after the return; the page opened connections at ${dials.map(after).join(", ")}`,
-    );
-    for (const item of seen)
-      say(`${after(item.at)} ${item.unsent ? "NOTICE " : "page: "}${item.what}`);
+    const state = (time: number): string => seen.findLast((item) => !item.unsent && item.at <= time)?.what ?? "?";
+    say(`times are seconds after the return; the page opened connections at ${dials.map(after).join(", ")}`);
+    for (const item of seen) say(`${after(item.at)} ${item.unsent ? "NOTICE " : "page: "}${item.what}`);
     say(`given: ${JSON.stringify(raw)}`);
     say(`pressed: ${pressed.map((item) => `${item.key}@${after(item.at)}`).join(" ")}`);
-    for (const { key, at: time } of missing)
-      say(`missing: ${key}@${after(time)} while the page said ${state(time)}`);
-    const silent = missing.filter(
-      ({ at: time }) => !seen.some((item) => item.unsent && item.at >= time),
-    );
+    for (const { key, at: time } of missing) say(`missing: ${key}@${after(time)} while the page said ${state(time)}`);
+    const silent = missing.filter(({ at: time }) => !seen.some((item) => item.unsent && item.at >= time));
     const odd = at !== text.length;
-    const firstLost =
-      kind === "tries" && !raw.includes(first) && !seen.some(({ unsent }) => unsent);
+    const firstLost = kind === "tries" && !raw.includes(first) && !seen.some(({ unsent }) => unsent);
     return {
       ok: silent.length === 0 && !odd && !firstLost,
       arrived: `${pressed.length - missing.length} of ${pressed.length} keys, ${missing.length} missing, ${silent.length} WITHOUT A LATER NOTICE${odd ? ", OUT OF ORDER OR TWICE" : ""}`,
-      notices: seen
-        .filter(({ unsent }) => unsent)
-        .map(({ at: time, what }) => `${after(time)} ${what.slice(0, 40)}`),
+      notices: seen.filter(({ unsent }) => unsent).map(({ at: time, what }) => `${after(time)} ${what.slice(0, 40)}`),
     };
   };
