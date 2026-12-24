@@ -23,7 +23,7 @@ import {
   onDesktopRunAction,
   setDesktopBackground,
 } from "./desktop/bridge.ts";
-import { bootConnection, pairRunningHost, startFailure } from "./desktop/local-host.ts";
+import { bootConnection, opensOnWorkspace, pairRunningHost, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
@@ -39,7 +39,7 @@ import { captureNotice, listenForAppNotices, listenForDesktopNotices, listenForN
 import { followConnection } from "./push/push-settings.ts";
 import { runAction, setActionFallback, useKeymapDispatcher } from "./keys/dispatcher.ts";
 import { reportMenuKeys } from "./keys/menu-keys.ts";
-import { router } from "./router.tsx";
+import { consentGate, router } from "./router.tsx";
 import { guardedSessionStorage } from "./storage/guarded.ts";
 import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
@@ -47,6 +47,7 @@ import { recoverChunk, reloadAfterChunkFailure, trackPageExit } from "./update/c
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
 import { DesktopUpdateToasts } from "./update/desktop-update-toasts.tsx";
+import { firstQuestion, readFirstQuestion } from "./telemetry/first-question.ts";
 import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
 import { reportCrash } from "./telemetry/crash-sink.ts";
 import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
@@ -60,6 +61,8 @@ checkBaseline();
 startAppearance();
 startTelemetry(connectionStore);
 startCrashReporting();
+if (opensOnWorkspace(connectionStore.settings, desktopBridge() !== null)) firstQuestion.settle();
+else void readFirstQuestion(consentGate.preload);
 captureInstallPrompt();
 // Hover and layout motion follow the input of each event, not the device's primary pointer (#3459 P1).
 watchPointerKind(document.documentElement);
