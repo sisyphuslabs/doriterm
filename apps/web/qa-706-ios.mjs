@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { js, server } from "./qa-706-page.mjs";
 
 // Temporary, never merged (#706): drives the debug app in an iOS simulator through a local Appium server.
 const { OUT, UDID, APP, APPIUM, WDA_BUILD, DORIFACE_HOST_TOKEN } = process.env;
@@ -61,7 +62,6 @@ const { sessionId } = await call(
         "appium:simulatorStartupTimeout": 600_000,
         "appium:wdaLaunchTimeout": 600_000,
         "appium:wdaConnectionTimeout": 600_000,
-        "appium:webviewConnectTimeout": 30_000,
         "appium:newCommandTimeout": 900,
       },
       firstMatch: [{}],
@@ -72,8 +72,6 @@ const { sessionId } = await call(
 say("session ready after s", Math.round((Date.now() - asked) / 1000));
 const wd = (method, path, body) => call(method, `/session/${sessionId}${path}`, body);
 const mobile = (command, args) => wd("POST", "/execute/sync", { script: `mobile: ${command}`, args: [args] });
-const context = (name) => wd("POST", "/context", { name });
-const js = (body, ...args) => wd("POST", "/execute/sync", { script: body, args });
 
 const until = async (what, limit, check) => {
   const end = Date.now() + limit;
@@ -86,21 +84,7 @@ const until = async (what, limit, check) => {
   };
   return again();
 };
-const intoPage = async () => {
-  const name = await until("web view", 60_000, async () =>
-    (await wd("GET", "/contexts")).find((c) => c.startsWith("WEBVIEW")),
-  );
-  await context(name);
-};
-/** Runs a step against the app from the outside, then goes back to the page. */
-const outside = async (run) => {
-  await context("NATIVE_APP");
-  try {
-    return await run();
-  } finally {
-    await intoPage();
-  }
-};
+const intoPage = () => until("page", 60_000, () => js(`return document.readyState === "complete";`).catch(() => false));
 
 /** Shared by the page scripts: the first shown element with this accessible name. */
 const FIND = `const find = (name, root = document) => [...root.querySelectorAll("button,[role=button],a,h1,h2,h3")].find((e) =>
@@ -152,11 +136,10 @@ const find = async (className) => {
   return found === undefined ? null : Object.values(found)[0];
 };
 /** The soft keyboard's frame in points, from the system; null while there is none. */
-const keyboard = () =>
-  outside(async () => {
-    const id = await find("XCUIElementTypeKeyboard");
-    return id === null ? null : wd("GET", `/element/${id}/rect`);
-  });
+const keyboard = async () => {
+  const id = await find("XCUIElementTypeKeyboard");
+  return id === null ? null : wd("GET", `/element/${id}/rect`);
+};
 const text = () => js(`return document.querySelector("[data-terminal]")?.innerText ?? "";`);
 const focus = () =>
   js(
@@ -178,11 +161,10 @@ const pressed = async (name, press) => {
   say(name, { sent, before, after: (await text()).trim().slice(-60), focus: await focus() });
 };
 /** Types through the soft keyboard's own keys. */
-const type = (words) =>
-  outside(async () => {
-    const field = await wd("GET", "/element/active");
-    await wd("POST", `/element/${Object.values(field)[0]}/value`, { text: words });
-  });
+const type = async (words) => {
+  const field = await wd("GET", "/element/active");
+  await wd("POST", `/element/${Object.values(field)[0]}/value`, { text: words });
+};
 /** A key of a hardware keyboard: the HID keyboard page, by usage. */
 const hid = (usage) => mobile("performIoHidEvent", { page: 0x07, usage, durationSeconds: 0.05 });
 
@@ -260,9 +242,9 @@ await inTurn(["dark", "light"], async (theme) => {
   await measure(`${theme}-portrait-closed`);
   await attempt(`${theme} keyboard`, () => tap("Show keyboard"));
   await measure(`${theme}-portrait-open`);
-  await attempt(`${theme} landscape`, () => outside(() => wd("POST", "/orientation", { orientation: "LANDSCAPE" })));
+  await attempt(`${theme} landscape`, () => wd("POST", "/orientation", { orientation: "LANDSCAPE" }));
   await measure(`${theme}-landscape-open`);
-  await attempt(`${theme} portrait`, () => outside(() => wd("POST", "/orientation", { orientation: "PORTRAIT" })));
+  await attempt(`${theme} portrait`, () => wd("POST", "/orientation", { orientation: "PORTRAIT" }));
   // Last, because a hardware key can put the soft keyboard away.
   if (theme === "light") {
     await sleep(2000);
@@ -271,4 +253,6 @@ await inTurn(["dark", "light"], async (theme) => {
   }
 });
 await attempt("end", () => wd("DELETE", ""));
+server.close();
+server.closeAllConnections();
 if (!results.some(({ name }) => name === "light-portrait-open")) process.exitCode = 1;
