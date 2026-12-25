@@ -101,6 +101,32 @@ test("a link into a state folder is private, for a file that is not there yet to
   expect(isWithin("elsewhere/new.json", [state], place)).toBe(false);
 });
 
+test("a path is followed as the system follows it: a link before the .. after it, and a link to nothing yet", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dh-follow-")));
+  const state = join(root, "data", "own");
+  mkdirSync(state, { recursive: true });
+  mkdirSync(join(root, "data", "share", "deep"), { recursive: true });
+  writeFileSync(join(state, "key"), "{}");
+  symlinkSync(join(root, "data", "share", "deep"), join(root, "a"));
+  symlinkSync(join("data", "own", "new.json"), join(root, "later"));
+  symlinkSync("later", join(root, "twice"));
+  symlinkSync("round", join(root, "round"));
+  const place: Place = { platform: process.platform, home: root, cwd: root };
+  const judged = (path: string) => [path, isWithin(path, [state], place)];
+  for (const path of [
+    "a/../../own/key",
+    "~/a/../../own/new.json",
+    `${root}/a/../../own`,
+    "later",
+    "twice",
+    // It never ends, so nothing says where it leads.
+    "round/key",
+  ])
+    expect(judged(path)).toEqual([path, true]);
+  for (const path of ["a/../beside.txt", "a/new.txt", "data/../data/share", "x".repeat(5_000), "a\0b"])
+    expect(judged(path)).toEqual([path, false]);
+});
+
 test("on another machine the usual places of every system count, in any spelling", () => {
   for (const path of [
     "~/.local/state/herdr-core/main/docs.json",

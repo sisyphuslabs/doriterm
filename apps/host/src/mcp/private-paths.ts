@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
 export interface Place {
@@ -43,12 +43,64 @@ const spelling = (path: string, windows: boolean): string => {
     .join("/");
 };
 
-/** `path` in full, `~` as the home folder. */
-export function absolute(path: string, { platform, home, cwd }: Place): string {
+/** `path` from the root, `~` as the home folder, its `..` where they stand. */
+function rooted(path: string, { platform, home, cwd }: Place): string {
   const rules = rulesOf(platform);
   const atHome = path === "~" || path.startsWith("~/") || (platform === "win32" && path.startsWith("~\\"));
   const expanded = atHome ? `${home}${path.slice(1)}` : path;
-  return rules.normalize(rules.isAbsolute(expanded) ? expanded : rules.resolve(cwd, expanded));
+  return rules.isAbsolute(expanded) ? expanded : `${cwd}${rules.sep}${expanded}`;
+}
+
+/** `path` in full, `~` as the home folder. */
+export const absolute = (path: string, place: Place): string => {
+  const rules = rulesOf(place.platform);
+  return rules.normalize(rules.isAbsolute(path) ? path : rules.resolve(place.cwd, rooted(path, place)));
+};
+
+/** As many links as a system follows before it gives up on a path. */
+const MAX_LINKS = 40;
+/** Why a look at a path says that nothing is there; a name no file can have is one of them. */
+const NOT_THERE: ReadonlySet<unknown> = new Set([
+  "ENOENT",
+  "ENOTDIR",
+  "ENAMETOOLONG",
+  "EINVAL",
+  "ERR_INVALID_ARG_VALUE",
+]);
+
+/**
+ * Where `path` leads, followed as the system follows it: piece by piece, each link before the `..` after it, and a link
+ * whose end is not there yet to that end. Windows takes the `..` out first. Undefined when that cannot be told.
+ */
+function followed(path: string, place: Place): string | undefined {
+  const rules = rulesOf(place.platform);
+  const start = place.platform === "win32" ? absolute(path, place) : rooted(path, place);
+  let { root: at } = rules.parse(start);
+  const open = start.slice(at.length).split(rules.sep).toReversed();
+  for (let links = 0; open.length > 0;) {
+    const name = open.pop();
+    if (name === undefined || name === "" || name === ".") continue;
+    if (name === "..") {
+      at = rules.dirname(at);
+      continue;
+    }
+    const next = rules.join(at, name);
+    try {
+      if (!lstatSync(next).isSymbolicLink()) {
+        at = next;
+        continue;
+      }
+      const target = readlinkSync(next);
+      if ((links += 1) > MAX_LINKS) return undefined;
+      const { root } = rules.parse(target);
+      if (root !== "") at = root;
+      open.push(...target.slice(root.length).split(rules.sep).toReversed());
+    } catch (error) {
+      if (!NOT_THERE.has(Reflect.get(Object(error), "code"))) return undefined;
+      at = next;
+    }
+  }
+  return at;
 }
 
 const attempt = <T>(ask: () => T): T | undefined => {
@@ -67,7 +119,10 @@ const identity = (path: string): string | undefined =>
     return ino === 0n ? undefined : `${dev}:${ino}`;
   });
 
-/** Whether `path` is one of `dirs` or in one of them, by its spelling, by where its links lead, or by the folder itself. */
+/**
+ * Whether `path` is one of `dirs` or in one of them, by its spelling, by where its links lead, or by the folder itself. A
+ * path whose end cannot be told counts as one.
+ */
 export function isWithin(path: string, dirs: readonly string[], place: Place): boolean {
   const windows = place.platform === "win32";
   const { dirname } = rulesOf(place.platform);
@@ -78,10 +133,11 @@ export function isWithin(path: string, dirs: readonly string[], place: Place): b
     const spelled = spelling(candidate, windows);
     return names.some((name) => spelled === name || spelled.startsWith(`${name}/`));
   };
-  if (within(full)) return true;
+  const end = followed(path, place);
+  if (end === undefined || within(full) || within(end)) return true;
   const known = new Set(dirs.map(identity).filter((id) => id !== undefined));
   // A file that is not there yet is judged by the nearest folder that is.
-  for (let at = full; ; at = dirname(at)) {
+  for (let at = end; ; at = dirname(at)) {
     const real = attempt(() => realpathSync.native(at));
     if (real !== undefined) {
       if (within(real)) return true;
