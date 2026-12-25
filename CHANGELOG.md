@@ -4,7 +4,7 @@
 
 ## v0.1.155 - 2026-12-25
 
-This version is v0.1.154 with one change: what an AI assistant may do over MCP is decided when you pair it.
+This version is v0.1.154 with one change and one fix. What an AI assistant may do over MCP is decided when you pair it, and an assistant can now be approved whatever its computer is called.
 
 ### Before you update
 
@@ -26,6 +26,9 @@ This version is v0.1.154 with one change: what an AI assistant may do over MCP i
 
 ### Known issues
 
+- When an AI assistant asks to connect, the app still says that it can type into your terminals, run commands and write files. An assistant you connect from the app starts with reading only. (#5333)
+- If the connection between two of your computers drops while you type in a terminal on the other one, some keys can be lost without a notice, even from the middle of a line. Check the line before you press Enter. (#5286)
+- A computer whose name is longer than 64 characters can't be connected as an AI assistant. The message speaks of a wrong key. Give the computer a shorter name first. (#5344)
 - **The very first terminal after "Use this computer" can stay empty or close by itself.** This is rare and older than
   this version. Quit Doriterm and open it again. (#5210)
 - If the connection drops for a long time while a paste is being sent, part of it can be lost without a notice, even for a 60 KB paste (#5183). After the connection comes back, check that the paste arrived in full before you press Enter.
