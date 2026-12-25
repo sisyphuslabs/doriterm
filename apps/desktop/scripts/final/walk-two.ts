@@ -91,11 +91,21 @@ async function withTwo(
     const reached: Way = hosted && way === "mesh" ? "mesh-net" : way;
     const other = await otherComputer(reached, opened, env("OTHER_HOST") || programs.host, budget, `${at}-b`);
     endings.unshift(other.end);
-    console.log(`${what}: the other computer has ${other.version}`);
+    console.log(`${what}: the other computer has ${other.version}${other.note}`);
     await steps(opened, other, await recordThere(opened, other));
   } catch (error) {
     line("NOT RUN", what, short(error));
-    if (shown !== undefined) for (const said of await whyNot(shown)) console.log(said);
+    // What kept a press from its button stands further down in the error.
+    const kept = String(error)
+      .split("\n")
+      .filter((said) => /intercepts|not stable|viewport|not visible/.test(said));
+    for (const said of new Set(kept)) console.log(`PRESS ${short(said.trim())}`);
+    if (shown !== undefined) {
+      await shown.page
+        .screenshot({ path: join(out, `${what.replaceAll(/\W+/g, "-")}.png`), timeout: 5_000 })
+        .catch(() => undefined);
+      for (const said of await whyNot(shown)) console.log(said);
+    }
   }
   for (const end of endings) {
     // oxlint-disable-next-line no-await-in-loop -- the other computer first
@@ -139,7 +149,11 @@ const typing = (way: "own" | "hand" | "mesh"): Promise<void> => {
           });
           // oxlint-disable-next-line no-await-in-loop -- as above
           const again = await inUseAgain(opened, file);
-          line(again ? verdict : "FAIL", what, `${said}; ${again ? "in use again" : "NOT IN USE AGAIN"}`);
+          line(
+            again ? verdict : "FAIL",
+            what,
+            `${said}; ${again ? "in use again" : "NOT IN USE AGAIN"}${"note" in other ? other.note : ""}`,
+          );
           if (!again) return;
         }
   };
@@ -162,7 +176,7 @@ const comesBack = (way: "hand" | "mesh"): Promise<void> =>
     line(
       good ? "ok" : "FAIL",
       `${way} | both away, page back first`,
-      `${screen}; ${seen.told === "" ? "SILENT" : "told"}; ${seen.usable ? "in use again" : "NOT IN USE AGAIN"}`,
+      `${screen}; ${seen.told === "" ? "SILENT" : "told"}; ${seen.usable ? "in use again" : `NOT IN USE AGAIN: ${seen.end}`}${other.note}`,
     );
   });
 

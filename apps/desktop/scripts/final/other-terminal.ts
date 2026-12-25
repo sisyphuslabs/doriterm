@@ -22,16 +22,35 @@ export const told = ({ page }: Opened): Promise<string> =>
 /** Opens a terminal there and waits for its shell. */
 export async function shellThere(opened: Opened, other: Other): Promise<void> {
   const { page } = opened;
-  // A window under 1,024 pixels, as on GitHub's Windows, shows the sidebar as a strip of icons without the computers.
+  // A window under 1,024 pixels, as on GitHub's Windows, shows the sidebar as a strip of icons without the computers. Opened,
+  // it slides in, and it can close again while the page is still being set up: each look starts from what is there.
   const expand = page.getByRole("button", { name: "Expand sidebar" });
-  if (await expand.isVisible()) await expand.click();
-  const row = page.getByRole("button", { name: new RegExp(`^${other.name}\\b`) });
-  await row.filter({ hasText: "connected" }).waitFor({ timeout: 90_000 });
-  // The sidebar slides in over the strip: a press on what still moves goes beside it. This waits, and presses nothing.
-  await row.click({ trial: true, timeout: 30_000 });
-  await page.getByRole("button", { name: `New space on ${other.name}` }).click({ force: true });
+  const row = page.getByRole("button", { name: new RegExp(`^${other.name}\\b`) }).filter({ hasText: "connected" });
   const shown = page.locator(`[data-terminal^="${other.name}/"]:visible`).first();
-  await shown.waitFor({ timeout: 60_000 });
+  const steps: string[] = [];
+  await until(`a terminal on ${other.name}`, 150_000, async () => {
+    if (await expand.isVisible()) {
+      steps.push("opened the sidebar");
+      await expand.click({ timeout: 3_000 }).catch(() => steps.push("the sidebar's button could not be pressed"));
+    }
+    if (!(await came("the row", 5_000, () => row.isVisible()))) {
+      steps.push("no row that says connected");
+      return false;
+    }
+    const add = page.getByRole("button", { name: `New space on ${other.name}` });
+    const pressed = await add.click({ force: true, timeout: 3_000 }).then(
+      () => true,
+      () => false,
+    );
+    steps.push(pressed ? "pressed New space" : "New space could not be pressed");
+    return pressed && (await came("the terminal", 15_000, () => shown.isVisible()));
+  }).catch((error: unknown) => {
+    throw new Error(`${String(error)}: ${steps.slice(-6).join(", ")}`);
+  });
+  // The opened sidebar lies over the terminal and keeps every press from it.
+  const over = page.getByRole("button", { name: "Close sidebar" });
+  if (await over.isVisible()) await over.click();
+  await over.waitFor({ state: "hidden", timeout: 10_000 });
   await until("its prompt", 60_000, async () => /[>$%#]\s*$/.test((await shown.innerText()).trimEnd()));
 }
 

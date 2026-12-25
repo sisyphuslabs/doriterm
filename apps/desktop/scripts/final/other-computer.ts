@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { corePids } from "../perf/core-rpc.ts";
 import { endProcesses } from "../perf/process-memory.ts";
 import { until } from "./fault.ts";
+import { came } from "./hands.ts";
 import { type Budget } from "./budget.ts";
 import { Line } from "./line.ts";
 import { handLine } from "./hand-line.ts";
@@ -38,14 +39,19 @@ export interface Other extends Gone {
   readonly name: string;
   readonly core: OwnCore;
   readonly version: string;
+  /** What a row has to say of how it came here: that it joined only at a later try. */
+  readonly note: string;
   /** The line between the two goes in this way, or as the set's name says; new lines are refused until `back`. */
   readonly away: (how?: Away, after?: number) => void;
   /** Resolves once this computer's core lists the other one as connected again. */
   readonly back: () => Promise<void>;
+  /** What this computer's core says of the line to it. */
+  readonly state: () => Promise<string>;
   readonly end: () => Promise<string>;
 }
 
 const NAME = "build-box";
+const JOIN_TRIES = 3;
 const nothing = (): void => undefined;
 
 /** Not a call that waits: the lines to the relay run in this program. */
@@ -98,6 +104,7 @@ export async function otherComputer(
   const connected = (): Promise<void> =>
     until("the other computer", 90_000, async () => (await stateIn(here.core)) === "connected");
   let ending = nothing;
+  let joinedAt = 1;
   let away: (how: Away, after?: number) => void;
   let open: () => void;
   if (way.startsWith("hand")) {
@@ -115,19 +122,42 @@ export async function otherComputer(
       HTTPS_PROXY: cliProxy,
       https_proxy: cliProxy,
     };
-    const offered = await said(
-      program,
-      ["mesh", "pair", "--auto", "--no-qr", "--web-origin", "https://web.example", ...own],
-      mine,
-    );
-    const link = /https:\/\/\S*pair#\S+/.exec(offered)?.[0];
-    if (link === undefined) throw new Error("the mesh offer has no link");
     const theirs = { ...core.env, HTTPS_PROXY: proxy, https_proxy: proxy };
     const state = join(folder, "host-state");
-    await said(program, ["mesh", "join", link, "--yes", "--name", NAME, "--state-dir", state], theirs);
-    const status = await said(program, ["mesh", "status", "--json", "--state-dir", state], theirs);
-    const ids = [...new Set([...status.matchAll(/"hostId":\s*"([^"]+)"/g)].map(([, id]) => id ?? ""))];
-    if (ids.length !== 2) throw new Error(`the mesh has ${ids.length} members, not 2`);
+    const offers = ["mesh", "pair", "--auto", "--no-qr", "--web-origin", "https://web.example", ...own];
+    // The other host can dial before this one is on the relay, and a line closed in that moment hides why. A person starts
+    // again with a new link; so does this, and only for these words. A link is good for one try.
+    const joinFrom = async (nth: number): Promise<number> => {
+      const link = /https:\/\/\S*pair#\S+/.exec(await said(program, offers, mine))?.[0];
+      if (link === undefined) throw new Error("the mesh offer has no link");
+      try {
+        await said(program, ["mesh", "join", link, "--yes", "--name", NAME, "--state-dir", state], theirs);
+        return nth;
+      } catch (error) {
+        if (
+          nth === JOIN_TRIES ||
+          !/the running host refused: (?:handshake failed|link closed during the handshake)/.test(String(error))
+        )
+          throw error;
+        await Bun.sleep(3_000);
+        return joinFrom(nth + 1);
+      }
+    };
+    // A host keeps one open offer, and an app just started asks for one for its own page: the later one takes the earlier
+    // one's place, and that link is dead. Behind a page without an app there is none.
+    if (own.length === 0)
+      await came("the app's own page in the mesh", 30_000, () =>
+        here.appSaid().some((words) => words.includes("mesh: admitted")),
+      );
+    joinedAt = await joinFrom(1);
+    // Each host's own id: the app's page is a member as well, and no line between the two computers.
+    const idOf = async (where: readonly string[], env: Record<string, string>): Promise<string> => {
+      const id = /"self":\s*"([^"]+)"/.exec(await said(program, ["mesh", "status", "--json", ...where], env))?.[1];
+      if (id === undefined) throw new Error("mesh status does not name its own host");
+      return id;
+    };
+    const ids = [await idOf(own, mine), await idOf(["--state-dir", state], theirs)];
+    if (ids[0] === ids[1]) throw new Error("both hosts have one id: they are one computer");
     let heal = nothing;
     away = (how) => {
       if (way === "mesh-net") return line.cut();
@@ -154,8 +184,10 @@ export async function otherComputer(
     name: NAME,
     core,
     version: host.version,
+    note: joinedAt === 1 ? "" : `; JOINED AT TRY ${joinedAt}`,
     signal: host.signal,
     pid: host.pid,
+    state: async () => (await stateIn(here.core)) ?? "not listed",
     away: (how = way.endsWith("-pause") ? "stands" : way.endsWith("-dead") ? "dies" : "ends", after = 0) =>
       away(how, after),
     back: async () => {

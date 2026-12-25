@@ -30,8 +30,10 @@ export interface AfterBreak {
   /** How long it stood before it went by itself; undefined when it did not, or never showed. */
   readonly wentAfter: number | undefined;
   readonly stoodStill: boolean;
-  readonly button: "not needed" | "opened it" | "did not help";
+  readonly button: "not needed" | "opened it" | "did not help" | "COULD NOT BE PRESSED";
   readonly usable: boolean;
+  /** For a terminal that stayed shut: both sides' word on the other computer, and what stands on the screen after the press. */
+  readonly end: string;
   /** With PROBE=1: seconds after the lines were back until a typed digit arrived. */
   readonly typedAgainAt: number | undefined;
   /** Seconds after the lines were back until the terminal was drawn and not replaced any more. */
@@ -146,12 +148,16 @@ export async function afterBreak(
   const arrived = textIn(file).slice(start);
   let button: AfterBreak["button"] = "not needed";
   if (stoodStill) {
-    await page
+    const pressed = await page
       .getByRole("button", { name: "Try again" })
       .first()
       .click({ timeout: 5_000 })
-      .catch(() => undefined);
-    button = (await came("Try again", 30_000, async () => !(await shows()))) ? "opened it" : "did not help";
+      .then(
+        () => true,
+        () => false,
+      );
+    const opens = await came("Try again", 30_000, async () => !(await shows()));
+    button = opens ? "opened it" : pressed ? "did not help" : "COULD NOT BE PRESSED";
   }
   const before = textIn(file).length;
   const usable = await came("a key arrives", 45_000, async () => {
@@ -161,7 +167,20 @@ export async function afterBreak(
     await Bun.sleep(1_000);
     return textIn(file).length > before;
   }).catch(() => false);
-  if (!usable) await page.screenshot({ path: `${picture}-unusable.png`, timeout: 5_000 }).catch(() => undefined);
+  let end = "";
+  if (!usable) {
+    await page.screenshot({ path: `${picture}-unusable.png`, timeout: 5_000 }).catch(() => undefined);
+    const inPage = await page
+      .getByRole("button", { name: new RegExp(`^${other.name}\\b`), includeHidden: true })
+      .first()
+      .textContent({ timeout: 2_000 })
+      .catch(() => "no row, the sidebar is a strip");
+    const words = error.locator("xpath=..").innerText({ timeout: 2_000 });
+    const screen = await words.catch(() => "no error screen");
+    end = `in this core: ${await other.state()}; in the page: ${inPage}; on the screen: ${screen}`
+      .replaceAll(/\s+/g, " ")
+      .slice(0, 400);
+  }
   await Bun.sleep(2_000);
   const errorAt = errorSince > 0 ? (errorSince - back) / 1000 : undefined;
   const errorAfterPage = errorSince > 0 && pageBack > 0 ? (errorSince - pageBack) / 1000 : undefined;
@@ -182,6 +201,7 @@ export async function afterBreak(
     stoodStill,
     button,
     usable,
+    end,
   };
 }
 
