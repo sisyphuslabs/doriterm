@@ -36,6 +36,7 @@ test("the workflows a dev push starts are the ones this policy covers", () => {
     "ci.yml",
     "deploy-get.yml",
     "deploy-landing.yml",
+    "deploy-mcp.yml",
     "deploy-web.yml",
     "from-zero.yml",
   ]);
@@ -46,6 +47,7 @@ test("every dev deploy waits its turn: none is cancelled, running or waiting", (
   const deploys = [
     ["deploy-get.yml", push],
     ["deploy-landing.yml", push],
+    ["deploy-mcp.yml", push],
     ["deploy-web.yml", push],
   ] as const;
   for (const [file, event] of deploys) {

@@ -10,7 +10,9 @@ const WRANGLER = "wrangler@4.158.0";
 const STAGING = ["doriface-web-staging", "staging.app.doriterm.com", "doriface-staging.omo.dev"];
 const PRODUCTION = ["doriface-web", "app.doriterm.com", "doriface.omo.dev"];
 /** Every workflow that runs wrangler, and so must run it through deploy-wrangler.ts only (#1918). */
-const WORKFLOWS = ["deploy-web.yml", "deploy-web-pr.yml", "deploy-landing.yml", "deploy-get.yml"];
+const WORKFLOWS = ["deploy-web.yml", "deploy-web-pr.yml", "deploy-landing.yml", "deploy-get.yml", "deploy-mcp.yml"];
+/** Those without a production job. */
+const STAGING_ONLY: ReadonlySet<string> = new Set(["deploy-web-pr.yml", "deploy-mcp.yml"]);
 
 const scratch = mkdtempSync(join(tmpdir(), "deploy-wrangler-"));
 afterAll(() => {
@@ -210,7 +212,7 @@ test("every deploy job runs wrangler only through deploy-wrangler.ts, with an al
   const environments = { staging: "staging", production: "" } as const;
   const deployJobs = WORKFLOWS.flatMap((name) =>
     Object.entries(environments)
-      .filter(([job]) => !(name === "deploy-web-pr.yml" && job === "production"))
+      .filter(([job]) => !(STAGING_ONLY.has(name) && job === "production"))
       .map(([job, stage]) => {
         const { environment, env: vars = {}, steps } = jobsOf(name)[job] ?? { steps: [] };
         return { name, job, stage, environment, vars, steps };

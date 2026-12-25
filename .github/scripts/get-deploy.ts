@@ -68,7 +68,8 @@ export function bindingProblems(config: unknown, env: string): string[] {
   return problems;
 }
 
-async function cloudflare(path: string): Promise<unknown> {
+/** The `result` of a read of this account from the Cloudflare API. */
+export async function cloudflare(path: string): Promise<unknown> {
   const token = process.env["CLOUDFLARE_API_TOKEN"];
   const account = process.env["CLOUDFLARE_ACCOUNT_ID"];
   if (!token || !account) throw new Error("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required");
