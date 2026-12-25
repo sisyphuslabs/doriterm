@@ -1,0 +1,230 @@
+/** Where the input check runs: the published web page or the installed app, against a released host of this run's own. */
+import { type BrowserType, chromium, devices, type Page, webkit } from "@playwright/test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { UPDATES_ENV } from "../../src/main/update-mode.ts";
+import { attach } from "../perf/app-session.ts";
+import { coreCall, corePids } from "../perf/core-rpc.ts";
+import { launchTiming, startApp } from "../perf/launch-timing.ts";
+import { endProcesses } from "../perf/process-memory.ts";
+import type { Fault } from "./fault.ts";
+import { ownHostFault, relayFault } from "./line-fault.ts";
+import type { Budget } from "./budget.ts";
+import { Line } from "./line.ts";
+import { type OwnCore, ownCore } from "./own-terminal.ts";
+import { hostsAmong, runs, treeOf } from "./processes.ts";
+import { type Host, throwawayHost } from "./throwaway-host.ts";
+
+export const WEB = "https://app.doriterm.com";
+/** WebKit here is Playwright's on Linux, which is not Safari. */
+export type Way = "chromium" | "webkit" | "chromium-phone" | "webkit-phone" | "app" | "app-own-host";
+
+/** Words that only a refusal brings: the relay's 429 or 4429, as the host logs it and as the page says it. */
+export const refusalIn = (text: string): string | undefined =>
+  /^.*(?:too many attempts|\(4429\b|with 4429|response code: 429|status of 429|rate limiting).*$/im
+    .exec(text)?.[0]
+    .slice(0, 200);
+
+/** A page that connects again shows no words for a refusal, so each socket closed with the relay's code is written down. */
+export const noteRefusals = (page: Page): Promise<unknown> =>
+  page.addInitScript(() => {
+    const Native = WebSocket;
+    globalThis.WebSocket = class extends Native {
+      constructor(...given: ConstructorParameters<typeof WebSocket>) {
+        super(...given);
+        this.addEventListener("close", ({ code }) => code === 4429 && console.warn("a socket was closed with 4429"));
+      }
+    };
+  });
+
+export interface Opened {
+  readonly page: Page;
+  readonly fault: Fault;
+  readonly folder: string;
+  readonly core: OwnCore;
+  /** What the page and the host say of themselves. */
+  readonly versions: string;
+  /** Connections of the page or app, and of its host; how long one was held back for the count. */
+  readonly connections: () => string;
+  readonly refusal: () => Promise<string | undefined>;
+  /** Ends everything this run started and removes its host; answers what is left of it. */
+  readonly end: () => Promise<string>;
+}
+
+/** The build a page was made from, as it serves it. */
+const builtFrom = (page: Page): Promise<string> =>
+  page
+    .evaluate(async () => (await fetch("/build.json")).text())
+    .then(
+      (text) => text.replaceAll(/[\s"{}]/g, "").slice(0, 120),
+      () => "says none",
+    );
+
+async function answerQuestions(page: Page): Promise<void> {
+  const question = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
+  await page.addLocatorHandler(question, (shown) => shown.getByRole("button", { name: "Decline all" }).click());
+}
+
+async function throughPairing(page: Page, address: string): Promise<void> {
+  await page.goto(address);
+  await page.getByRole("button", { name: "They match" }).click({ timeout: 60_000 });
+  const terminals = page
+    .getByRole("link", { name: "Open terminals" })
+    .or(page.getByRole("button", { name: "Open terminals" }));
+  await terminals.click({ timeout: 60_000 });
+}
+
+export async function open(
+  way: Way,
+  budget: Budget,
+  programs: { host: string; app: string },
+  at: string,
+): Promise<Opened> {
+  const folder = mkdtempSync(join(tmpdir(), "input-check-"));
+  const [line, hostLine] = [new Line(budget), new Line(budget)];
+  const [proxy, hostProxy] = await Promise.all([line.listen(), hostLine.listen()]);
+  const core = ownCore(folder, `input-check-${at}`);
+  const heard: string[] = [];
+  let appLog: readonly string[] = [];
+  const endings: (() => unknown)[] = [];
+  let page: Page;
+  let host: Host | undefined;
+  let fault = relayFault(line);
+  try {
+    if (way !== "app-own-host") host = await throwawayHost(programs.host, folder, hostProxy, core);
+    if (host !== undefined)
+      fault = {
+        ...fault,
+        host,
+        core: {
+          read: () => {
+            const listed: unknown = Reflect.get(Object(coreCall(core, "terminal.list", {})), "terminals");
+            const rows: unknown[] = Array.isArray(listed) ? listed : [];
+            return rows.map((row) =>
+              String(
+                Reflect.get(
+                  Object(
+                    coreCall(core, "terminal.read", {
+                      terminal: String(
+                        Reflect.get(Object(row), "terminal") ??
+                          Reflect.get(Object(row), "address") ??
+                          Reflect.get(Object(row), "id"),
+                      ),
+                      lines: 5_000,
+                    }),
+                  ),
+                  "text",
+                ),
+              ),
+            );
+          },
+          terminals: () => {
+            const listed: unknown = Reflect.get(Object(coreCall(core, "terminal.list", {})), "terminals");
+            const rows = Array.isArray(listed) ? listed : [];
+            return JSON.stringify(rows.map((row) => [Reflect.get(Object(row), "id"), Reflect.get(Object(row), "pid")]));
+          },
+          kill: () => {
+            for (const pid of corePids(core)) process.kill(pid, "SIGKILL");
+          },
+        },
+      };
+    if (way !== "app" && way !== "app-own-host") {
+      const isChromium = way.startsWith("chromium");
+      const kind: BrowserType = isChromium ? chromium : webkit;
+      const browser = await kind.launch({
+        proxy: { server: proxy },
+        args:
+          isChromium && process.env["RELAY_KEY"] !== undefined
+            ? [`--ignore-certificate-errors-spki-list=${process.env["RELAY_KEY"]}`]
+            : [],
+      });
+      endings.push(() => browser.close());
+      const { defaultBrowserType: _browser, ...phone } = devices[isChromium ? "Pixel 7" : "iPhone 14"];
+      const context = await browser.newContext({
+        ...(way.endsWith("-phone") ? phone : { viewport: { width: 1200, height: 800 } }),
+        // WebKit has no list of keys to trust, as Chromium has for the relay on this computer.
+        ignoreHTTPSErrors: !isChromium && process.env["RELAY_KEY"] !== undefined,
+        ...(process.env["WEB_DIR"] === undefined ? {} : { serviceWorkers: "block" as const }),
+      });
+      // A published build given as a folder: served under the page's real address, so its relay and its sockets are the usual ones.
+      const build = process.env["WEB_DIR"] || undefined;
+      if (build !== undefined)
+        await context.route(`${WEB}/**`, (route) => {
+          const asked = join(build, new URL(route.request().url()).pathname);
+          const isFile = statSync(asked, { throwIfNoEntry: false })?.isFile() === true;
+          return route.fulfill({ path: isFile ? asked : join(build, "index.html") });
+        });
+      page = await context.newPage();
+    } else {
+      const profile = join(folder, "profile");
+      mkdirSync(profile);
+      const args = [`--user-data-dir=${profile}`, `--proxy-server=${proxy}`];
+      if (process.env["RELAY_KEY"] !== undefined)
+        args.push(`--ignore-certificate-errors-spki-list=${process.env["RELAY_KEY"]}`);
+      if (process.platform === "linux") args.push("--no-sandbox", "--disable-gpu");
+      const own = {
+        ...core.env,
+        XDG_STATE_HOME: join(folder, "state"),
+        HTTPS_PROXY: hostProxy,
+        https_proxy: hostProxy,
+        DORIFACE_RELAY_TRAFFIC: "test",
+      };
+      const running = await startApp(programs.app, args, { ...own, [UPDATES_ENV]: "off" });
+      endings.push(() => endProcesses(treeOf(running.child.pid)));
+      await launchTiming(running, /never/, true);
+      page = (await attach(running)).page;
+      appLog = running.log;
+      const hosts = (): readonly number[] => hostsAmong(treeOf(running.child.pid));
+      if (way === "app-own-host") fault = ownHostFault(hosts, join(folder, "received"));
+    }
+    page.on("websocket", (socket) => socket.on("socketerror", (error) => heard.push(error)));
+    page.on("console", (message) => heard.push(message.text()));
+    page.on("response", (answer) => answer.status() === 429 && heard.push(`${answer.url()} status of 429`));
+    await answerQuestions(page);
+    await noteRefusals(page);
+    if (host === undefined)
+      await page.getByRole("button", { name: "Use this computer", includeHidden: true }).click({ timeout: 60_000 });
+    else {
+      const origin = way === "app" ? "app://doriface" : WEB;
+      await throughPairing(page, `${origin}/pair?traffic=test#${host.link}`);
+    }
+  } catch (error) {
+    await end();
+    throw error;
+  }
+  async function end(): Promise<string> {
+    await Promise.all(endings.map((step) => Promise.resolve(step()).catch(() => undefined)));
+    host?.stop();
+    await Bun.sleep(1_000);
+    // Asked once: the question itself starts a core where none runs.
+    const cores = corePids(core);
+    endProcesses(cores);
+    line.close();
+    hostLine.close();
+    await Bun.sleep(500);
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    return `${cores.filter(runs).length} processes, host state ${existsSync(folder) ? "STILL THERE" : "removed"}`;
+  }
+  return {
+    page,
+    fault,
+    folder,
+    core,
+    versions: `page ${await builtFrom(page)}, ${host?.version ?? "its own host"}`,
+    connections: () => `${line.opened} + ${hostLine.opened}, held ${Math.max(line.heldMs, hostLine.heldMs)} ms`,
+    refusal: async () =>
+      refusalIn(
+        [
+          host?.log() ?? "",
+          ...appLog,
+          ...heard,
+          await page
+            .locator("body")
+            .innerText()
+            .catch(() => ""),
+        ].join("\n"),
+      ),
+    end,
+  };
+}
