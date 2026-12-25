@@ -23,6 +23,7 @@ import {
   type OpenApp,
   passed,
   run,
+  secondComputer,
   shoot,
   start,
   step,
@@ -33,7 +34,7 @@ import {
 
 const [before, build] = process.argv.slice(2);
 if (before === undefined || build === undefined) throw new Error("two versions");
-const second = join(process.env["RUNNER_TEMP"] ?? "", "second-computer");
+const second = secondComputer();
 const SHELL = /[>$%#]\s*$/;
 const answers = (word: string): readonly [string, string] => [
   WINDOWS ? ` cls; echo ${word}-$(40+2)` : ` clear; echo ${word}-$((40+2))`,
