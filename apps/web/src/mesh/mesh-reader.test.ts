@@ -350,3 +350,43 @@ test("the digits typed for a waiting device are what the app writes, and its end
   await reader.refresh();
   expect(requests()).toEqual([]);
 });
+
+const waitingFor = (nonce: string, kind: "machine" | "client") => ({
+  nonce,
+  name: kind,
+  hostId: "ll24ek6y4pustmq275zjb7odpa",
+  fingerprint: "0723 2115 F960 F2B0 9FDE 12AD B736 B333 02A1 51EB",
+  expiresAt: "2026-11-03T12:08:00.000Z",
+  kind,
+});
+
+test("a machine's answer the host took still counts after the answer to another request replaced it", async () => {
+  const [first, second] = [waitingFor("bWFjaGluZS13YWl0cw", "machine"), waitingFor("YnJvd3Nlci13YWl0cw", "client")];
+  const docs = new Map<string, JsonValue>([
+    [SOLO_JOINS_DOC, { v: SOLO_JOINS_VERSION, self: status.self, pending: [first, second] }],
+  ]);
+  const reader = new MeshReader({
+    doc: async (name) => ({ value: docs.get(name) ?? null, version: 1 }),
+    setDoc: async (name, value) => void docs.set(name, value),
+    machines: async () => [],
+  });
+  const seen: MeshRead[] = [];
+  reader.subscribe((read) => seen.push(read));
+  const requests = (): readonly JoinRequest[] => {
+    const last = seen.at(-1);
+    return last?.phase === "none" ? last.requests : [];
+  };
+  await reader.refresh();
+  const [machine, browser] = requests();
+  if (machine === undefined || browser === undefined) throw new Error("both wait");
+  await reader.answer(machine, "approve", "482 913");
+  docs.set(MESH_APPROVAL_DOC, { approve: first.nonce, decided: true });
+  await reader.refresh();
+  await reader.answer(browser, "deny");
+  docs.set(MESH_APPROVAL_DOC, { deny: second.nonce, decided: true });
+  await reader.refresh();
+  expect(requests().map(({ answered }) => [answered?.verdict, answered?.outcome.kind])).toEqual([
+    ["approve", "taken"],
+    ["deny", "taken"],
+  ]);
+});

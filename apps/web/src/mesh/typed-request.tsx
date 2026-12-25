@@ -4,13 +4,13 @@ import { useId } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { desktopPairOffer } from "../desktop/pair-bridge.ts";
 import { DigitsForm } from "./digits-form.tsx";
-import { deviceQuestion, type PendingAnswer } from "./groups.ts";
+import { actMeans, type PendingAnswer, typedQuestion } from "./groups.ts";
 import { settledText } from "./join-answer-text.ts";
 import type { JoinRequest } from "./mesh-reader.ts";
 import { OwnName } from "./own-name.tsx";
 import type { JoinAnswer } from "./use-join-answer.ts";
 
-export interface DeviceRequestProps {
+export interface TypedRequestProps {
   readonly join: JoinRequest["join"];
   readonly holder: string;
   /** Whether the host of this computer, the one the app runs, holds the request: only there the app opens invites. */
@@ -21,11 +21,12 @@ export interface DeviceRequestProps {
   readonly large?: boolean;
 }
 
-/** What a waiting device asks and the owner's answer to it, for the card and for the row in Settings. */
-export function DeviceRequest({ join, holder, here, state, answer, problem, large }: DeviceRequestProps) {
+/** What a waiting request asks and the owner's answer to it by its digits, for the card and for the row in Settings. */
+export function TypedRequest({ join, holder, here, state, answer, problem, large }: TypedRequestProps) {
   const about = useId();
   if (state === "deny" || state === "over" || state === "gone") {
-    const opens = here && desktopPairOffer() !== null && connectionStore.settings.mode === "loopback";
+    const opens =
+      join.kind === "device" && here && desktopPairOffer() !== null && connectionStore.settings.mode === "loopback";
     return (
       <div className="flex flex-col items-start gap-3" data-mesh-answer={state}>
         <p role="status" className="text-prose">
@@ -44,18 +45,20 @@ export function DeviceRequest({ join, holder, here, state, answer, problem, larg
   if (state === "approve")
     return (
       <p className="text-prose" data-mesh-answer={state}>
-        It was let in.
+        {join.kind === "device" || join.joinerConfirmed ? "It was let in." : settledText(state, join, holder)}
       </p>
     );
-  const { check, grant } = deviceQuestion(holder);
+  const { check, grant, field } = typedQuestion(join, holder);
+  const act = join.kind === "agent" ? actMeans(join, holder) : undefined;
   return (
     <>
       <div id={about} className="flex max-w-measure flex-col gap-2 text-prose text-pretty text-muted-foreground">
         <OwnName join={join} />
         <p>{check}</p>
         <p className="text-foreground">{grant}</p>
+        {act === undefined ? null : <p className="text-foreground">{act}</p>}
       </div>
-      <DigitsForm answer={answer} problem={problem} describedBy={about} large={large ?? false} />
+      <DigitsForm answer={answer} label={field} problem={problem} describedBy={about} large={large ?? false} />
     </>
   );
 }

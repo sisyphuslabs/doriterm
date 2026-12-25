@@ -2,8 +2,15 @@ import type { MeshPendingJoin, MeshRemovedStatus, MeshStatus, MeshStuckReason } 
 import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
 import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
-import { DeviceRequest } from "./device-request.tsx";
-import { type Disagreement, actMeans, approvalConsequence, deviceQuestion, pendingAnswer } from "./groups.ts";
+import {
+  type Disagreement,
+  actMeans,
+  approvalConsequence,
+  asksForDigits,
+  pendingAnswer,
+  typedQuestion,
+} from "./groups.ts";
+import { TypedRequest } from "./typed-request.tsx";
 import { OwnName } from "./own-name.tsx";
 import { refusalText, settledText } from "./join-answer-text.ts";
 import { shownName } from "./shown-name.ts";
@@ -74,14 +81,14 @@ export function PendingRow({ join, holder, here, now, answered, onAnswer }: Pend
   const act = join.kind === "agent" ? actMeans(join, holder) : undefined;
   // The offer can end while the row is up, before the groups move it.
   if (state === "expired") return <ExpiredJoinRow join={join} holder={holder} now={now} />;
-  if (join.kind === "device")
+  if (asksForDigits(join))
     return (
       <SettingRow
-        title={deviceQuestion(holder).title}
+        title={typedQuestion(join, holder).title}
         description={
           <div className="flex flex-col gap-3">
             <span>{`through ${holder}, offer open for ${formatAge(0, left)} more`}</span>
-            <DeviceRequest
+            <TypedRequest
               join={join}
               holder={holder}
               here={here}
@@ -103,23 +110,17 @@ export function PendingRow({ join, holder, here, now, answered, onAnswer }: Pend
         <>
           {join.kind === "agent" ? <OwnName join={join} /> : null}
           <span className="block">{`through ${holder}, offer open for ${formatAge(0, left)} more`}</span>
-          {join.code === undefined ? (
-            <span className="block">Update the inviting machine to compare a join code.</span>
-          ) : (
-            <>
-              <span
-                aria-label="Join code"
-                data-selectable="all"
-                className="my-3 block font-mono text-2xl tracking-widest tabular-nums"
-              >
-                {join.code}
-              </span>
-              <span className="block">
-                Approve only if the joining screen shows the same code. Look at it, or ask by a call or in person, not
-                in the chat that carried the link.
-              </span>
-            </>
-          )}
+          <span
+            aria-label="Join code"
+            data-selectable="all"
+            className="my-3 block font-mono text-2xl tracking-widest tabular-nums"
+          >
+            {join.code}
+          </span>
+          <span className="block">
+            Approve only if the joining screen shows the same code. Look at it, or ask by a call or in person, not in
+            the chat that carried the link.
+          </span>
           <details className="mt-2">
             <summary>Details</summary>
             <Fingerprint
@@ -149,7 +150,7 @@ export function PendingRow({ join, holder, here, now, answered, onAnswer }: Pend
               variant="primary"
               data-mesh-verdict="approve"
               loading={busy === "approve"}
-              disabled={busy !== undefined || join.code === undefined}
+              disabled={busy !== undefined}
               onClick={() => send("approve")}
             >
               Approve

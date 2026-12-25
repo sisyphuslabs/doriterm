@@ -5,6 +5,7 @@ import type { JoinAnswer } from "./use-join-answer.ts";
 
 export interface DigitsFormProps {
   readonly answer: JoinAnswer;
+  readonly label: string;
   /** What the last answer got wrong. */
   readonly problem: string | undefined;
   /** The element that says who asks and what it gets. */
@@ -13,10 +14,10 @@ export interface DigitsFormProps {
 }
 
 /**
- * The owner lets a waiting device in by typing the six digits it shows. Nothing on this side shows them, so an owner
+ * The owner lets a waiting request in by typing the six digits the other side shows. Nothing on this side shows them, so an owner
  * whose own device was not first has nothing to type.
  */
-export function DigitsForm({ answer, problem, describedBy, large = false }: DigitsFormProps) {
+export function DigitsForm({ answer, label, problem, describedBy, large = false }: DigitsFormProps) {
   const [typed, setTyped] = useState("");
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
@@ -35,7 +36,7 @@ export function DigitsForm({ answer, problem, describedBy, large = false }: Digi
   const size = large ? "lg" : "md";
   return (
     <form className="flex flex-col gap-3" data-mesh-answer="open" onSubmit={submit}>
-      <Field label="Six digits shown on your new device" htmlFor={id}>
+      <Field label={label} htmlFor={id}>
         <Input
           ref={field}
           id={id}

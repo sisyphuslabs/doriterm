@@ -97,7 +97,20 @@ const ended = ({ verdict, outcome }: Answered): boolean =>
   (verdict === "deny" && outcome.kind === "taken") || (outcome.kind === "refused" && outcome.triesLeft === 0);
 
 /**
- * `asked` are the devices this app answered: the host drops an ended request from its document at once, and the person
+ * An answer the host took holds until the request leaves its document: for a machine or a browser that is once the other
+ * side has confirmed as well, and by then the document may name the answer to another request.
+ */
+const takenBefore = (
+  asked: readonly JoinRequest[],
+  nonce: string,
+  machine: MachineView | null,
+): Answered | undefined => {
+  const answered = asked.find(({ join, machine: on }) => join.nonce === nonce && on?.name === machine?.name)?.answered;
+  return answered?.outcome.kind === "taken" ? answered : undefined;
+};
+
+/**
+ * `asked` are the requests this app answered by their digits: the host drops an ended request from its document at once, and the person
  * who ended it still has to read that it is over.
  */
 const requestsIn = (
@@ -109,7 +122,11 @@ const requestsIn = (
   const answered = answeredIn(answer);
   const held = pending
     .filter((join) => !isOwnJoin(join))
-    .map((join) => ({ join, machine, answered: answered?.nonce === join.nonce ? answered : undefined }));
+    .map((join) => ({
+      join,
+      machine,
+      answered: answered?.nonce === join.nonce ? answered : takenBefore(asked, join.nonce, machine),
+    }));
   if (answered === undefined || !ended(answered)) return held;
   const over = asked.find(
     ({ join, machine: on }) =>
@@ -232,13 +249,18 @@ export class MeshReader {
     const next = await readMesh(this.#calls, this.#bound, this.#asked).catch(failedRead);
     if (read <= this.#shown) return;
     this.#shown = read;
+    if (next.phase === "ready" || next.phase === "none")
+      this.#asked = this.#asked.map(
+        (asked) => next.requests.find(({ join }) => join.nonce === asked.join.nonce) ?? asked,
+      );
     this.#onRead?.(next);
   }
 
   /** Answers a join on the machine that holds it, through that machine's approval document. */
   async answer(request: JoinRequest, verdict: Verdict, digits?: string): Promise<void> {
     const { nonce, kind, code = digits } = request.join;
-    if (kind === "device") this.#asked = [...this.#asked.filter(({ join }) => join.nonce !== nonce), request];
+    if (kind === "device" || request.join.code === undefined)
+      this.#asked = [...this.#asked.filter(({ join }) => join.nonce !== nonce), request];
     if (verdict === "approve" && (code === undefined || !/^\d{3} \d{3}$/.test(code))) {
       throw new Error("Update this client to approve with the join code.");
     }

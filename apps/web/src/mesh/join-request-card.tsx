@@ -6,22 +6,25 @@ import { Bot, Monitor, Smartphone, X } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWidthTier } from "../layout/width-tier.ts";
-import { DeviceRequest } from "./device-request.tsx";
 import { formatAge } from "../workspace/model.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { refusalText, settledText } from "./join-answer-text.ts";
-import { actMeans, agentGrant, pendingAnswer } from "./groups.ts";
+import { actMeans, agentGrant, asksForDigits, pendingAnswer, typedQuestion } from "./groups.ts";
 import { holderOf, type JoinRequest } from "./mesh-reader.ts";
 import { noticeId, useOpenNotices } from "./dismissed-notices.ts";
 import { JoinedNotice, joinedTitle } from "./joined-notice.tsx";
 import { OwnName } from "./own-name.tsx";
+import { TypedRequest } from "./typed-request.tsx";
 import { useJoinAnswer } from "./use-join-answer.ts";
 import { useMesh } from "./use-mesh.ts";
 
 const memberName = (status: MeshStatus, hostId: string): string =>
   status.members.find((member) => member.hostId === hostId)?.name ?? hostId;
 
-/** What approving gives, by what the join asks to be (#2939: an agent pairs as a device of the inviting host). */
+/**
+ * What approving gives beside a code the host sent, by what the join asks to be (#2939: an agent pairs as a device of the
+ * inviting host).
+ */
 const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], (join: JoinRequest["join"], holder: string) => string>> = {
   client: () => "Approve only if it shows the same code. It will reach every machine in this mesh.",
   machine: () => "Approve only if it shows the same code. It joins this mesh as a machine.",
@@ -31,10 +34,12 @@ const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], (join: JoinRequest["j
 const TITLES: Readonly<Record<JoinRequest["join"]["kind"], (name: string) => string>> = {
   client: (name) => `${name} wants to join`,
   machine: (name) => `${name} wants to join`,
-  // These two choose their names freely: such a name stands below, on its own.
+  // It chooses its name freely: such a name stands below, on its own.
   agent: () => "An assistant wants to connect",
-  device: () => "A new device wants to connect",
+  device: () => "",
 };
+const titleOf = (join: JoinRequest["join"]): string =>
+  asksForDigits(join) ? typedQuestion(join, "").title : TITLES[join.kind](join.name);
 const ICONS = { client: Smartphone, machine: Monitor, agent: Bot, device: Smartphone } as const;
 
 /**
@@ -85,6 +90,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
   const shownFailure = failure ?? refusalText(join, holder, request.answered);
   const Icon = ICONS[join.kind];
   const act = join.kind === "agent" ? actMeans(join, holder) : undefined;
+  const typed = asksForDigits(join);
   const keepFocus = useFocusReturn();
   const source = `Invite from ${holder} · ends in ${formatAge(0, Date.parse(join.expiresAt) - now)}${more > 0 ? ` · ${more} more in Settings` : ""}`;
   const buttons =
@@ -104,7 +110,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
           variant="primary"
           data-mesh-verdict="approve"
           loading={busy === "approve"}
-          disabled={busy !== undefined || join.code === undefined}
+          disabled={busy !== undefined}
           onClick={() => send("approve")}
         >
           Approve
@@ -132,16 +138,13 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
     >
       <header className="flex items-center gap-2">
         <Icon aria-hidden className="size-4 text-muted-foreground" />
-        <h2
-          id="join-request-title"
-          className={cn("min-w-0 flex-1 text-lg font-semibold", join.kind !== "device" && "truncate")}
-        >
-          {TITLES[join.kind](join.name)}
+        <h2 id="join-request-title" className={cn("min-w-0 flex-1 text-lg font-semibold", !typed && "truncate")}>
+          {titleOf(join)}
         </h2>
         <IconButton label="Not now" icon={<X />} onClick={onLater} />
       </header>
-      {join.kind === "device" && state !== "expired" ? (
-        <DeviceRequest
+      {typed && state !== "expired" ? (
+        <TypedRequest
           join={join}
           holder={holder}
           here={request.machine === null}
@@ -152,13 +155,9 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
         />
       ) : (
         <>
-          {join.code === undefined ? (
-            <p className="text-prose text-muted-foreground">Update the inviting machine to compare a join code.</p>
-          ) : (
-            <p aria-label="Join code" data-selectable="all" className="font-mono text-2xl tabular-nums">
-              {join.code}
-            </p>
-          )}
+          <p aria-label="Join code" data-selectable="all" className="font-mono text-2xl tabular-nums">
+            {join.code}
+          </p>
           {join.kind === "agent" ? <OwnName join={join} /> : null}
           <p className="max-w-measure text-prose text-muted-foreground">{GRANTS[join.kind](join, holder)}</p>
           {act === undefined ? null : <p className="max-w-measure text-prose text-muted-foreground">{act}</p>}
@@ -166,7 +165,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
           {settled}
         </>
       )}
-      {join.kind === "device" ? (
+      {typed ? (
         <p className="text-sm text-muted-foreground">{source}</p>
       ) : compact ? (
         <>
@@ -221,8 +220,7 @@ export function JoinRequestCard({
   // Mounted, empty, before any card, so a screen reader announces a card arriving without moving focus to it.
   // A machine that came in without a question is told where the person is looking; the others stay in Settings.
   const unasked = joined.find((notice) => notice.unasked === true);
-  const announced =
-    first !== undefined ? TITLES[first.join.kind](first.join.name) : unasked === undefined ? "" : joinedTitle(unasked);
+  const announced = first !== undefined ? titleOf(first.join) : unasked === undefined ? "" : joinedTitle(unasked);
   const live = (
     <p aria-live="polite" aria-atomic="true" className="sr-only" data-join-request-live>
       {announced}

@@ -1,6 +1,6 @@
 // A device that waits for its owner: the owner types the digits the device shows, and nothing on this side shows them.
 // The host takes the digits out of the answer as it reads it, so mesh-reader.test.ts checks what the app writes.
-import { MESH_APPROVAL_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
+import { type JsonValue, MESH_APPROVAL_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
 import type { Page } from "@playwright/test";
 import { getCoreDoc, setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
@@ -9,9 +9,8 @@ import { fakeSoftKeyboard, showKeyboard } from "./phone-key-bar.ts";
 
 const NONCE = "ZGV2aWNlLXdhaXRz";
 
-test.beforeEach(() => {
-  setCoreDoc(MESH_STATUS_DOC, null);
-  setCoreDoc(MESH_APPROVAL_DOC, {});
+/** One request without a code waits; `other` is what differs from a phone's. */
+function waits(other: Readonly<Record<string, JsonValue>> = {}): void {
   setCoreDoc(SOLO_JOINS_DOC, {
     v: 1,
     self: "zwtofodlvf3djbujxpfsxjeixa",
@@ -25,9 +24,15 @@ test.beforeEach(() => {
         kind: "device",
         via: "relay",
         joinerConfirmed: true,
+        ...other,
       },
     ],
   });
+}
+test.beforeEach(() => {
+  setCoreDoc(MESH_STATUS_DOC, null);
+  setCoreDoc(MESH_APPROVAL_DOC, {});
+  waits();
 });
 test.afterEach(() => {
   setCoreDoc(SOLO_JOINS_DOC, null);
@@ -74,6 +79,46 @@ test("saying no stays readable after the host dropped the request, and says what
   hostAnswers({ deny: NONCE, decided: true }, true);
   await expect(card.getByRole("status")).toContainText("It was not let in. Open a new invite", { timeout: 20_000 });
 });
+
+for (const { kind, title, label, gives, after } of [
+  {
+    kind: "machine",
+    title: "A machine wants to join your mesh",
+    label: "Six digits shown on your new machine",
+    gives: "every machine in this mesh",
+    after: "Waiting for",
+  },
+  {
+    kind: "client",
+    title: "A browser wants to join your mesh",
+    label: "Six digits shown on your new browser",
+    gives: "every terminal and file on every machine in this mesh",
+    after: "Waiting for",
+  },
+  {
+    kind: "agent",
+    title: "An assistant wants to connect",
+    label: "Six digits shown by your assistant",
+    gives: "run commands and write files on",
+    after: "It was let in",
+  },
+])
+  test(`a request of kind ${kind} without a code asks for the same six digits, and takes the form away once they are taken`, async ({
+    page,
+  }) => {
+    waits({ kind, name: "runner", joinerConfirmed: kind === "agent" });
+    await page.goto("/");
+    const card = cardOf(page);
+    await expect(card.getByRole("heading")).toHaveText(title, { timeout: 30_000 });
+    await expect(card).toContainText(gives);
+    const field = card.getByRole("textbox", { name: label });
+    await field.fill("482913");
+    await card.getByRole("button", { name: "Let it in" }).click();
+    await expect.poll(() => getCoreDoc(MESH_APPROVAL_DOC), { timeout: 20_000 }).toMatchObject({ approve: NONCE });
+    hostAnswers({ approve: NONCE, decided: true }, false);
+    await expect(card).toContainText(after, { timeout: 20_000 });
+    await expect(field).toHaveCount(0);
+  });
 
 test("Settings, Machines asks the same question", async ({ page }) => {
   await page.goto("/settings#machines");

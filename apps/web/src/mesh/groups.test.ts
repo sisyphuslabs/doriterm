@@ -6,7 +6,8 @@ import {
   actMeans,
   agentGrant,
   approvalConsequence,
-  deviceQuestion,
+  asksForDigits,
+  typedQuestion,
   disagreement,
   meshGroups,
   pendingAnswer,
@@ -292,7 +293,21 @@ describe("what approving a join grants", () => {
       const join = { kind: "agent" as const, name, ...(mcp === undefined ? {} : { mcp }) };
       expect(approvalConsequence(join, "studio")).not.toContain(name);
     }
-    expect(JSON.stringify(deviceQuestion("studio"))).toContain("every terminal and file on studio");
+    for (const kind of ["device", "machine", "client", "agent"] as const) {
+      const join = { kind, name };
+      expect(JSON.stringify(typedQuestion(join, "studio"))).not.toContain(name);
+    }
+    expect(typedQuestion({ kind: "device" }, "studio").grant).toContain("every terminal and file on studio");
+    expect(typedQuestion({ kind: "client" }, "studio").grant).toContain("every machine in this mesh");
+    expect(typedQuestion({ kind: "agent", mcp: ["read"] }, "studio").grant).toContain("but not type");
+  });
+
+  test("digits are typed for a device, and for any request that comes without a code", () => {
+    expect(asksForDigits({ kind: "device", code: "482 913" })).toBe(true);
+    for (const kind of ["machine", "client", "agent"] as const) {
+      expect(asksForDigits({ kind })).toBe(true);
+      expect(asksForDigits({ kind, code: "482 913" })).toBe(false);
+    }
   });
 
   test("an agent that may only read is told apart from one that may do more, or whose host does not say", () => {
