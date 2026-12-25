@@ -63,6 +63,8 @@ interface Pair {
   held: boolean;
 }
 
+const clock = (at: number): string => new Date(at).toISOString().slice(11, 23);
+
 export class Line {
   readonly #budget: Budget;
   readonly #server: Server;
@@ -294,7 +296,6 @@ export class Line {
   }
 
   #fallSilent(): void {
-    const clock = (at: number): string => new Date(at).toISOString().slice(11, 23);
     this.atCut = `left the app ${this.#sent}, passed on ${this.passed}, silent at ${clock(Date.now())}, last sign from the other side at ${clock(this.heardAt)} (${this.heard} bytes since the paste)`;
     this.#silentAfter = Number.POSITIVE_INFINITY;
     this.#bytesPerSecond = Number.POSITIVE_INFINITY;

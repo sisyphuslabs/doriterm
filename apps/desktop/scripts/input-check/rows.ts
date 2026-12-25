@@ -67,11 +67,10 @@ export const commandAway =
     await page.keyboard.press("Enter");
     const typedAt = Date.now();
     let ranAt: number | undefined;
-    const ran = came("the command", seconds * 1_000 + 30_000, () => received(file).includes("command\n")).then(
-      (yes) => {
-        if (yes) ranAt = Date.now();
-      },
-    );
+    const ran = (async (): Promise<void> => {
+      if (await came("the command", seconds * 1_000 + 30_000, () => received(file).includes("command\n")))
+        ranAt = Date.now();
+    })();
     await Bun.sleep(from + seconds * 1_000 - Date.now());
     fault.back();
     say("the line is back");
