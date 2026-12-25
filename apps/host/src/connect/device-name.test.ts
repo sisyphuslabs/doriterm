@@ -1,18 +1,10 @@
-import {
-  buildPairingDeepLink,
-  createPairingOffer,
-  generateHostIdentity,
-  generateX25519,
-  rawStaticKey,
-  secureLink,
-} from "@doriface/crypto";
-import { memoryLinkPair } from "@doriface/crypto/testing";
+import { buildPairingDeepLink, createPairingOffer, generateHostIdentity, generateX25519 } from "@doriface/crypto";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deviceNameOf } from "../commands/connect.ts";
-import { dial, refusal } from "./dial.ts";
+import { dial } from "./dial.ts";
 import { parseTarget } from "./target.ts";
 
 const MAC = "sat12-bq144-1111aaaa-2222-3333-4444-555566667777-ABCDEF012345.local";
@@ -57,26 +49,12 @@ test("a machine whose hostname is longer than a device name pairs under the star
   expect(deviceNameOf(undefined, "build-box")).toBe("build-box");
 });
 
-test("a --name no host accepts is refused in its own words, before anything is dialed", async () => {
-  expect(await pairAs(deviceNameOf("a".repeat(65)))).toContain("a device name is 1-64 characters");
+test("a long hostname is cut between characters, never through one", async () => {
+  const name = deviceNameOf(undefined, `${"a".repeat(63)}\u{1F5A5}.local`);
+  expect(name).toBe("a".repeat(63));
+  expect(await pairAs(name)).toContain("dialed");
 });
 
-test("a handshake a payload ended says what is wrong with it; one a key ended still names the key", async () => {
-  const { hostId, noise } = generateHostIdentity();
-  const [near, far] = memoryLinkPair(true);
-  const opened = secureLink(near, {
-    role: "initiator",
-    hostId,
-    staticKey: rawStaticKey(generateX25519()),
-    remoteStatic: noise.publicKey,
-    pairing: { mode: "link", linkSecret: createPairingOffer().linkSecret, name: "a".repeat(65) },
-  });
-  const failed = await opened.catch((error: unknown) => error);
-  far.close();
-  expect(refusal(hostId, failed)).toMatchObject({
-    code: 4400,
-    message: `the handshake with host ${hostId} failed: a device name is 1-64 characters (4400)`,
-  });
-  const wrongKey = Object.assign(new Error("relay socket closed with 4400"), { code: 4400 });
-  expect(refusal(hostId, wrongKey).message).toContain("its key may not match");
+test("a --name no host accepts is refused in its own words, before anything is dialed", async () => {
+  expect(await pairAs(deviceNameOf("a".repeat(65)))).toContain("a device name is 1-64 characters");
 });

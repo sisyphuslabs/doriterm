@@ -8,7 +8,6 @@ import {
   type KeyPair,
   PAIRING_TTL_MS,
   type PairingSecret,
-  PayloadError,
   rawStaticKey,
   type SecureLink,
   secureLink,
@@ -130,13 +129,8 @@ export const REFUSALS: Readonly<Record<number, (hostId: string) => string>> = {
 const MCP_REFUSED = (hostId: string): string =>
   `host ${hostId} refused the MCP session: run doriface-host mcp on there, or pair this machine again`;
 
-export function refusal(hostId: string, error: unknown, stream?: "mcp"): Error {
+function refusal(hostId: string, error: unknown, stream?: "mcp"): Error {
   const code = error instanceof Error ? closeCodeOf(error) : undefined;
-  // A payload one side cannot accept closes with 4400 as a wrong key does, but says what is wrong with it.
-  if (error instanceof Error && error.cause instanceof PayloadError)
-    return new SecureLinkError(code, `the handshake with host ${hostId} failed: ${error.cause.message} (${code})`, {
-      cause: error,
-    });
   const worded =
     stream === "mcp" && code === CloseCode.UnknownDevice
       ? MCP_REFUSED
