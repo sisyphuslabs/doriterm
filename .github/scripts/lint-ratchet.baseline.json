@@ -299,7 +299,7 @@
     "eslint/no-restricted-imports": 1
   },
   "apps/web/src/roster/use-machines.ts": {
-    "eslint/no-restricted-imports": 4
+    "eslint/no-restricted-imports": 3
   },
   "apps/web/src/terminal/file-send.ts": {
     "eslint/no-restricted-imports": 1
@@ -317,7 +317,7 @@
     "eslint/no-restricted-imports": 1
   },
   "apps/web/src/terminal/terminal-links.tsx": {
-    "eslint/no-restricted-imports": 2
+    "eslint/no-restricted-imports": 1
   },
   "apps/web/src/terminal/terminal-view.tsx": {
     "eslint/no-restricted-imports": 1

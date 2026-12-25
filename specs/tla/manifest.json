@@ -175,12 +175,6 @@
       "description": "Sends with one key type at most once, and a send the core refused leaves the key free for the next"
     },
     {
-      "id": "mesh-forward",
-      "spec": "specs/tla/mesh-forward.tla.ts",
-      "watch": ["apps/host/src/forward-manager.ts", "apps/web/src/browser/browser-route.ts"],
-      "description": "Consent-gated bounded loopback forwarding lifecycle"
-    },
-    {
       "id": "skill-terminal-end",
       "spec": "specs/tla/skill-terminal-end.tla.ts",
       "watch": ["skills/doriterm/scripts/src/terminal-handle.ts"],

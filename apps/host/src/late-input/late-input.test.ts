@@ -194,6 +194,95 @@ describe("what counts as silence", () => {
   });
 });
 
+describe("a marked piece is judged once it is whole", () => {
+  const LINES = { paste: true, breaks: true };
+  const PIECE = `${"x".repeat(16 * 1024 - 1)}\n`;
+  /** Where the piece is cut: inside its text, its mark and its header having arrived. */
+  const CUT = 5000;
+
+  const BEFORE = marked(4, "", { ...LINES, at: 0 }).byteLength;
+  for (const [where, cut] of [
+    ["right behind its header", BEFORE],
+    ["behind its first byte", BEFORE + 1],
+    ["in its middle", BEFORE + PIECE.length / 2],
+    ["before its last byte", BEFORE + PIECE.length - 1],
+  ] as const) {
+    test(`the line falls silent ${where} for more than 10 s: nothing of it is typed, however its rest arrives`, async () => {
+      const it = await rig();
+      const start = it.time;
+      const piece = marked(4, PIECE, { ...LINES, at: start, n: 3 });
+      void it.link.send(piece.subarray(0, cut));
+      it.time = start + 11 * S;
+      // The rest comes in parts, as after a stall: they must not hide the silence before them.
+      for (let at = cut; at < piece.byteLength; at += 1000) {
+        void it.link.send(piece.subarray(at, at + 1000));
+        it.time += 100;
+      }
+      expect(it.typed(4)).toBe("");
+      expect(it.core.frames().map(shown)).toEqual(["4/2 "]);
+      expect(new FrameDecoder().push(it.page()).map(shown)).toEqual(['4/2 {"reason":"late_input","from":3}']);
+    });
+  }
+
+  test("a silence of less than 10 s inside it: it is typed, whole and once", async () => {
+    const it = await rig();
+    const piece = marked(4, PIECE, { ...LINES, at: it.time });
+    void it.link.send(piece.subarray(0, CUT));
+    it.time += 9 * S;
+    expect(it.typed(4)).toBe("");
+    await it.link.send(piece.subarray(CUT));
+    expect(it.typed(4)).toBe(PIECE);
+  });
+
+  test("keys behind it, for its terminal and another one, come after it, and not later than the line brings them", async () => {
+    const it = await rig();
+    const piece = marked(4, PIECE, { ...LINES, at: it.time });
+    const keys = bytesOf(marked(5, "b", { at: it.time }), marked(4, "\r", { at: it.time, n: 1, behindPaste: true }));
+    void it.link.send(piece.subarray(0, CUT));
+    void it.link.send(bytesOf(piece.subarray(CUT), keys));
+    expect(it.core.frames().map(({ channel, payload }) => [channel, payload.byteLength])).toEqual([
+      [4, 16 * 1024],
+      [5, 1],
+      [4, 1],
+    ]);
+  });
+
+  test("a key goes to the core in the same turn it arrives in, its frame unchanged", async () => {
+    const it = await rig();
+    void it.link.send(marked(4, "k", { at: it.time }));
+    expect(bytesOf(...it.core.sent)).toEqual(bytesOf(HELLO, data(4, "k")));
+  });
+
+  test("the core closes the terminal's stream while it is kept: nothing of it reaches the core, and the line goes on", async () => {
+    const it = await rig();
+    const piece = marked(4, PIECE, { ...LINES, at: it.time });
+    void it.link.send(piece.subarray(0, CUT));
+    await it.core.reply(encodeFrame(4, FrameKind.Close));
+    await it.link.send(bytesOf(piece.subarray(CUT), marked(5, "b", { at: it.time })));
+    expect(it.core.frames().map(shown)).toEqual(["5/0 b"]);
+  });
+
+  test("the connection ends while it is kept: the core never got any of it", async () => {
+    const it = await rig();
+    void it.link.send(marked(4, PIECE, { ...LINES, at: it.time }).subarray(0, CUT));
+    it.link.close();
+    expect(bytesOf(...it.core.sent)).toEqual(HELLO);
+  });
+
+  for (const [what, frame] of [
+    ["without a mark", data(4, PIECE)],
+    ["longer than a client's piece", marked(4, `${PIECE}y`, { ...LINES, at: 1_000_000 })],
+  ] as const) {
+    test(`a frame ${what} passes as it comes`, async () => {
+      const it = await rig();
+      void it.link.send(frame.subarray(0, CUT));
+      const before = it.core.sentBytes;
+      void it.link.send(frame.subarray(CUT));
+      expect(it.core.sentBytes - before).toBe(frame.byteLength - CUT);
+    });
+  }
+});
+
 describe("the end of the refused stream", () => {
   test("both sides are told, the page with the first input not typed, and nothing follows on it either way", async () => {
     const it = await rig();

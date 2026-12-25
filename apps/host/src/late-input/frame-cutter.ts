@@ -103,7 +103,8 @@ export class FrameCutter {
       at = end;
       if (verdict === "whole") {
         this.#fate = head;
-        this.#collected = inPlace ? bytes.slice(at - HEADER_BYTES, at) : header.slice();
+        this.#collected = new Uint8Array(HEADER_BYTES + head.length);
+        this.#collected.set(inPlace ? bytes.subarray(at - HEADER_BYTES, at) : header);
         if (head.length === 0) this.#collect(EMPTY, 0, out);
       } else {
         this.#fate = "drop";
@@ -116,7 +117,7 @@ export class FrameCutter {
 
   #collect(part: Uint8Array, size: number, out: Uint8Array[]): void {
     if (typeof this.#fate !== "object") return;
-    this.#collected = joined(this.#collected, part);
+    this.#collected.set(part, this.#collected.byteLength - this.#left);
     this.#left -= size;
     if (this.#left > 0) return;
     const instead = this.#whole(this.#fate, this.#collected);

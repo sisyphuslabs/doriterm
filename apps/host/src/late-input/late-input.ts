@@ -6,6 +6,7 @@ import {
   type HostClock,
   INPUT_LATE_MS,
   INPUT_MARK_KIND,
+  INPUT_PIECE_BYTES,
   type InputMark,
   LATE_INPUT_REASON,
   type LateInput,
@@ -109,6 +110,15 @@ export function withoutLateInput(core: Link, log: (line: string) => void, clock 
     return encodeFrame(channel, FrameKind.Close);
   };
 
+  /** A marked piece, whole: what goes to the core for it. Nothing once its stream was closed while it came in. */
+  const typed = (channel: number, piece: Uint8Array): Uint8Array => {
+    const input = inputs.get(channel);
+    const mark = input?.mark;
+    if (input === undefined || mark === undefined) return EMPTY;
+    input.mark = undefined;
+    return isLate(mark, input, clock()) ? refuse(channel, mark) : piece;
+  };
+
   const judge = ({ channel, kind, length }: FrameHead): Verdict => {
     const small = length <= SMALL_FRAME_BYTES ? "whole" : "pass";
     if (channel === RPC_CHANNEL) return kind === FrameKind.Data ? small : "pass";
@@ -119,13 +129,15 @@ export function withoutLateInput(core: Link, log: (line: string) => void, clock 
     const input = inputOf(channel);
     const at = clock();
     input.arrivals.arrived(at);
+    if (input.mark === undefined || kind !== FrameKind.Data) return "pass";
+    // Judged once it is whole: the line can fall silent inside it. A key is whole as it arrives.
+    if (length <= INPUT_PIECE_BYTES) return "whole";
     const { mark } = input;
-    if (mark === undefined || kind !== FrameKind.Data) return "pass";
     input.mark = undefined;
     return isLate(mark, input, at) ? refuse(channel, mark) : "pass";
   };
 
-  const read = ({ channel }: FrameHead, frame: Uint8Array): Uint8Array => {
+  const read = ({ channel, kind }: FrameHead, frame: Uint8Array): Uint8Array => {
     const payload = frame.subarray(HEADER_BYTES);
     if (channel === RPC_CHANNEL) {
       const call = rpcOf(payload);
@@ -134,6 +146,7 @@ export function withoutLateInput(core: Link, log: (line: string) => void, clock 
       say(() => json(RPC_CHANNEL, FrameKind.Data, clockAnswer(call?.id)));
       return EMPTY;
     }
+    if (kind === FrameKind.Data) return typed(channel, frame);
     const mark = readInputMark(payload);
     if (mark === undefined || mark.core !== coreId) return frame;
     inputOf(channel).mark = mark;

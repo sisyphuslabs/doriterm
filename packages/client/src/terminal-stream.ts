@@ -2,6 +2,7 @@ import {
   encodeCredit,
   encodeResize,
   FrameKind,
+  INPUT_PIECE_BYTES,
   readPosition,
   readResize,
   readSizeControl,
@@ -43,7 +44,6 @@ type Queued =
   | { readonly kind: "position"; readonly position: OutputPosition }
   | { readonly kind: "sizeControl"; readonly notice: SizeControlNotice };
 
-const INPUT_CHUNK_BYTES = 16 * 1024;
 const MAX_U16 = 0xffff;
 const utf8 = new TextEncoder();
 
@@ -272,8 +272,8 @@ export class TerminalStream implements ChannelHandler {
   #input(kind: number, data: string | Uint8Array): boolean {
     if (this.#state !== "open") return false;
     const bytes = typeof data === "string" ? utf8.encode(data) : data;
-    for (let offset = 0; offset < bytes.byteLength; offset += INPUT_CHUNK_BYTES) {
-      const chunk = bytes.subarray(offset, offset + INPUT_CHUNK_BYTES);
+    for (let offset = 0; offset < bytes.byteLength; offset += INPUT_PIECE_BYTES) {
+      const chunk = bytes.subarray(offset, offset + INPUT_PIECE_BYTES);
       if (!this.#sent(() => this.#wire.send(this.channel, kind, chunk))) return false;
     }
     return true;

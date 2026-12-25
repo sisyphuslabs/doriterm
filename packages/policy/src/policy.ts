@@ -20,13 +20,6 @@ export type PlanLimit = (typeof PLAN_LIMITS)[number];
 export const PLAN_FEATURES = ["pairing"] as const;
 export type PlanFeature = (typeof PLAN_FEATURES)[number];
 
-/** What each limit counts, in the words a person reads in a refusal. */
-export const LIMIT_LABELS: Readonly<Record<PlanLimit, string>> = {
-  machines: "machines in a mesh",
-  devices: "paired devices",
-  sessions: "open sessions",
-};
-
 /** What each feature does, in the words a person reads in a refusal. */
 export const FEATURE_LABELS: Readonly<Record<PlanFeature, string>> = {
   pairing: "pairing a device",

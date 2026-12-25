@@ -5,7 +5,6 @@ export const CANCEL = { key: "esc", label: "Cancel" } as const;
 /** The person's own message in the transcript: where the agent's lines above a dialog start. */
 export const ASKED = /^❯ /;
 export const DIALOG_TOP = /^\s*─{10,}$/;
-export const COMMAND_RULE = /^\s*╌{10,}$/;
 export const CHECKBOX = /^\[(.)\]\s+(.*)$/;
 export const PERMISSION_FOOTER = /\bEsc to cancel\b/;
 /** How far below its question line a dialog's footer can be: its option rows, wrapped or not. */

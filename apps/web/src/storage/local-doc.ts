@@ -1,38 +1,28 @@
 import { guardedLocalStorage, type StorageLike } from "./guarded.ts";
+import { ValueStore } from "./value-store.ts";
 
 /**
  * Settings of this device in localStorage, one value for every open tab: a change is saved at once, and a change another
  * tab saves is taken as it lands.
  */
-export class LocalDocStore<T extends object> {
+export class LocalDocStore<T extends object> extends ValueStore<T> {
   readonly #key: string;
   readonly #read: (storage: StorageLike) => T;
   readonly #storage: () => StorageLike;
-  #value: T;
   /** The settings this tab changed since storage last kept one of its writes: a refused write holds for this session. */
   #unsaved: Partial<T> = {};
-  readonly #listeners = new Set<() => void>();
 
   constructor(key: string, read: (storage: StorageLike) => T, storage: () => StorageLike = guardedLocalStorage) {
+    super(read(storage()));
     this.#key = key;
     this.#read = read;
     this.#storage = storage;
-    this.#value = read(storage());
     // The browser tells every tab but the one that wrote.
     if (typeof window !== "undefined")
       window.addEventListener("storage", (event) => {
-        if (event.key === key) this.#set({ ...this.#stored(), ...this.#unsaved });
+        if (event.key === key) this.set({ ...this.#stored(), ...this.#unsaved });
       });
   }
-
-  get value(): T {
-    return this.#value;
-  }
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
 
   /**
    * Saves `change` on top of what storage holds now, not of what this tab last read: another open tab may have written
@@ -47,23 +37,18 @@ export class LocalDocStore<T extends object> {
     const storage = this.#storage();
     storage.setItem(this.#key, text);
     if (storage.getItem(this.#key) === text) this.#unsaved = {};
-    this.#set(next);
+    this.set(next);
   }
 
   /** Takes what storage holds now, for a decision that must not wait for the browser to tell of another tab's change. */
   refresh(): void {
     const now = { ...this.#stored(), ...this.#unsaved };
-    if (JSON.stringify(now) !== JSON.stringify(this.#value)) this.#set(now);
+    if (JSON.stringify(now) !== JSON.stringify(this.value)) this.set(now);
   }
 
   /** What storage holds; this tab's own value when it holds nothing or refuses the read, never the defaults instead. */
   #stored(): T {
     const storage = this.#storage();
-    return storage.getItem(this.#key) === null ? this.#value : this.#read(storage);
-  }
-
-  #set(value: T): void {
-    this.#value = value;
-    for (const listener of this.#listeners) listener();
+    return storage.getItem(this.#key) === null ? this.value : this.#read(storage);
   }
 }
