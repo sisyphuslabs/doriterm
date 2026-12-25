@@ -3,6 +3,8 @@
 name: Socket path macOS check
 
 on:
+  push:
+    branches: ["qa/socket-path-mac"]
   workflow_dispatch:
 
 permissions:
