@@ -34,11 +34,15 @@ const idOf = (core: Core): string => {
   return id;
 };
 
+let started = 0;
 /**
  * Starts a core with a session of its own, and with a home folder of its own on a computer people use. A machine GitHub
  * made for this job keeps its home: nobody else is on it, and macOS looks for its keychain there.
  */
-export function ownCore(folder: string, session: string): OwnCore {
+export function ownCore(folder: string, name: string): OwnCore {
+  // Never the name of a core before it: on GitHub's machines all share one home, and a core finds its computers again.
+  started += 1;
+  const session = `${name}-${started}`;
   const hc = coreProgram();
   const home = join(folder, "home");
   mkdirSync(home);
