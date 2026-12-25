@@ -7,11 +7,17 @@
  * The two builds take turns, ROUNDS (10) joins each. Every other pair starts in a fresh home; the ones between share the
  * home, as the rounds of walk-two do on GitHub. COMES_MS (200000) is how long a computer may take. Ends with 0, with 1 if
  * one took longer than 30 s or never came, with 3 if none was tried.
+ *
+ * JOINS=<n> stops after so many joins in all. WHERE=app: this computer's host is the packed app's own. RESTART=here or there:
+ * a computer that did not come in COMES_MS gets that computer's host restarted, and 60 s later the other one's. The
+ * app is opened anew before the join, so that its host has just come to the relay as the other ones have.
  */
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Budget } from "./budget.ts";
+import { watchClocks } from "./clocks.ts";
+import { until } from "./fault.ts";
 import { leadTo } from "./line.ts";
 import { startLocalRelay } from "./local-relay.ts";
 import { machine } from "./machine.ts";
@@ -30,7 +36,12 @@ const relay = await startLocalRelay(process.env["RELAY_DIR"] ?? "", relayName);
 leadTo(relay.ports);
 console.log(`${process.platform} ${process.arch}, ${machine()}`);
 
-const rows: { readonly build: string; readonly home: string; readonly seconds: number | undefined }[] = [];
+const rows: {
+  readonly build: string;
+  readonly home: string;
+  readonly seconds: number | undefined;
+  readonly stuck: boolean;
+}[] = [];
 /** When a line of a host's log was written; NaN for one without a time. */
 const writtenAt = (entry: string): number => Date.parse(/\d{4}-\d\d-\d\dT[\d:.]+Z/.exec(entry)?.[0] ?? "");
 
@@ -61,31 +72,46 @@ const secondOf = (states: readonly string[], state: string): number | undefined 
   return at === undefined ? undefined : Number.parseFloat(at);
 };
 
+const MOST = Number(process.env["JOINS"] || "0") || Number.POSITIVE_INFINITY;
+const where = process.env["WHERE"] === "app" ? "app-own-host" : "app";
+
 async function joinOnce(build: "new" | "old", home: "fresh" | "shared", round: number): Promise<void> {
   process.env["FRESH_HOME"] = home === "fresh" ? "1" : "0";
   const programs = programsIn(build === "new" ? (newer ?? "") : (older ?? ""));
-  const what = `${build} | ${home} home | round ${round}`;
+  const what = `${build} | ${home} home | round ${round}${where === "app" ? "" : " | the app's own host"}`;
+  const clocks = watchClocks();
   const endings: (() => Promise<string>)[] = [];
   let seconds: number | undefined;
+  let stuck = false;
   let said = "";
   try {
-    const opened = await open("app", budget, programs, `j${process.pid}`);
+    const opened = await open(where, budget, programs, `j${process.pid}`);
     endings.push(opened.end);
+    if (where === "app-own-host") {
+      await until("the app's own page in the mesh", 60_000, () =>
+        opened.appSaid().some((words) => words.includes("mesh: admitted")),
+      );
+      console.log(`    before the join: ${await opened.restart()}`);
+    }
     const other = await otherComputer("mesh", opened, programs.host, budget, `j${process.pid}-b`);
     endings.unshift(other.end);
     const { states } = other.came;
-    seconds = secondOf(states, "connected");
+    const { helped } = other.came;
+    stuck = helped !== undefined;
+    seconds = helped === undefined ? secondOf(states, "connected") : undefined;
     const listed = states.find((entry) => !entry.endsWith(" not listed"));
-    said = `${other.version} | listed after ${Number.parseFloat(listed ?? "")} s, connected after ${seconds} s | joined at try ${other.came.try} | ${states.join(", ")}`;
+    if (helped !== undefined) said = `STUCK | ${helped} | `;
+    said += `${other.version} | listed after ${Number.parseFloat(listed ?? "")} s, connected after ${secondOf(states, "connected")} s | joined at try ${other.came.try} | ${states.join(", ")}`;
     const lines = await other.report();
     said += ` | ${addsIn(lines)}`;
-    if ((seconds ?? 0) > LONG_S) for (const entry of lines) console.log(`    ${entry}`);
+    if (helped === undefined && (seconds ?? 0) > LONG_S) for (const entry of lines) console.log(`    ${entry}`);
   } catch (error) {
     // What a computer that never came leaves behind is printed where it was waited for.
-    said = `NEVER, OR NOT TRIED: ${String(error).split("\n")[0]?.slice(0, 200)}`;
+    stuck = /did not come after both restarts/.test(String(error));
+    said = `NEVER, OR NOT TRIED: ${String(error).split("\n")[0]?.slice(0, 500)}`;
   }
-  rows.push({ build, home, seconds });
-  const row = `JOIN | ${what} | ${said} | ${machine().replace(/,? \d+ processes.*/, "")}`;
+  rows.push({ build, home, seconds, stuck });
+  const row = `JOIN | ${what} | ${said} | ${clocks()} | ${machine().replace(/,? \d+ processes.*/, "")}`;
   console.log(row);
   appendFileSync(join(out, "joins.md"), `${row}\n`);
   // oxlint-disable-next-line no-await-in-loop -- the other computer first
@@ -96,7 +122,7 @@ async function joinOnce(build: "new" | "old", home: "fresh" | "shared", round: n
 for (let round = 1; round <= Number(process.env["ROUNDS"] || "10"); round += 1)
   for (const build of ["new", "old"] as const)
     // oxlint-disable-next-line no-await-in-loop -- one join after the other
-    await joinOnce(build, round % 2 === 1 ? "shared" : "fresh", round);
+    if (rows.length < MOST) await joinOnce(build, round % 2 === 1 ? "shared" : "fresh", round);
 relay.end();
 
 console.log("\n| Build | Home | Joins | Connected within 30 s | Longer | Never or not tried | Longest, s |");
@@ -111,4 +137,4 @@ for (const build of ["new", "old"])
     );
   }
 const bad = rows.some(({ seconds }) => seconds === undefined || seconds > LONG_S);
-process.exit(rows.every(({ seconds }) => seconds === undefined) ? 3 : bad ? 1 : 0);
+process.exit(rows.every(({ seconds, stuck }) => seconds === undefined && !stuck) ? 3 : bad ? 1 : 0);

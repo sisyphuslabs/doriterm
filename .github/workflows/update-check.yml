@@ -19,7 +19,7 @@ on:
       part:
         description: One part alone, on both cores; all for the whole proof
         type: choice
-        options: [all, gate, commands, page, rest, two, joins]
+        options: [all, gate, commands, page, rest, two, joins, fresh-joins]
         default: all
       rounds:
         description: Rounds of every row; empty for as many as the proof asks for
@@ -32,7 +32,7 @@ permissions:
 jobs:
   macos-first:
     name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
-    if: inputs.system != 'windows'
+    if: inputs.system != 'windows' && inputs.part != 'fresh-joins'
     runs-on: macos-15
     outputs:
       ran: ${{ steps.rows.outputs.ran }}
@@ -130,6 +130,117 @@ jobs:
         if: always()
         with:
           name: macos-${{ matrix.part }}-${{ matrix.core }}
+          path: apps/desktop/shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  fresh-joins:
+    name: macOS arm64, three joins, machine ${{ matrix.machine }}, ${{ matrix.where }}, ${{ matrix.restart }} first
+    # The joins that never came were the first ones of a fresh machine: many machines, few joins each. One that is stuck is
+    # helped by restarting this computer's host (here) or the other one's (there). host: as in the four that never came. app:
+    # this computer's host is the packed app's own, which was never refused a line in a trial on Linux.
+    if: inputs.part == 'fresh-joins'
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { machine: 1, where: host, restart: here }
+          - { machine: 2, where: host, restart: there }
+          - { machine: 3, where: host, restart: here }
+          - { machine: 4, where: host, restart: there }
+          - { machine: 5, where: host, restart: here }
+          - { machine: 6, where: host, restart: there }
+          - { machine: 7, where: app, restart: here }
+          - { machine: 8, where: app, restart: here }
+    timeout-minutes: 45
+    env:
+      OLD: ${{ inputs.old }}
+    steps:
+      - name: The two clocks, from the first second to the last
+        run: |
+          cat > "$RUNNER_TEMP/clocks.py" <<'E'
+          import time
+          def apart():
+              best = None
+              for _ in range(200):
+                  a = time.clock_gettime_ns(8); m = time.clock_gettime_ns(6); b = time.clock_gettime_ns(8)
+                  if best is None or b - a < best[0]: best = (b - a, (a + b) / 2, m - (a + b) / 2)
+              return best[1] / 1e6, best[2] / 1e6
+          start = last = apart(); n = 0
+          while True:
+              time.sleep(1 if n < 60 else 10); n += 1
+              now = apart(); ppm = (now[1] - last[1]) / (now[0] - last[0]) * 1e6
+              print(time.strftime("%H:%M:%S", time.gmtime()), "up %.0f s, MONOTONIC - UPTIME_RAW %.3f ms, change %.4f ms = %.1f ppm" % (now[0] / 1e3, now[1], now[1] - last[1], ppm), flush=True)
+              last = now
+          E
+          /usr/bin/python3 -c 'import time; assert (time.CLOCK_MONOTONIC, time.CLOCK_UPTIME_RAW) == (6, 8)'
+          nohup /usr/bin/python3 "$RUNNER_TEMP/clocks.py" > "$RUNNER_TEMP/clocks.log" 2>&1 &
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Install, three tries
+        shell: bash
+        run: |
+          # One package comes from GitHub, which now and then answers 5xx.
+          for try in 1 2 3; do
+            bun install --frozen-lockfile && exit 0
+            if [ $try -lt 3 ]; then sleep $((try * 10)); fi
+          done
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-mac-arm64
+          path: ${{ runner.temp }}/new
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Unpack both versions, signed as they are
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO "https://github.com/sisyphuslabs/doriterm/releases/download/v$OLD/Doriterm-$OLD-arm64-mac.zip"
+          shasum -a 256 "Doriterm-$OLD-arm64-mac.zip" new/*-arm64-mac.zip
+          ditto -x -k "Doriterm-$OLD-arm64-mac.zip" old-app
+          ditto -x -k new/*-arm64-mac.zip new-app
+          for build in old new; do
+            codesign --verify --deep --strict "$build-app/Doriterm.app"
+            "$build-app/Doriterm.app/Contents/Resources/bin/doriface-host" --version
+          done
+      - name: herdr-core 0.1.22
+        shell: bash
+        env:
+          CORE: 0.1.22
+        run: |
+          cd "$RUNNER_TEMP" && mkdir -p hc && cd hc
+          case $CORE in
+            0.1.22) sum=90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e ;;
+            0.1.23) sum=42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09 ;;
+          esac
+          curl -fsSL "https://releases.herdr.dev/core/$CORE/herdr-core-macos-aarch64.tar.gz" -o core.tgz
+          echo "$sum  core.tgz" | shasum -a 256 --check --strict
+          tar -xzf core.tgz && ln -s herdr-core hc
+          ./hc --version
+          echo "HC_BIN=$PWD/hc" >> "$GITHUB_ENV"
+      - name: Three joins
+        shell: bash
+        working-directory: apps/desktop
+        env:
+          WHERE: ${{ matrix.where }}
+          RESTART: ${{ matrix.restart }}
+          JOINS: ${{ inputs.rounds || '3' }}
+          COMES_MS: "120000"
+        run: OUT=shots bun scripts/final/walk-joins.ts "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+      - name: The clocks' log
+        if: always()
+        run: |
+          mkdir -p apps/desktop/shots && cp "$RUNNER_TEMP/clocks.log" apps/desktop/shots/
+          cat "$RUNNER_TEMP/clocks.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fresh-joins-${{ matrix.machine }}
           path: apps/desktop/shots
           if-no-files-found: ignore
           retention-days: 7
@@ -237,7 +348,7 @@ jobs:
 
   windows-first:
     name: Windows x64, ${{ matrix.part }}, core ${{ matrix.core }}
-    if: inputs.system != 'macos'
+    if: inputs.system != 'macos' && inputs.part != 'fresh-joins'
     runs-on: windows-2025
     outputs:
       ran: ${{ steps.rows.outputs.ran }}

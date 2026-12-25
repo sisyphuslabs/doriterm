@@ -50,7 +50,7 @@ export interface Other extends Gone {
   /** What this computer's core says of the line to it. */
   readonly state: () => Promise<string>;
   /** At which try it joined, and what this core said of it until it was connected, each with its second. */
-  readonly came: { readonly try: number; readonly states: readonly string[] };
+  readonly came: { readonly try: number; readonly states: readonly string[]; readonly helped?: string | undefined };
   /** The mesh as both hosts see it, and the last lines of both logs. */
   readonly report: () => Promise<readonly string[]>;
   readonly end: () => Promise<string>;
@@ -158,18 +158,51 @@ async function startOther(
       ...tail("HOST THERE", host.log()),
     ].map((entry) => clean(entry).slice(0, 400));
   };
+  let helped: string | undefined;
   const connected = async (): Promise<void> => {
     const from = Date.now();
     let last = "";
-    const arrives = until("the other computer", Number(process.env["COMES_MS"] || "90000"), async () => {
-      const now = (await stateIn(here.core)) ?? "not listed";
-      if (now !== last) states.push(`${((Date.now() - from) / 1000).toFixed(1)} s ${now}`);
-      last = now;
-      return now === "connected";
-    });
-    await arrives.catch(async (error: unknown) => {
+    const comesIn = (ms: number): Promise<void> =>
+      until("the other computer", ms, async () => {
+        const now = (await stateIn(here.core)) ?? "not listed";
+        if (now !== last) states.push(`${((Date.now() - from) / 1000).toFixed(1)} s ${now}`);
+        last = now;
+        return now === "connected";
+      });
+    await comesIn(Number(process.env["COMES_MS"] || "90000")).catch(async (error: unknown) => {
       for (const entry of [`NEVER CAME: ${await history()}`, ...(await report())]) console.log(entry);
-      throw error;
+      const first = process.env["RESTART"] || "";
+      if (first === "") throw error;
+      const ends: [string, () => Promise<string>][] = [
+        ["HERE", here.restart],
+        ["THERE", () => host.restart().then(() => "its host ended and started again")],
+      ];
+      // One computer first; the other one only if that was not enough.
+      if (first === "there") ends.reverse();
+      const tried: string[] = [];
+      for (const [whose, again] of ends) {
+        const began = Date.now();
+        // oxlint-disable-next-line no-await-in-loop -- the second computer waits for what the first one's restart brings
+        const did = await again();
+        const back = Date.now();
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const there = await comesIn(60_000).then(
+          () => true,
+          () => false,
+        );
+        const took = ((Date.now() - back) / 1000).toFixed(1);
+        tried.push(
+          `${whose} restarted (${did}; ${((back - began) / 1000).toFixed(1)} s): ${there ? `CONNECTED ${took} s after it was back` : "STILL NOT THERE after 60 s"}`,
+        );
+        console.log(`HELP ${tried.at(-1)}`);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        for (const entry of await report()) console.log(`AFTER ${whose} ${entry}`);
+        if (there) {
+          helped = tried.join("; then ");
+          return;
+        }
+      }
+      throw new Error(`the other computer did not come after both restarts: ${tried.join("; then ")}`);
     });
   };
   let joinedAt = 1;
@@ -264,7 +297,7 @@ async function startOther(
     signal: host.signal,
     pid: host.pid,
     state: async () => (await stateIn(here.core)) ?? "not listed",
-    came: { try: joinedAt, states },
+    came: { try: joinedAt, states, helped },
     report,
     away: (how = way.endsWith("-pause") ? "stands" : way.endsWith("-dead") ? "dies" : "ends", after = 0) =>
       away(how, after),

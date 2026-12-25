@@ -5,9 +5,9 @@ import { join, resolve } from "node:path";
 import { UPDATES_ENV } from "../../src/main/update-mode.ts";
 import { WINDOWS, attach } from "../perf/app-session.ts";
 import { coreCall, corePids } from "../perf/core-rpc.ts";
-import { launchTiming, startApp } from "../perf/launch-timing.ts";
+import { cdpSocket, launchTiming, startApp } from "../perf/launch-timing.ts";
 import { endProcesses } from "../perf/process-memory.ts";
-import type { Fault } from "./fault.ts";
+import { type Fault, until } from "./fault.ts";
 import { ownHostFault, relayFault } from "./line-fault.ts";
 import type { Budget } from "./budget.ts";
 import { Line } from "./line.ts";
@@ -60,6 +60,8 @@ export interface Opened {
   readonly refusal: () => Promise<string | undefined>;
   /** What the app wrote so far, as it is: whoever prints it takes links and codes out. */
   readonly appSaid: () => readonly string[];
+  /** Ends this computer's host and starts it again: the app is quit and opened where the host is its own. */
+  readonly restart: () => Promise<string>;
   /** Ends everything this run started and removes its host; answers what is left of it. */
   readonly end: () => Promise<string>;
 }
@@ -99,10 +101,16 @@ export async function open(
   const core = ownCore(folder, `ic-${at}`);
   const heard: string[] = [];
   let appLog: readonly string[] = [];
+  let said = (): readonly string[] => appLog;
   const endings: (() => unknown)[] = [];
   let page: Page;
   let host: Host | undefined;
   let fault = relayFault(line);
+  let restart = async (): Promise<string> => {
+    if (host === undefined) throw new Error("no host of this run's own to restart");
+    await host.restart();
+    return "its host ended and started again";
+  };
   try {
     if (way !== "app-own-host") host = await throwawayHost(programs.host, folder, hostProxy, core);
     if (host !== undefined)
@@ -184,13 +192,31 @@ export async function open(
         https_proxy: hostProxy,
         DORIFACE_RELAY_TRAFFIC: "test",
       };
-      const running = await startApp(programs.app, args, { ...own, [UPDATES_ENV]: "off" });
+      const env = { ...own, [UPDATES_ENV]: "off" };
+      let running = await startApp(programs.app, args, env);
       endings.push(() => endProcesses(treeOf(running.child.pid)));
       await launchTiming(running, /never/, true);
       page = (await attach(running)).page;
       appLog = running.log;
       const hosts = (): readonly number[] => hostsAmong(treeOf(running.child.pid));
-      if (way === "app-own-host") fault = ownHostFault(hosts, join(folder, "received"));
+      if (way === "app-own-host") {
+        fault = ownHostFault(hosts, join(folder, "received"));
+        restart = async () => {
+          const before = hosts();
+          const quit = new Promise((done) => running.child.once("exit", done));
+          const app = await cdpSocket(running.browserWs);
+          void app.send("Browser.close");
+          await Promise.race([quit, Bun.sleep(30_000)]);
+          if (running.child.exitCode === null && running.child.signalCode === null)
+            throw new Error("the app did not quit in 30 s");
+          await until("the end of the app's host", 30_000, () => !before.some(runs));
+          running = await startApp(programs.app, args, env);
+          await launchTiming(running, /never/, true);
+          const [earlier, { log }] = [said(), running];
+          said = () => [...earlier, ...log];
+          return `the app quit by itself, its host ${before.join(", ")} with it, and opened again`;
+        };
+      }
     }
     page.on("websocket", (socket) => socket.on("socketerror", (error) => heard.push(error)));
     page.on("console", (message) => heard.push(message.text()));
@@ -228,12 +254,13 @@ export async function open(
     core,
     versions: `page ${await builtFrom(page)}, ${host?.version ?? "its own host"}`,
     connections: () => `${line.opened} + ${hostLine.opened}, held ${Math.max(line.heldMs, hostLine.heldMs)} ms`,
-    appSaid: () => appLog,
+    appSaid: () => said(),
+    restart: () => restart(),
     refusal: async () =>
       refusalIn(
         [
           host?.log() ?? "",
-          ...appLog,
+          ...said(),
           ...heard,
           await page
             .locator("body")

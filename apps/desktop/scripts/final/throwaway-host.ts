@@ -14,6 +14,8 @@ export interface Host {
   readonly signal: (name: NodeJS.Signals) => void;
   readonly pid: () => number;
   readonly again: () => Promise<void>;
+  /** Ended as a person ends it, and started again on the same state. */
+  readonly restart: () => Promise<void>;
 }
 
 /** A released host of this run's own, on the hosted relay as test traffic, and its pairing link. */
@@ -74,7 +76,13 @@ export async function throwawayHost(program: string, folder: string, line: strin
     child.stderr.pipe(createWriteStream(log, { flags: "a" }));
     await until("the host on the relay again", 60_000, () => read().split("relay: connected").length > connections);
   };
+  const restart = async (): Promise<void> => {
+    const ended = new Promise((resolve) => child.once("exit", resolve));
+    child.kill();
+    await ended;
+    await again();
+  };
   const signal = (name: NodeJS.Signals): void => void child.kill(name);
   const pid = (): number => child.pid ?? 0;
-  return { version, link, log: read, kill, signal, pid, again, stop: () => void child.kill() };
+  return { version, link, log: read, kill, signal, pid, again, restart, stop: () => void child.kill() };
 }
