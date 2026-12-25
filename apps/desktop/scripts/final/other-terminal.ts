@@ -39,7 +39,9 @@ export async function shellThere(opened: Opened, other: Other): Promise<number> 
       return false;
     }
     const add = page.getByRole("button", { name: `New space on ${other.name}` });
-    const pressed = await add.click({ force: true, timeout: 3_000 }).then(
+    // Without force: Playwright then waits until the button stands still and nothing lies over it. With it a press came down
+    // beside the button while the sidebar was sliding in.
+    const pressed = await add.click({ timeout: 10_000 }).then(
       () => true,
       () => false,
     );
