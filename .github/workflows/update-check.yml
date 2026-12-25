@@ -55,6 +55,11 @@ jobs:
             codesign --verify --deep --strict "$app/Doriterm.app"
             /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Doriterm.app/Contents/Info.plist"
           done
+      - name: A machine name of ordinary length
+        run: |
+          echo "characters in this runner's name, line end included: $(hostname | wc -c)"
+          sudo scutil --set HostName second-computer
+          hostname
       - name: Walk
         working-directory: apps/desktop
         run: bun "scripts/update-check/${{ matrix.script }}.ts" "$RUNNER_TEMP/old-app/Doriterm.app" "$RUNNER_TEMP/new-app/Doriterm.app"
