@@ -11,6 +11,11 @@ on:
       old:
         description: The published version beside it, without the v
         default: 0.1.154
+      system:
+        description: Which system to try
+        type: choice
+        options: [both, macos, windows]
+        default: both
       rounds:
         description: Rounds of every row; empty for as many as the proof asks for
         default: ""
@@ -22,6 +27,7 @@ permissions:
 jobs:
   macos-first:
     name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
+    if: inputs.system != 'windows'
     runs-on: macos-15
     strategy:
       fail-fast: false
@@ -200,6 +206,7 @@ jobs:
 
   windows-first:
     name: Windows x64, ${{ matrix.part }}, core ${{ matrix.core }}
+    if: inputs.system != 'macos'
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -257,14 +264,17 @@ jobs:
           esac
           curl -fsSL "https://releases.herdr.dev/core/$CORE/herdr-core-windows-x86_64.zip" -o core.zip
           echo "$sum  core.zip" | sha256sum --check --strict
-          unzip -q core.zip
+          # Windows brings a tar that reads zip files; Git's shell there has no unzip.
+          "$SYSTEMROOT/System32/tar.exe" -xf core.zip
           ./herdr-core.exe --version
           echo "HC_BIN=$(cygpath -w "$PWD/herdr-core.exe")" >> "$GITHUB_ENV"
       - name: The web page of the same build
         if: matrix.part == 'page'
         shell: bash
         run: |
-          mkdir -p web && unzip -q "$(cygpath -u "$RUNNER_TEMP")"/web-zip/*.zip -d web && cat web/build.json
+          mkdir -p web
+          "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$(ls "$(cygpath -u "$RUNNER_TEMP")"/web-zip/*.zip)")" -C "$(cygpath -w "$PWD/web")"
+          cat web/build.json
           echo "WEB_DIR=$(cygpath -w "$PWD/web")" >> "$GITHUB_ENV"
           cd apps/desktop && bunx playwright install chromium
       - name: ${{ matrix.part }}
@@ -352,14 +362,17 @@ jobs:
           esac
           curl -fsSL "https://releases.herdr.dev/core/$CORE/herdr-core-windows-x86_64.zip" -o core.zip
           echo "$sum  core.zip" | sha256sum --check --strict
-          unzip -q core.zip
+          # Windows brings a tar that reads zip files; Git's shell there has no unzip.
+          "$SYSTEMROOT/System32/tar.exe" -xf core.zip
           ./herdr-core.exe --version
           echo "HC_BIN=$(cygpath -w "$PWD/herdr-core.exe")" >> "$GITHUB_ENV"
       - name: The web page of the same build
         if: matrix.part == 'page'
         shell: bash
         run: |
-          mkdir -p web && unzip -q "$(cygpath -u "$RUNNER_TEMP")"/web-zip/*.zip -d web && cat web/build.json
+          mkdir -p web
+          "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$(ls "$(cygpath -u "$RUNNER_TEMP")"/web-zip/*.zip)")" -C "$(cygpath -w "$PWD/web")"
+          cat web/build.json
           echo "WEB_DIR=$(cygpath -w "$PWD/web")" >> "$GITHUB_ENV"
           cd apps/desktop && bunx playwright install chromium
       - name: ${{ matrix.part }}
