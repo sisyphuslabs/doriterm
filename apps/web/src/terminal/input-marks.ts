@@ -30,6 +30,8 @@ export interface Sent {
 
 /** What became of the input of a stream whose host refused it from some number on. */
 export interface Refused {
+  /** The number in the session of the first input that was refused, whole or in part. */
+  readonly nth: number;
   /** The beginning of the line that was refused did arrive, by keys or by a paste. */
   readonly started: boolean;
   readonly what: "typing" | "paste";
@@ -93,6 +95,7 @@ export class InputMarks {
     if (cut === undefined) return undefined;
     const typedBytes = (from - cut.first) * INPUT_PIECE_BYTES;
     return {
+      nth: cut.nth,
       started: cut.lineBegun || typedBytes > 0,
       what: cut.paste ? "paste" : "typing",
       paste: cut.paste ? { first: cut.first, typedBytes } : undefined,

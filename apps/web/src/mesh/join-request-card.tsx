@@ -4,7 +4,7 @@ import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, cn } from "@doriface/ui";
 import { Bot, Monitor, Smartphone, X } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useWidthTier } from "../layout/width-tier.ts";
 import { formatAge } from "../workspace/model.ts";
 import { useNow } from "../workspace/use-now.ts";
@@ -41,6 +41,15 @@ const TITLES: Readonly<Record<JoinRequest["join"]["kind"], (name: string) => str
 const titleOf = (join: JoinRequest["join"]): string =>
   asksForDigits(join) ? typedQuestion(join, "").title : TITLES[join.kind](join.name);
 const ICONS = { client: Smartphone, machine: Monitor, agent: Bot, device: Smartphone } as const;
+
+/** The live region draws again only when its words change, not on every render of the card that holds it. */
+const LiveAnnounced = memo(function LiveAnnounced({ text }: { readonly text: string }) {
+  return (
+    <p aria-live="polite" aria-atomic="true" className="sr-only" data-join-request-live>
+      {text}
+    </p>
+  );
+});
 
 /**
  * The card never takes focus from a terminal, but a person may tab or click into it; when it leaves (answered, Not now)
@@ -221,11 +230,7 @@ export function JoinRequestCard({
   // A machine that came in without a question is told where the person is looking; the others stay in Settings.
   const unasked = joined.find((notice) => notice.unasked === true);
   const announced = first !== undefined ? titleOf(first.join) : unasked === undefined ? "" : joinedTitle(unasked);
-  const live = (
-    <p aria-live="polite" aria-atomic="true" className="sr-only" data-join-request-live>
-      {announced}
-    </p>
-  );
+  const live = <LiveAnnounced text={announced} />;
   if (!onWorkspace) return null;
   if (first === undefined && unasked === undefined) return live;
   return (

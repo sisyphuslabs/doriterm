@@ -42,7 +42,7 @@ test("what no host will refuse any more is forgotten, oldest first", () => {
   for (const nth of [1, 2, 3]) marks.pieces(bytes("k"), { ...KEY, nth });
   marks.settle(({ nth }) => nth !== 2);
   expect(marks.sent.map(({ nth }) => nth)).toEqual([2, 3]);
-  expect([marks.refused(0), marks.refused(2)?.what]).toEqual([undefined, "typing"]);
+  expect([marks.refused(0), marks.refused(2)?.nth]).toEqual([undefined, 3]);
 });
 
 test("a refusal says whether the line's beginning arrived, and what of a paste did", () => {
@@ -50,10 +50,10 @@ test("a refusal says whether the line's beginning arrived, and what of a paste d
   marks.pieces(bytes("a"), KEY);
   marks.pieces(bytes("b"), { ...KEY, lineBegun: true });
   marks.pieces(new Uint8Array(40 * KB), PASTE);
-  const none = { paste: undefined, pasteOpen: false };
+  const none = { nth: 1, paste: undefined, pasteOpen: false };
   expect(marks.refused(0)).toEqual({ started: false, what: "typing", ...none });
   expect(marks.refused(1)).toEqual({ started: true, what: "typing", ...none });
-  const paste = { what: "paste", pasteOpen: false } as const;
+  const paste = { nth: 1, what: "paste", pasteOpen: false } as const;
   expect(marks.refused(2)).toEqual({ started: false, paste: { first: 2, typedBytes: 0 }, ...paste });
   expect(marks.refused(4)).toEqual({ started: true, paste: { first: 2, typedBytes: 32 * KB }, ...paste });
   expect(marks.refused(5)).toBeUndefined();

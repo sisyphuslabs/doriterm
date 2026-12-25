@@ -13,6 +13,11 @@ const ASK_EVERY_MS = 1_000;
  */
 const ASK_AFTER_MS = 8;
 
+/**
+ * How much sooner than KEY_LATE_MS a key counts as late here: its wait in the page and the clock's looks are not in what
+ * the line's clock says. Better one word too many than a late key that nobody is told of.
+ */
+const JUDGE_EARLY_MS = 1_000;
 /** A line that stood still for this long: the computer behind it may have been suspended. */
 const STOOD_MS = 2_000;
 
@@ -24,7 +29,8 @@ export interface AskedFor {
   readonly kind: "key" | "paste";
   /** Its last record in the session. */
   readonly last: number;
-  readonly late: () => void;
+  /** Told once for a silence, of the first input that stood in it. */
+  readonly late: (nth: number) => void;
 }
 
 /** A key without an answer yet. */
@@ -142,9 +148,9 @@ export class InputAnswers {
   /** Asks between the pieces of a large input: the answers say that the line moves. */
   readonly between = (): void => void this.#question(true);
 
-  /** Asks at once, whatever is out: for whoever must know now whether the machine answers. */
-  askNow(): void {
-    void this.#question();
+  /** Asks at once, whatever is out: for whoever must know now whether the machine answers. False if a line ends first. */
+  askNow(): Promise<boolean> {
+    return this.#question();
   }
 
   /** The line under the session is gone. */
@@ -233,7 +239,7 @@ export class InputAnswers {
   #listen(): void {
     if (this.#out === 0 || this.#clock.stoodStill(this.#waitsFrom) < KEY_LATE_MS) return;
     this.#waitsFrom = this.#clock.ms;
-    this.askNow();
+    void this.askNow();
     this.#news?.("silent");
   }
 
@@ -241,7 +247,7 @@ export class InputAnswers {
   #judge(): void {
     this.#unanswered = this.#unanswered.map((key) => ({
       ...key,
-      tooLong: key.tooLong || this.#clock.stoodStill(key.from) >= KEY_LATE_MS,
+      tooLong: key.tooLong || this.#clock.stoodStill(key.from) >= KEY_LATE_MS - JUDGE_EARLY_MS,
     }));
   }
 
@@ -249,6 +255,10 @@ export class InputAnswers {
   #tellLate(there: (key: Unanswered) => boolean): void {
     const arrived = this.#unanswered.filter(there);
     this.#unanswered = this.#unanswered.filter((key) => !there(key));
-    for (const tell of new Set(arrived.filter(({ tooLong }) => tooLong).map(({ late }) => late))) tell();
+    const told = new Map<AskedFor["late"], number>();
+    for (const { tooLong, late, nth } of arrived) if (tooLong && !told.has(late)) told.set(late, nth);
+    // Once for a silence: the other keys that stood in it have their answers one by one.
+    this.#unanswered = this.#unanswered.filter(({ tooLong, late }) => !tooLong || !told.has(late));
+    for (const [tell, nth] of told) tell(nth);
   }
 }

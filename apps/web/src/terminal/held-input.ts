@@ -130,6 +130,8 @@ export class HeldInput {
   } | null = null;
   /** When Ctrl+C was asked for that has not gone out. It is for the program that ran then, never for a new one. */
   #interruptAt: Moment | undefined;
+  /** Fires when that has waited for HOLD_MS. */
+  #lapsing: ReturnType<typeof setTimeout> | undefined;
   #breaking: ReturnType<typeof setTimeout> | undefined;
   #expiry: ReturnType<typeof setTimeout> | undefined;
   /** The added machine the due drop waits for; undefined when it waits for this terminal's own stream (#2266 review 3). */
@@ -155,7 +157,7 @@ export class HeldInput {
 
   /** The person has seen that something was not sent, and types on: what they type from here on is new. */
   typeOn(): void {
-    this.#interruptAt = undefined;
+    this.#endInterrupt(null);
     this.#typing.set({ hold: null });
   }
 
@@ -166,12 +168,36 @@ export class HeldInput {
   interruptAndTypeOn(): void {
     this.#interruptAt = momentNow();
     this.#interrupt();
+    if (this.#interruptAt === undefined) return;
+    this.#noteInterrupt("waiting");
+    clearTimeout(this.#lapsing);
+    this.#lapsing = setTimeout(() => this.#endInterrupt("not sent"), HOLD_MS);
+  }
+
+  /** The Ctrl+C that was asked for waits no more; `as` stands in the notice. */
+  #endInterrupt(as: Hold["interrupt"]): void {
+    clearTimeout(this.#lapsing);
+    this.#interruptAt = undefined;
+    this.#noteInterrupt(as);
+  }
+
+  /** The view goes while one waits: it is not sent later, and the person reads that when they come back. */
+  #leaveInterrupt(): void {
+    if (this.#interruptAt !== undefined) this.#endInterrupt("not sent");
+  }
+
+  #noteInterrupt(interrupt: Hold["interrupt"]): void {
+    const { hold } = this.#typing.get();
+    if (hold !== null && hold.interrupt !== interrupt) this.#typing.set({ hold: { ...hold, interrupt } });
   }
 
   /** Sends the Ctrl+C that was asked for, alone and once the host's clock is known; until then the input stays held. */
   #interrupt(): void {
     const at = this.#interruptAt;
-    if (at === undefined || ageMs(at) >= HOLD_MS || !this.#open() || !this.#markable("key")) return;
+    if (at === undefined) return;
+    // The timer can be late: none fires while the computer sleeps.
+    if (ageMs(at) >= HOLD_MS) return this.#endInterrupt("not sent");
+    if (!this.#open() || !this.#markable("key")) return;
     this.typeOn();
     this.send("\u0003", "key", at);
   }
@@ -185,7 +211,14 @@ export class HeldInput {
     const { hold: held } = this.#typing.get();
     const hold =
       held === null || (why === "unknown" && held.why !== "unknown")
-        ? { why, what, longer: why === "not sent" || held?.longer === true, since, beat: held?.beat ?? false }
+        ? {
+            why,
+            what,
+            longer: why === "not sent" || held?.longer === true,
+            since,
+            beat: held?.beat ?? false,
+            interrupt: held?.interrupt ?? null,
+          }
         : held;
     this.#typing.set({ hold, lineBegun });
     this.#timeBreak();
@@ -196,7 +229,8 @@ export class HeldInput {
    * restarted, which can turn out after the view was left. The new program has no half-typed line.
    */
   lost(entries: readonly HeldEntry[], why: "left" | "restarted"): void {
-    this.#interruptAt = undefined;
+    if (why === "restarted") this.#endInterrupt(null);
+    else this.#leaveInterrupt();
     this.#lose(entries, why);
     if (why === "restarted") this.#typing.set({ pasteOpen: false });
     const { hold } = this.#typing.get();
@@ -292,7 +326,7 @@ export class HeldInput {
    * have arrived. Anything else may as well have ended the program.
    */
   programLost(): void {
-    this.#interruptAt = undefined;
+    this.#endInterrupt(null);
     const last = this.#last;
     if (last !== null && !last.session.arrived(last.session.freshFromBreak ? last.nth : last.waited, last.machine))
       this.unconfirmed();
@@ -304,6 +338,8 @@ export class HeldInput {
    * either: the program could get a command with a hole in it.
    */
   unconfirmed(): void {
+    // That is said of all that was written so far.
+    this.#told(0);
     this.#stop("unknown");
     this.#drop("unconfirmed", undefined);
   }
@@ -316,6 +352,8 @@ export class HeldInput {
   refused(refused: Refused | null, why: "not sent" | "behind signal"): void {
     const told = this.#last === null;
     this.#last = null;
+    // What was refused never ran, so it is not called late. What was typed before it did run.
+    this.#told(refused?.nth ?? 0);
     if (refused?.pasteOpen === true) this.#typing.set({ pasteOpen: true });
     if (told && !this.held) return;
     if (refused === null) this.#stop(why);
@@ -391,11 +429,11 @@ export class HeldInput {
     const session = sessionInput.get(this.#connection());
     if (session === undefined) return false;
     const machine = this.#hold?.machine();
-    // A host that refuses what is late says so itself: an answer that took long means nothing.
-    const notices = this.#hold?.marks?.judged === true ? this.#judgedNotices : this.#notices;
     const input = { kind, at, lineBegun, ...(machine === undefined ? {} : { machine }) };
-    const written = session.write(write, input, notices);
+    const written = session.write(write, input, { notSent: this.#notSent, late: this.#late.tell });
     if (written && typed) {
+      // One typed on the keyboard went out: the button's must not follow it, nor may the notice say that none was sent.
+      if (this.held && isInterrupt(textOf(data))) this.#endInterrupt(null);
       const nth = session.inputs;
       const before = this.#last?.session === session ? this.#last.waited : 0;
       this.#last = { session, machine, nth, waited: waited === true ? nth : before };
@@ -405,18 +443,42 @@ export class HeldInput {
   }
 
   /** What became of input already written; when the host never got it, nothing typed behind it is sent either. */
-  readonly #notices: InputNotices = {
-    notSent: (lineBegun) => {
-      this.#stop("not sent", lineBegun);
-      // That is told now. Another terminal's input may still be on its way ahead of where the session ended.
-      this.#last = null;
-      this.#release();
-      this.pending.length = 0;
-      this.#hold?.dropped("expired", undefined);
-    },
-    late: () => this.#hold?.cameLate?.(),
+  readonly #notSent: InputNotices["notSent"] = (lineBegun) => {
+    this.#stop("not sent", lineBegun);
+    // That is told now. Another terminal's input may still be on its way ahead of where the session ended.
+    this.#last = null;
+    this.#release();
+    this.pending.length = 0;
+    this.#hold?.dropped("expired", undefined);
   };
-  readonly #judgedNotices: InputNotices = { notSent: this.#notices.notSent, late: () => undefined };
+  #late = this.#lateWord();
+
+  /** Something was said of the input from `nth` on: that it came late is not said of that as well. */
+  #told(nth: number): void {
+    this.#late.before = Math.min(this.#late.before, nth);
+    this.#late = this.#lateWord();
+  }
+
+  /**
+   * The word for input that came late, about what is written until something else is said of it. A host that judges input
+   * takes a key for as old as its own clock says, which stands still while its computer is suspended: a key it took can
+   * have come late, too.
+   */
+  #lateWord(): { before: number; readonly tell: InputNotices["late"] } {
+    const word = {
+      before: Number.POSITIVE_INFINITY,
+      tell: (nth: number): void => {
+        const tell = (): void => {
+          if (nth < word.before) this.#hold?.cameLate?.();
+        };
+        const session = this.#hold?.marks?.judged === true ? sessionInput.get(this.#connection()) : undefined;
+        if (session === undefined) return tell();
+        // The host may have refused it, and the core's answer have come first: behind one more answer the refusal is here.
+        void session.askNow(this.#hold?.machine()).then(tell);
+      },
+    };
+    return word;
+  }
 
   /** Writes what waited once this view's link is proved or its machine is back; returns the cleanup for the view. */
   watch(): () => void {
@@ -435,6 +497,7 @@ export class HeldInput {
       this.#release();
       clearTimeout(this.#aging);
       clearTimeout(this.#breaking);
+      this.#leaveInterrupt();
     };
   }
 

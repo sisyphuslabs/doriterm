@@ -4,6 +4,7 @@ import { DoritermError, hasCode } from "./errors.ts";
 import type { Journal, Written } from "./journal.ts";
 import type { Raw } from "./json.ts";
 import { syncLabels } from "./labels.ts";
+import { needText } from "./op-text.ts";
 import { apply, terminalsTouched, type Op } from "./ops.ts";
 import { stepsOf } from "./replay.ts";
 import type { Rpc } from "./rpc.ts";
@@ -81,6 +82,7 @@ type Applied = {
 
 const applyStep = (from: Applied, step: readonly Op[]): Applied =>
   step.reduce((state, op) => {
+    needText(op);
     const done = apply(state.value, op);
     return { ...state, value: done.value, ops: [...state.ops, done.op] };
   }, from);

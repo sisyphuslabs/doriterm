@@ -96,9 +96,9 @@ export class MarkedInput {
     return false;
   }
 
-  /** Whether a host judges the age of what is typed now, so that the page need not. */
+  /** Whether a host may judge the age of what is typed, and refuse it: not known while its clock is asked anew. */
   get judged(): boolean {
-    return Boolean(this.#time());
+    return this.#time() !== null;
   }
 
   /** A stream has opened: its output tells of the machine's line. */
@@ -198,7 +198,7 @@ export class MarkedInput {
         stop();
         if (news !== "answered") events.doubt();
       });
-      session.askNow(machine);
+      void session.askNow(machine);
     };
   }
 
@@ -206,7 +206,7 @@ export class MarkedInput {
     const now = performance.now();
     if (now - this.#askedDeadAt < DEAD_ASK_MS) return;
     this.#askedDeadAt = now;
-    sessionInput.get(this.#connection())?.askNow(this.machine);
+    void sessionInput.get(this.#connection())?.askNow(this.machine);
   }
 
   #heard(news: AnswerNews, { go, doubt, renew }: MarkedInputEvents): void {

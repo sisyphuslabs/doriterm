@@ -400,6 +400,25 @@ test("a line that is silent for 30 s is still told, also when the page stood sti
   }
 });
 
+test("a key is called late from 9 s of silence on: its wait in the page is not in what the line's clock says", async () => {
+  const told: [number, readonly string[]][] = [];
+  for (const silentMs of [8_500, 9_100, 10_100]) {
+    const { terminal, answers } = session();
+    const { held, notices } = terminal();
+    held.send("l");
+    jest.advanceTimersByTime(20 + silentMs);
+    answers[0]?.();
+    // oxlint-disable-next-line no-await-in-loop -- one session after the other
+    await settle();
+    told.push([silentMs, notices]);
+  }
+  expect(told).toEqual([
+    [8_500, []],
+    [9_100, ["late"]],
+    [10_100, ["late"]],
+  ]);
+});
+
 test("a key that waits behind a silent question is late, though its own is answered at once", async () => {
   const { terminal, answers } = session();
   const { held, notices } = terminal();
@@ -413,8 +432,8 @@ test("a key that waits behind a silent question is late, though its own is answe
   jest.advanceTimersByTime(1_000);
   answers[1]?.();
   await settle();
-  // One word for one silence, and the second key met the same one.
-  expect(notices).toEqual(["late", "late"]);
+  // Both stood in the same silence: it is said once.
+  expect(notices).toEqual(["late"]);
 });
 
 test("a visible page whose timers are held back asks with the next key: a line's Enter has its answer", async () => {

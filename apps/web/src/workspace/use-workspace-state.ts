@@ -107,6 +107,7 @@ export function useWorkspaceState(connection: HcConnection) {
     told,
     unsaved,
     machineReads > 0,
+    attachedName,
   );
   // A session that ends is dropped from the layout once; a refused drop keeps the pane, showing the ended session.
   const inDocument = useStableCallback((address: string): boolean => {

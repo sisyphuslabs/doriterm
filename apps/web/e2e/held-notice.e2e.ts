@@ -280,3 +280,56 @@ test.describe("phone", () => {
     expect(await page.evaluate(() => Reflect.get(window, "outside")), "pixels past the pane's end").toEqual([]);
   });
 });
+
+const interruptSays = (page: Page): Locator => notice(page).locator("[data-interrupt]");
+
+for (const [surface, width] of [
+  ["desktop", null],
+  ["phone", 390],
+  ["narrow phone", 320],
+] as const)
+  test.describe(`Send Ctrl+C on a ${surface}`, () => {
+    if (width !== null) test.use({ ...PHONE });
+    test("a press before the host can take it shows that it waits, then that it was not sent; nothing moves, and it goes out once", async ({
+      page,
+    }) => {
+      const socket = await routeHcSocket(page);
+      if (width === null) await page.goto("/");
+      const terminal = width === null ? await openNewTerminal(page) : await openPhoneTerminal(page, width);
+      if (width !== null) expect(await page.evaluate(() => window.innerWidth)).toBe(width);
+      await terminal.getByRole("textbox").focus();
+      await keyArrived(socket, "printf %s ", () => page.keyboard.type("printf %s "));
+      await socket.drop(true);
+      await expect(reconnecting(page)).toBeVisible({ timeout: 20_000 });
+      await page.keyboard.type("x");
+      await expect(notice(page)).toBeVisible({ timeout: 20_000 });
+      // The host's clock is asked for as the connection returns; until the answer nothing typed goes out.
+      const answer = socket.hold("doc.get");
+      await back(page, socket);
+      const button = interrupts(page);
+      await expect(button).toBeEnabled({ timeout: 20_000 });
+      const places = async (): Promise<unknown> => [
+        await notice(page).boundingBox(),
+        await typeOn(page).boundingBox(),
+        await button.boundingBox(),
+      ];
+      const before = await places();
+      await button.click();
+      await expect(interruptSays(page)).toHaveAttribute("data-interrupt", "waiting");
+      await expect(button).toHaveAccessibleDescription("Ctrl+C is waiting to be sent.");
+      expect(await places()).toEqual(before);
+      await expect(interruptSays(page)).toHaveAttribute("data-interrupt", "not sent", { timeout: 15_000 });
+      await expect(button).toHaveAccessibleDescription("Ctrl+C was not sent. You can try again.");
+      expect(await places()).toEqual(before);
+      await button.click();
+      await button.click();
+      await expect(interruptSays(page)).toHaveAttribute("data-interrupt", "waiting");
+      answer();
+      await expect(notice(page)).toHaveCount(0);
+      await expect(terminal).toContainText("^C", { timeout: 15_000 });
+      await page.keyboard.type("echo new-$((40+2))");
+      await page.keyboard.press("Enter");
+      await expect(terminal).toContainText("new-42", { timeout: 15_000 });
+      expect((await terminal.textContent())?.split("^C").length, "sent once").toBe(2);
+    });
+  });

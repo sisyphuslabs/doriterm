@@ -195,6 +195,54 @@ describe("a space by its id", () => {
   });
 });
 
+describe("a name or folder that is not text", () => {
+  // What a script in plain JavaScript passes when it puts the options where the name goes.
+  const wrong = JSON.parse('{"name":"lanes","on":"local"}');
+
+  test.each([
+    ["ensureSpace", (ws: Workspace) => ws.ensureSpace(wrong)],
+    ["ensureSpace folder", (ws: Workspace) => ws.ensureSpace("lanes", { folder: wrong })],
+    ["ensureSpace dry run", (ws: Workspace) => ws.ensureSpace(wrong, { dryRun: true })],
+    ["ensureSpace without a name", (ws: Workspace) => ws.ensureSpace(wrong.missing)],
+    ["renameSpace", (ws: Workspace) => ws.renameSpace("api-dori", wrong)],
+    ["renameTab", (ws: Workspace) => ws.renameTab("t1", wrong)],
+    ["show into a new space", (ws: Workspace) => ws.show("t3", wrong)],
+    ["show name", (ws: Workspace) => ws.show("t3", "api-dori", { name: wrong })],
+    ["move into a new space", (ws: Workspace) => ws.move(["t1"], wrong, { create: true })],
+    ["open name", (ws: Workspace) => ws.open("/srv/lanes", { name: wrong })],
+  ])("%s is refused and nothing is written or started", async (_name, call) => {
+    const core = fakeCore({
+      spaces: [space("sp-home", "Home", [tab("tb-api", "", "t1")]), space("sp-dori", "api-dori")],
+      terminals: [
+        { address: "t1", name: "api-fix" },
+        { address: "t3", name: "docs" },
+      ],
+    });
+    const before = core.value();
+
+    const refused = await call(workspaceApi(depsFor(core), NO_CONFIG)).catch((e: unknown) => e);
+
+    expect(refused).toMatchObject({ code: "usage", message: expect.stringContaining("be text") });
+    expect(core.value()).toEqual(before);
+    expect(core.calls().map(({ method }) => method)).not.toContain("terminal.run");
+  });
+
+  test("a space that already has such a name can be renamed or removed by its id", async () => {
+    const core = fakeCore({
+      spaces: [
+        { id: "sp-a", name: wrong, tabs: [] },
+        { id: "sp-b", name: wrong, tabs: [] },
+      ],
+    });
+    const workspace = workspaceApi(depsFor(core), NO_CONFIG);
+
+    await workspace.renameSpace("sp-a", "lanes");
+    await workspace.removeSpace("sp-b");
+
+    expect(core.value()["spaces"]).toEqual([{ id: "sp-a", name: "lanes", tabs: [] }]);
+  });
+});
+
 describe("syncNames", () => {
   test("tabs take their terminal's name, and the person's tab keeps its own", async () => {
     const core = window();

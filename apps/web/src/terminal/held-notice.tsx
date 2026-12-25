@@ -28,6 +28,13 @@ const REASON: Record<Hold["why"], string> = {
   unknown: "",
 };
 
+/** What the notice says of Ctrl+C. */
+const INTERRUPT = {
+  none: "While connected, Ctrl+C is still sent.",
+  waiting: "Ctrl+C is waiting to be sent.",
+  "not sent": "Ctrl+C was not sent. You can try again.",
+} as const;
+
 function titleOf({ why, what }: Hold): string {
   if (why === "unknown") return "Typed input may not have arrived";
   if (why === "behind signal") return "Not sent: what you typed right after Ctrl+C or Ctrl+Z";
@@ -88,7 +95,7 @@ function Notice({
         ) : null}
         <p>
           Nothing you type now is sent or kept. <Seen beat={hold.beat} />{" "}
-          <span id={stillSent}>While connected, Ctrl+C is still sent.</span>
+          <Interrupt id={stillSent} is={lineBegun ? (hold.interrupt ?? "none") : "none"} />
         </p>
       </div>
       <div
@@ -127,6 +134,23 @@ function Notice({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** Every sentence takes the room of the longest, so none moves the button under a finger. */
+function Interrupt({ id, is }: { readonly id: string; readonly is: keyof typeof INTERRUPT }) {
+  return (
+    <span id={id} data-interrupt={is} className="inline-grid">
+      {(["none", "waiting", "not sent"] as const).map((each) => (
+        <span
+          key={each}
+          aria-hidden={each !== is}
+          className={cn("col-start-1 row-start-1", each !== is && "invisible")}
+        >
+          {INTERRUPT[each]}
+        </span>
+      ))}
+    </span>
   );
 }
 

@@ -22,6 +22,10 @@ export function relayLine() {
     pause: () => {
       for (const socket of open) socket.pause();
     },
+    /** The same for what comes from the host alone. */
+    pauseAnswers: () => {
+      for (const socket of open) socket.pauseAnswers();
+    },
     goOn: () => {
       for (const socket of open) socket.goOn();
     },

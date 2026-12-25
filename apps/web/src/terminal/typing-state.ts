@@ -13,6 +13,8 @@ export interface Hold {
   readonly since: Moment | null;
   /** Turns over with every key that is not sent, so the notice shows that it was seen. Never how many. */
   readonly beat: boolean;
+  /** What became of the Ctrl+C the person asked for: it waits to be sent, or was not sent. Null: none, or it went out. */
+  readonly interrupt: "waiting" | "not sent" | null;
 }
 
 /** What the person's typing into one terminal stands at. Never the text. */

@@ -57,6 +57,8 @@ export interface RelayObserver {
     readonly silence: () => void;
     /** Holds what passes either way until `goOn`: a line that stalls and loses nothing. */
     readonly pause: () => void;
+    /** Holds only what comes from the host until `goOn`: input still arrives, and the page hears nothing of it. */
+    readonly pauseAnswers: () => void;
     readonly goOn: () => void;
     /** This socket's id, in the order the page opened them, and the relay path it dialed. */
     readonly id: number;
@@ -110,9 +112,10 @@ export async function routeRelaySockets(
     let dropped = false;
     let silent = false;
     let held: (() => void)[] | null = null;
+    let answersOnly = false;
     /** Delivers a frame now, or behind those the pause holds. */
-    const pass = (deliver: () => void): void => {
-      if (held === null) deliver();
+    const pass = (deliver: () => void, fromHost = false): void => {
+      if (held === null || (answersOnly && !fromHost)) deliver();
       else held.push(deliver);
     };
     relay.addEventListener("open", () => {
@@ -131,7 +134,7 @@ export async function routeRelaySockets(
       if (dropped || silent) return;
       if (typeof event.data !== "string") observer.fromRelay?.(event.data.byteLength, id);
       const { data } = event;
-      pass(() => socket.send(typeof data === "string" ? data : Buffer.from(data)));
+      pass(() => socket.send(typeof data === "string" ? data : Buffer.from(data)), true);
     });
     relay.addEventListener("close", (event) => {
       if (!dropped) void socket.close({ code: event.code, reason: event.reason });
@@ -144,6 +147,11 @@ export async function routeRelaySockets(
         silent = true;
       },
       pause: () => {
+        answersOnly = false;
+        held ??= [];
+      },
+      pauseAnswers: () => {
+        answersOnly = true;
         held ??= [];
       },
       goOn: () => {

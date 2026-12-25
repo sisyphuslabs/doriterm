@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { HcConnection, StreamClose } from "@doriface/client";
 import { HcRpcError, HEADER_BYTES, INPUT_PIECE_BYTES, readInputMark } from "@doriface/protocol";
 import { HostClocks } from "../connection/host-clock.ts";
+import { momentNow } from "../connection/moment.ts";
 import { SessionInput, sessionInput } from "../connection/session-input.ts";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { HeldInput, type InputSink, streamSink } from "./held-input.ts";
+import { ownTyping } from "./typing-state.ts";
 import { MachineLines } from "./machine-lines.ts";
 import { MarkedInput } from "./marked-input.ts";
 
@@ -50,6 +52,7 @@ interface Question {
 
 function rig(machine: string | undefined) {
   const questions: Question[] = [];
+  const clocks = new HostClocks();
   const put = (clock: boolean, on: string | undefined): Promise<{ value: unknown }> => {
     const answer = Promise.withResolvers<{ value: unknown }>();
     questions.push({ clock, on, answer });
@@ -66,6 +69,8 @@ function rig(machine: string | undefined) {
       () => 0,
       (_, on) => put(false, on),
       () => false,
+      false,
+      (on, long) => clocks.movesAgain(connection, on, long),
     ),
   );
   const took: string[] = [];
@@ -74,7 +79,7 @@ function rig(machine: string | undefined) {
   let stream: ReturnType<typeof fakeStream> | null = first;
   const lines = new MachineLines();
   const marks = new MarkedInput(
-    new HostClocks(),
+    clocks,
     () => connection,
     () => machine,
     () => stream,
@@ -95,6 +100,7 @@ function rig(machine: string | undefined) {
     renewed.push(performance.now());
     ended({ by: "viewer", reason: "detached" });
   };
+  const typing = ownTyping();
   const held = new HeldInput(
     new UnprovenLinks(),
     () => connection,
@@ -105,6 +111,7 @@ function rig(machine: string | undefined) {
       dropped: () => undefined,
       renewViewer,
       marks,
+      typing,
       cameLate: () => cameLate.push("late"),
     },
   );
@@ -114,7 +121,7 @@ function rig(machine: string | undefined) {
     renew: renewViewer,
     unanswered: () => held.unanswered,
   };
-  held.watch();
+  const unwatch = held.watch();
   const leave = marks.watch(events);
   marks.opened(first, events);
   const opened = (): void => {
@@ -158,7 +165,19 @@ function rig(machine: string | undefined) {
     renewed,
     cameLate,
     leave,
+    unwatch,
+    /** What the notice says of the Ctrl+C that was asked for; undefined while nothing is held. */
+    interrupt: () => typing.get().hold?.interrupt,
     stream: () => stream,
+    /** A key in another terminal of the same machine. */
+    elsewhere: () =>
+      sessionInput
+        .get(connection)
+        ?.write(
+          () => true,
+          { kind: "key", at: momentNow(), lineBegun: false, ...(machine === undefined ? {} : { machine }) },
+          { notSent: () => undefined, late: () => undefined },
+        ),
   };
 }
 /** So many pieces of a paste, one every 3 s. */
@@ -369,19 +388,88 @@ for (const machine of [undefined, "b"]) {
   });
 }
 
-for (const [what, clock, told] of [
-  ["says that the key came late, if no host judges it", null, ["late"]],
-  ["says nothing of a key its host judges", near, []],
-] as const) {
-  test(`an answer behind a key that took 11 s ${what}`, async () => {
+for (const [what, clock] of [
+  ["a host without a clock", null],
+  ["a host that judges input, whose own clock may have stood still meanwhile", near],
+] as const)
+  for (const [seconds, told] of [
+    [5, []],
+    [9, []],
+    [11, ["late"]],
+  ] as const)
+    test(`an answer behind a key takes ${seconds} s, on ${what}: ${told.length === 0 ? "not a word" : "it may have come late"}`, async () => {
+      const it = rig(undefined);
+      it.held.send("a");
+      await it.answer(clock);
+      jest.advanceTimersByTime(seconds * S);
+      await it.answer(clock);
+      await it.answer(clock);
+      expect(it.cameLate).toEqual([...told]);
+    });
+
+for (const [order, answerFirst] of [
+  ["the core's answer comes first", true],
+  ["the refusal comes first", false],
+] as const)
+  for (const machine of [undefined, "b"])
+    test(`a key is refused as too old, ${order}, on ${machine === undefined ? "this machine" : "another"}: "Not sent" stands alone`, async () => {
+      const it = rig(machine);
+      it.held.send("a");
+      await it.answer(near, far);
+      // Another machine's silence is told as a doubt before that.
+      for (let second = 0; second < 12; second += 1) {
+        jest.advanceTimersByTime(1 * S);
+        it.stream()?.prints();
+      }
+      const refuse = (): void => it.ended({ by: "core", reason: "late_input", from: 0 });
+      if (!answerFirst) refuse();
+      await it.answer(near, far);
+      if (answerFirst) {
+        // Not a word yet that the refusal would have to take back.
+        expect(it.cameLate).toEqual([]);
+        refuse();
+      }
+      jest.advanceTimersByTime(1 * S);
+      await it.answer(near, far);
+      expect([it.cameLate, it.held.held]).toEqual([[], true]);
+    });
+
+test("what is typed on after a refusal is told again when it comes late", async () => {
+  const it = rig(undefined);
+  it.held.send("a");
+  await it.answer(near);
+  it.ended({ by: "core", reason: "late_input", from: 0 });
+  it.held.typeOn();
+  it.opened();
+  it.held.send("b");
+  await it.answer(near);
+  jest.advanceTimersByTime(12 * S);
+  await it.answer(near);
+  await it.answer(near);
+  expect(it.cameLate).toEqual(["late"]);
+});
+
+test("a line stands still under several keys, and their answers come one by one: it is said once", async () => {
+  for (const clock of [near, null]) {
     const it = rig(undefined);
     it.held.send("a");
+    // oxlint-disable-next-line no-await-in-loop -- one host after the other
     await it.answer(clock);
-    jest.advanceTimersByTime(11 * S);
-    await it.answer(clock);
-    expect(it.cameLate).toEqual([...told]);
-  });
-}
+    jest.advanceTimersByTime(20);
+    it.held.send("b");
+    it.held.send("c");
+    jest.advanceTimersByTime(12 * S);
+    const answers = async (left: number): Promise<void> => {
+      if (left === 0) return;
+      jest.advanceTimersByTime(1.1 * S);
+      await it.answer(clock);
+      return answers(left - 1);
+    };
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await answers(6);
+    expect(it.cameLate).toEqual(["late"]);
+  }
+});
 
 test("the refusal comes after the person was told of the doubt and typed on: not held a second time, what they typed goes on", async () => {
   const it = rig("b");
@@ -734,6 +822,59 @@ test("a large paste to a host without a clock, over a line of 5 KB a second: no 
   expect(it.held.held).toBe(false);
 });
 
+test("another machine was silent for 10 s, and what was typed was said to be in doubt: it is not called late as well", async () => {
+  for (const clock of [far, null]) {
+    const it = rig("b");
+    it.held.send("a");
+    // oxlint-disable-next-line no-await-in-loop -- one host after the other
+    await it.answer(near, clock);
+    it.held.send("b");
+    jest.advanceTimersByTime(12 * S);
+    expect(it.held.held).toBe(true);
+    it.held.typeOn();
+    const answers = async (left: number): Promise<void> => {
+      if (left === 0) return;
+      await it.answer(near, clock);
+      jest.advanceTimersByTime(1.1 * S);
+      return answers(left - 1);
+    };
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await answers(4);
+    expect(it.cameLate).toEqual([]);
+  }
+});
+
+for (const [when, wordFirst] of [
+  ["after that was said", true],
+  ["before it could be said", false],
+] as const)
+  test(`a key ran late, and the next one is refused ${when}: both are told`, async () => {
+    const it = rig("b");
+    const prints = (seconds: number): void => {
+      for (let second = 0; second < seconds; second += 1) {
+        jest.advanceTimersByTime(1 * S);
+        it.stream()?.prints();
+      }
+    };
+    it.held.send("a");
+    await it.answer(near, far);
+    it.held.send("b");
+    prints(12);
+    // Its host was suspended: it took "a" and "b" for fresh, and "c" for one from ahead of its time.
+    it.held.send("c");
+    await it.answer(near, far);
+    if (wordFirst) {
+      jest.advanceTimersByTime(1.1 * S);
+      await it.answer(near, far);
+      expect(it.cameLate).toEqual(["late"]);
+    }
+    it.ended({ by: "core", reason: "late_input", from: it.took.length - 1 });
+    await it.answer(near, far);
+    jest.advanceTimersByTime(1.1 * S);
+    await it.answer(near, far);
+    expect([it.cameLate, it.held.held]).toEqual([["late"], true]);
+  });
+
 for (const machine of [undefined, "b"])
   test(`"Send Ctrl+C, then type on" pressed before the clock of ${machine === undefined ? "this" : "another"} computer is known: Ctrl+C goes out with the answer, alone`, async () => {
     const it = rig(machine);
@@ -774,6 +915,78 @@ for (const [what, then, held] of [
     expect([it.took.length, it.held.held]).toEqual([before, held]);
   });
 
+/** Held, connected again, the host's clock not known yet, and "Send Ctrl+C, then type on" pressed. */
+async function pressed() {
+  const it = rig(undefined);
+  it.held.send("a");
+  await it.answer(near);
+  it.ended({ by: "core", reason: "late_input", from: 0 });
+  it.opened();
+  expect(it.interrupt()).toBeNull();
+  it.held.interruptAndTypeOn();
+  return it;
+}
+
+test('a press on "Send Ctrl+C" shows that it waits, for the 10 s that it may, and then that it was not sent; the next one waits anew', async () => {
+  const it = await pressed();
+  expect(it.interrupt()).toBe("waiting");
+  jest.advanceTimersByTime(9_900);
+  expect(it.interrupt()).toBe("waiting");
+  jest.advanceTimersByTime(100);
+  expect([it.interrupt(), it.held.held]).toEqual(["not sent", true]);
+  it.held.interruptAndTypeOn();
+  jest.advanceTimersByTime(5 * S);
+  it.held.interruptAndTypeOn();
+  // The first press's 10 s are over, the second one's are not.
+  jest.advanceTimersByTime(6 * S);
+  expect(it.interrupt()).toBe("waiting");
+  await it.answer(near);
+  expect([it.interrupt(), it.held.held, it.took.filter((each) => each.endsWith("\u0003")).length]).toEqual([
+    undefined,
+    false,
+    1,
+  ]);
+});
+
+for (const [what, then, says] of [
+  ["it goes out", (it) => it.answer(near), undefined],
+  ["the person types on instead", (it) => it.held.typeOn(), undefined],
+  ["the program is lost", (it) => it.held.programLost(), null],
+  ["the program was started again", (it) => it.held.lost([], "restarted"), null],
+  ["the view is left", (it) => it.unwatch(), "not sent"],
+] as [string, (it: ReturnType<typeof rig>) => unknown, "not sent" | null | undefined][])
+  test(`a press on "Send Ctrl+C" waits, and ${what}: the notice says ${says === undefined ? "nothing more" : (says ?? "nothing of it")}, then and later`, async () => {
+    const it = await pressed();
+    await then(it);
+    expect(it.interrupt()).toBe(says);
+    jest.advanceTimersByTime(11 * S);
+    expect(it.interrupt()).toBe(says);
+  });
+
+const interrupts = (it: ReturnType<typeof rig>): number => it.took.filter((each) => each.endsWith("\u0003")).length;
+
+test('a press on "Send Ctrl+C" lapsed, and Ctrl+C typed on the keyboard goes out: the notice does not say any more that none was sent', async () => {
+  const it = await pressed();
+  jest.advanceTimersByTime(10 * S);
+  expect(it.interrupt()).toBe("not sent");
+  await it.answer(near);
+  it.held.send("\u0003");
+  expect([interrupts(it), it.interrupt(), it.held.held]).toEqual([1, null, true]);
+  jest.advanceTimersByTime(11 * S);
+  expect([interrupts(it), it.interrupt()]).toEqual([1, null]);
+});
+
+test('a press on "Send Ctrl+C" waits, and Ctrl+C is typed as well: one goes out, and the notice says of none that it waits', async () => {
+  const it = await pressed();
+  it.held.send("\u0003");
+  expect([interrupts(it), it.interrupt()]).toEqual([0, "waiting"]);
+  await it.answer(near);
+  expect([interrupts(it), it.interrupt(), it.held.held]).toEqual([1, null, true]);
+  jest.advanceTimersByTime(11 * S);
+  await it.answer(near);
+  expect([interrupts(it), it.interrupt()]).toEqual([1, null]);
+});
+
 test('a press on "Send Ctrl+C" while the line to another computer is dead: it goes into the new stream, alone', async () => {
   const it = rig("b");
   it.held.send("a");
@@ -789,3 +1002,54 @@ test('a press on "Send Ctrl+C" while the line to another computer is dead: it go
   await it.answer(near, far);
   expect([it.took.slice(before).map((each) => each.split(" ").at(-1)), it.held.held]).toEqual([["\u0003"], false]);
 });
+
+/** An Enter typed 200 ms behind something else, both into the silence. Empty if it was told. */
+async function silentBehind(
+  front: "a paste" | "a key in another terminal",
+  machine: string | undefined,
+  ageMs: number,
+  stoodMs: number,
+): Promise<string[]> {
+  const it = rig(machine);
+  let now = 100_000;
+  const goes = (ms: number, hostMs = ms): void => void (jest.advanceTimersByTime(ms), (now += hostMs));
+  const answer = (): Promise<void> =>
+    machine === undefined ? it.answer({ ...near, now }) : it.answer(near, { ...far, now });
+  it.held.send("a");
+  await answer();
+  goes(20);
+  await answer();
+  goes(2 * S);
+  await answer();
+  if (front === "a paste") it.held.send("pasted", "paste");
+  else it.elsewhere();
+  // Its question is out, and the line stands still from here on.
+  goes(200);
+  it.held.send("\r");
+  goes(ageMs, Math.max(0, ageMs - stoodMs));
+  // The first answer behind the silence is not the Enter's: that comes a second later.
+  await answer();
+  goes(1 * S);
+  await answer();
+  goes(20);
+  await answer();
+  await answer();
+  it.leave();
+  // Of another computer that did not answer for 10 s the page says that the key may not have arrived, and holds.
+  const told = machine === undefined ? it.cameLate.length === 1 : it.held.held;
+  return told ? [] : [`${ageMs} ms old, the clock stood for ${stoodMs}`];
+}
+
+for (const machine of [undefined, "b"])
+  for (const front of ["a paste", "a key in another terminal"] as const)
+    test(`an Enter 200 ms behind ${front}, ${machine === undefined ? "this" : "another"} computer's clock standing for a part of the silence: what ran over 10 s old is told`, async () => {
+      const ages = [10_100, 10_500, 11_000];
+      const all: string[][] = [];
+      for (const ageMs of ages)
+        for (const stoodMs of [600, 1_200, 30_000])
+          // The host took it: by its clock it was less than 10 s old.
+          if (ageMs - stoodMs < 10 * S)
+            // oxlint-disable-next-line no-await-in-loop -- one course after another on one clock
+            all.push(await silentBehind(front, machine, ageMs, stoodMs));
+      expect(all.flat()).toEqual([]);
+    });

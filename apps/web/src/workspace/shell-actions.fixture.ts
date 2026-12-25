@@ -78,6 +78,6 @@ export const layout: Layout = {
   pinTab: () => Promise.resolve(),
   closeSetOf: () => [],
   restored: true,
-  unread: null,
+  unread: [],
   lastMove: null,
 };

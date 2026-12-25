@@ -44,7 +44,7 @@ import { useTabOpening } from "./use-tab-opening.ts";
 import { type Panels, usePanels } from "../panels/use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
-import { layoutsRestored, type MachineLayout, unreadReason } from "./use-layout-docs.ts";
+import { layoutsRestored, type MachineLayout, type UnreadLayout, unreadLayouts } from "./use-layout-docs.ts";
 
 export interface Layout extends PaneMoves, TerminalDrops {
   /** Every tab of every machine's document, and this screen's own. */
@@ -117,8 +117,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * documents hold, so a tab showing up now is an arrival, not the restored screen.
    */
   readonly restored: boolean;
-  /** Why the saved tabs are not on screen: a read that failed and has not landed since, else null (#2443). */
-  readonly unread: string | null;
+  /** Connected machines whose saved tabs are not on screen: a read that failed and has not landed since, with why (#2443, #2446). */
+  readonly unread: readonly UnreadLayout[];
 }
 
 export interface PaneTarget {
@@ -185,6 +185,8 @@ export function useLayout(
   unsaved: (message: string) => void,
   /** machine.list has answered since the workspace mounted, so every added machine's layout is known. */
   machinesListed = true,
+  /** This core's name, for the layout-unread notice (#2446). */
+  thisMachine = "",
 ): Layout {
   const [view, setView] = useState<View>(() => loadView(core));
   const ids = useMemo(() => layoutIds(layouts), [layouts]);
@@ -616,6 +618,6 @@ export function useLayout(
     closeSetOf,
     lastMove,
     restored: layoutsRestored(machinesListed, layouts),
-    unread: unreadReason(layouts),
+    unread: unreadLayouts(layouts, thisMachine),
   };
 }

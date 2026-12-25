@@ -29,6 +29,7 @@ test.afterEach(async () => {
 async function openTerminal(page: Page): Promise<{ readonly terminal: Locator; readonly wire: RelayLine }> {
   if (host === undefined) throw new Error("no host");
   const wire = relayLine();
+  await noteAnswers(page);
   await host.route(page, wire.observer);
   await page.goto(await host.pairingLink());
   await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
@@ -41,6 +42,46 @@ async function openTerminal(page: Page): Promise<{ readonly terminal: Locator; r
   await terminal.getByRole("textbox").focus();
   return { terminal, wire };
 }
+/** Notes the page's keys, its questions to the core (session-input.ts) and their answers, in the order they come. */
+const noteAnswers = (page: Page): Promise<unknown> =>
+  page.addInitScript(() => {
+    const noted: string[] = [];
+    Object.assign(window, { notedAnswers: noted });
+    window.addEventListener("keydown", () => noted.push("key"), true);
+    const [write, read] = [JSON.stringify.bind(JSON), JSON.parse.bind(JSON)];
+    JSON.stringify = ((...args: Parameters<typeof write>) => {
+      const [message] = args as [{ readonly method?: string; readonly id?: number } | null];
+      if (message?.method === "server.status") noted.push(`asked ${message.id}`);
+      return write(...args);
+    }) as typeof JSON.stringify;
+    JSON.parse = ((...args: Parameters<typeof read>) => {
+      const message = read(...args) as { readonly id?: number } | null;
+      if (typeof message?.id === "number") noted.push(`answered ${message.id}`);
+      return message;
+    }) as typeof JSON.parse;
+  });
+
+/** Every question the page asked behind its last key has its answer. An echo says nothing of that. */
+const lastKeyAnswered = (page: Page): Promise<void> =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const noted = Reflect.get(window, "notedAnswers") as readonly string[];
+          const since = noted.slice(noted.lastIndexOf("key") + 1);
+          const asked = since.filter((each) => each.startsWith("asked "));
+          return asked.length > 0 && asked.every((each) => since.includes(each.replace("asked", "answered")));
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+/** How many times the page says that input came late, once it has all it can know by and has drawn it. */
+async function lateWords(page: Page): Promise<number> {
+  await lastKeyAnswered(page);
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  return page.locator("[data-unsent-input]").filter({ hasText: "arrived late" }).count();
+}
+
 /**
  * Whether the host judges by its clock how old input is (#5286). Every one released before v0.1.157 has none: here the page
  * asks for the clock by a name that nobody knows, and gets the answer those give.
@@ -217,6 +258,7 @@ for (const which of HOSTS)
     }
     await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 15_000 });
     await refused();
+    expect(await lateWords(page)).toBe(0);
     await works(page);
     expect(existsSync(file)).toBe(false);
   });
@@ -252,6 +294,7 @@ for (const which of HOSTS)
     await expect(terminal).toContainText(file);
     // Not a word yet for what was typed on a line that works.
     await expect(page.locator("[data-unsent-input]")).toHaveCount(0);
+    await lastKeyAnswered(page);
     wire.pause();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
@@ -276,6 +319,7 @@ for (const which of HOSTS)
     const file = join(folder, "stood");
     await run(page, `stty raw -echo; echo ready-$((40+2)); head -c ${PASTED.length + 1} > ${file}; stty sane`);
     await expect(terminal).toContainText("ready-42");
+    await lastKeyAnswered(page);
     wire.pause();
     await terminal.getByRole("textbox").evaluate((field, pasted) => {
       const clipboard = new DataTransfer();
@@ -293,9 +337,36 @@ for (const which of HOSTS)
     // The paste may come late, the Enter may not run (#5183).
     await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 20_000 });
     await refused();
+    // One word for it: the core's late answer adds no other.
+    expect(await lateWords(page)).toBe(0);
     // The reader writes its last bytes with the one it still waits for: the first key after "Type on", not the Enter.
     await notice(page).getByRole("button", { name: "Type on", exact: true }).click();
     await page.keyboard.press("x");
     await expect.poll(got, { timeout: 20_000 }).toBe(PASTED.length + 1);
     expect(readFileSync(file, "utf8")).toBe(`${PASTED}x`);
   });
+
+test("a command that ran at once, its answer still out as the line stalls: it is not called late", async ({ page }) => {
+  const { terminal, wire } = await openTerminal(page);
+  const [ran, late] = [join(folder, "ran"), join(folder, "late")];
+  await page.keyboard.type(`touch ${ran}`);
+  await expect(terminal).toContainText(ran);
+  await lastKeyAnswered(page);
+  wire.pauseAnswers();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => existsSync(ran), { timeout: 15_000 }).toBe(true);
+  wire.pause();
+  await run(page, `touch ${late}`);
+  await page.waitForTimeout(TOO_LONG_MS);
+  wire.goOn();
+  await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 20_000 });
+  await refused();
+  expect(existsSync(late)).toBe(false);
+  const words = await lateWords(page);
+  // Only from here on: a setup that breaks above is a failure like any other.
+  test.fail(
+    true,
+    "A known flaw of the page's own judging (#5373): it cannot tell this key from one that came late. The cure is planned for v0.1.158 (#5382).",
+  );
+  expect(words).toBe(0);
+});

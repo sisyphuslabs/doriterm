@@ -70,9 +70,21 @@ export function unreadOf(state: DocState | undefined, kept: JsonObject | null | 
   return state?.phase === "unavailable" && kept === undefined ? state.reason : undefined;
 }
 
-/** Why this screen has no saved tabs to show yet: the first never-read layout's failed read, else null (#2443). */
-export function unreadReason(layouts: readonly Pick<MachineLayout, "unread">[]): string | null {
-  return layouts.find((layout) => layout.unread !== undefined)?.unread ?? null;
+/** A connected machine whose saved tabs could not be read, with the read's own reason (#2446). */
+export interface UnreadLayout {
+  /** Its name: this core's own when `machine` is null, else the added machine's as the roster names it. */
+  readonly machine: string;
+  readonly reason: string;
+}
+
+/** Every connected machine whose layout could not be read yet, by name and why; `thisMachine` names this core (#2446). */
+export function unreadLayouts(
+  layouts: readonly Pick<MachineLayout, "machine" | "unread">[],
+  thisMachine: string,
+): readonly UnreadLayout[] {
+  return layouts.flatMap((layout) =>
+    layout.unread === undefined ? [] : [{ machine: layout.machine ?? thisMachine, reason: layout.unread }],
+  );
 }
 
 /**
