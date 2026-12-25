@@ -312,7 +312,8 @@ export async function open(
       if (process.platform === "linux") args.push("--no-sandbox", "--disable-gpu");
       const own = {
         ...core.env,
-        XDG_STATE_HOME: join(folder, "state"),
+        // Only the host's folder is its own: the core's socket lies under XDG_STATE_HOME on macOS, and must stay this run's.
+        DORIFACE_HOST_STATE_DIR: join(folder, "state"),
         HTTPS_PROXY: hostProxy,
         https_proxy: hostProxy,
         DORIFACE_RELAY_TRAFFIC: "test",
