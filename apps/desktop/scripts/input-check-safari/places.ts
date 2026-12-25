@@ -141,7 +141,11 @@ export async function forgetEarlierRounds(page: Page): Promise<void> {
             const asked = indexedDB.deleteDatabase(name);
             asked.addEventListener("success", () => done());
             asked.addEventListener("error", () => failed(new Error(`${name} stays`)));
-            asked.addEventListener("blocked", () => failed(new Error(`${name} is held open`)));
+            // The page before may take a moment to let go of it; the delete then goes on by itself.
+            asked.addEventListener(
+              "blocked",
+              () => void setTimeout(() => failed(new Error(`${name} is held open`)), 30_000),
+            );
           }),
       ),
     );
