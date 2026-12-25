@@ -252,7 +252,8 @@ export async function requestControl(
   let asked = false;
   const out = new SocketWriter();
   const unix = controlSocketPath(stateDir);
-  if (lstatSync(unix, { throwIfNoEntry: false }) !== undefined) {
+  // Windows tells nothing about a socket's file, and keeps the folder private by its ACL.
+  if (process.platform !== "win32" && lstatSync(unix, { throwIfNoEntry: false }) !== undefined) {
     requirePrivateDir(stateDir);
     requireOwnSocket(unix);
   }
