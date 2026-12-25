@@ -7,10 +7,13 @@ on:
     inputs:
       run:
         description: The release run whose artifacts are walked
-        default: "51703385285"
+        default: "51708849286"
       sentence:
         description: Words the dialog of step 1 must say; empty only writes down what it says
-        default: ""
+        default: It can list and read the terminals of this computer and of the machines connected to it.
+      version:
+        description: The version the installed app must carry
+        default: 0.1.155-rc.2
       mac:
         description: Walk macOS
         type: boolean
@@ -26,6 +29,7 @@ permissions:
 
 env:
   SENTENCE: ${{ inputs.sentence }}
+  EXPECTED_VERSION: ${{ inputs.version }}
   OLD: https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.154
 
 jobs:

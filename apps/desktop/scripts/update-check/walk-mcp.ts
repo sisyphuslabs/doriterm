@@ -106,7 +106,11 @@ await step("0", "a browser paired with v0.1.154 opens its terminals", [], async 
 });
 
 const now = install(build);
-tell(`installed: ${run(now.host, ["--version"]).text}`);
+const installedNow = run(now.host, ["--version"]).text.trim();
+tell(`installed: ${installedNow}`);
+const expected = process.env["EXPECTED_VERSION"] ?? "";
+if (expected !== "" && installedNow !== `doriface-host ${expected}`)
+  throw new Error(`not ${expected}: ${installedNow}`);
 const withHost = {
   PATH: `${dirname(now.host)}${delimiter}${process.env["PATH"] ?? ""}`,
   DORIFACE_HOST_STATE_DIR: second,
@@ -315,7 +319,10 @@ async function askOldHost({ page }: OpenApp, shot: string) {
     wrong: [
       shows && "the app shows an invite",
       !told && "no word about the old host",
-      !/update and restart it|update the host/i.test(says) && "it does not say to update the host",
+      // Windows: the app cannot ask a host that runs by itself, and says to quit it instead, which is right as well.
+      !/update and restart it|update the host/i.test(says) &&
+        !(WINDOWS && /Another Doriterm host is already running on this computer\. Quit it/.test(says)) &&
+        "it does not say to update the host",
     ],
   };
 }
@@ -384,7 +391,11 @@ await step("7c", "that host is quit, Retry: the new host runs and its invite pai
     const code = await pairing.ended(60_000);
     return {
       seen: `${stopped ? "the app had stopped at the old host, Retry pressed" : "NO Retry was shown; the app was opened again"} | a command ran in a terminal | the same code: ${plain(here) === plain(there)} | the command ended with ${code}`,
-      wrong: [plain(here) !== plain(there) && "the codes differ", code !== 0 && `not 0: ${pairing.err()}`],
+      wrong: [
+        WINDOWS && !stopped && "Retry was not pressed",
+        plain(here) !== plain(there) && "the codes differ",
+        code !== 0 && `not 0: ${pairing.err()}`,
+      ],
     };
   } catch (error) {
     if (again !== undefined) await shoot(again.page, "step-7c");
