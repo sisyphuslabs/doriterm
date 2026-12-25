@@ -202,10 +202,19 @@ const startCat = async (name) => {
   await soft("Return");
   await sleep(1000);
 };
-const CONTROL = 1 << 2;
-/** A key of a hardware keyboard, with its modifiers. */
-const hard = (key, modifierFlags = 0) =>
-  arrives(`hardware ${key}`, () => mobile("keys", { keys: [{ key, modifierFlags }] }));
+/** A key of a hardware keyboard, as the driver sends it. */
+const hard = (key) => arrives(`hardware ${key}`, () => mobile("keys", { keys: [key] }));
+/** The Mac's keyboard, connected to the simulator: the driver sends neither Escape nor a held Control. */
+const macKey = (event) => {
+  const script = [
+    'tell application "Simulator" to activate',
+    "delay 1",
+    `tell application "System Events" to ${event}`,
+  ];
+  const lines = script.flatMap((line) => ["-e", line]);
+  execFileSync("osascript", lines, { encoding: "utf8", timeout: 30_000 });
+};
+const mac = (event) => arrives(`mac ${event}`, async () => macKey(event));
 
 const settings = {
   mode: "loopback",
@@ -249,8 +258,11 @@ const keys = async () => {
   await attempt("hardware Tab", () => hard("XCUIKeyboardKeyTab"));
   await pressed("hardware Tab, then x", () => hard("x"), prints("       x"));
   await inTurn(arrows, ([name, echo]) => pressed(`hardware ${name}`, () => hard(HARD[name]), prints(echo)));
-  await pressed("hardware Escape", () => hard("XCUIKeyboardKeyEscape"), prints("^["));
-  await pressed("hardware Control C", () => hard("c", CONTROL), back);
+  // Shift, Command and K connects the Mac's keyboard. It is a switch, so it is sent once.
+  await attempt("connect the Mac's keyboard", async () => macKey('keystroke "k" using {shift down, command down}'));
+  await sleep(2000);
+  await pressed("hardware Escape", () => mac("key code 53"), prints("^["));
+  await pressed("hardware Control C", () => mac('keystroke "c" using control down'), back);
 };
 
 await inTurn(["dark", "light"], async (theme) => {
