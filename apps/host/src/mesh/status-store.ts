@@ -13,7 +13,7 @@ import {
   ViewCache,
   viewOf,
 } from "@doriface/mesh";
-import type { MeshNotice, MeshStatus, SoloJoins } from "@doriface/protocol";
+import type { MeshNotice, MeshNoticesProblem, MeshStatus, SoloJoins } from "@doriface/protocol";
 import { isRecord } from "../state/files.ts";
 import type { MeshFile } from "../state/mesh-file.ts";
 import { ownN } from "../state/mesh-tx.ts";
@@ -150,6 +150,7 @@ export function meshSourcesOf(
   self: string,
   live: MeshLiveFacts,
   notices: readonly MeshNotice[] = [],
+  noticesProblem?: MeshNoticesProblem | undefined,
 ): MeshSources {
   const { view } = facts;
   /** A host its own view no longer holds lists the view's members only, and says it is possibly revoked. */
@@ -175,6 +176,7 @@ export function meshSourcesOf(
     failClosed: facts.failClosed,
     local: { ...localOf(file, view, self, live), possiblyRevoked: live.possiblyRevoked || !inView },
     notices: notices.filter((notice) => facts.admissionHashes.has(notice.id)),
+    ...(noticesProblem === undefined ? {} : { noticesProblem }),
     pending: live.pending,
     peers: live.peers,
     lines: live.lines,
@@ -220,8 +222,8 @@ export function storedMeshStatus(store: MeshStore, identity: HostIdentity, hooks
   const records = recordsHead(file.records);
   const facts = keptFactsOf(store, file.records, records.digest, self);
   const now = new Date();
-  const notices = store.joinLog.standing(now);
-  return { ...meshStatus(meshSourcesOf(file, facts, self, hooks.live(), notices), now), records };
+  const { notices, problem: noticesProblem } = store.joinLog.snapshot(now);
+  return { ...meshStatus(meshSourcesOf(file, facts, self, hooks.live(), notices, noticesProblem), now), records };
 }
 
 /** The joins this host publishes while it is in no mesh, or undefined in a mesh (its status carries them): `soloJoins`. */

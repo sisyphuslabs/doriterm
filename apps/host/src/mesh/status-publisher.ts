@@ -9,6 +9,7 @@ import {
 } from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./hc-machines.ts";
 import {
+  type DocStore,
   docStoreOf,
   publishMeshStatus,
   publishPairedDevices,
@@ -22,6 +23,22 @@ import {
  * ticks and reopens it if the core restarts or a call fails.
  */
 const TICK_MS = 10_000;
+
+export async function docMatches(
+  store: Pick<DocStore, "get">,
+  current: () => MeshStatus | undefined,
+  self: string,
+): Promise<boolean> {
+  try {
+    const doc = await store.get(MESH_STATUS_DOC);
+    const status = current();
+    return status === undefined
+      ? doc.value === null || !isJsonObject(doc.value) || doc.value["self"] !== self
+      : isJsonObject(doc.value) && Bun.deepEquals(doc.value, status);
+  } catch {
+    return false;
+  }
+}
 
 export interface MeshStatusPublisher {
   /** One publish: writes this host's status (or clears the document) over the persistent link. The timer calls it. */
@@ -175,21 +192,10 @@ export function publishMeshStatusOnCore(
       void tick().finally(schedule);
     }, tickMs);
   };
-  const docMatches = async (connection: HcConnection): Promise<boolean> => {
-    try {
-      const doc = await connection.call("doc.get", { name: MESH_STATUS_DOC });
-      const status = current();
-      return status === undefined
-        ? doc.value === null || !isJsonObject(doc.value) || doc.value["self"] !== self
-        : isJsonObject(doc.value) && Bun.deepEquals(doc.value, status);
-    } catch {
-      return true;
-    }
-  };
   requestTick = () => {
     const connection = open;
     if (stopped || connection === undefined) return;
-    void docMatches(connection).then((same) => {
+    void docMatches(docStoreOf(connection), current, self).then((same) => {
       if (!same) void tick();
       return undefined;
     });

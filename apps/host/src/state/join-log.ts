@@ -1,4 +1,4 @@
-import { isMeshName, type MeshNotice } from "@doriface/protocol";
+import { isMeshName, type MeshNotice, type MeshNoticesProblem } from "@doriface/protocol";
 import { join } from "node:path";
 import { ensureStateDir, isRecord, readJson, writePrivateJson } from "./files.ts";
 
@@ -66,7 +66,7 @@ export class JoinLog {
   addAll(entries: readonly JoinEntry[], durable: boolean): boolean {
     if (entries.length === 0) return true;
     const read = this.#read();
-    if (read.ioError) return false;
+    if (read.problem === "unreadable") return false;
     const now = new Date();
     const known = new Set(read.entries.map((entry) => entry.id));
     const kept = read.entries.filter((entry) => this.#stands(entry, now));
@@ -93,9 +93,15 @@ export class JoinLog {
     return true;
   }
 
+  /** The standing entries and why the record cannot be read now; neither a path nor its content is included. */
+  snapshot(now: Date): { readonly notices: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
+    const read = this.#read();
+    return { notices: read.entries.filter((entry) => this.#stands(entry, now)), problem: read.problem };
+  }
+
   /** The entries that stand at `now`; damaged entries are left out, a damaged file reads as empty. */
   standing(now: Date): readonly MeshNotice[] {
-    return this.#read().entries.filter((entry) => this.#stands(entry, now));
+    return this.snapshot(now).notices;
   }
 
   #stands(entry: MeshNotice, now: Date): boolean {
@@ -108,25 +114,25 @@ export class JoinLog {
     this.#log(line);
   }
 
-  #read(): { readonly entries: readonly MeshNotice[]; readonly ioError: boolean } {
+  #read(): { readonly entries: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
     let value: unknown;
     try {
       value = readJson(this.#path);
     } catch (error) {
       if (error instanceof SyntaxError) {
         this.#report("parse", "mesh: cannot parse mesh-joins.json; ignoring it");
-        return { entries: [], ioError: false };
+        return { entries: [], problem: "damaged" };
       }
       this.#report("io", "mesh: cannot read mesh-joins.json; leaving it untouched");
-      return { entries: [], ioError: true };
+      return { entries: [], problem: "unreadable" };
     }
     if (value === undefined) {
       this.#reported = undefined;
-      return { entries: [], ioError: false };
+      return { entries: [], problem: undefined };
     }
     if (!isRecord(value) || value["version"] !== 1 || !Array.isArray(value["joins"])) {
       this.#report("parse", "mesh: cannot parse mesh-joins.json; ignoring it");
-      return { entries: [], ioError: false };
+      return { entries: [], problem: "damaged" };
     }
     this.#reported = undefined;
     return {
@@ -134,7 +140,7 @@ export class JoinLog {
         const entry = noticeOf(raw);
         return entry === undefined ? [] : [entry];
       }),
-      ioError: false,
+      problem: undefined,
     };
   }
 }

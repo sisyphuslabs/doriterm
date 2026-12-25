@@ -65,6 +65,18 @@ describe("doriface-host mesh status", () => {
     await expect(run(["status"], { v: 2 })).rejects.toThrow("cannot read");
   });
 
+  test("the text form tells when the host cannot read its record of new members", async () => {
+    for (const [problem, line] of [
+      ["damaged", "new-member notices are unavailable: this host's record of new members is damaged"],
+      ["unreadable", "new-member notices are unavailable: this host cannot read its record of new members"],
+    ] as const) {
+      const { code, text } = await run(["status"], { ...status, noticesProblem: problem });
+      expect(code).toBe(0);
+      expect(text).toContain(line);
+      expect(text).not.toContain("mesh-joins");
+    }
+  });
+
   test("without a running host it says so", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dh-mesh-"));
     try {

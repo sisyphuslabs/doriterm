@@ -4,7 +4,7 @@ import { hashOf, parseRecord, signCard, signReadmit, signRecord } from "@dorifac
 import { cardBodyFor } from "@doriface/mesh/join";
 import { MAX_MESH_NOTICES } from "@doriface/protocol";
 import * as fs from "node:fs";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDLE_MESH_HOOKS } from "../mesh/host-hooks.ts";
@@ -254,12 +254,36 @@ describe("a successful join is recorded in the host's own record", () => {
     rmSync(join(dir, "mesh-joins.json"), { force: true });
     writeFileSync(join(dir, "mesh-joins.json"), "{not json");
     const store = reopens(dir, signPubOf(f));
-    expect(storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.notices).toEqual([]);
+    const broken = storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS);
+    expect(broken?.notices).toEqual([]);
+    expect(broken?.noticesProblem).toBe("damaged");
     setSystemTime(T0);
     const b = machine("b");
     store.merge([signRecord(mesh.next(f, "admit", { card: cardFor(b, mesh.meshId, f) }), f.identity.sign.secretKey)]);
     expect(store.joinLog.standing(T0).map((entry) => entry.hostId)).toEqual([b.identity.hostId]);
+    expect(storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBeUndefined();
   });
+
+  test.skipIf(process.platform === "win32")(
+    "an unreadable join record is told in mesh status while the host keeps answering",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const f = machine("f");
+      const a = machine("a");
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, a);
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      try {
+        const status = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+        expect(status?.notices).toEqual([]);
+        expect(status?.noticesProblem).toBe("unreadable");
+      } finally {
+        chmodSync(path, 0o600);
+      }
+    },
+  );
 
   test("a removed and readmitted member gets a new notice, a rename keeps the notice name, and a revoke keeps it standing", () => {
     setSystemTime(T0);

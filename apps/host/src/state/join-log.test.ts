@@ -126,12 +126,16 @@ describe("the host's join record", () => {
     );
     const log = new JoinLog(dir);
     expect(log.standing(T0)).toEqual([valid]);
+    expect(log.snapshot(T0).problem).toBeUndefined();
     writeFileSync(path, "{not json");
     expect(log.standing(T0)).toEqual([]);
+    expect(log.snapshot(T0).problem).toBe("damaged");
     writeFileSync(path, JSON.stringify({ version: 2, joins: [valid] }));
     expect(log.standing(T0)).toEqual([]);
+    expect(log.snapshot(T0).problem).toBe("damaged");
     log.add(ENTRY, false);
     expect(log.standing(T0)).toHaveLength(1);
+    expect(log.snapshot(T0).problem).toBeUndefined();
   });
 
   test("add keeps entries within their days and drops those whose days are over", () => {
@@ -180,6 +184,7 @@ describe("the host's join record", () => {
       try {
         expect(log.standing(T0)).toEqual([]);
         expect(log.standing(T0)).toEqual([]);
+        expect(log.snapshot(T0).problem).toBe("unreadable");
         expect(logs).toHaveLength(1);
         expect(logs[0]).toContain("mesh-joins.json");
         expect(log.addAll([{ ...ENTRY, id: "admit-2" }], false)).toBe(false);

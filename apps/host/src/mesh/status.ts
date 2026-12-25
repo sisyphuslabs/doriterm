@@ -187,6 +187,7 @@ export function meshStatus(sources: MeshSources, now: Date): MeshStatus {
     revoked: revokedOf(sources, names),
     removed: removedOf(sources, names),
     ...noticesOf(sources, names, now),
+    ...(sources.noticesProblem === undefined ? {} : { noticesProblem: sources.noticesProblem }),
     pending: pendingJoinsOf(sources.pending),
     budget: {
       waiting: budget.waiting,

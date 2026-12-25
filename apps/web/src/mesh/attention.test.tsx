@@ -57,4 +57,18 @@ describe("the web app's new-member notice", () => {
     expect(draw({ ...status, noticesMore: 3 }, NOW.getTime())).toContain("+3 more joined");
     expect(draw(status, NOW.getTime())).not.toContain("more joined");
   });
+
+  test("draws a warning while the host cannot read its record of new members, and removes it when it reads", () => {
+    for (const [problem, text] of [
+      ["damaged", "The record of new members on this host is damaged, so recent joins are not shown here."],
+      ["unreadable", "This host cannot read its record of new members, so recent joins are not shown here."],
+    ] as const) {
+      const html = draw({ ...status, noticesProblem: problem }, NOW.getTime());
+      expect(html).toContain('data-mesh-banner="notices-problem"');
+      expect(html).toContain("New-member notices are unavailable");
+      expect(html).toContain(text);
+      expect(html).not.toContain("mesh-joins");
+    }
+    expect(draw(status, NOW.getTime())).not.toContain('data-mesh-banner="notices-problem"');
+  });
 });

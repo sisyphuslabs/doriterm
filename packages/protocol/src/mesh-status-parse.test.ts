@@ -334,6 +334,14 @@ test("the record set's head is read when present, with the uplink beside it, and
   expect(parseMeshStatus({ ...status, records: { ...records, count: -1 } })).toBeUndefined();
 });
 
+test("a host's join-record problem is read when present, and a broken one refuses the document", () => {
+  expect(parseMeshStatus(status)?.noticesProblem).toBeUndefined();
+  for (const noticesProblem of ["damaged", "unreadable"] as const)
+    expect(parseMeshStatus({ ...status, noticesProblem })?.noticesProblem).toBe(noticesProblem);
+  expect(parseMeshStatus({ ...status, noticesProblem: "lost" })).toBeUndefined();
+  expect(parseMeshStatus({ ...status, noticesProblem: true })).toBeUndefined();
+});
+
 test("a solo host's joins document is read forward compatibly, and refused in another version (#2939)", () => {
   const fixtureJoin = status.pending[0];
   if (fixtureJoin === undefined) throw new Error("the status fixture has a pending join");

@@ -270,6 +270,15 @@ export function MeshBanners({ status, disagreement, nameOf, now, onRemoved }: Ba
         </div>
       )}
       <LogFillingBanner status={status} />
+      {status.noticesProblem === undefined ? null : (
+        <div data-mesh-banner="notices-problem">
+          <Notice tone="warning" title="New-member notices are unavailable">
+            {status.noticesProblem === "damaged"
+              ? "The record of new members on this host is damaged, so recent joins are not shown here."
+              : "This host cannot read its record of new members, so recent joins are not shown here."}
+          </Notice>
+        </div>
+      )}
       {status.budget.halvedUntil === null ? null : (
         <div data-mesh-banner="rate-limit">
           <Notice tone="warning" title="The relay is limiting this address">
