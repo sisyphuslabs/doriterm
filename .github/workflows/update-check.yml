@@ -14,6 +14,11 @@ on:
       before:
         description: The public release before
         default: 0.1.156
+      system:
+        description: Which system to walk
+        type: choice
+        options: [both, macos-15, windows-2025]
+        default: both
 
 permissions:
   contents: read
@@ -32,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        os: ${{ fromJSON(inputs.system == 'both' && '["macos-15","windows-2025"]' || format('["{0}"]', inputs.system)) }}
         part: [start, update, service]
     defaults:
       run:
@@ -86,11 +91,7 @@ jobs:
         working-directory: apps/desktop
         env:
           PART: ${{ matrix.part }}
-        run: |
-          home=$HOME; exe=
-          if [ "$RUNNER_OS" = Windows ]; then home=$(cygpath -m "$USERPROFILE"); exe=.exe; fi
-          export HC_BIN="$home/.local/bin/hc$exe"
-          bun scripts/update-check/walk-app.ts "$OLD_APP" "$NEW_APP" "$PART"
+        run: bun scripts/update-check/walk-app.ts "$OLD_APP" "$NEW_APP" "$PART"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

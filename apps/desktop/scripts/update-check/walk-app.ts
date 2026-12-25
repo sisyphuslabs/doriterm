@@ -4,23 +4,30 @@
  * The packed app's first start and its update: walk-app.ts <the release before> <the build> [start|update|service]. Every host
  * dials a relay of this run, never the hosted one, and every folder is this run's own. The log holds no links, codes or keys.
  */
+import { hcInstallDir } from "@doriface/host/hc-install";
 import { FakeRelay, RelayClientBridge } from "@doriface/host/testing";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { routeRelay } from "../../e2e/pair-harness.ts";
 import { DESKTOP_TELEMETRY_FILE } from "../../src/main/telemetry.ts";
 import { UPDATES_ENV } from "../../src/main/update-mode.ts";
 
 const [before = "", build = "", part = "start"] = process.argv.slice(2);
-const HC = process.env["HC_BIN"] ?? "hc";
+/** Where `--install-hc` puts the core on this system. */
+const HC_DIR = hcInstallDir(process.platform, homedir(), process.env);
+const HC =
+  process.env["HC_BIN"] ??
+  ["hc.exe", "herdr-core.exe", "hc"].map((name) => join(HC_DIR, name)).find((path) => existsSync(path)) ??
+  "hc";
 const SHOTS = process.env["SHOTS"] ?? "shots";
 mkdirSync(SHOTS, { recursive: true });
 const [WINDOWS, MAC] = [process.platform === "win32", process.platform === "darwin"];
 // Short on macOS: a socket's whole path may have 104 characters.
-const root = mkdtempSync(join(MAC ? "/tmp" : tmpdir(), "wa-"));
+// On Windows the host wants a place for its keys that only this person may change: their own folder.
+const root = mkdtempSync(join(MAC ? "/tmp" : WINDOWS ? homedir() : tmpdir(), "wa-"));
 /** Where a build keeps its program, its host and its page: a folder, and on macOS the app itself. */
 const inside = (app: string) => {
   const resources = MAC ? join(app, "Contents", "Resources") : join(app, "resources");
@@ -87,41 +94,38 @@ const hostOf = (app: string): string => inside(app).host;
 /** One computer: its own home, state, core and profile. */
 function computer(name: string) {
   const dir = join(root, name);
-  const env: Record<string, string> = {
-    ...(WINDOWS
-      ? Object.fromEntries(
-          Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-        )
-      : {}),
-    PATH: [dirname(HC), ...(WINDOWS ? [process.env["PATH"] ?? ""] : ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(
-      delimiter,
-    ),
-    ...(WINDOWS
-      ? { USERPROFILE: join(dir, "home"), LOCALAPPDATA: join(dir, "local"), APPDATA: join(dir, "roaming"), HC_BIN: HC }
-      : {}),
-    HOME: join(dir, "home"),
-    XDG_STATE_HOME: join(dir, "state"),
-    XDG_RUNTIME_DIR: join(dir, "run"),
-    TMPDIR: join(dir, "tmp"),
+  const shared = {
     HC_SESSION: `walk-${name}`,
-    ...(WINDOWS ? {} : { HC_SOCKET: join(dir, "c.sock"), SHELL: "/bin/sh" }),
-    PS1: "$ ",
-    LANG: "C.UTF-8",
-    DISPLAY: process.env["DISPLAY"] ?? "",
-    XAUTHORITY: process.env["XAUTHORITY"] ?? "",
     DORIFACE_HC_AUTO_UPDATE: "0",
     DORIFACE_RELAY_TRAFFIC: "test",
     [UPDATES_ENV]: "off",
   };
-  for (const key of [
-    "HOME",
-    "XDG_STATE_HOME",
-    "XDG_RUNTIME_DIR",
-    "TMPDIR",
-    ...(WINDOWS ? ["LOCALAPPDATA", "APPDATA"] : []),
-  ])
-    mkdirSync(env[key] ?? "", { recursive: true, mode: 0o700 });
-  const core = join(env["XDG_STATE_HOME"] ?? "", "herdr-core", env["HC_SESSION"] ?? "");
+  // Windows takes a person's folders from the system: there a computer is its own state folder, session and profile.
+  const env: Record<string, string> = WINDOWS
+    ? {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+        ),
+        ...shared,
+        HC_BIN: HC,
+        DORIFACE_HOST_STATE_DIR: join(dir, "state"),
+      }
+    : {
+        ...shared,
+        PATH: [dirname(HC), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter),
+        HOME: join(dir, "home"),
+        XDG_STATE_HOME: join(dir, "state"),
+        XDG_RUNTIME_DIR: join(dir, "run"),
+        TMPDIR: join(dir, "tmp"),
+        HC_SOCKET: join(dir, "c.sock"),
+        SHELL: "/bin/sh",
+        PS1: "$ ",
+        LANG: "C.UTF-8",
+        DISPLAY: process.env["DISPLAY"] ?? "",
+        XAUTHORITY: process.env["XAUTHORITY"] ?? "",
+      };
+  for (const folder of ["home", "state", "run", "tmp"]) mkdirSync(join(dir, folder), { recursive: true, mode: 0o700 });
+  const core = join(dir, "state", "herdr-core", shared.HC_SESSION);
   mkdirSync(core, { recursive: true });
   writeFileSync(join(core, "core.json"), JSON.stringify({ id: crypto.randomUUID().replaceAll("-", ""), name }));
   seed({ dir });
@@ -181,7 +185,9 @@ async function service(bin: string, on: Computer) {
     await until("the host ends", () => over(child));
   };
   ends.push(() => (over(child) ? undefined : stop()));
-  await until("the host listens", () => said.includes("listening on"));
+  await until("the host listens", () => said.includes("listening on"), 60_000).catch((error: unknown) => {
+    throw new Error(`${String(error)}; it said: ${said.slice(-500)}`);
+  });
   return { stop, said: () => said };
 }
 /** The app, whose own host dials this run's relay. */
@@ -217,7 +223,22 @@ process.exit(await child.exited);
   );
   let said = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => (said += String(data)));
-  const ws = await until("the app starts", () => /DevTools listening on (ws:\S+)/.exec(said)?.[1]);
+  // Said on its output, and written into its profile. The first start of an app just installed takes its time.
+  const active = join(on.dir, "profile", "DevToolsActivePort");
+  rmSync(active, { force: true });
+  const written = (): string | undefined => {
+    const [port, path] = existsSync(active) ? readFileSync(active, "utf8").trim().split(/\r?\n/) : [];
+    return port === undefined || path === undefined ? undefined : `ws://127.0.0.1:${port}${path}`;
+  };
+  const started = Date.now();
+  const ws = await until(
+    "the app starts",
+    () => /DevTools listening on (ws:\S+)/.exec(said)?.[1] ?? written(),
+    120_000,
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}; it ended with ${String(child.exitCode)} and said: ${said.slice(-700)}`);
+  });
+  tell(`the app started in ${Date.now() - started} ms`);
   // A window that is just being made can leave the first try without an answer.
   const attach = async (tries: number): Promise<Browser> =>
     chromium.connectOverCDP(ws, { timeout: 8_000 }).catch((error: unknown) => {
@@ -550,6 +571,9 @@ async function update(): Promise<void> {
 
 try {
   await (part === "update" ? update() : part === "service" ? serviceUpdated() : start());
+} catch (error) {
+  missed += 1;
+  tell(`MISSED the walk itself | ${String(error)}`);
 } finally {
   for (const end of ends.toReversed())
     await Promise.resolve(end()).catch((error: unknown) => tell(`left: ${String(error)}`));
