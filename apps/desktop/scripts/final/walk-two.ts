@@ -92,7 +92,10 @@ async function withTwo(
     const other = await otherComputer(reached, opened, env("OTHER_HOST") || programs.host, budget, `${at}-b`);
     endings.unshift(other.end);
     console.log(`${what}: the other computer has ${other.version}${other.note}`);
-    await steps(opened, other, await recordThere(opened, other));
+    const { file, presses } = await recordThere(opened, other);
+    // One that came only at a later press must not look like any other.
+    const late = presses === 1 ? "" : `; OPENED AT PRESS ${presses}`;
+    await steps(opened, { ...other, note: other.note + late }, file);
   } catch (error) {
     line("NOT RUN", what, short(error));
     // What kept a press from its button stands further down in the error.

@@ -19,8 +19,8 @@ export const told = ({ page }: Opened): Promise<string> =>
     NOTICES,
   );
 
-/** Opens a terminal there and waits for its shell. */
-export async function shellThere(opened: Opened, other: Other): Promise<void> {
+/** Opens a terminal there and waits for its shell; answers at which press of "New space" it came. */
+export async function shellThere(opened: Opened, other: Other): Promise<number> {
   const { page } = opened;
   // A window under 1,024 pixels, as on GitHub's Windows, shows the sidebar as a strip of icons without the computers. Opened,
   // it slides in, and it can close again while the page is still being set up: each look starts from what is there.
@@ -28,6 +28,7 @@ export async function shellThere(opened: Opened, other: Other): Promise<void> {
   const row = page.getByRole("button", { name: new RegExp(`^${other.name}\\b`) }).filter({ hasText: "connected" });
   const shown = page.locator(`[data-terminal^="${other.name}/"]:visible`).first();
   const steps: string[] = [];
+  let presses = 0;
   await until(`a terminal on ${other.name}`, 150_000, async () => {
     if (await expand.isVisible()) {
       steps.push("opened the sidebar");
@@ -42,6 +43,7 @@ export async function shellThere(opened: Opened, other: Other): Promise<void> {
       () => true,
       () => false,
     );
+    if (pressed) presses += 1;
     steps.push(pressed ? "pressed New space" : "New space could not be pressed");
     return pressed && (await came("the terminal", 15_000, () => shown.isVisible()));
   }).catch((error: unknown) => {
@@ -52,12 +54,16 @@ export async function shellThere(opened: Opened, other: Other): Promise<void> {
   if (await over.isVisible()) await over.click();
   await over.waitFor({ state: "hidden", timeout: 10_000 });
   await until("its prompt", 60_000, async () => /[>$%#]\s*$/.test((await shown.innerText()).trimEnd()));
+  return presses;
 }
 
-/** Opens a terminal there, with a program in it that writes down what it is given; answers the file. */
-export async function recordThere(opened: Opened, other: Other): Promise<string> {
+/** Opens a terminal there, with a program in it that writes down what it is given; answers the file, and the press it took. */
+export async function recordThere(
+  opened: Opened,
+  other: Other,
+): Promise<{ readonly file: string; readonly presses: number }> {
   const { page } = opened;
-  await shellThere(opened, other);
+  const presses = await shellThere(opened, other);
   const shown = page.locator(`[data-terminal^="${other.name}/"]:visible`).first();
   const file = join(opened.folder, "received");
   await shown.getByRole("textbox").focus();
@@ -67,7 +73,7 @@ export async function recordThere(opened: Opened, other: Other): Promise<string>
   await page.keyboard.press("Enter");
   await until("the recorder", 60_000, () => existsSync(file));
   await Bun.sleep(1_500);
-  return file;
+  return { file, presses };
 }
 
 /** Answers a held terminal and closes an old note. */
