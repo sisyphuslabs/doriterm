@@ -147,6 +147,8 @@ test("a command line that would move the target, or a command the jobs do not ru
     ["deploy", "--var"],
     ["rollback", "-y"],
     ["versions", "deploy"],
+    ["versions", "deploy", "v1@100", "--name", "doriface-web"],
+    ["versions", "upload", "--preview-alias", "x"],
     ["triggers", "deploy"],
     ["d1", "migrations", "apply", "doriface", "--remote"],
     [],
@@ -164,6 +166,8 @@ test("each command the deploy jobs run reaches wrangler with the checked config 
   const vars = { PRODUCTION_WORKER: "doriterm-get" };
   const commands = [
     ["deploy", "--var", "ACCOUNT_ID:account"],
+    ["versions", "upload"],
+    ["versions", "deploy", "v1@100", "--yes"],
     ["rollback", "v1", "--message", "probe failed", "--yes"],
     ["rollback", "v1", "-y", "-m", "probe failed"],
     ["deployments", "status", "--json"],
@@ -223,12 +227,13 @@ test("every deploy job runs wrangler only through deploy-wrangler.ts, with an al
   );
   for (const [index, { name, job, stage, environment, vars, steps }] of deployJobs.entries()) {
     const runs = steps.map((step) => step.run ?? "");
-    expect([name, job, typeof environment === "string" ? environment : environment?.name]).toEqual([name, job, job]);
+    const own = name === "deploy-mcp.yml" ? "mcp-staging" : job;
+    expect([name, job, typeof environment === "string" ? environment : environment?.name]).toEqual([name, job, own]);
     expect([name, job, vars["DEPLOY_ENV"]]).toEqual([name, job, stage]);
     expect([name, job, stage === "" || Boolean(vars["PRODUCTION_WORKER"])]).toEqual([name, job, true]);
     const direct = runs.filter((line) => /\b(bunx|npx)\b|\$WRANGLER|\bwrangler(?![.\w-])/.test(line));
     expect([name, job, direct]).toEqual([name, job, []]);
-    const wrapped = runs.some((line) => line.startsWith("bun .github/scripts/deploy-wrangler.ts deploy"));
+    const wrapped = runs.some((line) => /^bun \.github\/scripts\/deploy-wrangler\.ts (versions )?deploy/.test(line));
     expect([name, job, wrapped]).toEqual([name, job, true]);
     expect([name, job, deploys[index]?.code, deploys[index]?.spawned.length]).toEqual([name, job, 0, 1]);
   }

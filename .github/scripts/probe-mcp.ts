@@ -1,22 +1,18 @@
 #!/usr/bin/env bun
 /**
  * Probes the staging Worker of apps/mcp (#2780) on its workers.dev address: a call without a grant is refused with 401 and
- * told where to sign in, and the Worker is known by its own address, not production's. Retries for up to five minutes
- * while a new address comes up. The address depends on the account, so it is read from the Cloudflare API
- * (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID) and not printed.
+ * told where to sign in, and the Worker is known by its own address, not production's. Retries for up to five minutes.
+ * The address, MCP_STAGING_ORIGIN, holds the account's name, so it comes from the job's secrets and is not printed.
  *
- * Usage: bun .github/scripts/probe-mcp.ts <worker>
+ * Usage: MCP_STAGING_ORIGIN=<origin> bun .github/scripts/probe-mcp.ts
  */
-import { cloudflare } from "./get-deploy.ts";
-
 const METADATA = "/.well-known/oauth-protected-resource";
 type Ask = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** The Worker's address, from GET .../workers/subdomain. */
-export function stagingAddress(worker: string, subdomain: unknown): string {
-  const name: unknown = Reflect.get(Object(subdomain), "subdomain");
-  if (typeof name !== "string" || name === "") throw new Error("the account has no workers.dev address yet");
-  return `https://${worker}.${name}.workers.dev`;
+/** The staging Worker's own address, or an error: a probe of any other host would say nothing about this deploy. */
+export function originOf(value: string | undefined): string {
+  if (value !== undefined && /^https:\/\/doriterm-mcp-staging\.[a-z0-9-]+\.workers\.dev$/.test(value)) return value;
+  throw new Error("MCP_STAGING_ORIGIN is not the staging Worker's workers.dev origin");
 }
 
 const get = (init: RequestInit): RequestInit => ({
@@ -55,27 +51,19 @@ export async function problemsAt(at: string, ask: Ask = fetch): Promise<string[]
   return found.flat();
 }
 
-async function probe(worker: string, at: string, deadline: number): Promise<number> {
+async function probe(at: string, deadline: number): Promise<number> {
   const problems = await problemsAt(at);
   if (problems.length === 0) {
-    console.log(`${worker} refuses a call without a grant and names its own address`);
+    console.log("staging refuses a call without a grant and names its own address");
     return 0;
   }
   if (Date.now() > deadline) {
-    console.log(`::error title=Probe ${worker}::${problems.join("; ")}`);
+    console.log(`::error title=Probe MCP staging::${problems.join("; ")}`);
     return 1;
   }
-  console.log(`waiting for ${worker}: ${problems.join("; ")}`);
+  console.log(`waiting for staging: ${problems.join("; ")}`);
   await Bun.sleep(10_000);
-  return probe(worker, at, deadline);
+  return probe(at, deadline);
 }
 
-if (import.meta.main) {
-  const worker = Bun.argv[2];
-  if (worker === undefined || !/^[a-z0-9-]+$/.test(worker)) {
-    console.error("usage: probe-mcp.ts <worker>");
-    process.exit(2);
-  }
-  const at = stagingAddress(worker, await cloudflare("/workers/subdomain"));
-  process.exit(await probe(worker, at, Date.now() + 5 * 60_000));
-}
+if (import.meta.main) process.exit(await probe(originOf(process.env["MCP_STAGING_ORIGIN"]), Date.now() + 5 * 60_000));
