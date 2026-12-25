@@ -33,7 +33,7 @@ export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps)
       description={
         view.kind === "paired"
           ? undefined
-          : "It can list and read this computer's terminals. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints."
+          : "It can list and read the terminals of this computer and of the machines connected to it. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints."
       }
       className="w-[min(30rem,calc(100%-2rem))]"
       actions={
