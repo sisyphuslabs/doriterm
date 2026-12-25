@@ -20,14 +20,14 @@ permissions:
   actions: read
 
 jobs:
-  macos:
+  macos-first:
     name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
     runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
-        part: [gate, commands, page, rest]
-        core: [0.1.22, 0.1.23]
+        part: [rest]
+        core: [0.1.23]
     timeout-minutes: 90
     env:
       OLD: ${{ inputs.old }}
@@ -98,14 +98,183 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  macos:
+    name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
+    # One job first: a fault of the script then costs minutes and not the whole set.
+    needs: macos-first
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gate, commands, page, rest]
+        core: [0.1.22, 0.1.23]
+        exclude:
+          - part: rest
+            core: 0.1.23
+    timeout-minutes: 90
+    env:
+      OLD: ${{ inputs.old }}
+      ROUNDS: ${{ inputs.rounds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-mac-arm64
+          path: ${{ runner.temp }}/new
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.part == 'page'
+        with:
+          name: web
+          path: ${{ runner.temp }}/web-zip
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Unpack both versions, signed as they are
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO "https://github.com/sisyphuslabs/doriterm/releases/download/v$OLD/Doriterm-$OLD-arm64-mac.zip"
+          shasum -a 256 "Doriterm-$OLD-arm64-mac.zip" new/*-arm64-mac.zip
+          ditto -x -k "Doriterm-$OLD-arm64-mac.zip" old-app
+          ditto -x -k new/*-arm64-mac.zip new-app
+          for build in old new; do
+            codesign --verify --deep --strict "$build-app/Doriterm.app"
+            "$build-app/Doriterm.app/Contents/Resources/bin/doriface-host" --version
+          done
+      - name: herdr-core ${{ matrix.core }}
+        shell: bash
+        env:
+          CORE: ${{ matrix.core }}
+        run: |
+          cd "$RUNNER_TEMP" && mkdir -p hc && cd hc
+          case $CORE in
+            0.1.22) sum=90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e ;;
+            0.1.23) sum=42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09 ;;
+          esac
+          curl -fsSL "https://releases.herdr.dev/core/$CORE/herdr-core-macos-aarch64.tar.gz" -o core.tgz
+          echo "$sum  core.tgz" | shasum -a 256 --check --strict
+          tar -xzf core.tgz && ln -s herdr-core hc
+          ./hc --version
+          echo "HC_BIN=$PWD/hc" >> "$GITHUB_ENV"
+      - name: The web page of the same build
+        if: matrix.part == 'page'
+        shell: bash
+        run: |
+          mkdir -p web && unzip -q "$RUNNER_TEMP"/web-zip/*.zip -d web && cat web/build.json
+          echo "WEB_DIR=$PWD/web" >> "$GITHUB_ENV"
+          cd apps/desktop && bunx playwright install chromium
+      - name: ${{ matrix.part }}
+        shell: bash
+        working-directory: apps/desktop
+        run: bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-${{ matrix.part }}-${{ matrix.core }}
+          path: apps/desktop/shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  windows-first:
+    name: Windows x64, ${{ matrix.part }}, core ${{ matrix.core }}
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rest]
+        core: [0.1.23]
+    timeout-minutes: 90
+    env:
+      OLD: ${{ inputs.old }}
+      ROUNDS: ${{ inputs.rounds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-win-x64
+          path: ${{ runner.temp }}/new
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.part == 'page'
+        with:
+          name: web
+          path: ${{ runner.temp }}/web-zip
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Install both versions
+        shell: bash
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          curl -fsSL -o "$temp/old.exe" "https://github.com/sisyphuslabs/doriterm/releases/download/v$OLD/Doriterm-$OLD-x64-setup.exe"
+          sha256sum "$temp/old.exe" "$temp"/new/*-x64-setup.exe
+          # The installer puts every version into the same folder: each is copied out before the next one comes.
+          for build in old new; do
+            setup=$([ $build = old ] && echo "$temp/old.exe" || ls "$temp"/new/*-x64-setup.exe)
+            MSYS2_ARG_CONV_EXCL='*' "$setup" /S
+            folder=$(dirname "$(find "$(cygpath -u "$LOCALAPPDATA")/Programs" -maxdepth 2 -name Doriterm.exe | head -1)")
+            cp -r "$folder" "$temp/$build-app"
+            "$temp/$build-app/resources/bin/doriface-host.exe" --version
+          done
+      - name: herdr-core ${{ matrix.core }}
+        shell: bash
+        env:
+          CORE: ${{ matrix.core }}
+        run: |
+          cd "$(cygpath -u "$RUNNER_TEMP")" && mkdir -p hc && cd hc
+          case $CORE in
+            0.1.22) sum=37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9 ;;
+            0.1.23) sum=453e31fdb4827b087ae0e8e596e73882fe66be0d6c9e9d27afe4a90f8b31d723 ;;
+          esac
+          curl -fsSL "https://releases.herdr.dev/core/$CORE/herdr-core-windows-x86_64.zip" -o core.zip
+          echo "$sum  core.zip" | sha256sum --check --strict
+          unzip -q core.zip
+          ./herdr-core.exe --version
+          echo "HC_BIN=$(cygpath -w "$PWD/herdr-core.exe")" >> "$GITHUB_ENV"
+      - name: The web page of the same build
+        if: matrix.part == 'page'
+        shell: bash
+        run: |
+          mkdir -p web && unzip -q "$(cygpath -u "$RUNNER_TEMP")"/web-zip/*.zip -d web && cat web/build.json
+          echo "WEB_DIR=$(cygpath -w "$PWD/web")" >> "$GITHUB_ENV"
+          cd apps/desktop && bunx playwright install chromium
+      - name: ${{ matrix.part }}
+        shell: bash
+        working-directory: apps/desktop
+        run: bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-${{ matrix.part }}-${{ matrix.core }}
+          path: apps/desktop/shots
+          if-no-files-found: ignore
+          retention-days: 7
+
   windows:
     name: Windows x64, ${{ matrix.part }}, core ${{ matrix.core }}
+    # One job first: a fault of the script then costs minutes and not the whole set.
+    needs: windows-first
     runs-on: windows-2025
     strategy:
       fail-fast: false
       matrix:
         part: [gate, commands, page, rest]
         core: [0.1.22, 0.1.23]
+        exclude:
+          - part: rest
+            core: 0.1.23
     timeout-minutes: 90
     env:
       OLD: ${{ inputs.old }}
