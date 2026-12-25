@@ -29,6 +29,8 @@ test("a bound key pressed during a blip reaches the shell in order with the typi
   await page.keyboard.type("right-$((2+2))");
   await page.keyboard.press("Enter");
   socket.restore();
+  // By itself the page would dial again when these keys are 9 s old, and at 10 s they are not sent any more (#5286).
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
 
   // Dropping the delete-word while replaying the typing around it would run `echo blip-3 WRONGright-4`.
   await expect(terminal).toContainText("blip-3 right-4", { timeout: 15_000 });
@@ -120,6 +122,7 @@ test("a key the program was silent about, long before the connection was lost, i
   await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   await page.keyboard.type("cd");
   socket.restore();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toHaveCount(0, { timeout: 20_000 });
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText("got-abcd-end", { timeout: 15_000 });

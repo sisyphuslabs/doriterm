@@ -24,11 +24,13 @@ const REASON: Record<Hold["why"], string> = {
   "too much": " (too much was typed while the connection was away)",
   left: "",
   restarted: " (the program restarted)",
+  "behind signal": "",
   unknown: "",
 };
 
 function titleOf({ why, what }: Hold): string {
   if (why === "unknown") return "Typed input may not have arrived";
+  if (why === "behind signal") return "Not sent: what you typed right after Ctrl+C or Ctrl+Z";
   return `Not sent: ${what === "paste" ? "your last paste" : "your last typing"}${REASON[why]}`;
 }
 

@@ -18,7 +18,7 @@ let host: FakeRelayHost | undefined;
 let folder = "";
 test.beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), "late-"));
-  host = await startFakeRelayHost({ terminal: true });
+  host = await startFakeRelayHost({ terminal: true, logFile: join(folder, "host.log") });
 });
 test.afterEach(async () => {
   await host?.stop();
@@ -41,6 +41,28 @@ async function openTerminal(page: Page): Promise<{ readonly terminal: Locator; r
   await terminal.getByRole("textbox").focus();
   return { terminal, wire };
 }
+/**
+ * Whether the host judges by its clock how old input is (#5286). Every one released before v0.1.157 has none: here the page
+ * asks for the clock by a name that nobody knows, and gets the answer those give.
+ */
+const HOSTS = ["a host that judges input by its age", "a host without a clock, as before v0.1.157"] as const;
+const JUDGES = HOSTS[0];
+async function meets(page: Page, which: (typeof HOSTS)[number]): Promise<void> {
+  if (which === JUDGES) return;
+  await page.addInitScript(() => {
+    const write = JSON.stringify.bind(JSON);
+    JSON.stringify = ((...args: Parameters<typeof write>) =>
+      write(...args)?.replace('"doriface-clock"', '"no-such-clock"')) as typeof JSON.stringify;
+  });
+}
+/** The host says in its log what it refused, and how old that was. */
+const refused = (): Promise<void> =>
+  expect
+    .poll(() => readFileSync(join(folder, "host.log"), "utf8"), { timeout: 15_000 })
+    .toMatch(/terminal input refused: 1\d s old/);
+const mayBeLate = (page: Page): Promise<void> =>
+  expect(page.locator("[data-unsent-input]")).toContainText("Typed input may have arrived late", { timeout: 30_000 });
+
 const run = async (page: Page, command: string): Promise<void> => {
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
@@ -180,15 +202,100 @@ test("a command typed too long ago in one terminal does not cut off the paste un
   await expect(shown).toContainText("Typed input may not have arrived");
 });
 
-test("a line that stalls and goes on by itself delivers late, and the person is told", async ({ page }) => {
-  const { wire } = await openTerminal(page);
-  const file = join(folder, "stalled");
-  wire.pause();
-  await run(page, `touch ${file}`);
-  await page.waitForTimeout(TOO_LONG_MS);
-  wire.goOn();
-  await expect.poll(() => existsSync(file), { timeout: 15_000 }).toBe(true);
-  await expect(page.locator("[data-unsent-input]")).toContainText("Typed input may have arrived late", {
-    timeout: 15_000,
+for (const which of HOSTS)
+  test(`a line that stalls and goes on by itself delivers late, to ${which}: the person is told`, async ({ page }) => {
+    await meets(page, which);
+    const { wire } = await openTerminal(page);
+    const file = join(folder, "stalled");
+    wire.pause();
+    await run(page, `touch ${file}`);
+    await page.waitForTimeout(TOO_LONG_MS);
+    wire.goOn();
+    if (which !== JUDGES) {
+      await expect.poll(() => existsSync(file), { timeout: 15_000 }).toBe(true);
+      return mayBeLate(page);
+    }
+    await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 15_000 });
+    await refused();
+    await works(page);
+    expect(existsSync(file)).toBe(false);
   });
+
+test("a browser that holds the page's timers back makes no key late, on a line that works", async ({ page }) => {
+  const { terminal } = await openTerminal(page);
+  await page.evaluate((heldMs) => {
+    const setTimer = window.setTimeout.bind(window);
+    window.setTimeout = ((task: () => void, ms = 0) =>
+      setTimer(task, ms < 1_500 ? ms + heldMs : ms)) as typeof window.setTimeout;
+  }, 12_000);
+  await run(page, "echo sound-$((40+2))");
+  await expect(terminal).toContainText("sound-42", { timeout: 15_000 });
+  // Past the held timer, the question it sends and the answer to that.
+  await page.waitForTimeout(14_000);
+  await expect(page.locator("[data-unsent-input]")).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
 });
+
+for (const which of HOSTS)
+  test(`a key on a silent line is told, by ${which}, also in a browser that holds the page's timers back`, async ({
+    page,
+  }) => {
+    await meets(page, which);
+    const { terminal, wire } = await openTerminal(page);
+    await page.evaluate((heldMs) => {
+      const setTimer = window.setTimeout.bind(window);
+      window.setTimeout = ((task: () => void, ms = 0) =>
+        setTimer(task, ms < 1_500 ? ms + heldMs : ms)) as typeof window.setTimeout;
+    }, 15_000);
+    const file = join(folder, "silent");
+    await page.keyboard.type(`touch ${file}`);
+    await expect(terminal).toContainText(file);
+    // Not a word yet for what was typed on a line that works.
+    await expect(page.locator("[data-unsent-input]")).toHaveCount(0);
+    wire.pause();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(TOO_LONG_MS);
+    wire.goOn();
+    if (which !== JUDGES) {
+      await expect.poll(() => existsSync(file), { timeout: 15_000 }).toBe(true);
+      return mayBeLate(page);
+    }
+    await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 30_000 });
+    await refused();
+    await works(page);
+    expect(existsSync(file)).toBe(false);
+  });
+
+for (const which of HOSTS)
+  test(`an Enter behind a paste is told when the line stood still, by ${which}, however much is on its way`, async ({
+    page,
+  }) => {
+    await meets(page, which);
+    const { terminal, wire } = await openTerminal(page);
+    const file = join(folder, "stood");
+    await run(page, `stty raw -echo; echo ready-$((40+2)); head -c ${PASTED.length + 1} > ${file}; stty sane`);
+    await expect(terminal).toContainText("ready-42");
+    wire.pause();
+    await terminal.getByRole("textbox").evaluate((field, pasted) => {
+      const clipboard = new DataTransfer();
+      clipboard.setData("text/plain", pasted);
+      field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+    }, PASTED);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(TOO_LONG_MS);
+    wire.goOn();
+    const got = (): number => (existsSync(file) ? readFileSync(file).length : 0);
+    if (which !== JUDGES) {
+      await expect.poll(got, { timeout: 20_000 }).toBe(PASTED.length + 1);
+      return mayBeLate(page);
+    }
+    // The paste may come late, the Enter may not run (#5183).
+    await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 20_000 });
+    await refused();
+    // The reader writes its last bytes with the one it still waits for: the first key after "Type on", not the Enter.
+    await notice(page).getByRole("button", { name: "Type on", exact: true }).click();
+    await page.keyboard.press("x");
+    await expect.poll(got, { timeout: 20_000 }).toBe(PASTED.length + 1);
+    expect(readFileSync(file, "utf8")).toBe(`${PASTED}x`);
+  });

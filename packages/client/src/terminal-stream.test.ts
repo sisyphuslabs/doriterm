@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from "bun:test";
-import { FrameKind, readCredit, type Frame } from "@doriface/protocol";
+import { encodeInputMark, FrameKind, INPUT_MARK_KIND, readCredit, type Frame } from "@doriface/protocol";
 import { HcConnection, type AttachOptions } from "./connection.ts";
 import type { StreamClose } from "./stream-close.ts";
 import type { TerminalSize, TerminalStream } from "./terminal-stream.ts";
@@ -44,6 +44,27 @@ async function attached(
 const isOnChannel = (kind: number) => (f: Frame) => f.channel === CHANNEL && f.kind === kind;
 
 describe("TerminalStream", () => {
+  test("a marked piece goes out in one write, right behind its mark, and a late refusal names the first one not typed", async () => {
+    const { core, stream } = await attached();
+    const mark = encodeInputMark(CHANNEL, {
+      core: "00d1f2a3b4c5d6e7",
+      n: 7,
+      at: 1,
+      paste: false,
+      breaks: false,
+      behindPaste: false,
+      behindUpload: false,
+    });
+    expect(stream.writeMarked(mark, new TextEncoder().encode("k"))).toBe(true);
+    const typed = await core.waitFrame(isOnChannel(FrameKind.Data));
+    expect(text(typed.payload)).toBe("k");
+    expect(core.frames.at(core.frames.indexOf(typed) - 1)?.kind).toBe(INPUT_MARK_KIND);
+    core.pushFrame(CHANNEL, FrameKind.Close, new TextEncoder().encode('{"reason":"late_input","from":7}'));
+    const close = await next<StreamClose>((resolve) => stream.onClose(resolve));
+    expect(close).toMatchObject({ by: "core", reason: "late_input", from: 7, finished_ms: null });
+    expect(stream.writeMarked(mark, new TextEncoder().encode("k"))).toBe(false);
+  });
+
   test("detaching a viewer cancels unreturned credit for its channel", async () => {
     const { core, stream } = await attached();
     jest.useFakeTimers();

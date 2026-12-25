@@ -89,12 +89,25 @@ async function bytesReader(name: string, count: number): Promise<string> {
   await page.keyboard.press("Enter");
   // Once the tty is raw, a key typed before head reads waits in the tty for it, so the marker is enough.
   await expect(terminal).toContainText(`${name}-raw-6`, { timeout: 15_000 });
+  // The page asks for the last key at most a second behind the question before it. Until that is answered it cannot know
+  // that the key arrived, and says so when the machine goes away.
+  const typed = await page.evaluate(() => performance.now());
+  await page.waitForFunction((since) => performance.now() - since > 3_000, typed);
   return out;
 }
 
 const hex = (path: string): string => readFileSync(path).toString("hex");
 const notice = () =>
   page.getByRole("status").filter({ hasText: `Reconnecting to ${machine}. Your typing will be sent.` });
+
+/**
+ * Waits until the clock is where the page's paused one stands. The host judges a key by when it was pressed (#5286) and
+ * refuses one from ahead of its own time, which only a page whose clock was moved can send.
+ */
+const clockCatchesUp = async (): Promise<void> => {
+  const stands = await page.evaluate(() => Date.now());
+  await expect.poll(() => Date.now(), { timeout: PAUSE_LEAD_MS + 2 * HOLD_MS + 5_000 }).toBeGreaterThanOrEqual(stands);
+};
 
 /** One step of the page's clock: its roster reads a watched machine's line once a second (machine-lines.ts). */
 const TICK_MS = 1_000;
@@ -109,6 +122,7 @@ async function pausePageClock(): Promise<void> {
   // pauseAt only moves forward, and the page's clock runs on while this call travels: the lead keeps the stop ahead of it
   // on a loaded runner. Nothing is held yet, so the page's time skipping that lead changes nothing the specs judge.
   await page.clock.pauseAt(await page.evaluate((lead) => Date.now() + lead, PAUSE_LEAD_MS));
+  await clockCatchesUp();
 }
 
 /**
@@ -194,6 +208,7 @@ test("keys held past the limit are dropped and said to be not sent, and keys typ
   // y could be the rest of the line x began: it is not sent either, however long after, and the notice stays.
   await page.keyboard.press("y");
   await page.clock.runFor(HOLD_MS);
+  await clockCatchesUp();
   await page.clock.resume();
   await ask("START");
   await expect(reconnecting).toHaveCount(0, { timeout: 15_000 });

@@ -103,9 +103,14 @@ function shared(id: string) {
     held[nth]?.lost(held[nth].pending.splice(0), "restarted");
     attach(nth);
   };
+  /** Who listens to the frames of the connection. */
+  let heard: (() => void) | undefined;
   /** The page reads what the core has said, in the order in which it was said. */
   const listen = (): void => {
-    for (let word = said.shift(); word !== undefined; word = said.shift()) word.read();
+    for (let word = said.shift(); word !== undefined; word = said.shift()) {
+      heard?.();
+      word.read();
+    }
   };
   const attach = (nth: number): void => {
     knows[nth] = runs[nth] ?? 0;
@@ -139,6 +144,7 @@ function shared(id: string) {
     detached = false;
     closed = false;
     connection = {
+      raw: { onFrame: (listener: () => void) => ((heard = listener), () => undefined) },
       uploading: false,
       carriedOn: () => undefined,
       call: () =>

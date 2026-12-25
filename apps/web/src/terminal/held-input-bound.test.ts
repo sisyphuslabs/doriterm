@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { type Dropped, HeldInput, HOLD_BYTES, HOLD_MS, type InputSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import { MachineLines } from "./machine-lines.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
@@ -10,7 +10,7 @@ import type { TerminalInput } from "./terminal-view-props.ts";
 
 afterEach(() => jest.useRealTimers());
 
-const link = {} as HcConnection;
+const link = sessionLink();
 
 function droppedConnection(links = new UnprovenLinks(), open = false) {
   const took: TerminalInput[] = [];

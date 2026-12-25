@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { type Dropped, HeldInput, HOLD_MS, type InputSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import { MachineLines } from "./machine-lines.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
@@ -11,7 +11,7 @@ import type { TerminalInput } from "./terminal-view-props.ts";
 beforeEach(() => void jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-const link = {} as HcConnection;
+const link = sessionLink();
 
 /** A terminal whose line can go away while its session is being carried on: the stream stays open, the link unproven. */
 function typing() {

@@ -205,6 +205,7 @@ export function TerminalView(props: TerminalViewProps) {
     connectionEnded,
     programLost,
     drainTo,
+    streamEnded,
     linkReady,
     lost,
   } = input;
@@ -260,6 +261,7 @@ export function TerminalView(props: TerminalViewProps) {
     connectionEnded,
     programLost,
     drainTo,
+    streamEnded,
     lost,
     pacer,
     output,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { HeldInput, HOLD_BYTES, HOLD_MS, type InputSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import { MachineLines } from "./machine-lines.ts";
 import { typingOf, typingStates } from "./typing-state.ts";
 
@@ -14,7 +14,7 @@ afterEach(() => {
   typingStates.keepOf(new Set());
 });
 
-const link = {} as HcConnection;
+const link = sessionLink();
 let terminals = 0;
 
 const nameOf = (data: string | Uint8Array): number => Number.parseInt(String(data), 10);

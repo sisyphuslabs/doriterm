@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { HeldInput, HOLD_BYTES, HOLD_MS, type InputSink, streamSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
 // Whether the person typed an input goes with it into the queue and out to each write that tries it (#2794): the view's
@@ -9,7 +9,7 @@ import type { TerminalInput } from "./terminal-view-props.ts";
 
 afterEach(() => jest.useRealTimers());
 
-const link = {} as HcConnection;
+const link = sessionLink();
 
 /** A stream that records each write it was offered, taken or not, and refuses while `refusing`. */
 function stream() {

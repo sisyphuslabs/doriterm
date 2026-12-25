@@ -5,6 +5,7 @@ import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_SETTINGS } from "./settings.ts";
 import { UnprovenLinks } from "./wake.ts";
 import { HeldInput } from "../terminal/held-input.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
 const { ConnectionStore } = await import("./store.ts");
@@ -17,6 +18,7 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 function opened(outcome: "ok" | "revoked" | "offline-then-ok") {
   const closes: ((error?: Error) => void)[] = [];
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "studio" } },
     onClose: (listener: (error?: Error) => void) => (closes.push(listener), () => undefined),
     close: () => undefined,

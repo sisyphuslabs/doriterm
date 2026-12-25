@@ -1,4 +1,5 @@
-import { type InputKind, type Moment, momentNow } from "../connection/session-input.ts";
+import { type Moment, momentNow } from "../connection/moment.ts";
+import { type InputKind } from "../connection/session-input.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
 export interface InputOrder {

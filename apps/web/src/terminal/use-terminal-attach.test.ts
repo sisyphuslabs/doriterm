@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { HeldInput, streamSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import { OutputPacer, REPLAY_CAP_MS } from "./output-pacer.ts";
 import { replayOnAttach } from "./use-terminal-attach.ts";
 
@@ -74,9 +74,10 @@ describe("an attach's replay hold (D5)", () => {
 
   test("what was typed while no stream was open goes to the new one in order, keys as typed and answers as automatic input", () => {
     const { holds } = attaching();
+    const link = sessionLink();
     const held = new HeldInput(
       new UnprovenLinks(),
-      () => ({}) as HcConnection,
+      () => link,
       () => null,
     );
     held.send("\u001b[?62c", "answer");

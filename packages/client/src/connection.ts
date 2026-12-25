@@ -48,6 +48,8 @@ export interface HcConnectionOptions {
 export interface CallOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  /** It goes out behind a large input, so its time is no round trip (`rtt`). */
+  readonly queued?: boolean;
 }
 
 export interface AttachOptions extends CallOptions {
@@ -225,7 +227,7 @@ export class HcConnection {
         if (!isResultOf(method, result)) throw new HcProtocolError(`${method} replied with a non-object result`);
         return adopt(result);
       },
-      () => this.#answered(method, sentAt),
+      () => options.queued === true || this.#answered(method, sentAt),
     );
     try {
       const request = encodeRequest(id, method, params);
