@@ -203,8 +203,8 @@ const BAD: ReadonlySet<Verdict> = new Set([
 ]);
 /**
  * A line that stands still for 45 s and goes on hands the old command to the host: only its refusal stops it, and that the
- * host says itself. Not on Windows: the command does not arrive there with a build that cannot refuse either, so the row
- * proves nothing and says so; the line that stands still for 85 s and the one closed for 45 s do prove it.
+ * host says itself. On Windows the command does not arrive with a build that cannot refuse either: without the host's word
+ * the row proves nothing there and says so; the line still for 85 s and the one closed for 45 s prove it in any case.
  */
 const REFUSED = "command with the line standing still 45 s";
 export function verdictOf({ outcome, refusals = 0 }: Pick<Row, "outcome" | "refusals">, name: string): Verdict {
@@ -262,7 +262,7 @@ try {
             ? failure
             : `arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
         console.log(
-          `round ${at} | ${title} | ${build} | ${verdict} | ${seen}; refused by the host: ${row.refusals ?? 0}${name === REFUSED && process.platform === "win32" ? "; PROVES NOTHING ON WINDOWS" : ""}`,
+          `round ${at} | ${title} | ${build} | ${verdict} | ${seen}; refused by the host: ${row.refusals ?? 0}${name === REFUSED && process.platform === "win32" && (row.refusals ?? 0) === 0 ? "; PROVES NOTHING ON WINDOWS" : ""}`,
         );
         if (outcome === undefined) for (const step of row.trace ?? []) console.log(`    ${step}`);
       }
