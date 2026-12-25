@@ -88,8 +88,12 @@ jobs:
       - name: The host keeps a copy of its log of remote calls at the first start, for its owner only
         if: ${{ !cancelled() }}
         run: bun test apps/host/src/audit/audit-copy.test.ts
+      - name: The file of an invite that asks nobody goes with the invite
+        if: ${{ !cancelled() }}
+        run: bun test apps/host/src/commands/offer-file.test.ts
       # host.sock reads its caller's user from Winsock and the caller's token on Windows (#4079); the own user must pass.
       - name: host.sock takes requests from the host's own user on Windows
+        if: ${{ !cancelled() }}
         run: bun test apps/host/src/peer-credentials.test.ts
       - name: Compiled host keeps its keys across two starts
         shell: bash
