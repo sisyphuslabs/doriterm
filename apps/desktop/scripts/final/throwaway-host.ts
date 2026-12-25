@@ -47,7 +47,12 @@ export async function throwawayHost(program: string, folder: string, line: strin
   let child = start();
   child.stderr.pipe(createWriteStream(log));
   const read = (): string => (existsSync(log) ? readFileSync(log, "utf8") : "");
-  await until("the host on the relay", 90_000, () => read().includes("relay: connected"));
+  // One that never gets there is ended here: nobody else has its number yet.
+  const orEnd = (error: unknown): never => {
+    child.kill("SIGKILL");
+    throw error;
+  };
+  await until("the host on the relay", 90_000, () => read().includes("relay: connected")).catch(orEnd);
   // Not a call that waits: the host's line to the relay runs in this program.
   const pairing = spawn(program, ["pair", "--no-qr", "--wait-host", "60", ...options], {
     env,
@@ -57,7 +62,9 @@ export async function throwawayHost(program: string, folder: string, line: strin
   for (const stream of [pairing.stdout, pairing.stderr])
     stream.on("data", (bytes: Buffer) => (printed += bytes.toString()));
   const linkIn = (): string | undefined => /doriface:\/\/pair#(\S+)\s/.exec(printed)?.[1];
-  await until("the host's pairing link", 60_000, () => linkIn() !== undefined).finally(() => pairing.kill());
+  await until("the host's pairing link", 60_000, () => linkIn() !== undefined)
+    .finally(() => pairing.kill())
+    .catch(orEnd);
   const link = linkIn() ?? "";
   const version = / (doriface-host \S+) listening/.exec(read())?.[1] ?? "a host that says no version";
   const kill = (): void => void child.kill("SIGKILL");

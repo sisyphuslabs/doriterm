@@ -1,9 +1,9 @@
 /** Where the input check runs: the published web page or the installed app, against a released host of this run's own. */
 import { type BrowserType, chromium, devices, type Page, webkit } from "@playwright/test";
 import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { UPDATES_ENV } from "../../src/main/update-mode.ts";
-import { attach } from "../perf/app-session.ts";
+import { WINDOWS, attach } from "../perf/app-session.ts";
 import { coreCall, corePids } from "../perf/core-rpc.ts";
 import { launchTiming, startApp } from "../perf/launch-timing.ts";
 import { endProcesses } from "../perf/process-memory.ts";
@@ -12,7 +12,7 @@ import { ownHostFault, relayFault } from "./line-fault.ts";
 import type { Budget } from "./budget.ts";
 import { Line } from "./line.ts";
 import { type OwnCore, ownCore, runFolder } from "./own-terminal.ts";
-import { hostsAmong, runs, treeOf } from "./processes.ts";
+import { hostsAmong, runs, treeOf, workingIn } from "./processes.ts";
 import { type Host, throwawayHost } from "./throwaway-host.ts";
 
 export const WEB = "https://app.doriterm.com";
@@ -36,6 +36,17 @@ export const noteRefusals = (page: Page): Promise<unknown> =>
       }
     };
   });
+
+/** The two programs of an unpacked build: an AppImage's folder, macOS' app or an installed folder on Windows. Whole paths, as they start in other folders. */
+export function programsIn(build: string): { readonly app: string; readonly host: string } {
+  const [app, host] =
+    process.platform === "darwin"
+      ? ["Doriterm.app/Contents/MacOS/Doriterm", "Doriterm.app/Contents/Resources/bin/doriface-host"]
+      : WINDOWS
+        ? ["Doriterm.exe", "resources/bin/doriface-host.exe"]
+        : ["squashfs-root/Doriterm", "squashfs-root/resources/bin/doriface-host"];
+  return { app: resolve(build, app), host: resolve(build, host) };
+}
 
 export interface Opened {
   readonly page: Page;
@@ -201,13 +212,14 @@ export async function open(
     host?.stop();
     await Bun.sleep(1_000);
     // Asked once: the question itself starts a core where none runs.
-    const cores = corePids(core);
-    endProcesses(cores);
+    const mine = [...corePids(core), ...workingIn(folder)];
+    endProcesses(mine);
     line.close();
     hostLine.close();
     await Bun.sleep(500);
+    const alive = new Set([...mine.filter(runs), ...workingIn(folder)]);
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-    return `${cores.filter(runs).length} processes, host state ${existsSync(folder) ? "STILL THERE" : "removed"}`;
+    return `${alive.size} processes, host state ${existsSync(folder) ? "STILL THERE" : "removed"}`;
   }
   return {
     page,

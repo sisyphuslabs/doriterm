@@ -12,7 +12,8 @@ import { handLine } from "./hand-line.ts";
 import { blockDials, dialsTo, pauseDials, stallDials } from "./local-relay.ts";
 import { type OwnCore, ownCore, runFolder } from "./own-terminal.ts";
 import { type Opened } from "./places.ts";
-import { throwawayHost } from "./throwaway-host.ts";
+import { runs, workingIn } from "./processes.ts";
+import { type Host, throwawayHost } from "./throwaway-host.ts";
 import { clean } from "./why-not.ts";
 
 /** `mesh`: only the lines between the two computers go. `mesh-net`: the other computer loses its whole network. */
@@ -48,6 +49,10 @@ export interface Other extends Gone {
   readonly back: () => Promise<void>;
   /** What this computer's core says of the line to it. */
   readonly state: () => Promise<string>;
+  /** At which try it joined, and what this core said of it until it was connected, each with its second. */
+  readonly came: { readonly try: number; readonly states: readonly string[] };
+  /** The mesh as both hosts see it, and the last lines of both logs. */
+  readonly report: () => Promise<readonly string[]>;
   readonly end: () => Promise<string>;
 }
 
@@ -94,11 +99,23 @@ const stateIn = async (core: OwnCore): Promise<string | undefined> => {
 const tail = (whose: string, text: string): readonly string[] => {
   const all = text.trim().split("\n");
   // Whether the core took the other computer, and when it is tried again, however much was said after it.
-  const adds = all.slice(0, -25).filter((entry) => /add(?:ing|ed) machine/.test(entry));
+  const adds = all.slice(0, -25).filter((entry) => /add(?:ing|ed) machine|relay: connected|mesh join from/.test(entry));
   return [...adds, ...all.slice(-25)].map((entry) => `${whose} ${entry}`);
 };
 
-export async function otherComputer(
+/** Another computer, connected with this one. One that never came is ended here, as nobody gets its `end`. */
+export async function otherComputer(...given: [Way, Opened, string, Budget, string]): Promise<Other> {
+  const left: (() => Promise<string>)[] = [];
+  try {
+    return await startOther(left, ...given);
+  } catch (error) {
+    for (const ended of await Promise.all(left.map((end) => end()))) console.log(`never came: ${ended}`);
+    throw error;
+  }
+}
+
+async function startOther(
+  left: (() => Promise<string>)[],
   way: Way,
   here: Opened,
   program: string,
@@ -109,40 +126,52 @@ export async function otherComputer(
   const [line, cliLine] = [new Line(budget), new Line(budget)];
   const [proxy, cliProxy] = await Promise.all([line.listen(), cliLine.listen()]);
   const core = ownCore(folder, `io-${at}`);
+  let ending = nothing;
+  let started: Host | undefined;
+  const end = async (): Promise<string> => {
+    ending();
+    started?.stop();
+    await Bun.sleep(1_000);
+    const mine = [...corePids(core), ...workingIn(folder)];
+    endProcesses(mine);
+    line.close();
+    cliLine.close();
+    await Bun.sleep(500);
+    const alive = new Set([...mine.filter(runs), ...workingIn(folder)]);
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    return `the other computer ${existsSync(folder) ? "STILL THERE" : "removed"}, ${alive.size} of its processes alive`;
+  };
+  left.push(end);
   const host = await throwawayHost(program, folder, proxy, core);
+  started = host;
   /** What this core said of the other computer, each change with its second, and what the two hosts say of it. */
   const states: string[] = [];
   let status: (() => Promise<readonly string[]>) | undefined;
+  const history = async (): Promise<string> =>
+    `joined at try ${joinedAt}; this core: ${states.join(", ")}; its list now: ${JSON.stringify(await asked(here.core, "machine.list", {})).slice(0, 300)}`;
+  const report = async (): Promise<readonly string[]> => {
+    const log = join(here.folder, "host.log");
+    const own = here.appSaid().filter((heard) => heard.includes("doriface-host:"));
+    return [
+      ...((await status?.().catch((why: unknown) => [`mesh status: ${String(why)}`])) ?? []),
+      ...tail("HOST HERE", existsSync(log) ? readFileSync(log, "utf8") : own.join("\n")),
+      ...tail("HOST THERE", host.log()),
+    ].map((entry) => clean(entry).slice(0, 400));
+  };
   const connected = async (): Promise<void> => {
     const from = Date.now();
     let last = "";
-    const arrives = until("the other computer", 90_000, async () => {
+    const arrives = until("the other computer", Number(process.env["COMES_MS"] || "90000"), async () => {
       const now = (await stateIn(here.core)) ?? "not listed";
       if (now !== last) states.push(`${((Date.now() - from) / 1000).toFixed(1)} s ${now}`);
       last = now;
       return now === "connected";
     });
     await arrives.catch(async (error: unknown) => {
-      const log = join(here.folder, "host.log");
-      for (const entry of [
-        `NEVER CAME: joined at try ${joinedAt}; this core: ${states.join(", ")}`,
-        ...((await status?.().catch((why: unknown) => [`mesh status: ${String(why)}`])) ?? []),
-        ...tail(
-          "HOST HERE",
-          existsSync(log)
-            ? readFileSync(log, "utf8")
-            : here
-                .appSaid()
-                .filter((heard) => heard.includes("doriface-host:"))
-                .join("\n"),
-        ),
-        ...tail("HOST THERE", host.log()),
-      ])
-        console.log(clean(entry).slice(0, 400));
+      for (const entry of [`NEVER CAME: ${await history()}`, ...(await report())]) console.log(entry);
       throw error;
     });
   };
-  let ending = nothing;
   let joinedAt = 1;
   let away: (how: Away, after?: number) => void;
   let open: () => void;
@@ -235,6 +264,8 @@ export async function otherComputer(
     signal: host.signal,
     pid: host.pid,
     state: async () => (await stateIn(here.core)) ?? "not listed",
+    came: { try: joinedAt, states },
+    report,
     away: (how = way.endsWith("-pause") ? "stands" : way.endsWith("-dead") ? "dies" : "ends", after = 0) =>
       away(how, after),
     back: async () => {
@@ -247,16 +278,6 @@ export async function otherComputer(
         return (await stateIn(here.core)) === "connected";
       });
     },
-    end: async () => {
-      ending();
-      host.stop();
-      await Bun.sleep(1_000);
-      endProcesses(corePids(core));
-      line.close();
-      cliLine.close();
-      await Bun.sleep(500);
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-      return `the other computer ${existsSync(folder) ? "STILL THERE" : "removed"}`;
-    },
+    end,
   };
 }

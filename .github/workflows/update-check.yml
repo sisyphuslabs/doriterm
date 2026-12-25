@@ -19,7 +19,7 @@ on:
       part:
         description: One part alone, on both cores; all for the whole proof
         type: choice
-        options: [all, gate, commands, page, rest, two]
+        options: [all, gate, commands, page, rest, two, joins]
         default: all
       rounds:
         description: Rounds of every row; empty for as many as the proof asks for
@@ -118,6 +118,8 @@ jobs:
           code=0
           if [ "${{ matrix.part }}" = two ]; then
             BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh || code=$?
+          elif [ "${{ matrix.part }}" = joins ]; then
+            OUT=shots bun scripts/final/walk-joins.ts "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
           else
             bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
           fi
@@ -327,6 +329,8 @@ jobs:
           code=0
           if [ "${{ matrix.part }}" = two ]; then
             BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh || code=$?
+          elif [ "${{ matrix.part }}" = joins ]; then
+            OUT=shots bun scripts/final/walk-joins.ts "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
           else
             bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
           fi

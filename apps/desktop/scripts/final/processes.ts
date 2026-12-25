@@ -51,3 +51,14 @@ export const runs = (pid: number): boolean => {
     return false;
   }
 };
+
+/** Every process whose command names `folder`: what a run left alive that worked in it. */
+export function workingIn(folder: string): readonly number[] {
+  const query = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }';
+  const listed = WINDOWS ? said("powershell", ["-NoProfile", "-Command", query]) : said("ps", ["-axo", "pid=,args="]);
+  return listed
+    .split("\n")
+    .filter((row) => row.includes(folder))
+    .map((row) => Number.parseInt(row, 10))
+    .filter((pid) => pid !== process.pid && runs(pid));
+}

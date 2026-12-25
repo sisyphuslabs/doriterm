@@ -21,7 +21,7 @@ import { machine } from "./machine.ts";
 import { type Away, type Gone, type Other, otherComputer, type Way } from "./other-computer.ts";
 import { record } from "./own-terminal.ts";
 import { inUseAgain, recordThere } from "./other-terminal.ts";
-import { type Opened, open, type Way as Place } from "./places.ts";
+import { type Opened, open, programsIn, type Way as Place } from "./places.ts";
 import { type Input, typedInBreak } from "./typed-in-break.ts";
 import { whyNot } from "./why-not.ts";
 
@@ -29,19 +29,8 @@ const env = (name: string): string => process.env[name] ?? "";
 const hosted = env("HOSTED") === "1";
 const out = env("OUT") || "walk-two";
 mkdirSync(out, { recursive: true });
-/** Where the two programs lie in an unpacked build: an AppImage's folder, macOS' app or an installed folder on Windows. */
-const LAID_OUT = {
-  linux: ["squashfs-root/Doriterm", "squashfs-root/resources/bin/doriface-host"],
-  darwin: ["Doriterm.app/Contents/MacOS/Doriterm", "Doriterm.app/Contents/Resources/bin/doriface-host"],
-  win32: ["Doriterm.exe", "resources/bin/doriface-host.exe"],
-} as const;
-const [app, host] =
-  LAID_OUT[process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux"];
-// Whole paths: the programs are started from folders of their own.
-const programs = {
-  app: resolve(env("APP") || join(env("BUILD"), app)),
-  host: resolve(env("HOST") || join(env("BUILD"), host)),
-};
+const laidOut = programsIn(env("BUILD"));
+const programs = { app: resolve(env("APP") || laidOut.app), host: resolve(env("HOST") || laidOut.host) };
 const relayName = new URL(DEFAULT_RELAY_URL).hostname;
 const budget = new Budget(relayName, hosted ? 40 : Number.POSITIVE_INFINITY);
 const relay = hosted

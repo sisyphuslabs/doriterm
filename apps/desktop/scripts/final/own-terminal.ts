@@ -52,6 +52,16 @@ export function ownCore(folder: string, name: string): OwnCore {
     ...(process.env["GITHUB_ACTIONS"] === "true" ? {} : { HOME: home, USERPROFILE: home }),
     HC_BIN: hc,
     HC_SESSION: session,
+    // FRESH_HOME=1: nothing of a run before it is there. macOS keeps its keychain in the home folder, so that one stays.
+    ...(process.env["FRESH_HOME"] === "1"
+      ? {
+          XDG_STATE_HOME: join(folder, "s"),
+          XDG_CONFIG_HOME: join(folder, "c"),
+          XDG_DATA_HOME: join(folder, "d"),
+          XDG_CACHE_HOME: join(folder, "k"),
+          ...(process.platform === "darwin" ? {} : { HOME: home, USERPROFILE: home }),
+        }
+      : {}),
   };
   const core = { hc, session, env };
   return { ...core, id: idOf(core) };
