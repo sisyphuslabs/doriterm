@@ -67,8 +67,8 @@ export class PersonDriver extends Driver {
     const answers = "(globalThis.inputCheckAnswers ??= {})";
     // An element cannot leave the page: it is marked, and its mark is given.
     await this.#tell(
-      `(() => { const keep = ${answers}; const mark = (value) => { if (!(value instanceof Element)) return value; value.setAttribute("${MARK}", "${id}"); return { "element-6066-11e4-a52e-4f735466cecf": "${id}" }; };
-Promise.resolve().then(() => (${body})(...${JSON.stringify(given)})).then((value) => { keep.${id} = JSON.stringify({ value: mark(value) }); }, (error) => { keep.${id} = JSON.stringify({ failed: String(error) }); }); return ""; })()`,
+      `(() => { const keep = ${answers}; const mark = (key, value) => { if (!(value instanceof Element)) return value; value.setAttribute("${MARK}", "${id}"); return { "element-6066-11e4-a52e-4f735466cecf": "${id}" }; };
+Promise.resolve().then(() => (${body})(...${JSON.stringify(given)})).then((value) => { keep.${id} = JSON.stringify({ value }, mark); }, (error) => { keep.${id} = JSON.stringify({ failed: String(error) }); }); return ""; })()`,
     );
     const deadline = Date.now() + 60_000;
     for (;;) {
