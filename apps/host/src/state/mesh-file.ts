@@ -36,6 +36,8 @@ export interface MeshFile {
   readonly local: Readonly<Record<string, unknown>>;
   readonly readOnlyUntil: string | null;
   readonly index: IndexData | undefined;
+  /** When this host learned a join notice could not be written to mesh-joins.json; absent once it is written. */
+  readonly joinLostAt?: string | undefined;
 }
 
 const isSigned = (value: unknown): value is Signed =>
@@ -130,6 +132,13 @@ export function parseMeshFile(value: unknown): MeshFile {
   if (typeof meshId !== "string" || !Number.isSafeInteger(generation) || !Number.isSafeInteger(selfN)) {
     throw new Error(`${MESH_FILE}: malformed`);
   }
+  const rawJoinLostAt = value["joinLostAt"];
+  const joinLostAt =
+    typeof rawJoinLostAt === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(rawJoinLostAt) &&
+    Number.isFinite(Date.parse(rawJoinLostAt))
+      ? rawJoinLostAt
+      : undefined;
   return {
     version: Number(value["version"]),
     meshId,
@@ -140,6 +149,7 @@ export function parseMeshFile(value: unknown): MeshFile {
     local: objectOr(value["local"]),
     readOnlyUntil: typeof readOnlyUntil === "string" ? readOnlyUntil : null,
     index: indexData(value["index"]),
+    ...(joinLostAt === undefined ? {} : { joinLostAt }),
   };
 }
 
@@ -193,4 +203,5 @@ export const meshFileJson = (file: MeshFile) => ({
   local: file.local,
   readOnlyUntil: file.readOnlyUntil,
   ...(file.index === undefined ? {} : { index: file.index }),
+  ...(file.joinLostAt === undefined ? {} : { joinLostAt: file.joinLostAt }),
 });

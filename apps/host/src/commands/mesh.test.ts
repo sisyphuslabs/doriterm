@@ -66,14 +66,20 @@ describe("doriface-host mesh status", () => {
   });
 
   test("the text form tells when the host cannot read its record of new members", async () => {
-    for (const [problem, line] of [
+    const cases = [
       [
         "damaged",
         "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing",
       ],
       ["unreadable", "new-member notices are unavailable: this host cannot read its record of new members"],
-    ] as const) {
-      const { code, text } = await run(["status"], { ...status, noticesProblem: problem });
+    ] as const;
+    const results = await Promise.all(
+      cases.map(async ([problem, line]) => {
+        const { code, text } = await run(["status"], { ...status, noticesProblem: problem });
+        return { code, text, line };
+      }),
+    );
+    for (const { code, text, line } of results) {
       expect(code).toBe(0);
       expect(text).toContain(line);
       expect(text).not.toContain("mesh-joins");
