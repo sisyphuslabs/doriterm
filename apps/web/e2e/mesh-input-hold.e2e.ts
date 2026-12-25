@@ -100,13 +100,17 @@ const hex = (path: string): string => readFileSync(path).toString("hex");
 const notice = () =>
   page.getByRole("status").filter({ hasText: `Reconnecting to ${machine}. Your typing will be sent.` });
 
+/** How far the page's clock was behind the real one before the last pause: by all the time it has stood paused so far. */
+let behindMs = 0;
 /**
- * Waits until the clock is where the page's paused one stands. The host judges a key by when it was pressed (#5286) and
- * refuses one from ahead of its own time, which only a page whose clock was moved can send.
+ * Waits until the page's paused clock is as far behind the real one as before the pause. The page knows the host's clock
+ * by its own, from a reading before the pause: a page that has gained on the real clock since then sends keys from ahead
+ * of the host's time, and the host refuses those (#5286).
  */
 const clockCatchesUp = async (): Promise<void> => {
   const stands = await page.evaluate(() => Date.now());
-  await expect.poll(() => Date.now(), { timeout: PAUSE_LEAD_MS + 2 * HOLD_MS + 5_000 }).toBeGreaterThanOrEqual(stands);
+  const timeout = behindMs + PAUSE_LEAD_MS + 2 * HOLD_MS + 5_000;
+  await expect.poll(() => Date.now() - behindMs, { timeout }).toBeGreaterThanOrEqual(stands);
 };
 
 /** One step of the page's clock: its roster reads a watched machine's line once a second (machine-lines.ts). */
@@ -121,7 +125,9 @@ const PAUSE_LEAD_MS = 5_000;
 async function pausePageClock(): Promise<void> {
   // pauseAt only moves forward, and the page's clock runs on while this call travels: the lead keeps the stop ahead of it
   // on a loaded runner. Nothing is held yet, so the page's time skipping that lead changes nothing the specs judge.
-  await page.clock.pauseAt(await page.evaluate((lead) => Date.now() + lead, PAUSE_LEAD_MS));
+  const stands = await page.evaluate(() => Date.now());
+  behindMs = Math.max(0, Date.now() - stands);
+  await page.clock.pauseAt(stands + PAUSE_LEAD_MS);
   await clockCatchesUp();
 }
 

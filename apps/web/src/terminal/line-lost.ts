@@ -1,5 +1,6 @@
 const encoder = new TextEncoder();
-const OPENS = "[".codePointAt(0) ?? 0;
+/** Every form begins with the cancel, which other output hardly ever holds. */
+const CANCEL = 0x18;
 
 /** What stands around the words, by the version of the core, seen in the output of each. */
 const FORMS = [
@@ -8,21 +9,22 @@ const FORMS = [
   // 0.1.21 and 0.1.22. Older ones write it without the cancel in front, as any program writes a line: not read.
   ["\u0018\r\n", "\r\n"],
 ].map(([before = "", after = ""]) => ({ before: encoder.encode(before), after: encoder.encode(after) }));
+/** What it writes instead into a terminal too narrow for the sentence (0.1.23): from 11 columns, from 4, below. */
+const SHORT = ["[line lost]", "lost", "!"].map((words) => encoder.encode(words));
 const LONGEST_FORM = Math.max(...FORMS.map(({ before, after }) => before.byteLength + after.byteLength));
 
 const standsAt = (bytes: Uint8Array, at: number, part: Uint8Array): boolean =>
   part.every((byte, i) => bytes[at + i] === byte);
 
-/** Where the last whole sentence ends in `bytes`, or -1. */
-function endOfSentence(bytes: Uint8Array, words: Uint8Array): number {
-  for (let at = bytes.lastIndexOf(OPENS); at !== -1; at = at === 0 ? -1 : bytes.lastIndexOf(OPENS, at - 1)) {
-    // Coloured output is full of brackets: most are ruled out by the byte behind them.
-    if (bytes[at + 1] !== words[1] || !standsAt(bytes, at, words)) continue;
-    const end = at + words.byteLength;
-    const form = FORMS.find(
-      ({ before, after }) => standsAt(bytes, at - before.byteLength, before) && standsAt(bytes, end, after),
-    );
-    if (form !== undefined) return end + form.after.byteLength;
+/** Where the last of `texts` ends in `bytes`, or -1. */
+function endOfLast(bytes: Uint8Array, texts: readonly Uint8Array[]): number {
+  for (let at = bytes.lastIndexOf(CANCEL); at !== -1; at = at === 0 ? -1 : bytes.lastIndexOf(CANCEL, at - 1)) {
+    for (const { before, after } of FORMS) {
+      if (!standsAt(bytes, at, before)) continue;
+      const from = at + before.byteLength;
+      const words = texts.find((text) => standsAt(bytes, from, text) && standsAt(bytes, from + text.byteLength, after));
+      if (words !== undefined) return from + words.byteLength + after.byteLength;
+    }
   }
   return -1;
 }
@@ -43,7 +45,7 @@ export class LineLostReader {
     const bytes = new Uint8Array(this.#tail.byteLength + output.byteLength);
     bytes.set(this.#tail);
     bytes.set(output, this.#tail.byteLength);
-    const end = endOfSentence(bytes, words);
+    const end = endOfLast(bytes, [words, ...SHORT]);
     this.#tail = bytes.slice(Math.max(end, 0, bytes.byteLength - (words.byteLength + LONGEST_FORM - 1)));
     if (end === -1) return null;
     return end === bytes.byteLength ? "last" : "earlier";

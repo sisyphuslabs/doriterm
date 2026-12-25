@@ -37,6 +37,7 @@ export const tab: LayoutTab = {
 export const layout: Layout = {
   tabs: [tab],
   shown: [tab],
+  selectedSpace: null,
   selectSpace: noop,
   active: tab,
   focused: pane,

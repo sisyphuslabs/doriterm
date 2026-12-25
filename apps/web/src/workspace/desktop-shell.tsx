@@ -31,13 +31,14 @@ import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
 import { VoiceDock } from "../voice/voice-dock.tsx";
 import { nextNeedingYou, waitingBesides } from "./attention.ts";
-import { machineOf, type Session, tabTitleKey } from "./model.ts";
+import { machineOf, type ListedSpace, type Session, tabTitleKey } from "./model.ts";
 import { NewTabMenu } from "./new-tab-menu.tsx";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { LayoutUnread } from "./layout-unread.tsx";
 import { NoTerminal } from "./no-terminal.tsx";
+import { EmptySpace } from "./empty-space.tsx";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { usePaneSends } from "./pane-sends.ts";
 import { SplitPanes } from "./split-panes.tsx";
@@ -91,6 +92,8 @@ export interface DesktopShellProps {
   /** False until the core has listed its terminals; the count would read 0 until then. */
   readonly loaded: boolean;
   readonly layout: Layout;
+  /** The space with no tab, when the person picked one: the empty workspace starts a shell in it (#5378). */
+  readonly selectedSpace?: ListedSpace | undefined;
   /** Every space in the order the sidebar lists them (`spaceKey`s), for the space keys. */
   readonly spaceKeys: readonly string[];
   readonly onSelectSpace: (key: string) => void;
@@ -139,6 +142,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onEnd,
     onPalette,
     onSession,
+    selectedSpace,
   } = props;
   const toasts = useToastManager();
   const [sidebar, setSidebar] = useSidebarShown();
@@ -576,7 +580,9 @@ export function DesktopShell(props: DesktopShellProps) {
             <UpdateBannerSlot />
             {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
             <main id={TERMINAL_TARGET} className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {layout.unread.length > 0 ? (
+              {layout.active === null && selectedSpace !== undefined ? (
+                <EmptySpace space={selectedSpace} onNew={onNew} />
+              ) : layout.unread.length > 0 ? (
                 <LayoutUnread
                   unread={layout.unread}
                   standalone={layout.tabs.length === 0}

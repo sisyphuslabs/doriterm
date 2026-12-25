@@ -7,6 +7,9 @@ const WORDS = "[line to b lost; reconnecting...]";
 const FORMS = {
   "0.1.23": `\u0018\r\u001b[0m\u001b[2K${WORDS}`,
   "0.1.21 and 0.1.22": `\u0018\r\n${WORDS}\r\n`,
+  "0.1.23 in a terminal narrower than the sentence": "\u0018\r\u001b[0m\u001b[2K[line lost]",
+  "0.1.23 in one of 4 to 10 columns": "\u0018\r\u001b[0m\u001b[2Klost",
+  "0.1.23 in one of 1 to 3 columns": "\u0018\r\u001b[0m\u001b[2K!",
 };
 const REPAINT = "\u0018\u001b[!p\u001b[H\u001b[2J$ ";
 const read = (...chunks: readonly string[]) => {
@@ -39,6 +42,11 @@ test("the sentence names the terminal's own machine", () => {
 for (const [what, text] of [
   ["a line of text with just these words, as cores up to 0.1.20 write it", `\r\n${WORDS}\r\n`],
   ["the words in the middle of a line", `12:03 ${WORDS}\r\n`],
+  ["the short words as a program writes a line", "\r\n[line lost]\r\n"],
+  ["the short words behind the same erase without the cancel", "\r\u001b[0m\u001b[2K[line lost]"],
+  ["the shortest word behind it", "\r\u001b[0m\u001b[2Klost"],
+  ["the sign alone behind it", "\r\u001b[0m\u001b[2K!"],
+  ["the shortest word and the sign as a program writes them", "\r\nlost\r\n!\r\n"],
   ["the words with more behind them", `\u0018\r\n${WORDS} again\r\n`],
   ["the words in colour", `\u0018\r\n\u001b[31m${WORDS}\r\n`],
   ["another machine's name", FORMS["0.1.23"].replace(" b ", " c ")],

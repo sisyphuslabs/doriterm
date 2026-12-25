@@ -34,7 +34,7 @@ export function WorkspacePalette(props: WorkspacePaletteProps) {
       spaces={spaces}
       host={attachedName}
       connection={connection}
-      fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
+      fileRoot={fileRootOf(spaces, layout.selectedSpace ?? layout.active?.spaceKey ?? undefined)}
       onOpenFile={onOpenFile}
       onOpenDiff={onOpenDiff}
       machines={machines.map((entry) => entry.name)}

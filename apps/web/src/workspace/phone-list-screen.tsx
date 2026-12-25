@@ -43,7 +43,7 @@ export interface PhoneListScreenProps {
   readonly onQuery: (query: string) => void;
   /** Rendered inside a shared Home tab frame that owns the viewport height and persistent PhoneTabBar (#3550). */
   readonly embedded?: boolean;
-  /** Connected machines whose saved tabs could not be read, and why (#2446). */
+  /** Connected machines whose saved tabs could not be read, and why (#2446, #5378). */
   readonly unread: readonly UnreadLayout[];
 }
 

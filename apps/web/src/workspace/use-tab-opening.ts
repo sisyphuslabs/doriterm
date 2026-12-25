@@ -16,7 +16,7 @@ export interface TabOpeningDeps {
   readonly terminals: readonly Terminal[];
   /** Each callback reads the latest one: see `layoutNow` in useTabOpening. */
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
-  readonly show: (key: string, pane: string | null, select?: boolean) => void;
+  readonly show: (key: string, pane: string | null, select?: boolean, into?: string) => void;
   readonly goInstead: (
     machineId: string | null,
     asked: { readonly key: string; readonly pane: string },
@@ -144,7 +144,7 @@ export function useTabOpening({
           goInstead(layout.machineId, { key: asked, pane }, there, null);
           return saved;
         });
-      show(asked, pane, select);
+      show(asked, pane, select, spaceKey(layout.machineId, space.id));
       return saving;
     },
     [active, goInstead, keepApart, keepHere, layoutNow, setLoose, show],
@@ -154,7 +154,7 @@ export function useTabOpening({
     (address: string, newSpace = false, space?: string, select = true): Promise<unknown> => {
       const found = findTerminal(tabs, address);
       if (found === null) return addTab(address, newSpace, space, undefined, select);
-      show(found.tab.key, found.pane.id, select);
+      show(found.tab.key, found.pane.id, select, found.tab.spaceKey);
       return Promise.resolve();
     },
     [addTab, show, tabs],

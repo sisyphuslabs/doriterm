@@ -26,8 +26,8 @@ export function useWorkspaceLaunch(
   const { terminals, refresh } = roster;
   const { openTerminal: openInLayout } = layout;
   const opened = useCallback(
-    (address: string, behind = false): Promise<unknown> => {
-      const saving = openInLayout(address, false, undefined, !behind);
+    (address: string, behind = false, into?: string): Promise<unknown> => {
+      const saving = openInLayout(address, false, into, !behind);
       if (!behind) showOnPhone(address);
       return saving;
     },
@@ -75,11 +75,12 @@ export function terminalCommands(
   const besideView = () =>
     runParamsFor(
       terminals.find((terminal) => terminal.address === inView),
-      startSpace(layout.active?.spaceKey),
+      startSpace(layout.selectedSpace ?? layout.active?.spaceKey ?? undefined),
     );
   // A new tab goes to the selected space (openTerminal), so it starts where that space is when no terminal is in focus.
   const newTerminal = (template?: string): void => {
     if (lines.refused(tabMachine)) return;
+    const into = layout.selectedSpace ?? layout.active?.spaceKey ?? undefined;
     runs.start(
       {
         ...besideView(),
@@ -88,7 +89,7 @@ export function terminalCommands(
       // The first run's agent step completes once the terminal really started, not when it was asked for (#668).
       (address, behind) => {
         guideStore.opened(address, ids);
-        return opened(address, behind);
+        return opened(address, behind, into);
       },
     );
   };
