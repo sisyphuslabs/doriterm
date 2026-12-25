@@ -5,7 +5,9 @@
  * a second state folder.
  */
 import { chromium, type Locator, type Page } from "@playwright/test";
+import { existsSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { defaultStateDir } from "@doriface/host/state-dir";
 import { WINDOWS } from "../perf/app-session.ts";
 import { runCommand } from "./terminal.ts";
 import {
@@ -14,10 +16,12 @@ import {
   core,
   failed,
   hide,
+  hosts,
   install,
   keepHost,
   openApp,
   type OpenApp,
+  passed,
   run,
   shoot,
   start,
@@ -114,22 +118,35 @@ const paste = (command: string) =>
 const app = await openApp(now);
 let command = "";
 let hostId = "";
-await step("1", "Connect an MCP client shows the command", [], async () => {
-  await terminal(app.page, "new");
-  await mcpSettings(app.page);
-  const connect = app.page.getByRole("button", { name: "Connect an MCP client" });
-  await mcpSwitch(app.page).waitFor({ timeout: 30_000 });
-  if (!(await connect.isVisible())) await mcpSwitch(app.page).click();
-  await connect.click({ timeout: 30_000 });
+let opened = 0;
+/** Presses the button and takes the command the dialog shows. */
+async function invitation(): Promise<string> {
+  await app.page.getByRole("button", { name: "Connect an MCP client" }).click({ timeout: 30_000 });
   const dialog = invite(app.page);
   await dialog.locator("[data-pair-code]").waitFor({ timeout: 30_000 });
+  opened = Date.now();
   hide((await dialog.locator("[data-pair-code]").innerText()).trim());
   command = (await block(dialog, "Copy: Pairing command")).trim();
   const link = /'([^']+)'/.exec(command)?.[1] ?? "";
-  const words = command.replace(link, "<link>");
   hide(link, ...link.split(/[#&=]/));
   hostId = /connect --mcp (\S+)$/.exec((await block(dialog, "Copy: Claude Code config")).trim())?.[1] ?? "";
   hide(hostId);
+  return command.replace(link, "<link>");
+}
+/** Whether the host's own offer is still the one in `command`: another one would make its link a wrong key. */
+function offerNow(): string {
+  const file = join(defaultStateDir(), "pairing.json");
+  if (!existsSync(file)) return "the host holds no offer";
+  const held = String(Reflect.get(Object(JSON.parse(readFileSync(file, "utf8"))), "linkSecret"));
+  return command.includes(held) ? "the host holds this very offer" : "the host holds ANOTHER offer";
+}
+await step("1", "Connect an MCP client shows the command", [], async () => {
+  await terminal(app.page, "new");
+  await mcpSettings(app.page);
+  await mcpSwitch(app.page).waitFor({ timeout: 30_000 });
+  if (!(await app.page.getByRole("button", { name: "Connect an MCP client" }).isVisible()))
+    await mcpSwitch(app.page).click();
+  const words = await invitation();
   await shoot(app.page, "step-1");
   return {
     seen: `the command reads: ${words}`,
@@ -140,11 +157,24 @@ await step("1", "Connect an MCP client shows the command", [], async () => {
   };
 });
 
-await step("2", "run on the second computer, the same code, approved, exit 0", ["1"], async () => {
+/** Runs the command on the second computer and approves it, as its owner does. */
+async function pairSecond(shot: string) {
+  const [offer, running] = [offerNow(), hosts()];
+  tell(`before the command: ${running}; ${offer}`);
   const pairing = paste(command);
-  await within(60_000, () => /Compare this code there: \S/.test(pairing.err()));
+  const started = Date.now();
+  const gone = (): boolean => pairing.child.exitCode !== null;
+  await within(60_000, () => /Compare this code there: \S/.test(pairing.err()) || gone());
   const there = /Compare this code there: (.+)/.exec(pairing.err())?.[1]?.trim() ?? "";
-  if (there === "") throw new Error(`no code: ${pairing.err()}`);
+  if (there === "") {
+    const facts = `the command ended after ${Date.now() - started} ms, ${started - opened} ms after the link was shown`;
+    const dialog = (await invite(app.page).innerText()).includes("waiting for your approval")
+      ? "waits"
+      : "does not wait";
+    throw new Error(
+      `no code: ${pairing.err()} | ${facts} | before: ${offer}, after: ${offerNow()} | before: ${running}; now: ${hosts()} | the dialog ${dialog} | the host said: ${app.hostSaid()}`,
+    );
+  }
   hide(there);
   const waits = await invite(app.page)
     .getByText("waiting for your approval")
@@ -153,14 +183,14 @@ await step("2", "run on the second computer, the same code, approved, exit 0", [
       () => true,
       () => false,
     );
-  await shoot(app.page, "step-2-waiting");
+  await shoot(app.page, `${shot}-waiting`);
   await app.page.goto(new URL("/", app.page.url()).href);
   const card = app.page.locator("[data-join-request]");
   await card.waitFor({ timeout: 60_000 });
   const here = (await card.getByLabel("Join code").innerText()).trim();
   hide(here);
   const says = (await card.innerText()).replace(here, "<code>");
-  await shoot(app.page, "step-2-question");
+  await shoot(app.page, `${shot}-question`);
   await card.getByRole("button", { name: "Approve" }).click();
   const code = await pairing.ended(60_000);
   return {
@@ -171,9 +201,21 @@ await step("2", "run on the second computer, the same code, approved, exit 0", [
       code !== 0 && `not 0: ${pairing.err()}`,
     ],
   };
-});
+}
+await step("2", "run on the second computer, the same code, approved, exit 0", ["1"], () => pairSecond("step-2"));
+// What a person does after a refusal. The first one stays a failure; the steps after it are walked all the same.
+for (const attempt of ["2b", "2c", "2d"]) {
+  if (!passed("1") || ["2", "2b", "2c"].some(passed)) break;
+  // oxlint-disable-next-line no-await-in-loop -- one invite after the other
+  await step(attempt, "the same with a new invite", ["1"], async () => {
+    await invite(app.page).getByRole("button", { name: "Close" }).last().click();
+    await invitation();
+    return pairSecond(`step-${attempt}`);
+  });
+}
+const PAIRED = "2|2b|2c|2d";
 
-await step("3", "devices list names it with mcp:read", ["2"], async () => {
+await step("3", "devices list names it with mcp:read", [PAIRED], async () => {
   const { code, text } = run(now.host, ["devices", "list"]);
   const lines = text.trim().split("\n");
   for (const line of lines) hide(line.split("  ")[0] ?? "");
@@ -191,7 +233,7 @@ interface Answer {
   readonly isError: boolean;
   readonly structuredContent: { readonly message?: string; readonly stdout?: string };
 }
-await step("4", "over MCP ls works, exec needs the act scope", ["2"], async () => {
+await step("4", "over MCP ls works, exec needs the act scope", [PAIRED], async () => {
   const session = start(now.host, ["connect", "--mcp", hostId], withHost, true);
   const call = async (id: number, args: readonly string[]): Promise<Answer> => {
     const version = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
@@ -227,7 +269,7 @@ await step("4", "over MCP ls works, exec needs the act scope", ["2"], async () =
   };
 });
 
-await step("5", "without --mcp the same key is refused", ["2"], async () => {
+await step("5", "without --mcp the same key is refused", [PAIRED], async () => {
   const session = start(now.host, ["connect", hostId], withHost, true);
   session.child.stdin?.on("error", () => undefined);
   const code = await session.ended(40_000);
@@ -274,15 +316,15 @@ async function askOldHost({ page }: OpenApp, shot: string) {
   };
 }
 await step("7a", "with the host of v0.1.154 started by the new app: no invite, a notice to update", [], async () => {
-  const opened = await openApp(now, { DORIFACE_HOST_BIN: oldHost });
-  return askOldHost(opened, "step-7a").finally(() => opened.quit());
+  const again = await openApp(now, { DORIFACE_HOST_BIN: oldHost });
+  return askOldHost(again, "step-7a").finally(() => again.quit());
 });
 await step("7b", "with the host of v0.1.154 already running by itself: no invite, a notice to update", [], async () => {
   const service = start(oldHost, ["--listen", "127.0.0.1:0", "--hc", core()], {}, false);
   try {
     if (!(await within(30_000, () => service.err().includes("listening on")))) throw new Error(service.err());
-    const opened = await openApp(now);
-    return await askOldHost(opened, "step-7b").finally(() => opened.quit());
+    const again = await openApp(now);
+    return await askOldHost(again, "step-7b").finally(() => again.quit());
   } finally {
     service.child.kill();
     await service.ended(10_000);

@@ -8,6 +8,10 @@ on:
       run:
         description: The release run whose artifacts are walked
         default: "51703385285"
+      windows:
+        description: Walk Windows as well
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -18,8 +22,13 @@ env:
 
 jobs:
   macos:
-    name: macOS arm64
+    name: macOS arm64, ${{ matrix.script }}
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The steps, and the same pairing in v0.1.154 and this build, three times each in turn.
+        script: [walk-mcp, walk-compare]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,20 +57,20 @@ jobs:
           done
       - name: Walk
         working-directory: apps/desktop
-        run: bun scripts/update-check/walk-mcp.ts "$RUNNER_TEMP/old-app/Doriterm.app" "$RUNNER_TEMP/new-app/Doriterm.app"
+        run: bun "scripts/update-check/${{ matrix.script }}.ts" "$RUNNER_TEMP/old-app/Doriterm.app" "$RUNNER_TEMP/new-app/Doriterm.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: walk-macos
+          name: macos-${{ matrix.script }}
           path: apps/desktop/shots
           if-no-files-found: ignore
           retention-days: 7
 
   windows:
     name: Windows x64
-    # One after the other: both walks connect through the relay, which counts connections by the minute.
+    # One after the other: the walks connect through the relay, which counts connections by the minute.
     needs: macos
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.windows }}
     runs-on: windows-2025
     timeout-minutes: 25
     defaults:

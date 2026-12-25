@@ -1,7 +1,7 @@
 /** What the walk of v0.1.155 shares: words without secrets, pictures without secrets, and the installed app of each version. */
 import type { Browser, Locator, Page } from "@playwright/test";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { findHc } from "../../src/main/host-command.ts";
@@ -88,7 +88,7 @@ export async function step(
   needs: readonly string[],
   walk: () => Promise<{ readonly seen: string; readonly wrong: readonly (string | false)[] }>,
 ): Promise<void> {
-  const missing = needs.filter((other) => !passed(other));
+  const missing = needs.filter((other) => !other.split("|").some(passed));
   const answer = await (missing.length > 0
     ? Promise.resolve({ seen: `not reached: step ${missing.join(", ")} failed`, wrong: ["not reached"] })
     : walk().catch((error: unknown) => ({ seen: String(error).slice(0, 900), wrong: ["it did not get to its end"] })));
@@ -147,16 +147,26 @@ const environment = (more: Readonly<Record<string, string>> = {}): Record<string
 
 export interface OpenApp {
   readonly page: Page;
+  /** What its host has said about the relay, handshakes and pairings, the last lines of it. */
+  readonly hostSaid: () => string;
   readonly quit: () => Promise<void>;
 }
 const declineSharing = (page: Page): Promise<void> =>
   page.addLocatorHandler(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" }), (choice) =>
     choice.getByRole("button", { name: "Decline all" }).click(),
   );
-export async function openApp({ exe }: Installed, more: Readonly<Record<string, string>> = {}): Promise<OpenApp> {
+let starts = 0;
+export async function openApp(
+  { exe }: Installed,
+  more: Readonly<Record<string, string>> = {},
+  profile?: string,
+): Promise<OpenApp> {
+  starts += 1;
+  const log = join("shots", `host-of-start-${starts}.txt`);
   const flags = [
     ...(WINDOWS ? ["--enable-logging=stderr"] : []),
     ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+    ...(profile === undefined ? [] : [`--user-data-dir=${profile}`]),
   ];
   const running = await startApp(exe, flags, environment(more));
   await launchTiming(running, PROMPT, true);
@@ -165,13 +175,27 @@ export async function openApp({ exe }: Installed, more: Readonly<Record<string, 
   const gone = (): boolean => running.child.exitCode !== null || running.child.signalCode !== null;
   return {
     page,
+    hostSaid: () =>
+      running.log
+        .filter((line) => /doriface-host: .*(?:relay|e2ee|pair|refused|session|exited)/i.test(line))
+        .slice(-14)
+        .join(" / "),
     quit: async () => {
       const session = await browser.newBrowserCDPSession();
       await session.send("Browser.close").catch(() => undefined);
       if (!(await within(20_000, gone))) running.child.kill();
       if (!(await within(10_000, gone))) throw new Error("the app did not end");
+      writeFileSync(
+        log,
+        running.log
+          .filter((line) => line.includes("doriface-host"))
+          .map(clean)
+          .join("\n"),
+      );
+      const at = hosts();
       // Its host ends with it, and lets go of its files a moment later.
       await sleep(3_000);
+      tell(`app ${starts} quit: ${at}; 3 s later: ${hosts()}`);
     },
   };
 }
@@ -213,6 +237,20 @@ export function start(
     err: () => err,
     ended: async (ms) => ((await within(ms, gone)) ? child.exitCode : undefined),
   };
+}
+/** Every host that runs on this computer: its number, its parent, its age and its program. */
+export function hosts(): string {
+  const listed = WINDOWS
+    ? execFileSync("powershell.exe", [
+        "-NoProfile",
+        "-Command",
+        'Get-CimInstance Win32_Process -Filter "Name=\'doriface-host.exe\'" | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $([int]((Get-Date) - $_.CreationDate).TotalSeconds)s $($_.ExecutablePath)" }',
+      ]).toString()
+    : spawnSync("ps", ["-axww", "-o", "pid=,ppid=,etime=,command="], { encoding: "utf8" }).stdout;
+  const found = listed
+    .split(/\r?\n/)
+    .filter((line) => /^\s*\d+ +\d+ +\S+ +\S*doriface-host(?:\.exe)?(?: |$)/.test(line));
+  return `${found.length} hosts${found.map((line) => ` [${line.trim().split(/\s+/).slice(0, 4).join(" ")}]`).join("")}`;
 }
 /** The herdr-core the app has installed. */
 export function core(): string {
