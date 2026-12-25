@@ -9,7 +9,7 @@ on:
     inputs:
       what:
         type: choice
-        options: [probe, all]
+        options: [probe, all, person-probe]
         default: probe
       way:
         description: How Safari's connection to the relay is led through our line (all only)
@@ -73,6 +73,9 @@ jobs:
           echo "HOST=$PWD/doriface-host-mac-arm64" >> "$GITHUB_ENV"
       - run: bun install --frozen-lockfile
         working-directory: .
+      - name: What this Mac allows for a person's keys
+        if: inputs.what == 'person-probe'
+        run: bash scripts/input-check-safari/person-probe.sh
       - run: sudo safaridriver --enable
       - name: The four questions
         if: inputs.what == 'probe'
