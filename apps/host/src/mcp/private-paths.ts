@@ -91,6 +91,7 @@ const isNotThere = (error: unknown, name: string): boolean => {
 /**
  * Whether no system opens `path` for its length (bytes with the end mark, on Windows characters), its empty and `.` pieces
  * left out, which a program may drop before it opens the file. A longer word is no file's.
+ * This holds as long as the file tools hand a path to the system as it is.
  */
 function isTooLong(path: string, { platform }: Place): boolean {
   const pieces = path.split(rulesOf(platform).sep).filter((name) => name !== "" && name !== ".");
