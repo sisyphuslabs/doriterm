@@ -67,7 +67,10 @@ describe("doriface-host mesh status", () => {
 
   test("the text form tells when the host cannot read its record of new members", async () => {
     for (const [problem, line] of [
-      ["damaged", "new-member notices are unavailable: this host's record of new members is damaged"],
+      [
+        "damaged",
+        "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing",
+      ],
       ["unreadable", "new-member notices are unavailable: this host cannot read its record of new members"],
     ] as const) {
       const { code, text } = await run(["status"], { ...status, noticesProblem: problem });

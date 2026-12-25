@@ -67,7 +67,10 @@ describe("mesh status text: a filling log", () => {
   });
 
   test.each([
-    ["damaged", "new-member notices are unavailable: this host's record of new members is damaged"],
+    [
+      "damaged",
+      "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing",
+    ],
     ["unreadable", "new-member notices are unavailable: this host cannot read its record of new members"],
   ] as const)("says in plain words when the join record is %s", (problem, line) => {
     const text = formatMeshStatus({ ...withRecords(undefined), noticesProblem: problem });

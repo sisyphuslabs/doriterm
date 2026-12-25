@@ -78,7 +78,7 @@ export function formatMeshStatus(status: MeshStatus): string {
   if (status.noticesProblem !== undefined) {
     out.push(
       status.noticesProblem === "damaged"
-        ? "new-member notices are unavailable: this host's record of new members is damaged"
+        ? "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing"
         : "new-member notices are unavailable: this host cannot read its record of new members",
     );
   }

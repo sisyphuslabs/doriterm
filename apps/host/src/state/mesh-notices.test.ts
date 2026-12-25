@@ -261,7 +261,7 @@ describe("a successful join is recorded in the host's own record", () => {
     const b = machine("b");
     store.merge([signRecord(mesh.next(f, "admit", { card: cardFor(b, mesh.meshId, f) }), f.identity.sign.secretKey)]);
     expect(store.joinLog.standing(T0).map((entry) => entry.hostId)).toEqual([b.identity.hostId]);
-    expect(storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBeUndefined();
+    expect(storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
   });
 
   test.skipIf(process.platform === "win32")(

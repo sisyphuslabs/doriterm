@@ -87,8 +87,18 @@ export class JoinLog {
         ...(entry.unasked === true ? { unasked: true } : {}),
       });
     }
-    if (added.length === 0 && kept.length === read.entries.length) return true;
-    writePrivateJson(this.#path, { version: 1, joins: [...kept, ...added] }, durable);
+    if (added.length === 0 && kept.length === read.entries.length && read.problem !== "damaged") return true;
+    const lostAt =
+      read.problem === "damaged"
+        ? now.toISOString()
+        : read.lostAt !== undefined && Date.parse(read.lostAt) + NOTICE_MS > now.getTime()
+          ? read.lostAt
+          : undefined;
+    writePrivateJson(
+      this.#path,
+      { version: 1, joins: [...kept, ...added], ...(lostAt === undefined ? {} : { lostAt }) },
+      durable,
+    );
     this.#reported = undefined;
     return true;
   }
@@ -96,7 +106,12 @@ export class JoinLog {
   /** The standing entries and why the record cannot be read now; neither a path nor its content is included. */
   snapshot(now: Date): { readonly notices: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
     const read = this.#read();
-    return { notices: read.entries.filter((entry) => this.#stands(entry, now)), problem: read.problem };
+    const lostAt = read.lostAt === undefined ? undefined : Date.parse(read.lostAt);
+    const recentlyDamaged = lostAt !== undefined && lostAt + NOTICE_MS > now.getTime();
+    return {
+      notices: read.entries.filter((entry) => this.#stands(entry, now)),
+      problem: read.problem === "damaged" || recentlyDamaged ? "damaged" : read.problem,
+    };
   }
 
   /** The entries that stand at `now`; damaged entries are left out, a damaged file reads as empty. */
@@ -114,33 +129,51 @@ export class JoinLog {
     this.#log(line);
   }
 
-  #read(): { readonly entries: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
+  #read(): {
+    readonly entries: readonly MeshNotice[];
+    readonly problem: MeshNoticesProblem | undefined;
+    readonly lostAt: string | undefined;
+  } {
     let value: unknown;
     try {
       value = readJson(this.#path);
     } catch (error) {
       if (error instanceof SyntaxError) {
         this.#report("parse", "mesh: cannot parse mesh-joins.json; ignoring it");
-        return { entries: [], problem: "damaged" };
+        return { entries: [], problem: "damaged", lostAt: undefined };
       }
       this.#report("io", "mesh: cannot read mesh-joins.json; leaving it untouched");
-      return { entries: [], problem: "unreadable" };
+      return { entries: [], problem: "unreadable", lostAt: undefined };
     }
     if (value === undefined) {
       this.#reported = undefined;
-      return { entries: [], problem: undefined };
+      return { entries: [], problem: undefined, lostAt: undefined };
     }
     if (!isRecord(value) || value["version"] !== 1 || !Array.isArray(value["joins"])) {
       this.#report("parse", "mesh: cannot parse mesh-joins.json; ignoring it");
-      return { entries: [], problem: "damaged" };
+      return { entries: [], problem: "damaged", lostAt: undefined };
     }
-    this.#reported = undefined;
-    return {
-      entries: value["joins"].flatMap((raw) => {
-        const entry = noticeOf(raw);
-        return entry === undefined ? [] : [entry];
-      }),
-      problem: undefined,
-    };
+    let lostAt: string | undefined;
+    let damaged = false;
+    const rawLostAt = value["lostAt"];
+    if (rawLostAt !== undefined) {
+      if (typeof rawLostAt === "string" && TIME.test(rawLostAt) && Number.isFinite(Date.parse(rawLostAt))) {
+        lostAt = rawLostAt;
+      } else {
+        damaged = true;
+      }
+    }
+    const entries: MeshNotice[] = [];
+    for (const raw of value["joins"]) {
+      const entry = noticeOf(raw);
+      if (entry === undefined) damaged = true;
+      else entries.push(entry);
+    }
+    if (damaged) {
+      this.#report("parse", "mesh: cannot parse all of mesh-joins.json; ignoring what cannot be read");
+    } else {
+      this.#reported = undefined;
+    }
+    return { entries, problem: damaged ? "damaged" : undefined, lostAt };
   }
 }
