@@ -12,10 +12,9 @@ import { useJoinOffer, webInviteLink } from "./join-command.ts";
 import type { MachineEntry } from "../roster/machine-entries.ts";
 import { useMachines } from "../roster/use-machines.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
+import type { ConnectDeviceTab } from "../roster/use-machines.ts";
 
 const NO_TERMINALS: readonly Terminal[] = [];
-
-export type ConnectDeviceTab = "phone" | "computer" | "agent";
 
 export interface ConnectDeviceDialogProps {
   readonly open: boolean;

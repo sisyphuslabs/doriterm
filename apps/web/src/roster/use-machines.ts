@@ -2,7 +2,6 @@ import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal, TerminalRunParams } from "@doriface/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { MACHINE_REFRESH_MS } from "./roster.ts";
-import type { ConnectDeviceTab } from "../workspace/connect-device-dialog.tsx";
 import { useRoster } from "./use-roster.ts";
 import { graceEnds, graceViews } from "./machine-grace.ts";
 import { machineEntries, type MachineEntry } from "./machine-entries.ts";
@@ -12,6 +11,9 @@ import { useSteady } from "../workspace/steady.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 
 export { MACHINE_REFRESH_MS };
+
+/** What Connect a device opens on: a phone, another computer, or an agent. */
+export type ConnectDeviceTab = "phone" | "computer" | "agent";
 
 export interface Machines {
   readonly entries: readonly MachineEntry[];

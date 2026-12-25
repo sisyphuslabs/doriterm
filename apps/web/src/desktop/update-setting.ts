@@ -24,8 +24,8 @@ export type DesktopUpdateNotice =
   | { readonly kind: "ready"; readonly version: string; readonly automatic: boolean }
   | { readonly kind: "restarting"; readonly version: string; readonly seconds: number }
   | { readonly kind: "postponed" | "installed"; readonly version: string }
-  /** `asked`: the person had pressed Restart to update; absent, the app had tried on its own. */
-  | { readonly kind: "not-installed"; readonly version: string; readonly asked: boolean }
+  /** `asked`: by Restart to update or by a quit, `why` when that is known; absent, the app had tried on its own. */
+  | { readonly kind: "not-installed"; readonly version: string; readonly asked: boolean; readonly why?: string }
   | { readonly kind: "refused"; readonly version: string; readonly message: string }
   | {
       readonly kind: "no-space";
@@ -48,7 +48,10 @@ function asNotice(value: unknown): DesktopUpdateNotice | null {
   }
   if (kind === "ready") return { kind, version, automatic: field("automatic") === true };
   if (kind === "restarting") return { kind, version, seconds: Number(field("seconds")) || 0 };
-  if (kind === "not-installed") return { kind, version, asked: field("asked") === true };
+  if (kind === "not-installed") {
+    const why = field("why");
+    return { kind, version, asked: field("asked") === true, ...(typeof why === "string" ? { why } : {}) };
+  }
   if (kind === "postponed" || kind === "installed") return { kind, version };
   return null;
 }

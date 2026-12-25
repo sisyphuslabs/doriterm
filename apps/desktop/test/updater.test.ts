@@ -254,6 +254,20 @@ describe("UpdateWatch", () => {
     expect(opened).toEqual(Array(3).fill(DOWNLOADED.downloadedFile));
   });
 
+  test("an installer that Windows did not start is told after the press, once, and can be asked for again (#5309)", async () => {
+    const w = watch("0.1.16");
+    w.updates.start();
+    w.emit("update-available", { version: "0.1.17" });
+    const ready = w.entered("ready");
+    w.emit("update-downloaded", DOWNLOADED);
+    await ready;
+    expect(w.updates.install()).toBe(true);
+    w.updates.notStarted("Windows said no");
+    w.updates.notStarted("Windows said no");
+    expect(w.refused).toEqual([{ version: "0.1.17", message: "Windows said no" }]);
+    expect([w.updates.install(), w.calls.installs]).toEqual([true, 2]);
+  });
+
   test("the installed app is kept before the installer runs and put back when it refuses; one that cannot be kept is not installed (#5055)", async () => {
     const steps: string[] = [];
     let room = true;

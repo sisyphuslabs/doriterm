@@ -13,7 +13,7 @@ import { linkKind, linkTargetStore, usableTarget } from "../links/link-targets.t
 import { isFile } from "../viewer/read-file.ts";
 import { machineOf } from "../workspace/model.ts";
 import { useMachinesContext } from "../roster/use-machines.ts";
-import { LiveTerminalsContext } from "../workspace/use-shown.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { isBrowsing } from "./browse-mode.ts";
 import { confirmed, FileChecks } from "./file-links.ts";
 import { type CellAt, type CellSource, linkAt, showsOtherTarget, type TerminalLink } from "./links.ts";

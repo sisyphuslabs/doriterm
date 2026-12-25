@@ -256,6 +256,12 @@ export const restartToUpdate = () => {
 export const systemRefuses = (now: typeof refuses) => {
   if (watch.ready !== null) refuses = now;
 };
+// Windows did not start the installer, which is known only after quitAndInstall has returned.
+export const installerDoesNotStart = () => {
+  if (installs === 0) return;
+  installs -= 1;
+  watch.notStarted("Windows did not start the installer");
+};
 // AutoInstall's restart after time away (apps/desktop/src/main/auto-install.ts): the same entry, asked to be quiet.
 export const autoRestart = () => {
   watch.install(true);

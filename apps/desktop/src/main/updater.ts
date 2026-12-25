@@ -477,6 +477,11 @@ export class UpdateWatch {
     else this.#options.log(`update stage: ${message}`);
   }
 
+  /** Windows: the installer did not start, which is known only after quitAndInstall has returned (windows-installer.ts). */
+  notStarted(message: string): void {
+    if (this.#installing) this.#refused(message);
+  }
+
   /** The app was not replaced, by a folder it may not write to for one: the release can be asked for again. */
   #refused(message: string): void {
     this.#installing = false;

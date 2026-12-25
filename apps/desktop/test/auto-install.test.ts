@@ -10,6 +10,7 @@ import {
   COUNTDOWN_MS,
   POLL_MS,
   type InstallAttempt,
+  quitAttempt,
   readAttempt,
   refusedAttempt,
   installAlone,
@@ -289,6 +290,20 @@ describe("Restart to update", () => {
 
   test("a mark on another release says nothing of this one", () => {
     expect(restarted({ ...failedAlone, to: "0.1.5" }, starts).saved?.failed).toBe(false);
+  });
+
+  test("an install that a quit began says at the next start why it did not start, and once (#5309)", () => {
+    const file = scratch("auto-install-attempt.json");
+    writeAttempt(file, quitAttempt(undefined, "0.1.0", "0.2.0", "Windows said no"));
+    const notice = { kind: "not-installed", version: "0.2.0", asked: true } as const;
+    const first = settleAttempt(readAttempt(file), "0.1.0");
+    expect(first).toEqual({ keep: failedAlone, notice: { ...notice, why: "Windows said no" } });
+    expect(settleAttempt(first.keep, "0.1.0").notice).toBeUndefined();
+    // Windows still asked for the administrator as the app went: only the next start knows how that ended.
+    const open = quitAttempt(undefined, "0.1.0", "0.2.0");
+    expect(settleAttempt(open, "0.1.0")).toEqual({ keep: undefined, notice });
+    expect(settleAttempt(open, "0.2.0")).toEqual({ keep: undefined, notice: undefined });
+    expect(settleAttempt(quitAttempt(failedAlone, "0.1.0", "0.2.0"), "0.1.0").keep).toEqual(failedAlone);
   });
 
   test("a refused restart was told at once and marks the release: the next start says nothing and never installs it on its own (#5168)", () => {

@@ -36,6 +36,7 @@ import { Channel, parsePlatform } from "../shared/bridge.ts";
 import { AppImageKeeper } from "./appimage-keeper.ts";
 import { lastWindowClosed, saveRunInBackground, savedRunInBackground } from "./background.ts";
 import { askOnceForPassword } from "./deb-password.ts";
+import { holdQuitUntilStarted } from "./windows-installer.ts";
 import { openDeepLink, routeDeepLinksTo, takePairingLink } from "./deep-link.ts";
 import { DictationHost } from "./dictation.ts";
 import { DirectForwarder } from "./direct-forward.ts";
@@ -104,6 +105,7 @@ import {
   clearAttempt,
   installAlone,
   type InstallAttempt,
+  quitAttempt,
   readAttempt,
   refusedAttempt,
   restartToUpdate,
@@ -423,6 +425,8 @@ function ready(): void {
     return true;
   };
   const kept = { current: () => attempt, keep: keepAttempt };
+  /** Nobody can be told anything anymore: what comes of the update now is kept for the next launch. */
+  let quits = false;
   const autoInstall = new AutoInstall({
     enabled: () => savedAutoInstall(autoInstallFile),
     idleMs: () => powerMonitor.getSystemIdleTime() * 1000,
@@ -471,7 +475,8 @@ function ready(): void {
           onRefused: ({ version, message }) => {
             // An install that was refused is not tried by itself again; the person can still ask for it. The notice below
             // tells of it, so the next launch need not.
-            if (attempt?.to === version) keepAttempt(refusedAttempt(attempt));
+            if (quits) keepAttempt(quitAttempt(attempt, app.getVersion(), version, message));
+            else if (attempt?.to === version) keepAttempt(refusedAttempt(attempt));
             autoInstall.refused(version);
             notify({ kind: "refused", version, message });
           },
@@ -485,7 +490,20 @@ function ready(): void {
   if (updates !== undefined && platform === "darwin")
     squirrel.on("error", (error) => updates.stageFailed(error.message));
   app.on("will-quit", () => macKeeper?.leaving());
-  if (updates !== undefined && platform !== "darwin") app.on("quit", (_event, exitCode) => updates.quitting(exitCode));
+  if (updates !== undefined && platform !== "darwin")
+    app.on("quit", (_event, exitCode) => {
+      quits = true;
+      updates.quitting(exitCode);
+    });
+  if (updates !== undefined && platform === "win32")
+    holdQuitUntilStarted(electronUpdater.autoUpdater, {
+      openPath: (file) => shell.openPath(file),
+      asking: () => {
+        const staged = updates.ready;
+        if (quits && staged !== null) keepAttempt(quitAttempt(attempt, app.getVersion(), staged.version));
+      },
+      failed: (message) => updates.notStarted(message),
+    });
   if (updates !== undefined) {
     const settled = settleAttempt(readAttempt(attemptFile), app.getVersion());
     keepAttempt(settled.keep);

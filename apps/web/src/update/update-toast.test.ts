@@ -39,6 +39,11 @@ test("a Restart to update that did not install says what to do next, not that th
   expect(toast?.description).toContain("Restart to update again");
 });
 
+test("an update that could not start as the app quit names the reason at the next start (#5309)", () => {
+  const toast = updateToast({ kind: "not-installed", version: "0.2.0", asked: true, why: "Windows said no" });
+  expect(toast?.description).toStartWith("Windows said no. You still have");
+});
+
 test("an update that did not fit names the space it needs and the space there was, beside the update's own toast", () => {
   const toast = updateToast({ kind: "no-space", version: "0.2.0", needsMb: 778, freeMb: 500, drive: "C:" });
   expect([toast?.type, toast?.id, toast?.restart]).toEqual(["warning", undefined, false]);

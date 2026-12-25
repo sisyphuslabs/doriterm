@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from "react";
 import { runsInstalled } from "../device/install.ts";
 import { type KeepingStore, type StorageKeeping, storageKeepingStore } from "./keep-storage.ts";
 import { CONTAINERS, type Container, KEEPING, oneOf } from "./mark-words.ts";
 import { deviceStore, type KeyValueStore } from "./idb.ts";
+import { useValue, ValueStore } from "./value-store.ts";
 
 export type { Container } from "./mark-words.ts";
 
@@ -35,30 +35,10 @@ export const notePairingRemoved = (storage: KeyValueStore = deviceStore): Promis
 
 const forgetRemoval = (storage: KeyValueStore): Promise<void> => storage.put(REMOVED_KEY, null).catch(() => undefined);
 
-class MarkStore {
-  #value: StorageMark = NEW;
-  #listeners = new Set<() => void>();
-  get value(): StorageMark {
-    return this.#value;
-  }
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-  set(value: StorageMark): void {
-    if (value === this.#value) return;
-    this.#value = value;
-    for (const listener of this.#listeners) listener();
-  }
-}
-
 /** What this launch's marker said; `new` until an empty launch reads it, and again once the device is marked. */
-export const storageMarkStore = new MarkStore();
+export const storageMarkStore = new ValueStore<StorageMark>(NEW);
 
-export function useStorageMark(): StorageMark {
-  const read = (): StorageMark => storageMarkStore.value;
-  return useSyncExternalStore(storageMarkStore.subscribe, read, read);
-}
+export const useStorageMark = (): StorageMark => useValue(storageMarkStore);
 
 export const currentContainer = (): Container => (runsInstalled() ? "app" : "tab");
 

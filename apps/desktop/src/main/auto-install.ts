@@ -24,13 +24,15 @@ export function saveAutoInstall(file: string, enabled: boolean, log?: Log): bool
 /**
  * An install across its restart: the version it left and the one it installs. `failed` marks an automatic one the next
  * launch found had not taken, so that release never restarts the app on its own again (it still installs on quit).
- * `asked` marks a Restart to update the person pressed (#5099), which keeps what `failed` said before it.
+ * `asked` marks a Restart to update the person pressed (#5099) or a quit that installs, which keeps what `failed` said
+ * before it. `why` is what stopped the one at a quit, when nobody was left to tell (#5309).
  */
 export interface InstallAttempt {
   readonly from: string;
   readonly to: string;
   readonly failed: boolean;
   readonly asked?: true;
+  readonly why?: string;
 }
 
 /**
@@ -48,12 +50,32 @@ function untaken({ from, to, failed, asked }: InstallAttempt): InstallAttempt | 
  */
 export const refusedAttempt = ({ from, to }: InstallAttempt): InstallAttempt => ({ from, to, failed: true });
 
+/** An install as the app quits: refused with `why`, or still open because Windows asks for the administrator. */
+export const quitAttempt = (
+  before: InstallAttempt | undefined,
+  from: string,
+  to: string,
+  why?: string,
+): InstallAttempt => ({
+  from,
+  to,
+  failed: why !== undefined || (before?.to === to && before.failed),
+  asked: true,
+  ...(why === undefined ? {} : { why }),
+});
+
 export function readAttempt(file: string, log?: Log): InstallAttempt | undefined {
   const saved = readSaved(file, log);
   if (typeof saved !== "object" || saved === null) return undefined;
-  const [from, to, failed] = ["from", "to", "failed"].map((name) => Reflect.get(saved, name));
+  const [from, to, failed, why] = ["from", "to", "failed", "why"].map((name) => Reflect.get(saved, name));
   if (typeof from !== "string" || typeof to !== "string") return undefined;
-  return { from, to, failed: failed === true, ...(Reflect.get(saved, "asked") === true ? { asked: true } : {}) };
+  return {
+    from,
+    to,
+    failed: failed === true,
+    ...(Reflect.get(saved, "asked") === true ? { asked: true } : {}),
+    ...(typeof why === "string" ? { why } : {}),
+  };
 }
 
 /** Whether the attempt was recorded: without the record the next launch cannot tell that it failed. */
@@ -80,7 +102,12 @@ export function settleAttempt(
     };
   if (current !== attempt.from) return { keep: undefined, notice: undefined };
   const keep = untaken(attempt);
-  if (asked) return { keep, notice: { kind: "not-installed", version: attempt.to, asked: true } };
+  const { why } = attempt;
+  if (asked)
+    return {
+      keep,
+      notice: { kind: "not-installed", version: attempt.to, asked: true, ...(why === undefined ? {} : { why }) },
+    };
   return { keep, notice: attempt.failed ? undefined : { kind: "not-installed", version: attempt.to } };
 }
 

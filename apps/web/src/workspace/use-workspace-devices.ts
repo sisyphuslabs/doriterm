@@ -1,7 +1,7 @@
 import type { TerminalRunParams } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
 import { useCallback, useMemo, useState } from "react";
-import type { ConnectDeviceTab } from "./connect-device-dialog.tsx";
+import type { ConnectDeviceTab } from "../roster/use-machines.ts";
 import { useResumeEnds } from "./resume-ends.ts";
 import { useOpenPanes } from "./use-open-panes.ts";
 import type { WorkspaceState, WorkspaceRoute } from "./use-workspace-state.ts";
