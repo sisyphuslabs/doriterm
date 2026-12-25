@@ -27,7 +27,7 @@ import {
   typedBeforeCut,
 } from "./cases.ts";
 import { Budget } from "./line.ts";
-import { record } from "./own-terminal.ts";
+import { record, timersOf } from "./own-terminal.ts";
 import { saidConnected } from "./proof.ts";
 import { open, type Way } from "./places.ts";
 
@@ -143,6 +143,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
     try {
       const file = await record(opened);
       say("the terminal records");
+      say(await timersOf(opened.page));
       const test = CASES[name];
       if (test === undefined) throw new Error("no such case");
       outcome = await test({ page: opened.page, file, fault: opened.fault, say });
@@ -177,8 +178,9 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
     failure = String(error).split("\n")[0] ?? "";
   }
   rows.push({ way, name, outcome, empty: empty.length > 0 });
-  // What kept one run from happening keeps the next ones, too: 90 s each for nothing.
-  if (outcome === undefined) budget.stopped ??= `a run did not happen: ${failure}`;
+  // One case can fail to run alone. What keeps three in a row from running keeps the next ones, too.
+  if (rows.length >= 3 && rows.slice(-3).every((row) => row.outcome === undefined))
+    budget.stopped ??= `three runs in a row did not happen: ${failure}`;
   const words =
     outcome === undefined
       ? `NOT RUN: ${failure}`

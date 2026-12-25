@@ -56,6 +56,27 @@ function mustBeOwn(core: OwnCore): void {
     throw new Error("the page does not show this run's own core: nothing was typed");
 }
 
+/** Notes how much later than asked the page's own timers run: the page asks by timers whether a key is there (#5287). */
+const watchTimers = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const worst = { short: 0, second: 0 };
+    Reflect.set(globalThis, "inputCheckTimers", worst);
+    const watch = (kind: "short" | "second", ms: number): void => {
+      const asked = performance.now();
+      setTimeout(() => {
+        worst[kind] = Math.max(worst[kind], Math.round(performance.now() - asked - ms));
+        watch(kind, ms);
+      }, ms);
+    };
+    watch("short", 8);
+    watch("second", 1_000);
+  });
+export const timersOf = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const worst: unknown = Reflect.get(globalThis, "inputCheckTimers");
+    return `timers late by at most ${JSON.stringify(worst)} ms; the page is ${document.visibilityState}, ${document.hasFocus() ? "has" : "does not have"} the focus`;
+  });
+
 /** A terminal of its own that records what it is given into the file. */
 export async function record({
   page,
@@ -79,6 +100,7 @@ export async function record({
   const file = join(folder, "received");
   // Forward slashes: PowerShell takes them too, and no shell reads them as an escape.
   const command = [process.execPath, join(import.meta.dirname, "recorder.ts"), file].join(" ").replaceAll("\\", "/");
+  await watchTimers(page);
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
   await until("the recorder", 60_000, () => existsSync(file));

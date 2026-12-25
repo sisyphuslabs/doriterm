@@ -89,7 +89,8 @@ Promise.resolve().then(() => (${body})(...given)).then((value) => done({ value }
 const FIND = `function find(root, steps) {
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const roles = { button: "button,[role=button]", link: "a[href],[role=link]", textbox: "textarea,input:not([type]),input[type=text],[role=textbox]", alertdialog: "[role=alertdialog]" };
-  const nameOf = (el) => { const by = (el.getAttribute("aria-labelledby") || "").split(" ").filter(Boolean).map((id) => (document.getElementById(id) || {}).textContent || "").join(" "); return (by || el.getAttribute("aria-label") || el.textContent || el.title || "").replace(/\\s+/g, " ").trim(); };
+  const saidBy = (el) => { const copy = el.cloneNode(true); for (const silent of copy.querySelectorAll("[aria-hidden=true]")) silent.remove(); return copy.textContent; };
+  const nameOf = (el) => { const by = (el.getAttribute("aria-labelledby") || "").split(" ").filter(Boolean).map((id) => (document.getElementById(id) || {}).textContent || "").join(" "); return (by || el.getAttribute("aria-label") || saidBy(el) || el.title || "").replace(/\\s+/g, " ").trim(); };
   let found = [root];
   for (const step of steps) {
     if (step.by === "first") found = found.slice(0, 1);
