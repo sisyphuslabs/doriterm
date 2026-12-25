@@ -2,6 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import {
   type CrashHandlers,
   type CrashReporter,
+  crashReportingStateOf,
   createCrashReporter,
   type SentryBuild,
   type SentrySurface,
@@ -86,7 +87,7 @@ export function startCrashReporting(input: {
     fetch: input.fetch,
     handlers: windowErrorHandlers(input.target),
   });
-  const apply = (): void => started.apply(input.store.snapshot.status);
+  const apply = (): void => started.apply(crashReportingStateOf(input.store.snapshot.status));
   apply();
   input.store.subscribe(apply);
   setCrashSink((error) => started.capture(error));

@@ -162,8 +162,8 @@
                   <td>Crash reports</td>
                   <td>only if you turn it on</td>
                   <td>
-                    an error's type, scrubbed message and stack, app version, system and a random id made for crash
-                    reports only
+                    an error's type, scrubbed message and stack, app version and system; a random id made for crash
+                    reports only, after a separate yes
                   </td>
                 </tr>
                 <tr>
@@ -198,7 +198,9 @@
             Privacy, and <strong>Delete my telemetry data</strong> deletes what we hold under your install id. On a
             headless host, <code>doriface-host telemetry disable</code> and
             <code>doriface-host telemetry forget</code> do the same, and <code>DORITERM_DISABLE_TELEMETRY=1</code> or
-            <code>DO_NOT_TRACK=1</code> turn both off.
+            <code>DO_NOT_TRACK=1</code> turn both off. Crash reports carry a random id only after a separate yes;
+            turning crash reports off or <strong>Delete my telemetry data</strong> deletes it, while a desktop reinstall
+            keeps it.
           </p>
           <h2 id="recipients">Who receives it and where</h2>
           <p>We do not sell data or share it for advertising. These providers process it for us, under contract:</p>

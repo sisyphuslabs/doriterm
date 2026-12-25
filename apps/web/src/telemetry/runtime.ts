@@ -17,6 +17,7 @@ import {
   type TelemetryConsentSnapshot,
   type TelemetryForgetAnswer,
 } from "./consent.ts";
+import { CRASH_ID_KEY } from "./browser-stores.ts";
 import { DailyOnce } from "./daily-once.ts";
 import { browserTelemetryEnv, detectAppVersion, detectChannel, detectOsType } from "./environment.ts";
 import { clampCount, clampLatencyMs, meshOutcomeFromCloseCode, pairErrorFromCloseCode } from "./event-mapping.ts";
@@ -219,6 +220,8 @@ export function trackMeshAction(action: string, outcome: string, memberCount?: n
 
 /** Forgets this install; its once-a-day marks and its usage counts go with it, since the new install has sent nothing. */
 export async function forgetTelemetryData(): Promise<TelemetryForgetAnswer> {
+  // The window's crash id is local only and goes even if the collector request fails (desktop main and host clear theirs).
+  guardedLocalStorage().removeItem(CRASH_ID_KEY);
   const answer = await telemetryConsentStore.forget();
   daily.clear();
   usageDay.forget();

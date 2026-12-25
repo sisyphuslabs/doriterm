@@ -8,6 +8,7 @@ export {
   type FatalTarget,
   fatalExceptionHandlers,
   crashReportingAllowed,
+  crashReportingStateOf,
   createCrashReporter,
   type SentryBuild,
   uncaughtExceptionHandlers,

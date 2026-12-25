@@ -120,6 +120,7 @@ import { registerCoreUpdateIpc } from "./desktop-update-ipc.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
 import { registerTelemetryIpc } from "./ipc-telemetry.ts";
+import { crashReportingStateOf } from "@doriface/sentry";
 import { desktopSentryBuild, startDesktopCrashReporting } from "./crash-reporting.ts";
 import { isPanePage } from "./browser-views.ts";
 import { browserPanes } from "./browser-panes.ts";
@@ -525,7 +526,7 @@ function ready(): void {
     origin,
     client: telemetry,
     savePreferences: (preferences) => syncDesktopTelemetry(telemetryFile, preferences, localHost.runningEndpoint()),
-    onStatus: (status) => crashes.apply(status),
+    onStatus: (status) => crashes.apply(crashReportingStateOf(status)),
     forgetHost: () => forgetHostTelemetry(localHost.runningEndpoint()),
     flushSoon: flushTelemetrySoon,
   });

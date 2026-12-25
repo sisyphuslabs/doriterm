@@ -5,7 +5,9 @@ import { describe, expect, test } from "bun:test";
 import type { StorageLike } from "../storage/guarded.ts";
 import { browserTelemetryBackend } from "./browser-backend.ts";
 import {
+  CRASH_ID_KEY,
   sha256Hex,
+  StoragePreferencesStore,
   TELEMETRY_INSTALL_ID_KEY,
   TELEMETRY_PREFERENCES_KEY,
   TELEMETRY_QUEUE_KEY,
@@ -266,12 +268,36 @@ describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shar
     await sent;
     const installId = storage.data.get(TELEMETRY_INSTALL_ID_KEY);
 
+    storage.data.set(CRASH_ID_KEY, "c".repeat(64));
     const answer = await store.forget();
     expect(answer.result).toMatchObject({ kind: "forgotten", remoteScheduled: true, deadlineDays: 30 });
     const forget = collector.requests.find((request) => request.path === "/v1/forget");
     expect(JSON.parse(forget?.body ?? "{}")).toEqual({ install_id: installId });
     expect(storage.data.has(TELEMETRY_INSTALL_ID_KEY)).toBe(false);
+    expect(storage.data.has(CRASH_ID_KEY)).toBe(false);
     expect(store.snapshot.usageOn).toBe(false);
+  });
+
+  test("forget deletes the page's crash report id even when the collector request fails", async () => {
+    const storage = memoryStorage();
+    const backend = browserTelemetryBackend({
+      storage,
+      env: {},
+      featureEnabled: true,
+      surface: "web",
+      serviceVersion: "0.1.38",
+      osType: "linux",
+      fetch: async (url) =>
+        new URL(url).pathname === "/v1/forget" ? new Response(null, { status: 503 }) : Response.json({ status: "ok" }),
+      flushDelayMs: 0,
+    });
+    const store = new TelemetryConsentStore(backend);
+    await store.choose({ usageAnalytics: true, crashReporting: true });
+    expect(await store.track("omo.doriterm_app_started", launch)).toBe(true);
+    storage.data.set(CRASH_ID_KEY, "c".repeat(64));
+    const answer = await store.forget();
+    expect(answer.result.kind).toBe("remote_failed");
+    expect(storage.data.has(CRASH_ID_KEY)).toBe(false);
   });
 
   test("forget without an install_id clears local state and sends nothing", async () => {
@@ -279,6 +305,91 @@ describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shar
     const answer = await store.forget();
     expect(answer.result).toMatchObject({ kind: "forgotten", hadInstallId: false, remoteScheduled: false });
     expect(collector.requests).toEqual([]);
+  });
+});
+
+const saved = (storage: { readonly data: Map<string, string> }): Record<string, unknown> =>
+  JSON.parse(storage.data.get(TELEMETRY_PREFERENCES_KEY) ?? "{}") as Record<string, unknown>;
+
+describe("crash id consent in the web consent store", () => {
+  test("the question shows for crash reports on and allowed that were never asked, never for first run or a usage-only choice", async () => {
+    const firstRun = setup();
+    expect(firstRun.store.snapshot.showFirstRunConsent).toBe(true);
+    expect(firstRun.store.snapshot.showCrashIdQuestion).toBe(false);
+
+    const usageOnly = setup();
+    await usageOnly.store.choose({ usageAnalytics: true, crashReporting: false });
+    expect(usageOnly.store.snapshot.showCrashIdQuestion).toBe(false);
+
+    const crashOn = setup();
+    await crashOn.store.choose({ usageAnalytics: false, crashReporting: true });
+    expect(crashOn.store.snapshot.showCrashIdQuestion).toBe(false);
+    expect(saved(crashOn.storage)).toMatchObject({ crashReportingEnabled: true, crashId: "agreed" });
+
+    const existing = setup();
+    await existing.backend.setPreferences({
+      consent: "accepted",
+      analyticsEnabled: true,
+      crashReportingEnabled: true,
+    });
+    await existing.store.refresh();
+    expect(existing.store.snapshot.crashOn).toBe(true);
+    expect(existing.store.snapshot.showCrashIdQuestion).toBe(true);
+    await existing.store.setCrashId("declined");
+    expect(existing.store.snapshot.showCrashIdQuestion).toBe(false);
+    expect(saved(existing.storage)).toMatchObject({
+      analyticsEnabled: true,
+      crashReportingEnabled: true,
+      crashId: "declined",
+    });
+
+    const envOff = setup({ env: { DORITERM_DISABLE_SENTRY: "1" } });
+    await envOff.backend.setPreferences({
+      consent: "accepted",
+      analyticsEnabled: true,
+      crashReportingEnabled: true,
+    });
+    await envOff.store.refresh();
+    expect(envOff.store.snapshot.showCrashIdQuestion).toBe(false);
+  });
+
+  test("settings crash on agrees, crash off clears, and usage-only keeps either answer", async () => {
+    const { store, storage } = setup();
+    await store.choose({ usageAnalytics: true, crashReporting: true });
+    expect(saved(storage)).toMatchObject({ crashId: "agreed" });
+    await store.setUsageAnalytics(false);
+    expect(saved(storage)).toMatchObject({ analyticsEnabled: false, crashId: "agreed" });
+    await store.setCrashReporting(false);
+    expect(saved(storage)).not.toHaveProperty("crashId");
+    await store.setCrashReporting(true);
+    expect(saved(storage)).toMatchObject({ crashReportingEnabled: true, crashId: "agreed" });
+
+    const declined = setup();
+    await declined.backend.setPreferences({
+      consent: "accepted",
+      analyticsEnabled: true,
+      crashReportingEnabled: true,
+    });
+    await declined.store.refresh();
+    await declined.store.setCrashId("declined");
+    await declined.store.setUsageAnalytics(false);
+    expect(saved(declined.storage)).toMatchObject({
+      analyticsEnabled: false,
+      crashReportingEnabled: true,
+      crashId: "declined",
+    });
+  });
+
+  test("the page's preference store round trips crashId and reads an unknown value as absent", () => {
+    const storage = memoryStorage();
+    const store = new StoragePreferencesStore(storage);
+    const base = { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true } as const;
+    storage.data.set(TELEMETRY_PREFERENCES_KEY, JSON.stringify({ ...base, crashId: "agreed" }));
+    expect(store.read().crashId).toBe("agreed");
+    storage.data.set(TELEMETRY_PREFERENCES_KEY, JSON.stringify({ ...base, crashId: "declined" }));
+    expect(store.read().crashId).toBe("declined");
+    storage.data.set(TELEMETRY_PREFERENCES_KEY, JSON.stringify({ ...base, crashId: "bogus" }));
+    expect(store.read()).toEqual(base);
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   type CrashHookTarget,
   type CrashReporter,
+  crashReportingStateOf,
   createCrashReporter,
   type SentryBuild,
   uncaughtExceptionHandlers,
@@ -35,6 +36,6 @@ export function startDesktopCrashReporting(input: {
     crashIds: input.crashIds,
     handlers: uncaughtExceptionHandlers(input.process ?? process),
   });
-  reporter.apply(input.status);
+  reporter.apply(crashReportingStateOf(input.status));
   return reporter;
 }

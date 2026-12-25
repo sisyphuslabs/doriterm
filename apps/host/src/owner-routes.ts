@@ -1,3 +1,4 @@
+import { isCrashIdConsent } from "@doriface/telemetry";
 import { parsePairingLink } from "@doriface/crypto";
 import { JoinRefused } from "@doriface/mesh/join";
 import { type Context, type Hono, type Next } from "hono";
@@ -95,6 +96,7 @@ function parseTelemetryUpdate(body: unknown): HostTelemetryUpdate | { readonly e
   const consent = Reflect.get(body, "consent");
   const analyticsEnabled = Reflect.get(body, "analyticsEnabled");
   const crashReportingEnabled = Reflect.get(body, "crashReportingEnabled");
+  const crashId = Reflect.get(body, "crashId");
   if (consent !== undefined && !isConsentValue(consent)) {
     return { error: "consent must be unset, accepted, or declined" };
   }
@@ -108,6 +110,7 @@ function parseTelemetryUpdate(body: unknown): HostTelemetryUpdate | { readonly e
     ...(consent === undefined ? {} : { consent }),
     ...(analyticsEnabled === undefined ? {} : { analyticsEnabled }),
     ...(crashReportingEnabled === undefined ? {} : { crashReportingEnabled }),
+    ...(isCrashIdConsent(crashId) ? { crashId } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import {
   type CrashReporter,
+  crashReportingStateOf,
   createCrashReporter,
   type FatalTarget,
   fatalExceptionHandlers,
@@ -49,8 +50,8 @@ export function startHostCrashReporting(options: HostCrashReportingOptions): Cra
       options.log,
     ),
   });
-  reporter.apply(options.telemetry.status());
-  const unfollow = options.telemetry.onStatus((status) => reporter.apply(status));
+  reporter.apply(crashReportingStateOf(options.telemetry.status()));
+  const unfollow = options.telemetry.onStatus((status) => reporter.apply(crashReportingStateOf(status)));
   return {
     get running() {
       return reporter.running;

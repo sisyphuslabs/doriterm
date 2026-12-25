@@ -55,7 +55,7 @@ describe("host crash reporting", () => {
       expect(reporter.running).toBe(false);
       expect(events.listenerCount("uncaughtException")).toBe(0);
 
-      telemetry.setPreferences({ consent: "accepted", crashReportingEnabled: true });
+      telemetry.setPreferences({ consent: "accepted", crashReportingEnabled: true, crashId: "agreed" });
       expect(events.listenerCount("uncaughtException")).toBe(1);
       events.emit("uncaughtException", new Error("host crashed"));
       await reporter.flush();
@@ -71,6 +71,33 @@ describe("host crash reporting", () => {
       events.emit("uncaughtException", new Error("after opt-out"));
       await reporter.flush();
       expect(sent.length).toBe(1);
+      await reporter.stop();
+    });
+  });
+
+  test("an existing opt-in sends no user until crashId is agreed, then the id, and a decline removes it", async () => {
+    await withHost(async (telemetry, sent, events) => {
+      telemetry.setPreferences({ consent: "accepted", crashReportingEnabled: true });
+      telemetry.crashIds.readOrCreate();
+      const reporter = startHostCrashReporting(options(telemetry, sent, events));
+      expect(existsSync(telemetry.crashIds.filePath)).toBe(false);
+      reporter.capture(new Error("before yes"));
+      await reporter.flush();
+      expect(sent.length).toBe(1);
+      expect(sent[0]).not.toContain('"user"');
+
+      telemetry.setPreferences({ crashId: "agreed" });
+      reporter.capture(new Error("after yes"));
+      await reporter.flush();
+      expect(sent.length).toBe(2);
+      expect(sent[1]).toContain(`"user":{"id":"${telemetry.crashIds.read()}"}`);
+
+      telemetry.setPreferences({ crashId: "declined" });
+      expect(existsSync(telemetry.crashIds.filePath)).toBe(false);
+      reporter.capture(new Error("after declined"));
+      await reporter.flush();
+      expect(sent.length).toBe(3);
+      expect(sent[2]).not.toContain('"user"');
       await reporter.stop();
     });
   });

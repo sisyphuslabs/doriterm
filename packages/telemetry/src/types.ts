@@ -4,6 +4,8 @@ export type TelemetryPrimitive = string | number | boolean;
 export type TelemetryAttributes = Readonly<Record<string, TelemetryPrimitive>>;
 
 export type TelemetryConsentState = "unset" | "accepted" | "declined";
+/** Whether crash reports may carry their random id: absent until asked, \"declined\" once asked and told no. */
+export type CrashIdConsent = "agreed" | "declined";
 export type TelemetrySurface = DoritermSurface;
 export type TelemetryTrafficClass = DoritermTrafficClass;
 export type TelemetryOsType = "darwin" | "linux" | "windows" | "ios" | "android" | "other";
@@ -16,6 +18,8 @@ export interface TelemetryPreferences {
   readonly consent: TelemetryConsentState;
   readonly analyticsEnabled: boolean;
   readonly crashReportingEnabled: boolean;
+  /** Absent until the one-time question is answered; turning crash reports off clears it. */
+  readonly crashId?: CrashIdConsent | undefined;
   readonly updatedAt?: string | undefined;
 }
 
@@ -72,6 +76,8 @@ export interface TelemetryStatus {
   readonly consent: TelemetryConsentState;
   readonly analyticsEnabled: boolean;
   readonly crashReportingEnabled: boolean;
+  /** The saved answer to the crash id question, absent when never asked. */
+  readonly crashId?: CrashIdConsent | undefined;
   readonly ciOrTest: boolean;
   readonly envDisabled: boolean;
   readonly sentryEnvDisabled: boolean;
@@ -118,6 +124,8 @@ export const INSTALL_ID_PATTERN = /^[0-9a-f]{64}$/u;
 
 export const isInstallId = (value: unknown): value is string =>
   typeof value === "string" && INSTALL_ID_PATTERN.test(value);
+
+export const isCrashIdConsent = (value: unknown): value is CrashIdConsent => value === "agreed" || value === "declined";
 
 export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

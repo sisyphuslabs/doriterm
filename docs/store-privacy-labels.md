@@ -5,7 +5,8 @@ source of every answer is [telemetry-and-privacy.md](telemetry-and-privacy.md); 
 the store forms in the same pull request.
 
 Terminal content, keystrokes, commands and files are end-to-end encrypted between your devices and are never readable by
-us, so they are not "collected" in either store's sense and are not declared.
+us, so they are not "collected" in either store's sense and are not declared. The crash reports' random id is collected
+only after a separate yes, per app part, and is not linked to usage analytics.
 
 ## Apple App Privacy
 

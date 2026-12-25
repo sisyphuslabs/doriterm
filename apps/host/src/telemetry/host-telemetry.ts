@@ -1,5 +1,6 @@
 import {
   type ClientForgetResult,
+  type CrashIdConsent,
   type FlushResult,
   type ForgetOptions,
   type HttpFetch,
@@ -46,6 +47,7 @@ export interface HostTelemetryUpdate {
   readonly consent?: TelemetryPreferences["consent"] | undefined;
   readonly analyticsEnabled?: boolean | undefined;
   readonly crashReportingEnabled?: boolean | undefined;
+  readonly crashId?: CrashIdConsent | undefined;
 }
 
 /**
@@ -67,6 +69,7 @@ export class HostTelemetrySurface {
   constructor(options: HostTelemetryOptions) {
     this.#env = options.env ?? process.env;
     this.#stateDir = options.stateDir;
+    this.crashIds = new FileInstallIdStore(options.stateDir, CRASH_ID_FILENAME);
     const bundle = createNodeTelemetryClient({
       stateDir: options.stateDir,
       surface: "host",
@@ -75,13 +78,13 @@ export class HostTelemetrySurface {
       endpoint: options.endpoint,
       featureEnabled: options.featureEnabled,
       ingestKey: options.ingestKey,
+      crashIdStore: this.crashIds,
       fetch: options.fetch,
       sleep: options.sleep,
       random: options.random,
       now: options.now,
       timeoutMs: options.timeoutMs,
     });
-    this.crashIds = new FileInstallIdStore(options.stateDir, CRASH_ID_FILENAME);
     this.#client = bundle.client;
     this.#installIdStore = bundle.installIdStore;
     this.#queue = bundle.queue;
@@ -104,10 +107,12 @@ export class HostTelemetrySurface {
 
   setPreferences(update: HostTelemetryUpdate): TelemetryStatus {
     const current = this.#preferencesStore.read();
+    const crashId = update.crashId ?? current.crashId;
     const next: TelemetryPreferences = {
       consent: update.consent ?? current.consent,
       analyticsEnabled: update.analyticsEnabled ?? current.analyticsEnabled,
       crashReportingEnabled: update.crashReportingEnabled ?? current.crashReportingEnabled,
+      ...(crashId === undefined ? {} : { crashId }),
     };
     return this.#publish(this.#client.updatePreferences(next));
   }
@@ -182,9 +187,34 @@ export class HostTelemetrySurface {
     );
   }
 
+  /**
+   * Returns a concise one-time notice for a standalone headless host whose crash reports are on and that never answered
+   * the crash id question, then records that it was shown. Bundled, CI and test runs get nothing.
+   */
+  consumeCrashIdNotice(): string | undefined {
+    if (this.#env["DORITERM_BUNDLED_HOST"] === "1") return undefined;
+    if (isCiOrTestEnv(this.#env)) return undefined;
+    const status = this.status();
+    if (!status.featureEnabled || !status.sentryAllowed || status.crashId !== undefined) return undefined;
+    if (this.#preferencesStore.crashIdNoticeShown()) return undefined;
+    this.#preferencesStore.markCrashIdNoticeShown();
+    return (
+      "Doriterm crash reports can carry a random id made for them only. " +
+      `Run \`${this.#crashIdCommand()}\` to allow it.`
+    );
+  }
+
   /** The command that turns this host's analytics on: its state dir is named when it is not the default one. */
   #enableCommand(): string {
-    const command = "doriface-host telemetry enable";
+    return this.#telemetryCommand("enable");
+  }
+
+  #crashIdCommand(): string {
+    return this.#telemetryCommand("enable --crash-id");
+  }
+
+  #telemetryCommand(args: string): string {
+    const command = `doriface-host telemetry ${args}`;
     return this.#stateDir === defaultStateDir(this.#env) ? command : `${command} --state-dir ${this.#stateDir}`;
   }
 }

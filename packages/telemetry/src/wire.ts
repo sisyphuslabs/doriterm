@@ -1,5 +1,6 @@
 import {
   type ClientForgetResult,
+  isCrashIdConsent,
   isRecord,
   type TelemetryConsentState,
   type TelemetryGateReason,
@@ -24,12 +25,18 @@ const isGateReason = (value: unknown): value is TelemetryGateReason => GATE_REAS
 /** Parses full telemetry preferences received across a process boundary (IPC, loopback HTTP). */
 export function parseTelemetryPreferences(body: unknown): TelemetryPreferences | undefined {
   if (!isRecord(body)) return undefined;
-  const { consent, analyticsEnabled, crashReportingEnabled, updatedAt } = body;
+  const { consent, analyticsEnabled, crashReportingEnabled, crashId, updatedAt } = body;
   if (!isConsent(consent) || typeof analyticsEnabled !== "boolean" || typeof crashReportingEnabled !== "boolean") {
     return undefined;
   }
   if (updatedAt !== undefined && typeof updatedAt !== "string") return undefined;
-  return { consent, analyticsEnabled, crashReportingEnabled, ...(updatedAt === undefined ? {} : { updatedAt }) };
+  return {
+    consent,
+    analyticsEnabled,
+    crashReportingEnabled,
+    ...(isCrashIdConsent(crashId) ? { crashId } : {}),
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+  };
 }
 
 /** Parses a `TelemetryStatus` received across a process boundary (IPC, loopback HTTP). */
@@ -62,6 +69,7 @@ export function parseTelemetryStatus(body: unknown): TelemetryStatus | undefined
     consent: preferences.consent,
     analyticsEnabled: preferences.analyticsEnabled,
     crashReportingEnabled: preferences.crashReportingEnabled,
+    ...(preferences.crashId === undefined ? {} : { crashId: preferences.crashId }),
     ciOrTest,
     envDisabled,
     sentryEnvDisabled,

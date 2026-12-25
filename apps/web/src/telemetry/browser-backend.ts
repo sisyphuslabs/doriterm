@@ -1,6 +1,7 @@
 import { type HttpFetch, TelemetryClient, type TelemetryEnv, type TelemetryOsType } from "@doriface/telemetry";
 import type { StorageLike } from "../storage/guarded.ts";
 import {
+  CRASH_ID_KEY,
   sha256Hex,
   StorageInstallIdStore,
   StoragePreferencesStore,
@@ -41,6 +42,7 @@ export function browserTelemetryBackend(options: BrowserTelemetryOptions): Brows
     env: options.env,
     featureEnabled: options.featureEnabled,
     installIdStore: new StorageInstallIdStore(options.storage),
+    crashIdStore: new StorageInstallIdStore(options.storage, CRASH_ID_KEY),
     queue: new StorageTelemetryQueue(options.storage),
     preferencesStore,
     withQueueWrite,

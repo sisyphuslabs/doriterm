@@ -15,7 +15,7 @@ import {
   type SeverityLevel,
   type Transport,
 } from "@sentry/core";
-import { type InstallIdStore, isCiOrTestEnv, isSentryDisabledByEnv } from "@doriface/telemetry";
+import { type InstallIdStore, isCiOrTestEnv, isSentryDisabledByEnv, type TelemetryStatus } from "@doriface/telemetry";
 import { scrubBreadcrumb, scrubEvent, type SentrySurface } from "./scrub.ts";
 
 export interface SentryBuild {
@@ -31,6 +31,19 @@ export interface SentryBuild {
 export interface CrashReportingState {
   readonly featureEnabled: boolean;
   readonly sentryAllowed: boolean;
+  /** True only while crash reports are allowed and the person agreed to carry the random crash id. */
+  readonly crashIdAllowed: boolean;
+}
+
+/** The reporter's state from a surface's status: the id needs both reports allowed and a yes. */
+export function crashReportingStateOf(
+  status: Pick<TelemetryStatus, "featureEnabled" | "sentryAllowed" | "crashId">,
+): CrashReportingState {
+  return {
+    featureEnabled: status.featureEnabled,
+    sentryAllowed: status.sentryAllowed,
+    crashIdAllowed: status.sentryAllowed && status.crashId === "agreed",
+  };
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -160,7 +173,7 @@ function fetchTransport(fetchImpl: Fetch): (options: BaseTransportOptions) => Tr
 function clientOptions(
   build: SentryBuild,
   transport: ClientOptions["transport"],
-  crashIds: InstallIdStore,
+  crashId: () => string | undefined,
 ): ClientOptions {
   const { surface } = build;
   return {
@@ -183,7 +196,7 @@ function clientOptions(
       stackFrameVariables: false,
       frameContextLines: 0,
     },
-    beforeSend: (event) => scrubEvent(event, surface, crashIds.readOrCreate()),
+    beforeSend: (event) => scrubEvent(event, surface, crashId()),
     beforeSendTransaction: () => null,
     beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
   };
@@ -192,6 +205,8 @@ function clientOptions(
 export function createCrashReporter(options: CrashReporterOptions): CrashReporter {
   const fetchImpl: Fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   let client: ErrorOnlyClient | undefined;
+  // Follows the consent store without a restart: true only after the person said yes to the crash id.
+  let crashIdAllowed = false;
   let uninstall: (() => void) | undefined;
   const capture = (error: unknown): void => {
     client?.captureException(error);
@@ -218,12 +233,20 @@ export function createCrashReporter(options: CrashReporterOptions): CrashReporte
     },
     apply(state) {
       if (!crashReportingAllowed(options.build, options.env, state)) {
+        crashIdAllowed = false;
         void halt()?.close(0);
         options.crashIds.remove();
         return;
       }
+      const allowed = state.crashIdAllowed;
+      crashIdAllowed = allowed;
+      if (!allowed) options.crashIds.remove();
       if (client !== undefined) return;
-      client = ErrorOnlyClient.create(clientOptions(options.build, fetchTransport(fetchImpl), options.crashIds));
+      client = ErrorOnlyClient.create(
+        clientOptions(options.build, fetchTransport(fetchImpl), () =>
+          crashIdAllowed ? options.crashIds.readOrCreate() : undefined,
+        ),
+      );
       client.init();
       uninstall = options.handlers?.(report);
     },
