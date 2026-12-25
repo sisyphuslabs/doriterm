@@ -14,7 +14,7 @@ path, an environment variable, a host name or a pairing code.
 | Surface                    | Default                              | Who receives it                                        | Identity                                      |
 | -------------------------- | ------------------------------------ | ------------------------------------------------------ | --------------------------------------------- |
 | 1. Product analytics       | off until you choose, then your call | `t.omo.dev` (our collector), mirrored to PostHog       | SHA-256 of a random install id                |
-| 2. Crash and error reports | off until you choose, then your call | Sentry                                                 | none                                          |
+| 2. Crash and error reports | off until you choose, then your call | Sentry                                                 | a random id made for crash reports only       |
 | 3. Relay active counts     | always, anonymous                    | the reference relay only (its own access-checked page) | none (salted sketches, monthly salt)          |
 | 4. Push bridge             | only when you turn on notifications  | `push-doriface.omo.dev`, then Apple or Google          | the device's push token, used only to deliver |
 | 5. Release download counts | each download                        | `get.doriterm.com` (Cloudflare Analytics Engine)       | none                                          |
@@ -111,8 +111,14 @@ What these numbers can and cannot say:
 Sent only after you turn on **Crash reports**, and only from production builds. Errors and crashes only: no performance
 traces, no session replays, no breadcrumbs from the console or the page. Before a report leaves the device, a scrubber
 removes terminal output, commands, environment and vault values, room ids, pairing codes, tokens, home-directory user
-names, URL queries and fragments, and request headers; no IP address or user field is attached. A report holds the error
+names, URL queries and fragments, and request headers; no IP address, name or e-mail is attached. A report holds the error
 type, its scrubbed message and stack trace, the app version, the operating system and which surface it came from.
+
+It also carries one random 32-byte id as `user.id`, so that we can tell one install that fails in a loop from many that
+fail once. The id is made with the first report, for crash reports only. It comes from nothing about you or your device,
+and it is not the install id of usage analytics, so the two cannot be joined. It stays on the device until you turn
+**Crash reports** off, which deletes it; turning them on again makes a new one. The app's window, its main process and the
+host each keep their own.
 
 Turn it off in Settings > Privacy > **Crash reports**, or with `DORITERM_DISABLE_SENTRY=1`, `DORITERM_DISABLE_TELEMETRY=1`
 or `DO_NOT_TRACK=1`.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SentryBuild } from "@doriface/sentry";
@@ -61,9 +61,12 @@ describe("host crash reporting", () => {
       await reporter.flush();
       expect(sent.length).toBe(1);
       expect(sent[0]).toContain('"surface":"host"');
+      expect(sent[0]).toContain(`"user":{"id":"${telemetry.crashIds.read()}"}`);
+      expect(telemetry.hasInstallId()).toBe(false);
       expect(exits.at(-1)).toBe(1);
 
       telemetry.setPreferences({ crashReportingEnabled: false });
+      expect(existsSync(telemetry.crashIds.filePath)).toBe(false);
       expect(events.listenerCount("uncaughtException")).toBe(0);
       events.emit("uncaughtException", new Error("after opt-out"));
       await reporter.flush();
@@ -83,6 +86,17 @@ describe("host crash reporting", () => {
       await reporter.flush();
       expect(reporter.running).toBe(false);
       expect(sent).toEqual([]);
+    });
+  });
+
+  test("turning crash reports off while no host runs deletes the id as well", async () => {
+    await withHost(async (telemetry) => {
+      telemetry.setPreferences({ consent: "accepted", crashReportingEnabled: true });
+      telemetry.crashIds.readOrCreate();
+      telemetry.setPreferences({ analyticsEnabled: true });
+      expect(existsSync(telemetry.crashIds.filePath)).toBe(true);
+      telemetry.setPreferences({ consent: "declined", analyticsEnabled: false, crashReportingEnabled: false });
+      expect(existsSync(telemetry.crashIds.filePath)).toBe(false);
     });
   });
 

@@ -260,8 +260,10 @@
             If you turn it on, a production build sends errors and crashes to Sentry: the error's type, its message and
             stack trace, the app version, operating system and which app it came from. Before a report leaves your
             device, terminal output, commands, environment and vault values, room ids, pairing codes, tokens,
-            home-folder user names, URL queries and request headers are removed, and no address or user field is
-            attached. No performance traces, no session recordings, no console or page activity are sent.
+            home-folder user names, URL queries and request headers are removed, and no address, name or email is
+            attached. A random id, made for crash reports only, lets us count how many installs an error affects; it is
+            not the install id of usage analytics, and turning crash reports off deletes it. No performance traces, no
+            session recordings, no console or page activity are sent.
           </p>
           <h2 id="relay-counts">Relay counts</h2>
           <p>

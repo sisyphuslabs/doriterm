@@ -20,6 +20,7 @@ Data not linked to you:
 | Diagnostics    | Crash Data            | App Functionality | yes      | crash reports                |
 | Diagnostics    | Other Diagnostic Data | Analytics         | yes      | session and pairing outcomes |
 | Identifiers    | Device ID             | Analytics         | yes      | `omo.install.hash`           |
+| Identifiers    | Device ID             | App Functionality | yes      | the crash reports' random id |
 
 Push tokens are used only to deliver the notices the user turns on and are not stored; Apple does not require them to be
 declared when used solely for delivery.
@@ -36,6 +37,7 @@ declared when used solely for delivery.
 | App info and performance | Crash logs          | yes       | yes      | App functionality |
 | App info and performance | Diagnostics         | yes       | yes      | Analytics         |
 | Device or other IDs      | Device or other IDs | yes       | yes      | Analytics         |
+| Device or other IDs      | Device or other IDs | yes       | yes      | App functionality |
 
 Every row is processed ephemerally: no. Every row is required: no; all are off until the first-run choice.
 

@@ -5,7 +5,7 @@ import {
   fatalExceptionHandlers,
   type SentryBuild,
 } from "@doriface/sentry";
-import type { TelemetryEnv } from "@doriface/telemetry";
+import type { InstallIdStore, TelemetryEnv } from "@doriface/telemetry";
 import { HOST_VERSION } from "../host-types.ts";
 import type { HostTelemetrySurface } from "./host-telemetry.ts";
 
@@ -22,7 +22,7 @@ export const HOST_SENTRY_BUILD: SentryBuild = {
 };
 
 export interface HostCrashReportingOptions {
-  readonly telemetry: Pick<HostTelemetrySurface, "status" | "onStatus">;
+  readonly telemetry: Pick<HostTelemetrySurface, "status" | "onStatus"> & { readonly crashIds: InstallIdStore };
   readonly env: TelemetryEnv;
   readonly build?: SentryBuild | undefined;
   readonly fetch?: ((input: string, init: RequestInit) => Promise<Response>) | undefined;
@@ -41,6 +41,7 @@ export function startHostCrashReporting(options: HostCrashReportingOptions): Cra
   const reporter = createCrashReporter({
     build: options.build ?? HOST_SENTRY_BUILD,
     env: options.env,
+    crashIds: options.telemetry.crashIds,
     fetch: options.fetch,
     handlers: fatalExceptionHandlers(
       options.process ?? process,

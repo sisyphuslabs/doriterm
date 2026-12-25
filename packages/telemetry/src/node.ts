@@ -6,7 +6,13 @@ import { detectHostArch, detectOsType } from "./node/resource.ts";
 import type { TelemetryEnv, TelemetrySurface } from "./types.ts";
 
 export { DiskTelemetryQueue, type DiskQueueOptions } from "./node/disk-queue.ts";
-export { FileInstallIdStore, INSTALL_ID_FILENAME, sha256Hex, TELEMETRY_SUBDIR } from "./node/install-id-file.ts";
+export {
+  CRASH_ID_FILENAME,
+  FileInstallIdStore,
+  INSTALL_ID_FILENAME,
+  sha256Hex,
+  TELEMETRY_SUBDIR,
+} from "./node/install-id-file.ts";
 export { FilePreferencesStore, PREFERENCES_FILENAME } from "./node/preferences-file.ts";
 export { detectHostArch, detectOsType } from "./node/resource.ts";
 

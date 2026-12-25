@@ -24,7 +24,8 @@ import { installHc } from "@doriface/host/hc-install";
 import electronUpdater from "electron-updater";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { CRASH_ID_FILENAME, FileInstallIdStore } from "@doriface/telemetry/node";
 import { contextMenuTemplate } from "../config/context-menu.ts";
 import { contentSecurityPolicy } from "../config/csp.ts";
 import { DEEP_LINK_SCHEME, deepLinkArg } from "../config/deep-link.ts";
@@ -375,6 +376,7 @@ function ready(): void {
   const crashes = startDesktopCrashReporting({
     status: telemetry.status(),
     env: process.env,
+    crashIds: new FileInstallIdStore(dirname(telemetryFile), CRASH_ID_FILENAME),
     build: desktopSentryBuild(app.getVersion()),
   });
   app.on("will-quit", () => void crashes.stop());

@@ -7,6 +7,7 @@ import {
   type SentryBuild,
 } from "./reporter.ts";
 import { EventEmitter } from "node:events";
+import { type InstallIdStore, MemoryInstallIdStore } from "@doriface/telemetry";
 
 const DSN = "https://publickey@o1.ingest.us.sentry.io/42";
 const BUILD: SentryBuild = {
@@ -54,10 +55,13 @@ const spyFetch = async (url: string, init: RequestInit): Promise<Response> => {
   return new Response(null, { status: 200 });
 };
 
-function reporter(options: { build?: Partial<SentryBuild>; env?: Record<string, string> } = {}): CrashReporter {
+function reporter(
+  options: { build?: Partial<SentryBuild>; env?: Record<string, string>; crashIds?: InstallIdStore } = {},
+): CrashReporter {
   const created = createCrashReporter({
     build: { ...BUILD, ...options.build },
     env: options.env ?? {},
+    crashIds: options.crashIds ?? new MemoryInstallIdStore(),
     fetch: spyFetch,
   });
   reporters.push(created);
@@ -146,6 +150,7 @@ describe("zero network after opt-out", () => {
     const target = createCrashReporter({
       build: BUILD,
       env: {},
+      crashIds: new MemoryInstallIdStore(),
       fetch: spyFetch,
       handlers: (report) => {
         installs.push("install");
@@ -160,6 +165,63 @@ describe("zero network after opt-out", () => {
     target.apply({ featureEnabled: true, sentryAllowed: false });
     expect(installs).toEqual(["install", "uninstall"]);
     expect(sent.length).toBe(1);
+  });
+});
+
+const usersOf = (): unknown[] =>
+  sent.flatMap(({ body }) =>
+    body.split("\n").flatMap((line) => (line.includes('"exception"') ? [JSON.parse(line).user] : [])),
+  );
+
+describe("the install's id for crash reports", () => {
+  const OFF: CrashReportingState = { featureEnabled: true, sentryAllowed: false };
+
+  test("is made with the first report, stays the same, and is the only thing said about the person", async () => {
+    const crashIds = new MemoryInstallIdStore();
+    const target = reporter({ crashIds });
+    target.apply(OFF);
+    expect(crashIds.read()).toBeUndefined();
+    target.apply(ALLOWED);
+    expect(crashIds.read()).toBeUndefined();
+    target.capture(new Error("first"));
+    target.capture(new TypeError("second"));
+    await target.flush();
+    const id = crashIds.read();
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(usersOf()).toEqual([{ id }, { id }]);
+  });
+
+  test("is deleted when crash reports are turned off, and a later yes starts with a new one", async () => {
+    const crashIds = new MemoryInstallIdStore();
+    const target = reporter({ crashIds });
+    target.apply(ALLOWED);
+    await captureAndFlush(target);
+    const first = crashIds.read();
+    target.apply(OFF);
+    await captureAndFlush(target);
+    expect(crashIds.read()).toBeUndefined();
+    target.apply(ALLOWED);
+    await captureAndFlush(target);
+    expect(crashIds.read()).toBeDefined();
+    expect(crashIds.read()).not.toBe(first);
+  });
+
+  test("does not come back with a report that was on its way when crash reports were turned off", async () => {
+    const crashIds = new MemoryInstallIdStore();
+    const target = reporter({ crashIds });
+    target.apply(ALLOWED);
+    target.capture(new Error("while on"));
+    target.apply(OFF);
+    await target.flush();
+    expect(sent.length).toBe(1);
+    expect(crashIds.read()).toBeUndefined();
+  });
+
+  test("left from an earlier run is deleted at the start when crash reports are off", () => {
+    const crashIds = new MemoryInstallIdStore();
+    crashIds.readOrCreate();
+    reporter({ crashIds }).apply(OFF);
+    expect(crashIds.read()).toBeUndefined();
   });
 });
 

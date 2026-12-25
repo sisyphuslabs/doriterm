@@ -7,6 +7,8 @@ import {
   type SentrySurface,
 } from "@doriface/sentry";
 import { isRecord, type TelemetryEnv, type TelemetryStatus } from "@doriface/telemetry";
+import type { StorageLike } from "../storage/guarded.ts";
+import { CRASH_ID_KEY, StorageInstallIdStore } from "./browser-stores.ts";
 import { isNativeShell } from "../native/shell.ts";
 import { setCrashSink } from "./crash-sink.ts";
 
@@ -72,6 +74,7 @@ export function startCrashReporting(input: {
     subscribe(listener: () => void): unknown;
   };
   readonly env: TelemetryEnv;
+  readonly storage: StorageLike;
   readonly build: SentryBuild;
   readonly target: ErrorTarget;
   readonly fetch?: ((input: string, init: RequestInit) => Promise<Response>) | undefined;
@@ -79,6 +82,7 @@ export function startCrashReporting(input: {
   const started = createCrashReporter({
     build: input.build,
     env: input.env,
+    crashIds: new StorageInstallIdStore(input.storage, CRASH_ID_KEY),
     fetch: input.fetch,
     handlers: windowErrorHandlers(input.target),
   });

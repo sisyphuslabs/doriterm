@@ -14,7 +14,8 @@ import {
 import {
   createNodeTelemetryClient,
   type DiskTelemetryQueue,
-  type FileInstallIdStore,
+  CRASH_ID_FILENAME,
+  FileInstallIdStore,
   type FilePreferencesStore,
   TELEMETRY_SUBDIR,
 } from "@doriface/telemetry/node";
@@ -54,6 +55,8 @@ export interface HostTelemetryUpdate {
 export class HostTelemetrySurface {
   readonly #client: TelemetryClient;
   readonly #installIdStore: FileInstallIdStore;
+  /** The host's random id for crash reports, apart from the install id its usage analytics hash. */
+  readonly crashIds: FileInstallIdStore;
   readonly #queue: DiskTelemetryQueue;
   readonly #preferencesStore: FilePreferencesStore;
   readonly #env: TelemetryEnv;
@@ -78,6 +81,7 @@ export class HostTelemetrySurface {
       now: options.now,
       timeoutMs: options.timeoutMs,
     });
+    this.crashIds = new FileInstallIdStore(options.stateDir, CRASH_ID_FILENAME);
     this.#client = bundle.client;
     this.#installIdStore = bundle.installIdStore;
     this.#queue = bundle.queue;
@@ -120,6 +124,8 @@ export class HostTelemetrySurface {
   }
 
   #publish(status: TelemetryStatus): TelemetryStatus {
+    // Here too, since `doriface-host telemetry disable` runs without a crash reporter.
+    if (!status.sentryAllowed) this.crashIds.remove();
     for (const listener of this.#listeners) listener(status);
     return status;
   }

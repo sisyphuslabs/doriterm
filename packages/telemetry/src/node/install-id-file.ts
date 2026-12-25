@@ -5,6 +5,8 @@ import { type InstallIdStore, isInstallId } from "../types.ts";
 
 export const TELEMETRY_SUBDIR = "telemetry";
 export const INSTALL_ID_FILENAME = "install-id";
+/** The random id crash reports carry; its own file, so it is never the one usage analytics hash. */
+export const CRASH_ID_FILENAME = "crash-id";
 
 export function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -30,14 +32,14 @@ function writeAtomicPrivate(path: string, text: string): void {
 
 /**
  * Stores a random 32-byte lowercase hex `install_id` at `<stateDir>/telemetry/install-id` with POSIX mode `0600`
- * inside a `0700` directory. Derived from nothing on the machine; never created on `read()`.
+ * inside a `0700` directory (or under `filename` there). Derived from nothing on the machine; never created on `read()`.
  */
 export class FileInstallIdStore implements InstallIdStore {
   readonly filePath: string;
   #fallbackId: string | undefined;
 
-  constructor(stateDir: string) {
-    this.filePath = join(stateDir, TELEMETRY_SUBDIR, INSTALL_ID_FILENAME);
+  constructor(stateDir: string, filename: string = INSTALL_ID_FILENAME) {
+    this.filePath = join(stateDir, TELEMETRY_SUBDIR, filename);
   }
 
   read(): string | undefined {

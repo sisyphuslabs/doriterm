@@ -37,9 +37,11 @@ describe("desktop main-process crash reporting", () => {
       fetch: async () => Response.json({}, { status: 202 }),
     });
     const events = new EventEmitter();
+    const crashIds = new MemoryInstallIdStore();
     const crashes = startDesktopCrashReporting({
       status: client.status(),
       env: {},
+      crashIds,
       build: { ...desktopSentryBuild("0.1.30"), dsn: "https://k@o1.ingest.us.sentry.io/4", production: true },
       process: events,
     });
@@ -62,6 +64,7 @@ describe("desktop main-process crash reporting", () => {
       crashReportingEnabled: true,
     });
     expect(events.listenerCount("uncaughtExceptionMonitor")).toBe(1);
+    crashIds.readOrCreate();
 
     await handlers.setPreferences(fromApp, {
       consent: "declined",
@@ -69,6 +72,7 @@ describe("desktop main-process crash reporting", () => {
       crashReportingEnabled: false,
     });
     expect(events.listenerCount("uncaughtExceptionMonitor")).toBe(0);
+    expect(crashIds.read()).toBeUndefined();
     await crashes.stop();
   });
 });

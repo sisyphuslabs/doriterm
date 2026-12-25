@@ -1,5 +1,5 @@
 // A host process with crash reports on that throws once: crash-reporting.test.ts checks its report left before it exited.
-import type { TelemetryStatus } from "@doriface/telemetry";
+import { MemoryInstallIdStore, type TelemetryStatus } from "@doriface/telemetry";
 import { HOST_SENTRY_BUILD, startHostCrashReporting } from "./crash-reporting.ts";
 
 const status: TelemetryStatus = {
@@ -19,7 +19,7 @@ const status: TelemetryStatus = {
 };
 let answered = false;
 startHostCrashReporting({
-  telemetry: { status: () => status, onStatus: () => () => true },
+  telemetry: { status: () => status, onStatus: () => () => true, crashIds: new MemoryInstallIdStore() },
   env: {},
   fetch: async (url, init) => {
     const response = await fetch(url, init);

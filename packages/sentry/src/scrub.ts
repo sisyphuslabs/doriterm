@@ -92,10 +92,12 @@ function scrubException(exception: Exception): Exception {
 /**
  * The event rebuilt from an allowlist: the error, its stack, the release, the operating system and the surface. Every
  * other field the SDK or an integration may have filled (user, request, extra, contexts, server name, breadcrumbs) is
- * left out, so a field added by a future SDK version cannot leak by default.
+ * left out, so a field added by a future SDK version cannot leak by default. The one user field is `crashId`, this
+ * install's random id for crash reports, which lets Sentry count affected installs.
  */
-export function scrubEvent(event: ErrorEvent, surface: SentrySurface): ErrorEvent {
+export function scrubEvent(event: ErrorEvent, surface: SentrySurface, crashId?: string): ErrorEvent {
   const kept: ErrorEvent = { type: undefined, tags: { surface }, breadcrumbs: [] };
+  if (crashId !== undefined) kept.user = { id: crashId };
   if (event.event_id !== undefined) kept.event_id = event.event_id;
   if (event.timestamp !== undefined) kept.timestamp = event.timestamp;
   if (event.level !== undefined) kept.level = event.level;
@@ -103,7 +105,8 @@ export function scrubEvent(event: ErrorEvent, surface: SentrySurface): ErrorEven
   if (event.release !== undefined) kept.release = event.release;
   if (event.environment !== undefined) kept.environment = event.environment;
   if (event.sdk?.name !== undefined && event.sdk.version !== undefined) {
-    kept.sdk = { name: event.sdk.name, version: event.sdk.version };
+    // Sentry must not fill the user's address in from the request either.
+    kept.sdk = { name: event.sdk.name, version: event.sdk.version, settings: { infer_ip: "never" } };
   }
   if (event.message !== undefined) kept.message = scrubText(event.message);
   if (event.fingerprint !== undefined) kept.fingerprint = event.fingerprint.map(scrubText);

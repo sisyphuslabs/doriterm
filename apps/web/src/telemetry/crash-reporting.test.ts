@@ -1,6 +1,7 @@
 import { DEFAULT_TELEMETRY_PREFERENCES, type TelemetryStatus } from "@doriface/telemetry";
 import { describe, expect, test } from "bun:test";
 import { crashSurface, startCrashReporting, webSentryBuild } from "./crash-reporting.ts";
+import { CRASH_ID_KEY, TELEMETRY_INSTALL_ID_KEY } from "./browser-stores.ts";
 import { DISABLED_TELEMETRY_STATUS } from "./consent.ts";
 
 const OFF: TelemetryStatus = { ...DISABLED_TELEMETRY_STATUS, featureEnabled: true };
@@ -67,9 +68,16 @@ test("page errors are sent only while the consent store allows crash reports", a
   const sent: string[] = [];
   const target = new EventTarget();
   const store = fakeStore(OFF);
+  const kept = new Map<string, string>([[TELEMETRY_INSTALL_ID_KEY, "a".repeat(64)]]);
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
   const reporter = startCrashReporting({
     store,
     env: {},
+    storage,
     build: BUILD,
     target,
     fetch: async (_url, init) => {
@@ -83,17 +91,21 @@ test("page errors are sent only while the consent store allows crash reports", a
   pageError("before consent");
   await reporter.flush();
   expect(sent).toEqual([]);
+  expect(kept.has(CRASH_ID_KEY)).toBe(false);
 
   store.set(ON);
   pageError("while on");
   await reporter.flush();
   expect(sent.length).toBe(1);
   expect(sent[0]).toContain('"surface":"web"');
+  expect(sent[0]).toContain(`"user":{"id":"${kept.get(CRASH_ID_KEY)}"}`);
+  expect(sent[0]).not.toContain("a".repeat(64));
 
   store.set({ ...ON, crashReportingEnabled: false, sentryAllowed: false });
   pageError("after opt-out");
   target.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: new Error("rejected") }));
   await reporter.flush();
   expect(sent.length).toBe(1);
+  expect([...kept.keys()]).toEqual([TELEMETRY_INSTALL_ID_KEY]);
   await reporter.stop();
 });
