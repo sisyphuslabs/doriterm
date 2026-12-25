@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { phoneContext, routeOnlyRelay, savedMembership } from "./browser-mesh-page.ts";
+import { phoneContext, routeOnlyRelay, savedMembership, shownDigits } from "./browser-mesh-page.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
 
 const LOCKED = "e2e.keys-locked";
@@ -30,9 +30,10 @@ async function joinMesh(page: Page, host: FakeRelayHost): Promise<void> {
   await routeOnlyRelay(page, host);
   await page.goto((await host.meshOffer()).link);
   await page.getByRole("button", { name: "Join", exact: true }).click();
+  const digits = await shownDigits(page);
   const pending = await host.pendingJoin();
   await page.getByRole("button", { name: "The codes match", exact: true }).click();
-  await host.answerJoin(pending.nonce, pending.code, true);
+  await host.answerJoin(pending.nonce, digits, true);
   await expect(page).toHaveURL(/\/settings#machines$/);
   await expect(page.getByRole("list", { name: "Machines", exact: true })).toContainText("Online");
   await page.goto("/");

@@ -9,6 +9,7 @@
 // stdin. With --direct it also serves `/v1/e2ee` on a LAN listener and the bridge line carries `directUrl`, the address a
 // Direct-address spec sets (#446); no other spec pays for that listener. Stops everything it started on SIGTERM, SIGINT
 // or the end of stdin, whichever comes first, as before.
+import { unaskedLink } from "../../host/src/testing/unasked-link.ts";
 import { startHost } from "@doriface/host";
 import { createHcSession, FakeRelay, RelayClientBridge } from "@doriface/host/testing";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -187,11 +188,11 @@ try {
   });
   for await (const line of createInterface({ input: process.stdin })) {
     if (line.startsWith("join ")) say({ joined: await joinWith(line.slice("join ".length)) });
-    else if (line === "mesh-link" || line === "mesh-link-auto" || line === "asking-link") {
+    else if (line === "mesh-link" || line === "asking-link") {
       // `asking-link` is what `doriface-host pair` prints in a terminal: its host asks before it lets the device in.
       const mesh = line !== "asking-link";
       const offer = pendingFromWire(
-        await requestControl(stateDir, mesh ? { op: "mesh-pair", auto: line === "mesh-link-auto" } : { op: "pair" }),
+        await requestControl(stateDir, mesh ? { op: "mesh-pair", auto: false } : { op: "pair" }),
       );
       const identity = loadHostIdentity(stateDir);
       const artifact = pairingArtifact(
@@ -206,6 +207,8 @@ try {
         webOrigin,
       );
       say({ link: artifact.url, code: offer.code });
+    } else if (line === "mesh-link-auto") {
+      say({ link: await unaskedLink(stateDir, relayAddress ?? "", webOrigin), code: "" });
     } else if (line.startsWith("rename-self ")) {
       // As `doriface-host mesh rename` does: this host's own member takes a mesh name its hc core does not have (#1902).
       const name = line.slice("rename-self ".length);

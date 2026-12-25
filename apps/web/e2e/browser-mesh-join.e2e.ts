@@ -1,4 +1,4 @@
-import { phoneContext, routeOnlyRelay, savedMembership } from "./browser-mesh-page.ts";
+import { phoneContext, routeOnlyRelay, savedMembership, shownDigits } from "./browser-mesh-page.ts";
 import { devices, expect, test } from "@playwright/test";
 import { startFakeRelayHost } from "./relay-route.ts";
 
@@ -40,15 +40,14 @@ for (const phone of [false, true]) {
       await page.getByLabel("This browser's name").fill(phone ? "phone-browser" : "desktop-browser");
       await page.getByRole("button", { name: "Join", exact: true }).click();
       await expect.poll(() => page.evaluate(() => Reflect.get(globalThis, "__meshPersistRequests"))).toBe(1);
-      await expect(page.getByLabel("Join code")).toBeVisible();
+      const digits = await shownDigits(page);
       const pending = await host.pendingJoin();
-      await expect(page.getByLabel("Join code")).toHaveText(pending.code);
       expect(await savedMembership(page)).toBeNull();
       await page.screenshot({ path: info.outputPath("compare-code.png"), fullPage: true });
       await page.getByRole("button", { name: "The codes match", exact: true }).click();
       await expect(page.getByRole("heading", { name: /Waiting for approval/ })).toBeVisible();
       expect(await savedMembership(page)).toBeNull();
-      await host.answerJoin(pending.nonce, pending.code, true);
+      await host.answerJoin(pending.nonce, digits, true);
       await expect(page).toHaveURL(/\/settings#machines$/);
       const machines = page.getByRole("list", { name: "Machines", exact: true });
       await expect(machines).toContainText("studio");
@@ -120,15 +119,14 @@ test("a home-screen join resumes the same code after its page closes for approva
     await routeOnlyRelay(first, host);
     await first.goto((await host.meshOffer()).link);
     await first.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(first.getByLabel("Join code")).toBeVisible();
+    const digits = await shownDigits(first);
     const pending = await host.pendingJoin();
-    await expect(first.getByLabel("Join code")).toHaveText(pending.code);
     await first.close();
-    await host.answerJoin(pending.nonce, pending.code, true);
+    await host.answerJoin(pending.nonce, digits, true);
     const resumed = await app.newPage();
     await routeOnlyRelay(resumed, host);
     await resumed.goto("/join");
-    await expect(resumed.getByLabel("Join code")).toHaveText(pending.code);
+    await expect(resumed.getByLabel("Join code")).toHaveText(digits);
     await resumed.getByRole("button", { name: "The codes match", exact: true }).click();
     await expect(resumed).toHaveURL(/\/settings#machines$/);
     await expect(resumed.getByRole("list", { name: "Machines", exact: true })).toContainText("Online");
@@ -148,9 +146,9 @@ test.describe("a desktop browser whose machine stops", () => {
       await page.goto((await host.meshOffer()).link);
       await page.getByRole("button", { name: "Join", exact: true }).click();
       const pending = await host.pendingJoin();
-      await expect(page.getByLabel("Join code")).toHaveText(pending.code);
+      const digits = await shownDigits(page);
       await page.getByRole("button", { name: "The codes match", exact: true }).click();
-      await host.answerJoin(pending.nonce, pending.code, true);
+      await host.answerJoin(pending.nonce, digits, true);
       await expect(page).toHaveURL(/\/settings#machines$/);
       const machines = page.getByRole("list", { name: "Machines", exact: true });
       await expect(machines).toContainText("Online · Relay", { timeout: 20_000 });
@@ -179,9 +177,9 @@ test("an invite closed with 4401 after the join reaches the host stays on a reco
     await page.goto((await host.meshOffer()).link);
     await page.getByRole("button", { name: "Join", exact: true }).click();
     const pending = await host.pendingJoin();
-    await expect(page.getByLabel("Join code")).toHaveText(pending.code);
+    const digits = await shownDigits(page);
     await page.getByRole("button", { name: "The codes match", exact: true }).click();
-    await host.answerJoin(pending.nonce, pending.code, false);
+    await host.answerJoin(pending.nonce, digits, false);
     await expect(page.getByText("Not joined", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Join again" })).toBeVisible();
     await expect(page.getByText("Doriterm stopped drawing")).toHaveCount(0);

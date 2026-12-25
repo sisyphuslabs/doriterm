@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { browserMeshFixture } from "./browser-mesh-fixture.ts";
-import { routeOnlyRelay } from "./browser-mesh-page.ts";
+import { routeOnlyRelay, shownDigits } from "./browser-mesh-page.ts";
 import { startFakeRelayHost } from "./relay-route.ts";
 import { seedMeshes, seedTwoMeshes, stored, storedMeshes } from "./two-meshes-page.ts";
 
@@ -62,12 +62,10 @@ test("two tabs joining two meshes at once get two identities, one each", async (
     await Promise.all(tabs.map((tab, index) => tab.getByLabel("This browser's name").fill(`tab-${index + 1}`)));
     await Promise.all(tabs.map((tab) => tab.getByRole("button", { name: "Join", exact: true }).click()));
     const pending = await Promise.all(hosts.map((host) => host.pendingJoin()));
-    await Promise.all(
-      tabs.map((tab, index) => expect(tab.getByLabel("Join code")).toHaveText(pending[index]?.code ?? "")),
-    );
+    const digits = await Promise.all(tabs.map(shownDigits));
     await Promise.all(tabs.map((tab) => tab.getByRole("button", { name: "The codes match", exact: true }).click()));
     await Promise.all(
-      hosts.map((host, index) => host.answerJoin(pending[index]?.nonce ?? "", pending[index]?.code ?? "", true)),
+      hosts.map((host, index) => host.answerJoin(pending[index]?.nonce ?? "", digits[index] ?? "", true)),
     );
     await Promise.all(tabs.map((tab) => expect(tab).toHaveURL(/\/settings#machines$/)));
 
@@ -106,7 +104,7 @@ test("leaving the last mesh in one tab keeps a join running on the default slot 
     await joining.getByLabel("This browser's name").fill("joining");
     await joining.getByRole("button", { name: "Join", exact: true }).click();
     const pending = await host.pendingJoin();
-    await expect(joining.getByLabel("Join code")).toHaveText(pending.code);
+    const digits = await shownDigits(joining);
 
     await leaving.goto("/settings");
     await leaving.getByRole("button", { name: "Leave this mesh", exact: true }).click();
@@ -119,7 +117,7 @@ test("leaving the last mesh in one tab keeps a join running on the default slot 
     expect(await stored(leaving, "mesh.join-anchor")).not.toBeNull();
 
     await joining.getByRole("button", { name: "The codes match", exact: true }).click();
-    await host.answerJoin(pending.nonce, pending.code, true);
+    await host.answerJoin(pending.nonce, digits, true);
     await expect(joining).toHaveURL(/\/settings#machines$/);
     const keys = await Promise.all(["mesh-sign-key", "device-key"].map((key) => stored(joining, key)));
     expect(keys.every((key) => key !== null)).toBe(true);
