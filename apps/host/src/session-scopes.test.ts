@@ -9,19 +9,21 @@ import {
   type Stream,
 } from "@doriface/crypto";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { HcConnection } from "@doriface/client";
+import { MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
+import { spawnHcLink } from "./mesh/hc-machines.ts";
 import { generateToken } from "./auth.ts";
 import { type Host, startHost } from "./host.ts";
 import { DeviceStore } from "./state/devices.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { McpSwitch } from "./state/mcp-switch.ts";
-import type { Scope } from "./state/scopes.ts";
+import { type Scope, SCOPES } from "./state/scopes.ts";
 import { type E2eeClient, openE2eeClient } from "./testing/e2ee-client.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "./testing/hc-session.ts";
 import { signCard } from "@doriface/mesh";
-import { MESH_STATUS_DOC } from "@doriface/protocol";
 import { cardBody, MeshStore } from "./state/mesh.ts";
 import { machine, noiseOf, signPubOf } from "./testing/mesh-history.ts";
 
@@ -99,8 +101,8 @@ async function dial(
 const pairOn = async (link: Awaited<ReturnType<typeof offer>>, key: KeyPair): Promise<E2eeClient> =>
   dial(key, { pairing: { mode: "link", linkSecret: link.linkSecret, name: "assistant" } });
 
-/** Whether one MCP session may run a command; what the command then answers is not looked at. */
-async function asking(key: KeyPair) {
+/** One MCP session's calls, and what each is answered. */
+async function calling(key: KeyPair) {
   const { link, reader } = await dial(key, { stream: "mcp" });
   let id = 0;
   return async (...args: string[]): Promise<string> => {
@@ -110,8 +112,14 @@ async function asking(key: KeyPair) {
       new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params })}\n`),
     );
     const { result } = JSON.parse(new TextDecoder().decode(await reader.line()));
-    return /needs the \w+ scope/.test(result.structuredContent.message ?? "") ? "refused" : "ran";
+    return JSON.stringify(result.structuredContent);
   };
+}
+
+/** Whether one MCP session may run a command; what the command then answers is not looked at. */
+async function asking(key: KeyPair) {
+  const call = await calling(key);
+  return async (...args: string[]) => (/needs the \w+ scope/.test(await call(...args)) ? "refused" : "ran");
 }
 
 /** One command for each scope, each one able to run on this host. */
@@ -196,6 +204,42 @@ test("a device paired again for MCP loses its terminal session", async () => {
   expect(new DeviceStore(stateDir).scopes(base64urlEncode(key.publicKey))).toEqual(["read"]);
 });
 
+test("the owner's documents and the core's saved copy of them reach no assistant, whatever its scopes", async () => {
+  const core = await HcConnection.open(spawnHcLink({ hc: session.hc, session: session.name, env: session.env }));
+  const feed = await core.subscribe();
+  const saved = new Promise<void>((resolve) => {
+    feed.onEvent((event) => {
+      if (event.type === "doc" && event.data.name === MESH_OFFER_DOC) resolve();
+    });
+  });
+  await core.call("doc.set", { name: MESH_OFFER_DOC, value: { request: "r1", error: "OWNERS-TEXT" }, version: 0 });
+  await saved;
+  core.close();
+  const state = join(session.env["XDG_STATE_HOME"] ?? "", "herdr-core");
+  const folder = readdirSync(state).find((name) => name.startsWith(session.name)) ?? "";
+  const file = join(state, folder, "docs.json");
+  expect(readFileSync(file, "utf8")).toContain("OWNERS-TEXT");
+  writeFileSync(join(state, "..", "notes.txt"), "OWNERS-TEXT in a note\n");
+
+  const key = generateX25519();
+  new DeviceStore(stateDir).add(key.publicKey, "assistant", undefined, SCOPES);
+  const call = await calling(key);
+  const refused = [
+    ...[MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC].flatMap((name) => [
+      ["doc", "get", name],
+      ["doc", "set", name, "null"],
+    ]),
+    ["file", "read", file],
+    ["file", "bytes", file],
+  ];
+  for (const args of refused) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after another on one session
+    expect([args, JSON.parse(await call(...args)).kind]).toEqual([args, "refused"]);
+  }
+  const found = await call("file", "grep", join(state, ".."), "OWNERS-TEXT");
+  expect([found.includes("notes.txt"), found.includes("docs.json")]).toEqual([true, false]);
+});
+
 test("pair refuses a scope it does not know and opens no offer", async () => {
   await expect(offer("--mcp", "root")).rejects.toThrow("unknown MCP scope: root");
 });
@@ -233,36 +277,23 @@ test("a mesh client's MCP session cannot remove or hide a join notice through th
     client.identity.sign.secretKey,
   );
   mesh.sign(identity, (n, prev) => ({ v: 2, mesh: meshId, type: "admit", by: self, n, prev, subject: { card } }));
-  const { link, reader } = await dial(client.identity.noise, { stream: "mcp" });
-  const version = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
-  let id = 0;
-  const call = async (args: readonly string[]) => {
-    link.send(
-      new TextEncoder().encode(
-        `${JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: "doriterm", arguments: { args }, _meta: version } })}\n`,
-      ),
-    );
-    const { result } = JSON.parse(new TextDecoder().decode(await reader.line()));
-    return result;
+  const call = await calling(client.identity.noise);
+  const status = async () =>
+    (JSON.parse(await call("mesh", "status")) as { readonly mesh?: { readonly notices?: readonly unknown[] } }).mesh;
+  const before = await status();
+  expect(before?.notices).toHaveLength(1);
+  const hidden = JSON.parse(
+    await call("doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self, notices: [] })),
+  ) as { readonly kind?: string; readonly message?: string };
+  expect(hidden).toMatchObject({ kind: "refused", message: expect.stringContaining("not read or written over MCP") });
+  const read = JSON.parse(await call("doc", "get", MESH_STATUS_DOC)) as { readonly kind?: string };
+  expect(read.kind).toBe("refused");
+  const edited = JSON.parse(await call("file", "write", join(stateDir, "mesh-joins.json"), "{}")) as {
+    readonly kind?: string;
+    readonly message?: string;
   };
-  const before = await call(["mesh", "status"]);
-  expect(before.structuredContent.mesh.notices).toHaveLength(1);
-  expect(before.structuredContent.mesh.notices[0]).toMatchObject({
-    hostId: client.identity.hostId,
-    name: "assistant",
-  });
-  const hidden = await call(["doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self, notices: [] })]);
-  expect(hidden).toMatchObject({
-    isError: true,
-    structuredContent: { kind: "refused", message: expect.stringContaining("mesh status documents") },
-  });
-  const edited = await call(["file", "write", join(stateDir, "mesh-joins.json"), "{}"]);
-  expect(edited).toMatchObject({
-    isError: true,
-    structuredContent: { kind: "refused", message: "that path is the host's private state" },
-  });
-  const after = await call(["mesh", "status"]);
-  expect(after.structuredContent.mesh.notices).toEqual(before.structuredContent.mesh.notices);
+  expect(edited).toMatchObject({ kind: "refused", message: "that path is the host's private state" });
+  expect((await status())?.notices).toEqual(before?.notices);
 });
 
 test("a mesh client's MCP session does all that a member may, and loses it with its membership", async () => {

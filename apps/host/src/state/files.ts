@@ -143,6 +143,12 @@ export function createPrivateJson(path: string, value: unknown, durable = true):
   }
 }
 
+/** Creates `path` with `bytes`, for its owner only (0600; on Windows an ACL of its own); a path that is taken is refused. */
+export function createPrivateBytes(path: string, bytes: Uint8Array): void {
+  if (!WINDOWS) return writeFileSync(path, bytes, { flag: "wx", mode: 0o600 });
+  if (!createPrivateFile(path, bytes)) throw new Error(`${path} exists already`);
+}
+
 export const removeFile = (path: string): void => rmSync(path, { force: true });
 
 export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>

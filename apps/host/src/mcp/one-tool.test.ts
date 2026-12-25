@@ -1,12 +1,12 @@
 import { MCP_EXCLUDED_METHODS, MCP_TOOLS } from "@doriface/protocol";
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliEnv } from "./hc-cli.ts";
 import { FILE_TOOLS } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS } from "./mesh-tools.ts";
-import { type Plan, planCall } from "./one-tool.ts";
+import { type Plan, type PlanContext, planCall } from "./one-tool.ts";
 
 const CONTEXT = { stateDirs: ["/home/me/.local/state/doriface-host"], home: "/home/me", cwd: "/home/me/project" };
 const plan = (args: readonly string[]): Plan => planCall(args, CONTEXT);
@@ -173,6 +173,34 @@ test("no word of a file or put command reaches the host's state: after --, as a 
   ]) {
     expect([args, plan(args)]).toEqual([args, { kind: "refused", message: "that path is the host's private state" }]);
   }
+});
+
+test("herdr-core's own state, where it saves every document, is as private, by a link and on another machine too", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dh-core-guard-")));
+  const core = join(root, ".local", "state", "herdr-core");
+  mkdirSync(join(core, "main"), { recursive: true });
+  writeFileSync(join(core, "main", "docs.json"), "{}");
+  mkdirSync(join(root, "work", "herdr-core"), { recursive: true });
+  symlinkSync(core, join(root, "link"));
+  symlinkSync(root, join(root, "work", "up"));
+  mkdirSync(join(root, "links"));
+  symlinkSync(root, join(root, "links", "herdr-core"));
+  const context: PlanContext = { stateDirs: [], coreStateDir: core, home: root, cwd: root };
+  const refused: Plan = { kind: "refused", message: "that path is the host's private state" };
+  for (const args of [
+    ["file", "read", "~/.local/state/herdr-core/main/docs.json"],
+    ["file", "bytes", join(root, "link", "main", "docs.json")],
+    ["file", "grep", core, "pair#"],
+    ["file", "read", "~/.local/state/herdr-core/main/docs.json", "--on", "box"],
+  ])
+    expect([args, planCall(args, context)]).toEqual([args, refused]);
+  const excluded = (...args: readonly string[]) =>
+    Reflect.get(Object(Reflect.get(planCall(["file", "grep", ...args], context), "args")), "exclude") as unknown;
+  for (const from of ["~", ".", root, "~/.local/state", "work/up", "links/herdr-core"])
+    expect(excluded(from, "x")).toEqual(["herdr-core"]);
+  expect(excluded("~", "x", "--on", "box")).toEqual(["herdr-core"]);
+  // A checkout of that name is searched as any other folder.
+  expect([excluded("work", "x"), excluded("work/herdr-core", "x")]).toEqual([[], []]);
 });
 
 test("on another machine a path into a doriface-host state dir is refused by its name, ~ and relative forms too", () => {

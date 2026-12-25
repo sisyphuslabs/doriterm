@@ -6,6 +6,8 @@ Every host records the calls that another machine or a paired device makes on it
 
 `<state dir>/audit/remote-calls.log`. The state dir is `$DORIFACE_HOST_STATE_DIR`, else `$XDG_STATE_HOME/doriface-host`, else `~/.local/state/doriface-host`. Only the owner can read the directory (0700) and the file (0600; an owner-only ACL on Windows). When the file passes 4 MiB it is renamed to `remote-calls.log.1`, and older copies move to `.2` up to `.4`. The oldest is deleted.
 
+On Windows the host keeps one copy of the log, made at its first start, in `audit/at-first-start`.
+
 `doriface-host audit status [--json]` prints the path and how many records the running host has written. It also prints how many it could not write, with the last error code. A failed write (a full disk, a file that cannot be opened) never fails or delays the call itself.
 
 ## What a record holds

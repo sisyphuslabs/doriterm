@@ -1,4 +1,4 @@
-import { HcRpcError, MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC } from "@doriface/protocol";
+import { HcRpcError, MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import type { PushLink } from "../push/push-stream.ts";
 import type { CliResult } from "./hc-cli.ts";
@@ -146,38 +146,23 @@ test('the skill is a resource and a prompt, and args ["skill"] answers its text 
   expect(content(r.replies[2])).toEqual({ exitCode: 0, stdout: SKILL[0]?.text, stderr: "" });
 });
 
-test("an MCP session never writes the documents that answer a join or open an offer admitting without asking (#2993)", async () => {
+test("an MCP session neither reads nor writes the documents of the owner's joins and invites (#2993)", async () => {
   const r = rig();
-  const both = Promise.all([r.reply(), r.reply()]);
-  r.run(1, ["doc", "set", MESH_APPROVAL_DOC, JSON.stringify({ approve: "n", code: "123 456" })]);
-  r.run(2, ["doc", "set", MESH_OFFER_DOC, JSON.stringify({ request: "r" })]);
-  await both;
+  const names = [MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC];
+  const calls = names.flatMap((name) => [
+    ["doc", "get", name],
+    ["doc", "set", name, "{}"],
+  ]);
+  const replies = Promise.all(calls.map(() => r.reply()));
+  for (const [id, args] of calls.entries()) r.run(id, args);
+  await replies;
   expect(r.calls).toEqual([]);
-  for (const id of [1, 2]) {
-    expect(r.replies.find((reply) => (reply as { id?: number }).id === id)).toMatchObject({
-      result: { isError: true, structuredContent: { kind: "refused" } },
-    });
-  }
+  for (const reply of r.replies)
+    expect(reply).toMatchObject({ result: { isError: true, structuredContent: { kind: "refused" } } });
   const reached = r.coreCall();
-  r.run(3, ["doc", "set", "notes", "1"]);
+  r.run(99, ["doc", "set", "notes", "1"]);
   await reached;
   expect(r.calls[0]).toMatchObject({ method: "doc.set", params: { name: "notes" } });
-});
-
-test("an MCP session never writes the mesh status document, whatever scopes it holds", async () => {
-  const all = rig(SCOPES);
-  const meshOnly = rig(["read", "mesh"]);
-  const both = Promise.all([all.reply(), meshOnly.reply()]);
-  all.run(1, ["doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self: "s".repeat(26), notices: [] })]);
-  meshOnly.run(1, ["doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self: "s".repeat(26), notices: [] })]);
-  await both;
-  expect(all.calls).toEqual([]);
-  expect(meshOnly.calls).toEqual([]);
-  expect(content(all.replies[0])).toMatchObject({
-    kind: "refused",
-    message: expect.stringContaining("mesh status documents"),
-  });
-  expect(content(meshOnly.replies[0])).toMatchObject({ kind: "refused" });
 });
 
 test("an hc verb runs as the hc CLI with exactly the args given; a nonzero exit is a tool error with its output", async () => {
