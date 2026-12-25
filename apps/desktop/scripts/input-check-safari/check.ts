@@ -127,6 +127,14 @@ interface Row {
 }
 const rows: Row[] = [];
 
+const STILL_MS = 2_000;
+const stoodStill = (timers: string): string[] => {
+  const gaps = [...timers.matchAll(/"(\w+)":(\d+)/g)].filter(([, , ms]) => Number(ms) > STILL_MS);
+  return gaps.length === 0
+    ? []
+    : [`THE PAGE STOOD STILL: ${gaps.map(([, kind, ms]) => `${kind} ${ms} ms`).join(", ")}`];
+};
+
 async function one({ way, name, run }: (typeof jobs)[number], at: number): Promise<void> {
   await budget.room(Math.min(RUN_CONNECTIONS, LIMIT));
   if (budget.stopped !== undefined) return;
@@ -144,13 +152,19 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
     try {
       const file = await record(opened);
       say("the terminal records");
-      say(await timersOf(opened.page));
+      const before = await timersOf(opened.page);
+      say(before);
       if (way === "safari") spawnSync("screencapture", ["-x", `shots/${at}-while-it-runs.png`], { timeout: 5_000 });
       const test = CASES[name];
       if (test === undefined) throw new Error("no such case");
       outcome = await test({ page: opened.page, file, fault: opened.fault, say });
+      const meanwhile = await timersOf(opened.page);
+      say(`during the case: ${meanwhile}`);
       // The line was not the page's only way: whatever the outcome says, it says nothing about the product.
+      // Nor does a run whose page stood still: the PO counts only one that drew all the time, as in front of a person.
       empty = [
+        ...stoodStill(before),
+        ...stoodStill(meanwhile),
         ...saidConnected(await seenBy(opened.page), opened.line.downs),
         ...[...opened.around].map((other) => `beside our line while it was away: ${other}`),
       ];

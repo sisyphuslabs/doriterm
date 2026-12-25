@@ -22,6 +22,10 @@ on:
       cases:
         description: Words in the names of the cases, with commas (all only)
         default: "back after,silent line,four keys,line shut,landed"
+      person:
+        description: An ordinary Safari window and a person's keys, through the system (all only)
+        type: boolean
+        default: false
       staging:
         description: Read staging's page instead of the published one
         type: boolean
@@ -76,6 +80,11 @@ jobs:
       - name: What this Mac allows for a person's keys
         if: inputs.what == 'person-probe'
         run: bash scripts/input-check-safari/person-probe.sh
+      - name: An ordinary Safari window may be read by this program
+        if: inputs.person
+        run: |
+          defaults write com.apple.Safari IncludeDevelopMenu -bool true
+          defaults write com.apple.Safari AllowJavaScriptFromAppleEvents -bool true
       - run: sudo safaridriver --enable
       - name: The four questions
         if: inputs.what == 'probe'
@@ -98,6 +107,7 @@ jobs:
           RUNS: ${{ inputs.runs }}
           CASES: ${{ inputs.cases }}
           STAGING: ${{ inputs.staging }}
+          PERSON: ${{ inputs.person }}
         run: bun scripts/input-check-safari/check.ts safari "$RUNS" "$CASES"
       - name: The whole screen
         if: always()

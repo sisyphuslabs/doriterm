@@ -79,10 +79,13 @@ const watchTimers = (page: Page): Promise<void> =>
     };
     requestAnimationFrame(draw);
   });
+/** What the page's timers and its drawing did since this was last asked. */
 export const timersOf = (page: Page): Promise<string> =>
   page.evaluate(() => {
-    const worst: unknown = Reflect.get(globalThis, "inputCheckTimers");
-    return `timers late by at most ${JSON.stringify(worst)} ms; the page is ${document.visibilityState}, ${document.hasFocus() ? "has" : "does not have"} the focus`;
+    const worst = (Reflect.get(globalThis, "inputCheckTimers") ?? {}) as Record<string, number>;
+    const said = `timers late by at most ${JSON.stringify(worst)} ms; the page is ${document.visibilityState}, ${document.hasFocus() ? "has" : "does not have"} the focus`;
+    for (const kind of Object.keys(worst)) worst[kind] = 0;
+    return said;
   });
 
 /** A terminal of its own that records what it is given into the file. */

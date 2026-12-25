@@ -6,6 +6,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { connect, createServer, type Socket } from "node:net";
 import { treeOf } from "./processes.ts";
+import { PersonDriver } from "./person-driver.ts";
 import { Driver, WebDriverPage } from "./webdriver-page.ts";
 
 export const RELAY = "relay-doriface.omo.dev";
@@ -224,6 +225,15 @@ export interface OpenedBrowser {
 export async function openBrowser(way = process.env["RELAY_WAY"] ?? "pac"): Promise<OpenedBrowser> {
   await openDoor(way);
   await tellOnce(way);
+  if (process.env["PERSON"] === "true") {
+    const person = new PersonDriver();
+    const { browserName, browserVersion } = Object(await person.start()) as Record<string, string>;
+    return {
+      page: new WebDriverPage(person),
+      about: `${browserName} ${browserVersion}`,
+      end: async () => void (await person.do("DELETE", "").catch(() => undefined)),
+    };
+  }
   const program = process.env["BROWSER"] ?? "safaridriver";
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   const child = spawn(program, program.endsWith("chromedriver") ? [`--port=${port}`] : ["-p", String(port)], {
