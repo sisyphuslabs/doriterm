@@ -82,6 +82,9 @@ allow("core-mirror", "macos-15", "verify");
 allow("core-mirror-watch", "macos-15", "check-upstream");
 allow("soak", "macos-15", "host client");
 allow("soak", "windows-latest", "client");
+// The signed packages of a release run, each on the system it is for.
+allow("app-file-commands", "macos-15", "macos");
+allow("app-file-commands", "windows-2025", "windows");
 allow("soak", "ubuntu-latest", "report");
 allow("perf-windows", "ubuntu-24.04", "plan report");
 allow("render-bench", "ubuntu-24.04", "bench relay-latency");
