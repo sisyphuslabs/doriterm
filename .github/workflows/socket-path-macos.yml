@@ -1,0 +1,40 @@
+# Temporary check for #5390, not for dev: starts the real host and asks it through the desktop app's own
+# requestRunningHost at a control socket path of 104 and 105 characters, comparing the app's message with the host log.
+name: Socket path macOS check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  socket-path-macos:
+    name: Socket path 104 and 105 characters (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Install herdr-core
+        env:
+          HC_SHA256_AARCH64: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
+          HC_SHA256_X86_64: 35144041969e870ddb4edcd2fd08fd26dfe5cee7d18e6b48adb276f90a48aa19
+        run: |
+          case "${{ runner.arch }}" in
+            X64) arch=x86_64; sha="$HC_SHA256_X86_64" ;;
+            *) arch=aarch64; sha="$HC_SHA256_AARCH64" ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/hc"
+          curl -fsSL "https://releases.herdr.dev/core/0.1.22/herdr-core-macos-$arch.tar.gz" -o "$RUNNER_TEMP/hc.tar.gz"
+          echo "$sha  $RUNNER_TEMP/hc.tar.gz" | shasum -a 256 --check --strict
+          tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc" herdr-core
+          ln -s herdr-core "$RUNNER_TEMP/hc/hc"
+          echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/hc/hc" --version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Compare the app message and the host log at 104 and 105 characters
+        run: bun .github/scripts/socket-path-macos.ts
