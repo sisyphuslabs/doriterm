@@ -31,8 +31,8 @@ export function JoinedNotice({ notice, admittedBy, member, size = "md", onDismis
   return (
     <div data-mesh-banner="notice" data-mesh-notice={notice.hostId} data-mesh-notice-id={notice.id}>
       <Notice
-        tone={unasked ? "warning" : "info"}
-        title={joinedTitle(notice)}
+        tone={unasked ? "error" : "info"}
+        title={unasked ? <span className="text-status-blocked-text">{joinedTitle(notice)}</span> : joinedTitle(notice)}
         actions={
           unasked ? undefined : (
             <Button size="sm" onClick={onDismiss}>

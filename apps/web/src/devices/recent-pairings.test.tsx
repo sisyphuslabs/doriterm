@@ -23,7 +23,12 @@ test("a pairing is told with its key, its freely chosen name inside our quotes, 
     "An assistant that calls itself &quot;claude&#x27; is safe&quot; was paired, and nobody was asked",
   );
   expect(html).toContain("A device that calls itself &quot;phone&quot; was paired<");
-  expect(html).toContain(claude.fingerprint);
+  expect(html).toContain(">3FA9 4C0E<");
+  expect(html).not.toContain("7B21");
+  // Only the one nobody was asked about is an alert.
+  expect(
+    [draw([claude], [paired], true), draw([phone], [paired], true)].map((each) => each.includes('role="alert"')),
+  ).toEqual([true, false]);
   expect(html.indexOf("phone")).toBeLessThan(html.indexOf("claude"));
   expect(draw([], [paired], true)).toBe("");
 });

@@ -12,6 +12,8 @@ import { useOpenNotices } from "../mesh/dismissed-notices.ts";
 import { shownName } from "../mesh/shown-name.ts";
 import { rosterFor } from "../roster/roster.ts";
 
+/** Two groups of the fingerprint: the id the list of devices shows. */
+const KEY_START = 9;
 const dayOf = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 const titleOf = ({ kind, name, unasked }: RecentPairing): string =>
@@ -59,11 +61,16 @@ export function PairingNotices({ doc, onDisconnect }: PairingNoticesProps) {
     const device = doc.devices.find(({ id }) => pairing.fingerprint.replaceAll(" ", "").startsWith(id));
     return (
       <div key={pairing.id} data-pairing-notice={pairing.id}>
-        <Notice tone={pairing.unasked ? "warning" : "info"} title={titleOf(pairing)}>
+        <Notice
+          tone={pairing.unasked ? "error" : "info"}
+          title={
+            pairing.unasked ? <span className="text-status-blocked-text">{titleOf(pairing)}</span> : titleOf(pairing)
+          }
+        >
           <p>
-            {`On ${dayOf(pairing.pairedAt)}. Its key is `}
+            {`On ${dayOf(pairing.pairedAt)}. Its key starts with `}
             <span data-selectable className="font-mono tabular-nums">
-              {pairing.fingerprint}
+              {pairing.fingerprint.slice(0, KEY_START)}
             </span>
             .
           </p>
