@@ -338,13 +338,31 @@ async function terminal(page: Page): Promise<string> {
   return `a command answered, ${first}`;
 }
 let chrome: Browser | undefined;
-/** A browser of its own on `link`, up to the button that says the key is right. */
-async function browser(link: string, phone = false): Promise<Page> {
-  chrome ??= await chromium.launch({
+/**
+ * A browser that, as the app, cannot find *.omo.dev: an address this run does not route ends there instead of at the hosted
+ * relay. It shows that once, before anything is paired.
+ */
+async function blockedBrowser(): Promise<Browser> {
+  const launched = await chromium.launch({
     ...(process.env["CHROME"] ? { executablePath: process.env["CHROME"] } : { channel: "chrome" }),
-    // As the app: an address this run does not route is not found, instead of reaching the hosted relay.
     args: ["--host-resolver-rules=MAP *.omo.dev ~NOTFOUND"],
   });
+  const probe = await launched.newPage();
+  const answer = await probe.goto("https://relay-doriface.omo.dev/").then(
+    () => "it answered",
+    (error: unknown) => String(error),
+  );
+  await probe.close();
+  if (!answer.includes("ERR_NAME_NOT_RESOLVED")) {
+    await launched.close();
+    throw new Error(`the browser is not kept from the hosted relay: ${answer.slice(0, 200)}`);
+  }
+  tell("the browser cannot reach the hosted relay: ERR_NAME_NOT_RESOLVED");
+  return launched;
+}
+/** A browser of its own on `link`, up to the button that says the key is right. */
+async function browser(link: string, phone = false): Promise<Page> {
+  chrome ??= await blockedBrowser();
   const context = await chrome.newContext({
     serviceWorkers: "block",
     ...(phone
