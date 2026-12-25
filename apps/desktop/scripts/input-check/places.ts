@@ -12,7 +12,7 @@ import { endProcesses } from "../perf/process-memory.ts";
 import { type Fault, until } from "./cases.ts";
 import { type Budget, Line } from "./line.ts";
 import { type OwnCore, ownCore } from "./own-terminal.ts";
-import { hostsAmong, runs, treeOf } from "./processes.ts";
+import { hostsAmong, loseProgram, runs, treeOf } from "./processes.ts";
 
 export const WEB = "https://app.doriterm.com";
 export type Way = "chromium" | "webkit-phone" | "app" | "app-own-host";
@@ -272,7 +272,7 @@ export async function open(
             };
             const old = about();
             execFileSync(core.hc, ["keep", old.id], { env: core.env, stdio: "ignore" });
-            process.kill(old.pid, "SIGKILL");
+            loseProgram(old.pid);
             await until("another program", 20_000, () => {
               const { pid } = about();
               return pid > 0 && pid !== old.pid;

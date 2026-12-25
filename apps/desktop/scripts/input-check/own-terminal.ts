@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { WINDOWS } from "../perf/app-session.ts";
 import { type Core, coreCall } from "../perf/core-rpc.ts";
-import { terminalOf, until } from "./cases.ts";
+import { came, terminalOf, until } from "./cases.ts";
 
 /** A core this run started: nothing here reaches the one a person on this computer uses. */
 export interface OwnCore extends Core {
@@ -49,11 +49,24 @@ export function ownCore(folder: string, session: string): OwnCore {
   return { ...core, id: idOf(core) };
 }
 
-/** Before the first key: the page's one terminal is in the core this run started, not in anybody else's. */
-function mustBeOwn(core: OwnCore): void {
-  const listed: unknown = Reflect.get(Object(coreCall(core, "terminal.list", {})), "terminals");
-  if (idOf(core) !== core.id || !Array.isArray(listed) || listed.length !== 1)
-    throw new Error("the page does not show this run's own core: nothing was typed");
+/**
+ * Before the first key: the page's one terminal is the one terminal of the core this run started, not anybody else's. The
+ * run asks by a session name of its own. Its core may be another process by now: on macOS an app starts it again in the
+ * login session.
+ */
+async function mustBeOwn(core: OwnCore, page: Page): Promise<void> {
+  let seen = "";
+  const own = await came("this run's own terminal", 20_000, async () => {
+    const listed: unknown = Reflect.get(Object(coreCall(core, "terminal.list", {})), "terminals");
+    const rows: readonly unknown[] = Array.isArray(listed) ? listed : [];
+    const ids = rows.map((row) =>
+      String(["address", "terminal", "id"].map((name) => Reflect.get(Object(row), name)).find(Boolean)),
+    );
+    const shown = (await terminalOf(page).getAttribute("data-terminal")) ?? "";
+    seen = `the page shows ${shown}, this run's core has ${ids.join(", ") || "none"}; its id ${idOf(core) === core.id ? "is the same" : "has changed"}`;
+    return ids.length === 1 && shown === ids[0];
+  });
+  if (!own) throw new Error(`the page does not show this run's own core, nothing was typed: ${seen}`);
 }
 
 /** A terminal of its own that records what it is given into the file. */
@@ -71,7 +84,7 @@ export async function record({
   await terminal.or(fresh).first().waitFor({ timeout: 60_000 });
   if (!(await terminal.isVisible())) await fresh.click();
   await terminal.waitFor({ timeout: 60_000 });
-  mustBeOwn(core);
+  await mustBeOwn(core, page);
   await terminal.getByRole("textbox").focus({ timeout: 60_000 });
   const screen = async (): Promise<string> =>
     (await terminal.locator(".term-row").allTextContents()).join("\n").trimEnd();
@@ -101,7 +114,7 @@ export async function shell({
   await terminal.or(fresh).first().waitFor({ timeout: 60_000 });
   if (!(await terminal.isVisible())) await fresh.click();
   await terminal.waitFor({ timeout: 60_000 });
-  mustBeOwn(core);
+  await mustBeOwn(core, page);
   await terminal.getByRole("textbox").focus({ timeout: 60_000 });
   await until("a prompt", 60_000, async () =>
     /[>$%#]\s*$/.test((await terminal.locator(".term-row").allTextContents()).join("\n").trimEnd()),

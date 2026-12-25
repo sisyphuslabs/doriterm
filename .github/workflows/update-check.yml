@@ -29,6 +29,8 @@ jobs:
     name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
     if: inputs.system != 'windows'
     runs-on: macos-15
+    outputs:
+      ran: ${{ steps.rows.outputs.ran }}
     strategy:
       fail-fast: false
       matrix:
@@ -93,17 +95,18 @@ jobs:
           echo "WEB_DIR=$PWD/web" >> "$GITHUB_ENV"
           cd apps/desktop && bunx playwright install chromium
       - name: ${{ matrix.part }}
+        id: rows
         shell: bash
         working-directory: apps/desktop
         env:
           # The two-computer rows take fewer breaks where a trial asks for fewer rounds.
           BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
         run: |
-          if [ "${{ matrix.part }}" = two ]; then
-            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh
-          else
-            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
-          fi
+          code=0
+          bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
+          # A red row is a result: the others go on. Only a script that ran nothing at all stops them.
+          if [ $code -lt 3 ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; fi
+          exit $code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -116,6 +119,7 @@ jobs:
     name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
     # One job first: a fault of the script then costs minutes and not the whole set.
     needs: macos-first
+    if: ${{ !cancelled() && needs.macos-first.outputs.ran == 'true' }}
     runs-on: macos-15
     strategy:
       fail-fast: false
@@ -208,6 +212,8 @@ jobs:
     name: Windows x64, ${{ matrix.part }}, core ${{ matrix.core }}
     if: inputs.system != 'macos'
     runs-on: windows-2025
+    outputs:
+      ran: ${{ steps.rows.outputs.ran }}
     strategy:
       fail-fast: false
       matrix:
@@ -278,17 +284,18 @@ jobs:
           echo "WEB_DIR=$(cygpath -w "$PWD/web")" >> "$GITHUB_ENV"
           cd apps/desktop && bunx playwright install chromium
       - name: ${{ matrix.part }}
+        id: rows
         shell: bash
         working-directory: apps/desktop
         env:
           # The two-computer rows take fewer breaks where a trial asks for fewer rounds.
           BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
         run: |
-          if [ "${{ matrix.part }}" = two ]; then
-            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh
-          else
-            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
-          fi
+          code=0
+          bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
+          # A red row is a result: the others go on. Only a script that ran nothing at all stops them.
+          if [ $code -lt 3 ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; fi
+          exit $code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -301,6 +308,7 @@ jobs:
     name: Windows x64, ${{ matrix.part }}, core ${{ matrix.core }}
     # One job first: a fault of the script then costs minutes and not the whole set.
     needs: windows-first
+    if: ${{ !cancelled() && needs.windows-first.outputs.ran == 'true' }}
     runs-on: windows-2025
     strategy:
       fail-fast: false

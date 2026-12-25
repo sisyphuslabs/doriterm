@@ -13,7 +13,8 @@
  * An app is a folder with Doriterm.app or Doriterm.exe in it, or an unpacked AppImage. The relay is the tests' stand-in,
  * or the real one when DORIFACE_RELAY_DIR names its checkout. HC_BIN is the herdr-core, ROUNDS another number of rounds,
  * ONLY words of the rows to run. Exits 0 when every round of the new build was right, 1 when one was not, 2 when the check
- * proves nothing: a round that did not run, or an old build that never failed the gate, though it is known to.
+ * proves nothing: a round that did not run, or an old build that never failed the gate, though it is known to; 3 when no
+ * round ran at all.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
@@ -211,7 +212,8 @@ const PARTS: Readonly<Record<string, readonly Step[]>> = {
   ],
 };
 
-let code = 2;
+/** Nothing ran: the script itself could not. */
+let code = 3;
 try {
   const steps = PARTS[part]?.filter(({ name }) => name.includes(process.env["ONLY"] ?? ""));
   if (steps === undefined || newApp === "") throw new Error("which part, of which app?");
@@ -251,9 +253,14 @@ try {
   const unproven =
     all.some(({ verdict }) => verdict === "NOT RUN") ||
     (olds.length > 0 && !olds.some(({ verdict }) => BAD.has(verdict)));
-  code = bad ? 1 : unproven ? 2 : 0;
+  code = all.every(({ verdict }) => verdict === "NOT RUN") ? 3 : bad ? 1 : unproven ? 2 : 0;
   console.log(
-    ["\nPASSED.", "\nFAILED.", "\nPROVES NOTHING: a round did not run, or the old build never failed."][code],
+    [
+      "\nPASSED.",
+      "\nFAILED.",
+      "\nPROVES NOTHING: a round did not run, or the old build never failed.",
+      "\nNOTHING RAN.",
+    ][code],
   );
 } catch (error) {
   console.log(`the check itself failed: ${String(error)}`);

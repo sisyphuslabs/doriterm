@@ -43,3 +43,19 @@ export const runs = (pid: number): boolean => {
     return false;
   }
 };
+
+/**
+ * Ends a terminal's program so that the core counts it as lost and starts another. Death by a signal does that; Windows has
+ * none, so there the core's holder is ended, the process that owns the terminal.
+ */
+export function loseProgram(pid: number): void {
+  if (!WINDOWS) return void process.kill(pid, "SIGKILL");
+  const about = said("powershell", [
+    "-NoProfile",
+    "-Command",
+    `$p = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ParentProcessId; $h = Get-CimInstance Win32_Process -Filter "ProcessId=$p"; "$($h.ProcessId) $($h.Name) $($h.CommandLine)"`,
+  ]).trim();
+  const holder = /^(\d+) \S*(?:herdr-core|hc)\.exe .*\bhold\b/i.exec(about)?.[1];
+  if (holder === undefined) throw new Error(`the terminal's program has no holder over it: ${about.slice(0, 200)}`);
+  process.kill(Number(holder), "SIGKILL");
+}
