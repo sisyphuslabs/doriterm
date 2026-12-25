@@ -47,6 +47,8 @@ export interface Opened {
   /** Connections of the page or app, and of its host; how long one was held back for the count. */
   readonly connections: () => string;
   readonly refusal: () => Promise<string | undefined>;
+  /** What the app wrote so far, as it is: whoever prints it takes links and codes out. */
+  readonly appSaid: () => readonly string[];
   /** Ends everything this run started and removes its host; answers what is left of it. */
   readonly end: () => Promise<string>;
 }
@@ -214,6 +216,7 @@ export async function open(
     core,
     versions: `page ${await builtFrom(page)}, ${host?.version ?? "its own host"}`,
     connections: () => `${line.opened} + ${hostLine.opened}, held ${Math.max(line.heldMs, hostLine.heldMs)} ms`,
+    appSaid: () => appLog,
     refusal: async () =>
       refusalIn(
         [

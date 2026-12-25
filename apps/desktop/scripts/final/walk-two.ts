@@ -23,6 +23,7 @@ import { record } from "./own-terminal.ts";
 import { inUseAgain, recordThere } from "./other-terminal.ts";
 import { type Opened, open, type Way as Place } from "./places.ts";
 import { type Input, typedInBreak } from "./typed-in-break.ts";
+import { whyNot } from "./why-not.ts";
 
 const env = (name: string): string => process.env[name] ?? "";
 const hosted = env("HOSTED") === "1";
@@ -80,10 +81,12 @@ async function withTwo(
   steps: (opened: Opened, other: Other, file: string) => Promise<void>,
 ): Promise<void> {
   const endings: (() => Promise<string>)[] = [];
+  let shown: Opened | undefined;
   const at = `${process.pid}-${way}${place === "chromium" ? "-web" : ""}`;
   try {
     if (hosted) await budget.room(20);
     const opened = await open(place, budget, programs, at);
+    shown = opened;
     endings.push(opened.end);
     const reached: Way = hosted && way === "mesh" ? "mesh-net" : way;
     const other = await otherComputer(reached, opened, env("OTHER_HOST") || programs.host, budget, `${at}-b`);
@@ -92,6 +95,7 @@ async function withTwo(
     await steps(opened, other, await recordThere(opened, other));
   } catch (error) {
     line("NOT RUN", what, short(error));
+    if (shown !== undefined) for (const said of await whyNot(shown)) console.log(said);
   }
   for (const end of endings) {
     // oxlint-disable-next-line no-await-in-loop -- the other computer first
