@@ -184,6 +184,20 @@ test("pairing for MCP answers the hello and serves nothing sent with it", async 
   expect(await other.closed).toBe(CloseCode.UnknownDevice);
 });
 
+test("every way a device pairs is on this host's record, an assistant's too, and a disconnect does not take it off", async () => {
+  await pairOn(await offer(), generateX25519());
+  await pairOn(await offer("act"), generateX25519());
+  const store = new DeviceStore(stateDir);
+  const recorded = () => store.recent(new Date()).map(({ kind, name }) => [kind, name]);
+  const both = [
+    ["device", "assistant"],
+    ["agent", "assistant"],
+  ];
+  expect(recorded()).toEqual(both);
+  for (const { clientStaticPub } of store.list()) store.revoke(clientStaticPub);
+  expect([store.list(), recorded()]).toEqual([[], both]);
+});
+
 test("a change of scopes holds for the session that is open", async () => {
   const key = generateX25519();
   await pairOn(await offer("act"), key);
