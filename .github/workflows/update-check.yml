@@ -89,7 +89,15 @@ jobs:
       - name: ${{ matrix.part }}
         shell: bash
         working-directory: apps/desktop
-        run: bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+        env:
+          # The two-computer rows take fewer breaks where a trial asks for fewer rounds.
+          BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
+        run: |
+          if [ "${{ matrix.part }}" = two ]; then
+            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh
+          else
+            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -107,7 +115,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        part: [gate, commands, page, rest]
+        part: [gate, commands, page, rest, two]
         core: [0.1.22, 0.1.23]
         exclude:
           - part: rest
@@ -173,7 +181,15 @@ jobs:
       - name: ${{ matrix.part }}
         shell: bash
         working-directory: apps/desktop
-        run: bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+        env:
+          # The two-computer rows take fewer breaks where a trial asks for fewer rounds.
+          BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
+        run: |
+          if [ "${{ matrix.part }}" = two ]; then
+            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh
+          else
+            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -254,7 +270,15 @@ jobs:
       - name: ${{ matrix.part }}
         shell: bash
         working-directory: apps/desktop
-        run: bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+        env:
+          # The two-computer rows take fewer breaks where a trial asks for fewer rounds.
+          BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
+        run: |
+          if [ "${{ matrix.part }}" = two ]; then
+            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh
+          else
+            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -272,7 +296,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        part: [gate, commands, page, rest]
+        part: [gate, commands, page, rest, two]
         core: [0.1.22, 0.1.23]
         exclude:
           - part: rest
@@ -341,7 +365,15 @@ jobs:
       - name: ${{ matrix.part }}
         shell: bash
         working-directory: apps/desktop
-        run: bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+        env:
+          # The two-computer rows take fewer breaks where a trial asks for fewer rounds.
+          BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
+        run: |
+          if [ "${{ matrix.part }}" = two ]; then
+            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh
+          else
+            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
