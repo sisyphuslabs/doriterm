@@ -35,6 +35,7 @@ import { open, type Way } from "./places.ts";
 const SLOW = 250_000;
 
 const CASES: Readonly<Record<string, (place: Place) => Promise<Outcome>>> = {
+  "typed, back after 5 s": typedAway(5),
   "typed, back after 63 s": typedAway(63),
   "typed, back after 85 s": typedAway(85),
   "cut in a large paste": pasted({}),

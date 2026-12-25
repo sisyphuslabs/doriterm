@@ -21,7 +21,7 @@ on:
         default: "1"
       cases:
         description: Words in the names of the cases, with commas (all only)
-        default: "back after,line shut,keys while the line is shut,four keys,landed"
+        default: "back after,silent line,four keys,line shut,landed"
 
 permissions:
   contents: read
