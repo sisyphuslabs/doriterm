@@ -4,7 +4,7 @@ import { hashOf, parseRecord, signCard, signReadmit, signRecord } from "@dorifac
 import { cardBodyFor } from "@doriface/mesh/join";
 import { MAX_MESH_NOTICES } from "@doriface/protocol";
 import * as fs from "node:fs";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDLE_MESH_HOOKS } from "../mesh/host-hooks.ts";
@@ -153,6 +153,45 @@ describe("a successful join is recorded in the host's own record", () => {
     expect(
       mesh.store.joinLog.standing(at(DAY)).filter((entry) => entries.some((seen) => seen.id === entry.id)),
     ).toEqual(entries);
+  });
+
+  test("a member let in, one it let in, and the removal of both arrive at once: both joins are told", () => {
+    setSystemTime(T0);
+    const [dir, far] = [scratch(), scratch()];
+    const [f, b, x] = [machine("f"), machine("b"), machine("x")];
+    const there = new MeshFixture(far, f);
+    // Another member's host, as it was before the three arrive.
+    copyFileSync(join(far, "mesh.json"), join(dir, "mesh.json"));
+    const here = reopens(dir, "me");
+    there.admit(f, b);
+    there.admit(b, x);
+    there.revoke(f, b, x);
+    here.merge(there.store.read()?.records ?? []);
+    expect(here.authorizeIndex()?.isMemberHost(x.identity.hostId)).toBe(false);
+    expect(here.joinLog.standing(T0).map((entry) => entry.name)).toEqual(["b", "x"]);
+  });
+
+  test("an admission by a member that was removed before lets nobody in and is told as no join", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const a = machine("a");
+    const mesh = new MeshFixture(dir, f);
+    mesh.admit(f, a);
+    const base = mesh.next(f, "revoke");
+    const removal = signRecord(
+      { ...base, subject: { signPubs: [signPubOf(a)], reason: "revoke" } },
+      f.identity.sign.secretKey,
+    );
+    expect(mesh.store.merge([removal]).added).toHaveLength(1);
+    const x = machine("x");
+    const late = mesh.next(a, "admit");
+    const admitX = signRecord({ ...late, subject: { card: cardFor(x, mesh.meshId, a) } }, a.identity.sign.secretKey);
+    const merged = mesh.store.merge([admitX]);
+    // The record is kept, as every signed one; it only lets nobody in.
+    expect(merged.added).toHaveLength(1);
+    expect(mesh.store.authorizeIndex()?.isMemberHost(x.identity.hostId)).toBe(false);
+    expect(mesh.store.joinLog.standing(T0).map((entry) => entry.name)).toEqual(["a"]);
   });
 
   test("a first welcome with older members adds no entries", () => {
