@@ -124,6 +124,31 @@ async function answerQuestions(page: Page): Promise<void> {
   await page.addLocatorHandler(question, (shown) => shown.getByRole("button", { name: "Decline all" }).click());
 }
 
+/** An ordinary window keeps what earlier rounds paired, and its page then dials their dead hosts on our count of dials. */
+export async function forgetEarlierRounds(page: Page): Promise<void> {
+  // A file of the same site in which nothing of the page runs, so nothing holds its stores open.
+  await page.goto(`${WEB}/build.json`);
+  await page.evaluate(async () => {
+    const workers = (await navigator.serviceWorker?.getRegistrations()) ?? [];
+    await Promise.all(workers.map((worker) => worker.unregister()));
+    localStorage.clear();
+    sessionStorage.clear();
+    const names = (await indexedDB.databases()).flatMap(({ name }) => (name === undefined ? [] : [name]));
+    await Promise.all(
+      names.map(
+        (name) =>
+          new Promise<void>((done, failed) => {
+            const asked = indexedDB.deleteDatabase(name);
+            asked.addEventListener("success", () => done());
+            asked.addEventListener("error", () => failed(new Error(`${name} stays`)));
+            asked.addEventListener("blocked", () => failed(new Error(`${name} is held open`)));
+          }),
+      ),
+    );
+    return names.length;
+  });
+}
+
 async function throughPairing(page: Page, address: string): Promise<void> {
   await page.goto(address);
   await page.getByRole("button", { name: "They match" }).click({ timeout: 60_000 });
@@ -276,6 +301,7 @@ export async function open(
     if (host === undefined)
       await page.getByRole("button", { name: "Use this computer", includeHidden: true }).click({ timeout: 60_000 });
     else {
+      if (way === "safari") await forgetEarlierRounds(page);
       const origin = way === "app" ? "app://doriface" : WEB;
       await throughPairing(page, `${origin}/pair?traffic=test#${host.link}`);
     }

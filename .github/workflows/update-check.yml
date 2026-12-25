@@ -9,7 +9,7 @@ on:
     inputs:
       what:
         type: choice
-        options: [probe, all, person-probe]
+        options: [probe, all, person-probe, graphics]
         default: probe
       way:
         description: How Safari's connection to the relay is led through our line (all only)
@@ -78,11 +78,14 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: .
       - name: An ordinary Safari window may be read by this program
-        if: inputs.person || inputs.what == 'person-probe'
+        if: inputs.person || inputs.what == 'person-probe' || inputs.what == 'graphics'
         run: bash scripts/input-check-safari/allow-safari.sh
       - name: A person's keys reach it
         if: inputs.person || inputs.what == 'person-probe'
         run: bun scripts/input-check-safari/person-probe.ts
+      - name: Which step of drawing stops a page
+        if: inputs.what == 'graphics'
+        run: bun scripts/input-check-safari/graphics-probe.ts
       - run: sudo safaridriver --enable
       - name: The four questions
         if: inputs.what == 'probe'
