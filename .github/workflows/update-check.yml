@@ -94,6 +94,7 @@ jobs:
         if: inputs.what == 'all' && matrix.machine == 'gate'
         env:
           RELAY_WAY: ${{ inputs.way }}
+          PERSON: ${{ inputs.person }}
         run: bun scripts/input-check-safari/gate.ts
       - name: The cases
         if: inputs.what == 'all' && matrix.machine != 'gate'
