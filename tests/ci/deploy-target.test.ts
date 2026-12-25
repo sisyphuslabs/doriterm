@@ -62,6 +62,42 @@ test("a staging section that would reach a production host or worker is refused"
   for (const config of configs) expect(targetProblems(config, STAGING)).not.toEqual([]);
 });
 
+/** apps/mcp/wrangler.jsonc with its staging section changed. */
+const mcp = (edit: (staging: Record<string, unknown>) => void = () => undefined): Record<string, unknown> => {
+  const text = readFileSync(join(ROOT, "apps", "mcp", "wrangler.jsonc"), "utf8");
+  const config = Bun.JSONC.parse(text) as { env: { staging: Record<string, unknown> } };
+  edit(config.env.staging);
+  return config;
+};
+
+// #2780: a staging Worker without a host of its own. The word stands for the account's address, which no file here names.
+test("a staging section may answer on workers.dev alone, only where its job says so, and production never", () => {
+  const job: Target = {
+    env: "staging",
+    worker: "doriterm-mcp-staging",
+    hosts: ["workers.dev"],
+    productionWorker: "doriterm-mcp",
+  };
+  expect(targetProblems(mcp(), job)).toEqual([]);
+  const production = { env: "", worker: "doriterm-mcp", productionWorker: undefined };
+  expect(targetProblems(mcp(), { ...production, hosts: ["mcp.doriterm.com"] })).toEqual([]);
+  // Without a list of its own wrangler gives the section the top level's routes, which are production's.
+  const inherited = mcp((staging) => delete staging["routes"]);
+  expect(targetProblems(inherited, job)).toEqual([expect.stringContaining('"routes" is not set')]);
+  const changes: ((staging: Record<string, unknown>) => void)[] = [
+    (staging) => void (staging["routes"] = [{ pattern: "mcp.doriterm.com", custom_domain: true }]),
+    (staging) => void (staging["workers_dev"] = false),
+    (staging) => void (staging["preview_urls"] = true),
+    (staging) => void (staging["name"] = "doriterm-mcp"),
+  ];
+  for (const change of changes) expect(targetProblems(mcp(change), job)).toHaveLength(1);
+  // The job must say it, alone: another job's section may not, and neither may production.
+  expect(targetProblems(mcp(), { ...job, hosts: ["staging.mcp.doriterm.com"] })).not.toEqual([]);
+  expect(targetProblems(mcp(), { ...job, hosts: ["workers.dev", "mcp.doriterm.com"] })).not.toEqual([]);
+  const open = { ...mcp(), workers_dev: true, routes: [] };
+  expect(targetProblems(open, { ...production, hosts: ["workers.dev"] })).not.toEqual([]);
+});
+
 // #1218: what the routes cannot show is that a binding still reaches the production worker or its resources.
 test("a staging section whose bindings reach production is refused", () => {
   const shared = (key: string, binding: unknown) =>

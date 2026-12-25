@@ -41,6 +41,8 @@ interface Command {
 
 const COMMANDS: readonly Command[] = [
   { words: ["deploy"], operands: 0, switches: [], values: ["--var"] },
+  { words: ["versions", "upload"], operands: 0, switches: [], values: [] },
+  { words: ["versions", "deploy"], operands: 1, switches: ["--yes"], values: [] },
   { words: ["rollback"], operands: 1, switches: ["-y", "--yes"], values: ["-m", "--message"] },
   { words: ["deployments", "status"], operands: 0, switches: ["--json"], values: [] },
   { words: ["d1", "migrations", "apply"], operands: 1, switches: ["--remote"], values: [] },
