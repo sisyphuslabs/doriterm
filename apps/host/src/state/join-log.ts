@@ -19,7 +19,8 @@ export interface JoinEntry {
 const ID = /^[a-z2-7]{26}$/;
 const FINGERPRINT = /^([0-9A-F]{4} ){9}[0-9A-F]{4}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
-const recently = (time: string | undefined, now: Date): boolean =>
+/** Whether something of `time` still stands at `now`, as long as an ordinary notice does. */
+export const recently = (time: string | undefined, now: Date): boolean =>
   time !== undefined && Date.parse(time) + NOTICE_MS > now.getTime();
 
 interface JoinRecordRead {
@@ -54,7 +55,7 @@ export class JoinLog {
   #reported: "io" | "parse" | "write" | undefined;
   /** Notices learned while the record could not be written, with their first-receipt times. */
   #pending: MeshNotice[] = [];
-  /** When a join could not be written to the record, until a later write stores it. */
+  /** When a join last could not be written to the record, until a later write stores it. */
   #lostAt: string | undefined;
 
   constructor(
@@ -89,29 +90,25 @@ export class JoinLog {
     const read = this.#read();
     if (read.problem === "unreadable") {
       this.#remember(entries, now);
-      this.#lostAt ??= now.toISOString();
+      this.#lostAt = now.toISOString();
       return false;
     }
     return this.#write(entries, read, durable, now);
   }
 
-  /** The standing entries and why the record cannot be read now; neither a path nor its content is included. */
+  /**
+   * The standing entries and why the record cannot be read now; neither a path nor its content is included. It only reads:
+   * what waits in memory is shown from there and written with the next join.
+   */
   snapshot(now: Date): { readonly notices: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
-    let read = this.#read();
-    const meshLostAt = this.#meshLostAt();
-    if (
-      read.problem !== "unreadable" &&
-      (this.#pending.length > 0 || this.#lostAt !== undefined || recently(meshLostAt, now))
-    ) {
-      if (this.#write([], read, true, now)) read = this.#read();
-    }
+    const read = this.#read();
     if (read.problem === "unreadable")
       return { notices: read.entries.filter((entry) => this.#stands(entry, now)), problem: "unreadable" };
     const damaged =
       read.problem === "damaged" ||
       recently(read.lostAt, now) ||
       recently(this.#lostAt, now) ||
-      recently(meshLostAt, now);
+      recently(this.#meshLostAt(), now);
     return { notices: this.#shown(read.entries, now), problem: damaged ? "damaged" : read.problem };
   }
 
@@ -171,10 +168,8 @@ export class JoinLog {
       seen.add(entry.id);
       added.push(this.#notice(entry, now));
     }
-    const active = (time: string | undefined): string | undefined => (recently(time, now) ? time : undefined);
-    const meshLostAt = active(this.#meshLostAt());
     const lostAt =
-      read.problem === "damaged" ? now.toISOString() : (active(read.lostAt) ?? active(this.#lostAt) ?? meshLostAt);
+      read.problem === "damaged" ? now.toISOString() : recently(read.lostAt, now) ? read.lostAt : undefined;
     try {
       writePrivateJson(
         this.#path,
@@ -183,7 +178,7 @@ export class JoinLog {
       );
     } catch {
       this.#remember(entries, now, read.entries);
-      this.#lostAt ??= now.toISOString();
+      this.#lostAt = now.toISOString();
       this.#report("write", "mesh: cannot write mesh-joins.json; keeping joins to write later");
       return false;
     }

@@ -20,7 +20,7 @@ import { MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";
-import { JoinLog } from "./join-log.ts";
+import { JoinLog, recently } from "./join-log.ts";
 
 export { CounterBehindError, type MergeResult, type MeshTx } from "./mesh-tx.ts";
 export { cardBody } from "./mesh-records.ts";
@@ -269,11 +269,10 @@ export class MeshStore {
     this.#cleanup(indexed);
   }
 
-  /** Carries a join-notice failure into mesh.json until mesh-joins.json holds it again. */
+  /** Keeps when a join could not be written to its record, for as long as its notice would stand: a restart still tells of it. */
   #withJoinLost(file: MeshFile): MeshFile {
-    const lostAt = this.joinLog.unwrittenLostAt();
-    if (lostAt === undefined) return file.joinLostAt === undefined ? file : { ...file, joinLostAt: undefined };
-    return file.joinLostAt === lostAt ? file : { ...file, joinLostAt: lostAt };
+    const lostAt = this.joinLog.unwrittenLostAt() ?? file.joinLostAt;
+    return { ...file, joinLostAt: recently(lostAt, new Date()) ? lostAt : undefined };
   }
 
   /**

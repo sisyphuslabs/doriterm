@@ -376,6 +376,59 @@ describe("a successful join is recorded in the host's own record", () => {
     expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBeUndefined();
   });
 
+  test.skipIf(process.platform === "win32")(
+    "reading the status writes nothing, and a join that could not be recorded is recorded with the next one",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const [f, x, y] = [machine("f"), machine("x"), machine("y")];
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, machine("a"));
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      mesh.admit(f, x);
+      chmodSync(path, 0o600);
+      const files = () => ["mesh.json", "mesh-joins.json"].map((name) => readFileSync(join(dir, name), "utf8"));
+      const before = files();
+      const told = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+      expect(told?.notices.map(({ name }) => name)).toEqual(["a", "x"]);
+      expect(files()).toEqual(before);
+      setSystemTime(at(DAY));
+      mesh.admit(f, y);
+      const recorded = reopens(dir, signPubOf(f)).joinLog.standing(at(DAY));
+      expect(recorded.map(({ name, seenAt }) => [name, seenAt])).toEqual([
+        ["a", T0.toISOString()],
+        ["x", T0.toISOString()],
+        ["y", at(DAY).toISOString()],
+      ]);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a restart and another change while the join record is unreadable do not end the warning before its 7 days",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const [f, a] = [machine("f"), machine("a")];
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, a);
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      mesh.admit(f, machine("x"));
+      const restarted = reopens(dir, signPubOf(f));
+      const removal = signRecord(
+        { ...mesh.next(f, "revoke"), subject: { signPubs: [signPubOf(a)], reason: "revoke" } },
+        f.identity.sign.secretKey,
+      );
+      expect(restarted.merge([removal]).added).toHaveLength(1);
+      chmodSync(path, 0o600);
+      const problem = (store: MeshStore) => storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem;
+      expect([problem(restarted), problem(reopens(dir, signPubOf(f)))]).toEqual(["damaged", "damaged"]);
+      setSystemTime(at(NOTICE_MS));
+      expect(problem(restarted)).toBeUndefined();
+    },
+  );
+
   test.skipIf(process.platform === "win32")("a removal alone is stored while the join record is unreadable", () => {
     setSystemTime(T0);
     const dir = scratch();

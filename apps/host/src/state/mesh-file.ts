@@ -36,7 +36,7 @@ export interface MeshFile {
   readonly local: Readonly<Record<string, unknown>>;
   readonly readOnlyUntil: string | null;
   readonly index: IndexData | undefined;
-  /** When this host learned a join notice could not be written to mesh-joins.json; absent once it is written. */
+  /** When this host learned a join notice could not be written to mesh-joins.json; absent once its 7 days are over. */
   readonly joinLostAt?: string | undefined;
 }
 
