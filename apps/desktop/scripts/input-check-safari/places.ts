@@ -15,7 +15,8 @@ import { type OwnCore, ownCore } from "./own-terminal.ts";
 import { openBrowser, outside, useLine } from "./safari.ts";
 import { hostsAmong, runs, treeOf } from "./processes.ts";
 
-export const WEB = "https://app.doriterm.com";
+/** The published page, or staging's, where a pull request can be seen before its merge. */
+export const WEB = process.env["STAGING"] === "true" ? "https://staging.app.doriterm.com" : "https://app.doriterm.com";
 export type Way = "safari" | "chromium" | "webkit-phone" | "app" | "app-own-host";
 
 /** Words that only a refusal brings: the relay's 429 or 4429, as the host logs it and as the page says it. */

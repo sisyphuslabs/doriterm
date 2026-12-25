@@ -22,6 +22,10 @@ on:
       cases:
         description: Words in the names of the cases, with commas (all only)
         default: "back after,silent line,four keys,line shut,landed"
+      staging:
+        description: Read staging's page instead of the published one
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -90,6 +94,7 @@ jobs:
           RELAY_WAY: ${{ inputs.way }}
           RUNS: ${{ inputs.runs }}
           CASES: ${{ inputs.cases }}
+          STAGING: ${{ inputs.staging }}
         run: bun scripts/input-check-safari/check.ts safari "$RUNS" "$CASES"
       - name: The whole screen
         if: always()
