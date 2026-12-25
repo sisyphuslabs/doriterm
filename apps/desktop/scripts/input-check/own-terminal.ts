@@ -56,6 +56,15 @@ export function ownCore(folder: string, session: string): OwnCore {
  */
 async function mustBeOwn(core: OwnCore, page: Page): Promise<void> {
   let seen = "";
+  let last = "";
+  const from = Date.now();
+  const ask = (method: string, params: unknown): string => {
+    try {
+      return JSON.stringify(coreCall(core, method, params)).slice(0, 2_500);
+    } catch (error) {
+      return String(error).slice(0, 300);
+    }
+  };
   const own = await came("this run's own terminal", 20_000, async () => {
     const listed: unknown = Reflect.get(Object(coreCall(core, "terminal.list", {})), "terminals");
     const rows: readonly unknown[] = Array.isArray(listed) ? listed : [];
@@ -64,9 +73,12 @@ async function mustBeOwn(core: OwnCore, page: Page): Promise<void> {
     );
     const shown = (await terminalOf(page).getAttribute("data-terminal")) ?? "";
     seen = `the page shows ${shown}, this run's core has ${ids.join(", ") || "none"}; its id ${idOf(core) === core.id ? "is the same" : "has changed"}`;
+    // The core's own record of a terminal that ended by itself, taken as soon as it is missing.
+    if (ids.length === 0 && shown !== "" && last === "")
+      last = ` | RECORD after ${Date.now() - from} ms: ${ask("terminal.get", { terminal: shown })} | SCREEN ${ask("terminal.read", { terminal: shown, lines: 40 })}`;
     return ids.length === 1 && shown === ids[0];
   });
-  if (!own) throw new Error(`the page does not show this run's own core, nothing was typed: ${seen}`);
+  if (!own) throw new Error(`the page does not show this run's own core, nothing was typed: ${seen}${last}`);
 }
 
 /** A terminal of its own that records what it is given into the file. */
