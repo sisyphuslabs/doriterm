@@ -23,7 +23,8 @@ const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], string>> = {
 const TITLES: Readonly<Record<JoinRequest["join"]["kind"], (name: string) => string>> = {
   client: (name) => `${name} wants to join`,
   machine: (name) => `${name} wants to join`,
-  agent: (name) => `The agent ${name} wants to connect`,
+  // Its own free words, unlike a mesh name: quoted, so they cannot pass for ours.
+  agent: (name) => `The agent "${name}" wants to connect`,
 };
 const ICONS = { client: Smartphone, machine: Monitor, agent: Bot } as const;
 
@@ -103,7 +104,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
   const settled =
     state === "open" || state === "expired" ? null : (
       <p className="text-prose" data-mesh-answer={state}>
-        {settledText(state, join.name, holder)}
+        {settledText(state, join, holder)}
       </p>
     );
   return (

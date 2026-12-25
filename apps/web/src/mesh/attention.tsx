@@ -24,7 +24,7 @@ export interface ExpiredJoinRowProps {
 export function ExpiredJoinRow({ join, holder, now }: ExpiredJoinRowProps) {
   return (
     <SettingRow
-      title={`${join.name} asked to join`}
+      title={join.kind === "agent" ? `"${join.name}" asked to join` : `${join.name} asked to join`}
       description={`through ${holder}; its offer ended ${formatAge(Date.parse(join.expiresAt), now)} ago`}
       control={
         <span data-row-value className={rowValueClass} data-mesh-answer="expired">
@@ -85,7 +85,10 @@ export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRow
           )}
           <details className="mt-2">
             <summary>Details</summary>
-            <Fingerprint label={`${join.name}'s key`} value={join.fingerprint.replaceAll(" ", "")} />
+            <Fingerprint
+              label={join.kind === "agent" ? "This agent's key" : `${join.name}'s key`}
+              value={join.fingerprint.replaceAll(" ", "")}
+            />
           </details>
           {shownFailure === undefined ? null : (
             <span className="mt-1 block text-status-blocked-text">{shownFailure}</span>
@@ -121,7 +124,7 @@ export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRow
             className={cn("inline-flex min-h-(--control) items-center", rowValueClass)}
             data-mesh-answer={state}
           >
-            {settledText(state, join.name, holder)}
+            {settledText(state, join, holder)}
           </span>
         )
       }
