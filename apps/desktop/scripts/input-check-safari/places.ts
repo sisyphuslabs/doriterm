@@ -127,6 +127,8 @@ async function answerQuestions(page: Page): Promise<void> {
 /** An ordinary window keeps what earlier rounds paired, and its page then dials their dead hosts on our count of dials. */
 export async function forgetEarlierRounds(page: Page): Promise<void> {
   // A file of the same site in which nothing of the page runs, so nothing holds its stores open.
+  // Twice: the browser keeps the page before, stores open, until it has gone one page further.
+  await page.goto(`${WEB}/robots.txt`);
   await page.goto(`${WEB}/build.json`);
   await page.evaluate(async () => {
     const workers = (await navigator.serviceWorker?.getRegistrations()) ?? [];
