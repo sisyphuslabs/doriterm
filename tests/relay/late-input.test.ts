@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { generateX25519, rawStaticKey, secureLink } from "@doriface/crypto";
@@ -9,12 +9,13 @@ import {
   HOST_CLOCK_DOC,
   type HostClock,
   INPUT_LATE_MS,
+  type MachineView,
   type InputMark,
   RPC_CHANNEL,
 } from "@doriface/protocol";
 import { connectRelayClient } from "@doriface/relay-client";
 import { ByteReader } from "../../apps/host/src/testing/byte-reader.ts";
-import { HELLO } from "../../apps/host/src/testing/hc-session.ts";
+import { createHcSession, HELLO, type HcSession } from "../../apps/host/src/testing/hc-session.ts";
 import { input, parseFrame, rpc } from "./support/hc-frames.ts";
 import { seedDevices } from "./support/mesh/devices.ts";
 import { HYBRID } from "./support/mesh/dial.ts";
@@ -237,6 +238,58 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
     test("the late input arrives on the old line and is refused there too", () => {
       expect(dialsMeanwhile).toBeGreaterThan(0);
       expect(ran).toEqual(["late-without-a-mark", "anew"]);
+    });
+  });
+
+  describe("between the two computers, for a machine added by hand on the last one", () => {
+    let machine: HcSession;
+    let ran: readonly string[];
+    let end: string;
+
+    beforeAll(async () => {
+      const file = join(scratch, "by-hand");
+      const line = (word: string): string => `echo ${word} >> ${file}\r`;
+      const words = (): string[] => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : []);
+      // A core with no host of ours before it, reached by a command as one over ssh is.
+      machine = createHcSession("by-hand");
+      const via = join(scratch, "via");
+      const env = ["HC_SESSION", "HC_SOCKET", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"]
+        .map((name) => `export ${name}='${machine.env[name] ?? ""}'`)
+        .join("\n");
+      writeFileSync(via, `#!/bin/sh\n${env}\nexec '${machine.hc}' connect --session '${machine.name}'\n`, {
+        mode: 0o755,
+      });
+      await (await mesh.core("b")).call("machine.add", { name: "by-hand", via, session: machine.name });
+      const listed = async (): Promise<boolean> =>
+        (await page.call("machine.list", {})).machines.some(
+          ({ name, state }: MachineView) => name === "by-hand" && state === "connected",
+        );
+      await mesh.until("the first computer lists the machine added on the second", listed, 90_000);
+
+      const shell = await page.shell("by-hand");
+      const channel = await shell.attach();
+      shell.type(channel, line("in-time"));
+      await mesh.until("what was typed in time ran", () => words().length === 1);
+      const goOn = mesh.host("a").tap?.pause(mesh.host("b").hostId);
+      shell.type(channel, line("late"));
+      await silence(INPUT_LATE_MS / 1000 + 2);
+      goOn?.();
+      end = await page.ended(channel);
+      shell.type(await shell.attach(), `\u0003${line("anew")}`);
+      await mesh.until("what was typed after the silence ran", () => words().includes("anew"));
+      ran = words();
+    }, 180_000);
+    afterAll(async () => {
+      // First off the list that would dial it, or its core is started again.
+      await (await mesh.core("b")).call("machine.rm", { machine: "by-hand" });
+      await machine.dispose();
+    });
+
+    test("the last computer with a host refuses it", () => {
+      expect(end).toBe(
+        `{"reason":"late_input","from":${"echo in-time >> \r".length + join(scratch, "by-hand").length}}`,
+      );
+      expect(ran).toEqual(["in-time", "anew"]);
     });
   });
 });

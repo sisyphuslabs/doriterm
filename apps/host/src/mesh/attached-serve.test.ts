@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { LinkClosedError } from "@doriface/client";
 import { type ByteLink, SecureLinkError } from "@doriface/crypto";
-import type { MachineView } from "@doriface/protocol";
+import { encodeFrame, encodeInputMark, FrameKind, type MachineView } from "@doriface/protocol";
+import { HELLO } from "../testing/hc-session.ts";
 import { shareable } from "./attached-doc.ts";
 import { reachOf, remoteLine, serveAttached } from "./attached-serve.ts";
 import type { MeshView } from "./mesh-view.ts";
@@ -30,7 +31,7 @@ const list: readonly MachineView[] = [
 function endpoint(): ByteLink & {
   readonly sent: string[];
   readonly closes: (number | undefined)[];
-  deliver(text: string): void;
+  deliver(text: string | Uint8Array): void;
   end(): void;
 } {
   const data = new Set<(bytes: Uint8Array) => void>();
@@ -44,7 +45,8 @@ function endpoint(): ByteLink & {
     onData: (listener) => (data.add(listener), () => data.delete(listener)),
     onClose: (listener) => (close.add(listener), () => close.delete(listener)),
     close: (code) => void closes.push(code),
-    deliver: (text) => data.forEach((listener) => listener(new TextEncoder().encode(text))),
+    deliver: (text) =>
+      data.forEach((listener) => listener(typeof text === "string" ? new TextEncoder().encode(text) : text)),
     end: () => close.forEach((listener) => listener(undefined)),
   };
 }
@@ -108,6 +110,22 @@ describe("a member's line to a machine attached here (#2997)", () => {
     expect(other.secure.sent).toEqual(["still connected"]);
   });
 
+  test("late input for the machine is refused here, the last host before it (#5286)", async () => {
+    const { secure, reach } = served();
+    const page: string[] = [];
+    secure.send = (bytes) => void page.push(new TextDecoder("latin1").decode(bytes));
+    secure.deliver(`{"v":1,"name":"box1"}\n${new TextDecoder().decode(HELLO)}`);
+    await settle();
+    const core = "00d1f2a3b4c5d6e7f8091a2b3c4d5e6f";
+    reach.deliver(`${JSON.stringify({ jsonrpc: "2.0", id: 0, result: { framed: true, core: { id: core } } })}\n`);
+    const late = { core, n: 5, at: -60_000, paste: false, breaks: false, behindPaste: false, behindUpload: false };
+    const enter = encodeFrame(4, FrameKind.Data, new Uint8Array([13]));
+    secure.deliver(new Uint8Array(Buffer.concat([encodeInputMark(4, late), enter])));
+    await settle();
+    expect(reach.sent.slice(1)).toEqual([new TextDecoder().decode(encodeFrame(4, FrameKind.Close))]);
+    expect(page.at(-1)).toContain('{"reason":"late_input","from":5}');
+  });
+
   test.each(["a", "far", "nope"])("refuses %s: not a plain machine attached to this core", async (name) => {
     const { secure, spawned } = served();
     secure.deliver(`${JSON.stringify({ v: 1, name })}\n`);
@@ -134,6 +152,29 @@ describe("a member's line to a machine attached here (#2997)", () => {
       expect(reach.closes).toHaveLength(1);
     },
   );
+
+  test("a strange error of the machine's line ends that line only, and is no rejection the host would die of", async () => {
+    const { secure, reach } = served();
+    const unhandled: unknown[] = [];
+    const note = (error: unknown): void => void unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      reach.send = () => {
+        throw new Error("spawned line gone wrong");
+      };
+      secure.deliver('{"v":1,"name":"box1"}\nfirst');
+      secure.deliver("second");
+      await settle();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect({ unhandled, member: secure.closes, machine: reach.closes.length }).toEqual({
+        unhandled: [],
+        member: [1011],
+        machine: 1,
+      });
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+  });
 
   test("refuses a line that does not start with its name line", async () => {
     const { secure, spawned } = served();
