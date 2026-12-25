@@ -1,4 +1,3 @@
-import type { MeshNotice } from "@doriface/protocol";
 import { useSyncExternalStore } from "react";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 
@@ -16,7 +15,7 @@ function idsIn(text: string | null): readonly string[] {
 }
 
 /**
- * The join notices a person put away on this device, each by the id of that one join. A dismissal is this device's own: it is kept in its storage alone,
+ * The notices of joins and pairings a person put away on this device, each by the id of that one. A dismissal is this device's own: it is kept in its storage alone,
  * and every other device keeps showing the notice until it is put away there.
  */
 export class DismissedNotices {
@@ -57,9 +56,11 @@ export class DismissedNotices {
 const dismissed = new DismissedNotices(guardedLocalStorage());
 
 /** The notices of `notices` that nobody put away on this device, and the way to put one away. */
-export function useOpenNotices(notices: readonly MeshNotice[]): {
-  readonly open: readonly MeshNotice[];
-  readonly dismiss: (notice: MeshNotice) => void;
+export function useOpenNotices<T extends { readonly id: string }>(
+  notices: readonly T[],
+): {
+  readonly open: readonly T[];
+  readonly dismiss: (notice: T) => void;
 } {
   const kept = () => dismissed.ids;
   const ids = useSyncExternalStore(dismissed.subscribe, kept, kept);
