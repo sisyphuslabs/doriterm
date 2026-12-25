@@ -53,5 +53,8 @@ describe("the web app's new-member notice", () => {
     expect(html.match(/data-mesh-banner="notice"/g)).toHaveLength(MAX_MESH_NOTICES);
     expect(html).toContain(`&quot;box-${MAX_MESH_NOTICES + 3}&quot; joined the mesh`);
     expect(html).not.toContain(`&quot;box-0&quot; joined the mesh`);
+    expect(html).toContain("+4 more joined the mesh in the last 7 days");
+    expect(draw({ ...status, noticesMore: 3 }, NOW.getTime())).toContain("+3 more joined");
+    expect(draw(status, NOW.getTime())).not.toContain("more joined");
   });
 });

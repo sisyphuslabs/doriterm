@@ -3,7 +3,6 @@ import {
   MESH_LINE_STATES_WITH_REASON,
   MESH_STATUS_VERSION,
   type MeshMemberStatus,
-  type MeshNotice,
   type MeshPendingJoin,
   type MeshRemovedStatus,
   type MeshRevokedStatus,
@@ -115,11 +114,13 @@ function removedOf(sources: MeshSources, names: Names): MeshRemovedStatus[] {
   }));
 }
 
-const noticesOf = (sources: MeshSources, names: Names, now: Date): readonly MeshNotice[] =>
-  standingNotices(
+const noticesOf = (sources: MeshSources, names: Names, now: Date): Pick<MeshStatus, "notices" | "noticesMore"> => {
+  const { notices, more } = standingNotices(
     sources.notices.filter((notice) => notice.hostId !== names.hostId(sources.local.self)),
     now.getTime(),
   );
+  return { notices, ...(more === 0 ? {} : { noticesMore: more }) };
+};
 
 function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason[] {
   const { local, view } = sources;
@@ -185,7 +186,7 @@ export function meshStatus(sources: MeshSources, now: Date): MeshStatus {
     members: [...view.members].map((key) => member(sources, names, key, now)),
     revoked: revokedOf(sources, names),
     removed: removedOf(sources, names),
-    notices: noticesOf(sources, names, now),
+    ...noticesOf(sources, names, now),
     pending: pendingJoinsOf(sources.pending),
     budget: {
       waiting: budget.waiting,

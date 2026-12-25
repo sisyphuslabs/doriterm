@@ -12,7 +12,7 @@ import {
 import type { MeshRecordsHead, MeshRelaySessions, MeshStatus, MeshUplink } from "./mesh-status.ts";
 
 /** The status fields newer hosts added: each may be absent, and a present one of another form refuses the document. */
-export type MeshStatusExtras = Pick<MeshStatus, "uplink" | "records" | "sessions">;
+export type MeshStatusExtras = Pick<MeshStatus, "uplink" | "records" | "sessions" | "noticesMore">;
 
 export const readUplink = objectOf<MeshUplink>({
   state: oneOfOrUnknown("up", "reconnecting", "stopped"),
@@ -35,10 +35,12 @@ export function readStatusExtras(value: unknown): MeshStatusExtras | undefined {
   const uplink = optional(readUplink, value["uplink"]);
   const records = optional(readRecordsHead, value["records"]);
   const sessions = optional(readSessions, value["sessions"]);
-  if (uplink === REFUSED || records === REFUSED || sessions === REFUSED) return undefined;
+  const noticesMore = optional(readCount, value["noticesMore"]);
+  if (uplink === REFUSED || records === REFUSED || sessions === REFUSED || noticesMore === REFUSED) return undefined;
   return {
     ...(uplink === undefined ? {} : { uplink }),
     ...(records === undefined ? {} : { records }),
     ...(sessions === undefined ? {} : { sessions }),
+    ...(noticesMore === undefined ? {} : { noticesMore }),
   };
 }

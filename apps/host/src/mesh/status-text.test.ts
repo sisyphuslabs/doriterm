@@ -60,5 +60,9 @@ describe("mesh status text: a filling log", () => {
     expect(text).toContain(
       `new member: laptop joined via ${notice.admittedBy}, admitted by ${notice.admittedBy}, fingerprint ${notice.fingerprint}, ${notice.seenAt}`,
     );
+    expect(text).not.toContain("more new members");
+    expect(formatMeshStatus({ ...withRecords(undefined), notices: [notice], noticesMore: 5 })).toContain(
+      `${notice.seenAt}\nand 5 more new members in the last 7 days`,
+    );
   });
 });

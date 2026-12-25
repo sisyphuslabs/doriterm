@@ -215,12 +215,16 @@ export type MeshNotice = {
 
 /**
  * The notices to show at `now`: the newest whose days are not over, and every one that nobody was asked about, which
- * neither time nor many other joins at once push out.
+ * neither time nor many other joins at once push out. `more` says how many others stand, so none is left out unsaid.
  */
-export function standingNotices(notices: readonly MeshNotice[], now: number): readonly MeshNotice[] {
+export function standingNotices(
+  notices: readonly MeshNotice[],
+  now: number,
+): { readonly notices: readonly MeshNotice[]; readonly more: number } {
   const standing = notices.filter((notice) => notice.unasked === true || Date.parse(notice.until) > now);
   const newest = new Set(standing.slice(-MAX_MESH_NOTICES));
-  return standing.filter((notice) => notice.unasked === true || newest.has(notice));
+  const shown = standing.filter((notice) => notice.unasked === true || newest.has(notice));
+  return { notices: shown, more: standing.length - shown.length };
 }
 
 /**
@@ -303,6 +307,8 @@ export type MeshStatus = {
   readonly removed: readonly MeshRemovedStatus[];
   /** Standing new-member notices, oldest first, at most MAX_MESH_NOTICES. */
   readonly notices: readonly MeshNotice[];
+  /** How many other joins stand beside the ones listed; absent for none and from hosts that predate it. */
+  readonly noticesMore?: number;
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;
   /** Absent from a host with no relay uplink (`--local-only`, no relay) and from hosts that predate it. */

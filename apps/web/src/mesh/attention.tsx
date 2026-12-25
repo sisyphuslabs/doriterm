@@ -244,7 +244,9 @@ export interface BannersProps {
 
 /** The status document is advisory: a disagreement with what this device sees comes first, then problems, then news. */
 export function MeshBanners({ status, disagreement, nameOf, now, onRemoved }: BannersProps) {
-  const { open, dismiss } = useOpenNotices(standingNotices(status.notices, now ?? Date.now()));
+  const standing = standingNotices(status.notices, now ?? Date.now());
+  const { open, dismiss } = useOpenNotices(standing.notices);
+  const more = standing.more + (status.noticesMore ?? 0);
   return (
     <>
       {disagreement === undefined ? null : (
@@ -285,6 +287,13 @@ export function MeshBanners({ status, disagreement, nameOf, now, onRemoved }: Ba
           onRemoved={onRemoved}
         />
       ))}
+      {more === 0 ? null : (
+        <div data-mesh-banner="more-notices">
+          <Notice tone="info" title={`+${more} more joined the mesh in the last 7 days`}>
+            The machines, browsers and phones that are members now are all in the lists here.
+          </Notice>
+        </div>
+      )}
     </>
   );
 }

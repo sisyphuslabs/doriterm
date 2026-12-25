@@ -193,8 +193,12 @@ describe("mesh status", () => {
     if (joined === undefined) throw new Error("the fixture has no notice");
     const unasked = { ...joined, id: "unasked", unasked: true as const };
     const newer = Array.from({ length: MAX_MESH_NOTICES + 5 }, (_, index) => ({ ...joined, id: `newer-${index}` }));
-    const shown = meshStatus({ ...fixture.sources, notices: [unasked, ...newer] }, NOW).notices;
+    const { notices: shown, noticesMore } = meshStatus({ ...fixture.sources, notices: [unasked, ...newer] }, NOW);
     expect([shown[0], shown.length, shown.at(-1)?.id]).toEqual([unasked, MAX_MESH_NOTICES + 1, newer.at(-1)?.id]);
+    // The ones left out are counted, and a reader is told.
+    expect([noticesMore, status.noticesMore]).toEqual([5, undefined]);
+    const read = parseMeshStatus(JSON.parse(JSON.stringify({ ...status, noticesMore })));
+    expect(read?.noticesMore).toBe(5);
     const later = meshStatus(
       { ...fixture.sources, notices: [unasked, ...newer] },
       new Date(NOW.getTime() + 2 * NOTICE_MS),

@@ -103,6 +103,7 @@ export function formatMeshStatus(status: MeshStatus): string {
         `fingerprint ${notice.fingerprint}, ${notice.seenAt}`,
     );
   }
+  if (status.noticesMore !== undefined) out.push(`and ${status.noticesMore} more new members in the last 7 days`);
   for (const revoked of status.revoked) {
     const by = revoked.revokedBy.map(nameOf).join(", ");
     const reason = revoked.reason === "unknown" ? "a reason this doriface-host does not know" : revoked.reason;
