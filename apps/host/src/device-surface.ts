@@ -36,7 +36,7 @@ export const pairedDevicesDoc = (
   v: 1,
   self,
   devices: devices.list().map(view),
-  recent: devices.recent(now),
+  recent: devices.recent(now).map((pairing) => ({ ...pairing, unasked: pairing.unasked === true })),
 });
 
 /** No device has the handle that was given; the routes answer 404 rather than 500. */

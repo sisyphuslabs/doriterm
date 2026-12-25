@@ -63,7 +63,7 @@ test("the pairings of the last 7 days are in it, a disconnected device's too, an
     v: 1,
     self: "host-1",
     devices: [],
-    recent: [paired],
+    recent: [{ ...paired, unasked: false }],
   });
   expect(parsePairedDevicesDoc({ v: 1, self: "host-1", devices: [] })?.recent).toEqual([]);
 });

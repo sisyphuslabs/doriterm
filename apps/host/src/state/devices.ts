@@ -26,6 +26,8 @@ export interface Pairing {
   readonly name: string;
   readonly fingerprint: string;
   readonly pairedAt: string;
+  /** Nobody was asked (`pair --auto`): it stands for as long as the device is paired. */
+  readonly unasked?: true | undefined;
 }
 
 const fullFingerprintOf = (device: PairedDevice): string =>
@@ -79,11 +81,21 @@ export class DeviceStore {
     return paired;
   }
 
-  /** The pairings of the last 7 days, oldest first; damaged entries are left out. */
-  recent(now: Date): readonly Pairing[] {
+  /**
+   * The pairings that stand at `now`, oldest first: those of the last 7 days, and one that nobody was asked about for as long
+   * as its device is paired. Damaged entries are left out.
+   */
+  recent(now: Date, paired: readonly PairedDevice[] = this.list()): readonly Pairing[] {
     const value = readJson(this.#path);
     const recent: readonly unknown[] = isRecord(value) && Array.isArray(value["recent"]) ? value["recent"] : [];
-    return recent.filter(isPairing).filter((entry) => now.getTime() < Date.parse(entry.pairedAt) + NOTICE_MS);
+    const still = new Set(paired.map((device) => fingerprintOf(base64urlDecode(device.clientStaticPub))));
+    return recent
+      .filter(isPairing)
+      .filter(
+        (entry) =>
+          now.getTime() < Date.parse(entry.pairedAt) + NOTICE_MS ||
+          (entry.unasked === true && still.has(entry.fingerprint)),
+      );
   }
 
   /** What a device paired for MCP may do; undefined for every other key. */
@@ -97,14 +109,27 @@ export class DeviceStore {
   }
 
   /** Records a newly paired device, replacing an earlier entry for the same key, and the pairing in the same write. */
-  add(clientStaticPub: Uint8Array, name: string, now = new Date(), mcp?: readonly Scope[]): PairedDevice {
+  add(
+    clientStaticPub: Uint8Array,
+    name: string,
+    now = new Date(),
+    mcp?: readonly Scope[],
+    unasked?: true,
+  ): PairedDevice {
     const paired = { clientStaticPub: base64urlEncode(clientStaticPub), name, pairedAt: now.toISOString() };
     const device = mcp === undefined ? paired : { ...paired, mcp };
     return this.#locked(() => {
       const others = this.list().filter((entry) => entry.clientStaticPub !== device.clientStaticPub);
       const kind = mcp === undefined ? "device" : "agent";
       const fingerprint = fingerprintOf(clientStaticPub);
-      this.#save([...others, device], { id: crypto.randomUUID(), kind, name, fingerprint, pairedAt: device.pairedAt });
+      this.#save([...others, device], {
+        id: crypto.randomUUID(),
+        kind,
+        name,
+        fingerprint,
+        pairedAt: device.pairedAt,
+        ...(unasked === true ? { unasked } : {}),
+      });
       return device;
     });
   }
@@ -142,7 +167,7 @@ export class DeviceStore {
 
   /** MCP devices have a list of their own: a host from before it reads no such device, and so serves it nothing. */
   #save(all: readonly PairedDevice[], paired?: Pairing): void {
-    const recent = [...this.recent(new Date()), ...(paired === undefined ? [] : [paired])];
+    const recent = [...this.recent(new Date(), all), ...(paired === undefined ? [] : [paired])];
     const devices = all.filter((device) => device.mcp === undefined);
     const mcp = all.flatMap(({ mcp: scopes, ...device }) => (scopes === undefined ? [] : [{ ...device, scopes }]));
     writePrivateJson(this.#path, {

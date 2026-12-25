@@ -1,4 +1,13 @@
-import { listOf, objectOf, oneOf, readFingerprint, readString, readTime, when } from "./mesh-status-guards.ts";
+import {
+  listOf,
+  objectOf,
+  oneOf,
+  readBoolean,
+  readFingerprint,
+  readString,
+  readTime,
+  when,
+} from "./mesh-status-guards.ts";
 
 /**
  * The document each host writes on its own core with the devices paired to it (#2002): what Settings lists on any
@@ -15,7 +24,7 @@ export type PairedDeviceEntry = {
   readonly pairedAt: string;
 };
 
-/** One pairing as it was, for 7 days after it: no disconnect and no later pairing changes or removes it. */
+/** One pairing as it was, for 7 days after it, or for as long as its device is paired where nobody was asked. */
 export type RecentPairing = {
   /** Names this one pairing: a client that put its notice away still shows the next one of the same device. */
   readonly id: string;
@@ -24,6 +33,8 @@ export type RecentPairing = {
   readonly name: string;
   readonly fingerprint: string;
   readonly pairedAt: string;
+  /** The device came in on an offer that asks nobody. */
+  readonly unasked: boolean;
 };
 
 export type PairedDevicesDoc = {
@@ -31,7 +42,7 @@ export type PairedDevicesDoc = {
   /** The hostId of the host that wrote it. */
   readonly self: string;
   readonly devices: readonly PairedDeviceEntry[];
-  /** The pairings of the last 7 days, oldest first; empty from a host that predates it. */
+  /** The pairings to tell of, oldest first; empty from a host that predates it. */
   readonly recent: readonly RecentPairing[];
 };
 
@@ -42,6 +53,7 @@ const readRecent = listOf(
     name: readString,
     fingerprint: readFingerprint,
     pairedAt: readTime,
+    unasked: readBoolean,
   }),
 );
 

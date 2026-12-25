@@ -19,6 +19,8 @@ function storeDevice(
   mesh: AuthorizeIndex | undefined,
   policy: PlanPolicy,
   mcp: PairingClaim["mcp"],
+  /** The offer let it in without a question to anybody. */
+  unasked?: true,
 ): Admission {
   if (mesh?.claimsKey(base64urlEncode(clientStatic)) === true) {
     return { ok: false, code: CloseCode.UnknownDevice, reason: "this key belongs to a mesh member" };
@@ -29,7 +31,7 @@ function storeDevice(
       const room = requireWithin(policy, "devices", paired.length);
       if (!room.allowed) return { ok: false, code: CloseCode.UnknownDevice, reason: room.message };
     }
-    devices.add(clientStatic, name, new Date(), mcp);
+    devices.add(clientStatic, name, new Date(), mcp, unasked);
   } catch (error) {
     return { ok: false, code: 1011, reason: `cannot store the paired device: ${String(error)}` };
   }
@@ -51,7 +53,8 @@ export function admitPairing(
   policy: PlanPolicy = OPEN_POLICY,
 ): Admission {
   if (!claim.complete()) return USED;
-  return storeDevice(devices, clientStatic, name, mesh, policy, claim.mcp);
+  // The app's own offer is one a person opened and shows; a script's is not.
+  return storeDevice(devices, clientStatic, name, mesh, policy, claim.mcp, claim.unasked === "auto" ? true : undefined);
 }
 
 /** What the pairing session ends with when an owner did not approve the device in time. */

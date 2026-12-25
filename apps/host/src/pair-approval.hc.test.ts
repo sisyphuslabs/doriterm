@@ -327,6 +327,28 @@ test("a script connects a new host's first device with --auto, from a file only 
   expect(inviteFiles()).toEqual([]);
 });
 
+test("an assistant that a script let in is told of for as long as it is paired, one the owner let in for 7 days", async () => {
+  await pairScripted("--auto", "--mcp", "read");
+  const [file = ""] = inviteFiles();
+  const assistant = await device(linkOn(readFileSync(file, "utf8")), "claude", false);
+  await assistant.connected;
+  const store = new DeviceStore(stateDir);
+  expect(store.recent(new Date())).toMatchObject([{ kind: "agent", name: "claude", unasked: true }]);
+  const inEightDays = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
+  expect(store.recent(inEightDays).map(({ name }) => name)).toEqual(["claude"]);
+
+  const terminal = await pairInTerminal();
+  const phone = await device(linkOn(await terminal.shows("Keep this open")), "phone", true);
+  await terminal.shows("Digits:");
+  await terminal.answer(await phone.digits);
+  expect(await phone.connected).toBe(true);
+  expect(store.recent(new Date()).map(({ name, unasked }) => [name, unasked])).toEqual([
+    ["claude", true],
+    ["phone", undefined],
+  ]);
+  expect(store.recent(inEightDays).map(({ name }) => name)).toEqual(["claude"]);
+});
+
 test("the offer of pair --auto lives two minutes, and its link connects nothing after them", async () => {
   const before = Date.now();
   await pairScripted("--auto");
