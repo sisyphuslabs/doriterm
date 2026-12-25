@@ -35,6 +35,13 @@ export const noteRefusals = (page: Page): Promise<unknown> =>
     };
   });
 
+const withoutSecrets = (line: string): string =>
+  line
+    .replaceAll(/(?:https?|doriface|wss?):\/\/\S+/g, "<address>")
+    .replaceAll(/(?:[0-9A-Fa-f]{4}[ -]?){4,}/g, "<key>")
+    .replaceAll(/[A-Za-z0-9_-]{20,}/g, "<id>")
+    .slice(0, 300);
+
 export interface Opened {
   readonly page: Page;
   readonly fault: Fault;
@@ -45,6 +52,8 @@ export interface Opened {
   /** Connections of the page or app, and of its host; how long one was held back for the count. */
   readonly connections: () => string;
   readonly refusal: () => Promise<string | undefined>;
+  /** What the app and its own host said, without links, keys and ids. */
+  readonly appSaid: () => readonly string[];
   /** Ends everything this run started and removes its host; answers what is left of it. */
   readonly end: () => Promise<string>;
 }
@@ -209,7 +218,8 @@ export async function open(
   programs: { host: string; app: string },
   at: string,
 ): Promise<Opened> {
-  const folder = mkdtempSync(join(tmpdir(), "input-check-"));
+  // The host's own socket lies deep in this folder, and macOS takes no socket path of more than 104 characters.
+  const folder = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "input-check-"));
   const [line, hostLine] = [new Line(budget), new Line(budget)];
   const [proxy, hostProxy] = await Promise.all([line.listen(), hostLine.listen()]);
   const core = ownCore(folder, `input-check-${at}`);
@@ -362,6 +372,7 @@ export async function open(
             .catch(() => ""),
         ].join("\n"),
       ),
+    appSaid: () => appLog.map((words) => withoutSecrets(words)),
     end,
   };
 }

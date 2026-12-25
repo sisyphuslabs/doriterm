@@ -147,6 +147,7 @@ interface Row {
   readonly build: string;
   readonly outcome?: Outcome;
   readonly failure: string;
+  readonly trace?: readonly string[];
 }
 const RESULTS = resolve("shots", "gate.jsonl");
 
@@ -236,6 +237,7 @@ try {
             ? failure
             : `arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
         console.log(`round ${at} | ${title} | ${build} | ${verdict} | ${seen}`);
+        if (outcome === undefined) for (const step of row.trace ?? []) console.log(`    ${step}`);
       }
   console.log(`\n| Row | Build | ${KINDS.join(" | ")} |\n| --- | --- |${" ---: |".repeat(KINDS.length)}`);
   for (const line of new Set(all.map(({ title, build }) => `${title} | ${build}`))) {

@@ -96,6 +96,17 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
       const given = join(opened.folder, "received");
       if (existsSync(given)) copyFileSync(given, `shots/${at}.received`);
     }
+    if (outcome === undefined) {
+      say(
+        `the page: ${JSON.stringify(
+          await opened.page
+            .locator("body")
+            .innerText()
+            .catch(() => ""),
+        )}`,
+      );
+      for (const words of opened.appSaid().slice(-60)) say(`APP ${words}`);
+    }
     const hostLog = join(opened.folder, "host.log");
     const said = existsSync(hostLog) ? readFileSync(hostLog, "utf8") : "";
     say(
