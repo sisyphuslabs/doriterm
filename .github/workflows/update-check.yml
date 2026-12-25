@@ -8,6 +8,10 @@ on:
       run:
         description: The release run whose artifacts are walked
         default: "51703385285"
+      mac:
+        description: Walk macOS
+        type: boolean
+        default: true
       windows:
         description: Walk Windows as well
         type: boolean
@@ -23,6 +27,7 @@ env:
 jobs:
   macos:
     name: macOS arm64, ${{ matrix.script }}
+    if: inputs.mac
     runs-on: macos-15
     strategy:
       fail-fast: false
