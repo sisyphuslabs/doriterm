@@ -63,6 +63,7 @@ const setup = (
       return start();
     },
     startOwnHost: async (hostIds) => (hostIds.includes("own") ? { ...endpoint, hostId: "own" } : undefined),
+    admitThisApp: async (digits) => digits === "482 913",
     restartLocalHost: async () => {
       restarts += 1;
     },
@@ -167,6 +168,7 @@ describe("IPC sender gate", () => {
         expect(handlers.startLocalHost(event)).rejects.toThrow("refused IPC"),
         expect(handlers.startOwnHost(event, ["own"])).rejects.toThrow("refused IPC"),
         expect(handlers.restartLocalHost(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.admitThisApp(event, "482 913")).rejects.toThrow("refused IPC"),
         expect(handlers.pairOffer(event, "open")).rejects.toThrow("refused IPC"),
         expect(handlers.pairedDevices(event)).rejects.toThrow("refused IPC"),
         expect(handlers.mcp(event, "on")).rejects.toThrow("refused IPC"),

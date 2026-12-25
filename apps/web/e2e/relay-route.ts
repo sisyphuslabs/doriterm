@@ -28,6 +28,9 @@ export interface FakeRelayHost {
   readonly devices: () => Promise<readonly PairedDevice[]>;
   /** The pty's size the host's core holds for the terminal at `address`, as "rows cols" (core-size.ts's form). */
   readonly ptySize: (address: string) => Promise<string>;
+  /** An invite whose host asks before it lets the device in, as `doriface-host pair` opens one in a terminal. */
+  readonly askingLink: () => Promise<string>;
+  /** The request that waits there; `code` is empty when the host keeps the digits to itself. */
   readonly pendingJoin: () => Promise<{ readonly nonce: string; readonly code: string; readonly name: string }>;
   readonly answerJoin: (nonce: string, code: string, approve: boolean) => Promise<void>;
   /** The host's LAN listener, the address a person sets as the Direct address (#446); empty unless `direct` was asked. */
@@ -393,6 +396,7 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
         ),
       pairingOffer: readOffer,
       pairingLink: async () => (await readOffer()).link,
+      askingLink: async () => (await readOffer("asking-link")).link,
       meshOffer: (auto = false) => readOffer(auto ? "mesh-link-auto" : "mesh-link"),
       async renameSelf(name: string) {
         input.write(`rename-self ${name}\n`);
@@ -424,15 +428,14 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
       async pendingJoin() {
         input.write("pending\n");
         const { pending } = await protocol.next("a pending browser join", 30_000);
-        if (
-          !isLine(pending) ||
-          typeof pending["nonce"] !== "string" ||
-          typeof pending["code"] !== "string" ||
-          typeof pending["name"] !== "string"
-        ) {
+        if (!isLine(pending) || typeof pending["nonce"] !== "string" || typeof pending["name"] !== "string") {
           throw new Error("the host did not publish a committed pending join");
         }
-        return { nonce: pending["nonce"], code: pending["code"], name: pending["name"] };
+        return {
+          nonce: pending["nonce"],
+          code: typeof pending["code"] === "string" ? pending["code"] : "",
+          name: pending["name"],
+        };
       },
       async answerJoin(nonce, code, approve) {
         input.write(`answer ${JSON.stringify({ nonce, code, approve })}\n`);

@@ -1,20 +1,25 @@
 import { Button, buttonVariants, Fingerprint, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BROWSER_DEPS } from "../connection/relay-deps.ts";
 import { connectionStore } from "../connection/store.ts";
 import { deviceName } from "./device-name.ts";
 import type { OfferSecret, PairingOffer } from "./fragment.ts";
 import { pairAndOpen } from "./handshake.ts";
 import { guideStore } from "./first-run-guide.ts";
 import { Steps } from "./steps.tsx";
+import { WaitingStep } from "./waiting-step.tsx";
 import { trackOnboardingStep, trackPairingAttempted } from "../telemetry/track.ts";
 
 type Outcome =
   | { readonly kind: "pending" }
   | { readonly kind: "pairing" }
+  | { readonly kind: "waiting"; readonly digits: string; readonly until: number }
   | { readonly kind: "paired" }
   | { readonly kind: "failed"; readonly reason: string }
   | { readonly kind: "rejected" };
+
+const CANCELLED = "You stopped waiting, and the invite is spent. Open a new one on the computer to try again.";
 
 /** What a key mismatch means: a typed code may have reached another host, a link may not come from yours. */
 const MISMATCH: Readonly<Record<OfferSecret["mode"], string>> = {
@@ -25,19 +30,35 @@ const MISMATCH: Readonly<Record<OfferSecret["mode"], string>> = {
 /** The person compares the host key with what the host printed; only a match runs the pairing handshake. */
 export function VerifyStep({ offer }: { readonly offer: PairingOffer }) {
   const [outcome, setOutcome] = useState<Outcome>({ kind: "pending" });
+  const attempt = useRef<AbortController>(null);
   useEffect(() => trackOnboardingStep("key_check_shown"), []);
+  // A page that is left waits for nobody: the request ends on the host, too.
+  useEffect(() => () => attempt.current?.abort(), []);
   const match = async (): Promise<void> => {
     trackOnboardingStep("key_check_matched");
     setOutcome({ kind: "pairing" });
+    const { signal } = (attempt.current = new AbortController());
     try {
-      await pairAndOpen(offer, deviceName(), connectionStore);
+      await pairAndOpen(offer, deviceName(), connectionStore, BROWSER_DEPS, {
+        onWaiting: ({ digits, forMs }) => setOutcome({ kind: "waiting", digits, until: Date.now() + forMs }),
+        signal,
+      });
     } catch (error) {
+      if (signal.aborted) return setOutcome({ kind: "failed", reason: CANCELLED });
       setOutcome({ kind: "failed", reason: error instanceof Error ? error.message : String(error) });
       return;
     }
     guideStore.start();
     setOutcome({ kind: "paired" });
   };
+  // The key is compared by now, and next to the digits it would only be one more thing to type by mistake.
+  if (outcome.kind === "waiting")
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-6 py-10">
+        <Steps current={2} />
+        <WaitingStep digits={outcome.digits} until={outcome.until} onCancel={() => attempt.current?.abort()} />
+      </main>
+    );
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-6 py-10">
       <Steps current={2} />
@@ -72,7 +93,7 @@ function Result({
   onReject,
 }: {
   readonly mode: OfferSecret["mode"];
-  readonly outcome: Outcome;
+  readonly outcome: Exclude<Outcome, { readonly kind: "waiting" }>;
   readonly onMatch: () => void;
   readonly onReject: () => void;
 }) {

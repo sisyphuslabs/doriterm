@@ -81,6 +81,11 @@ export interface DesktopBridge {
    * start. Absent from a shell that predates it.
    */
   readonly startOwnHost?: (hostIds: readonly string[]) => Promise<OwnHostEndpoint | null>;
+  /**
+   * Answers the host that already runs here with the digits of this app's own pairing; whether it was let in. Absent from
+   * a shell that predates it.
+   */
+  readonly admitThisApp?: (digits: string) => Promise<boolean>;
   /** Ends this computer's host, so the page's retry starts a new one (#2378); absent from a shell that predates it. */
   readonly restartLocalHost?: () => Promise<void>;
 }
@@ -361,7 +366,11 @@ export function desktopBridge(scope: object = globalThis): DesktopBridge | null 
   if (typeof start !== "function") return null;
   const startOwn: unknown = Reflect.get(bridge, "startOwnHost");
   const restart: unknown = Reflect.get(bridge, "restartLocalHost");
+  const admit: unknown = Reflect.get(bridge, "admitThisApp");
   return {
+    ...(typeof admit === "function"
+      ? { admitThisApp: async (digits: string) => (await Reflect.apply(admit, bridge, [digits])) === true }
+      : {}),
     ...(typeof restart === "function"
       ? { restartLocalHost: async () => void (await Reflect.apply(restart, bridge, [])) }
       : {}),

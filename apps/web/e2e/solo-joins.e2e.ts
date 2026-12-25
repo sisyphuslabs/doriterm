@@ -39,9 +39,8 @@ test.afterEach(() => {
 test("a solo host's agent request rises as the card over the workspace and is approved there", async ({ page }) => {
   await page.goto("/");
   const card = page.locator(`[data-join-request="${NONCE}"]`);
-  await expect(card.getByRole("heading", { name: 'The agent "claude" wants to connect' })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(card.getByRole("heading", { name: "An assistant wants to connect" })).toBeVisible({ timeout: 30_000 });
+  await expect(card.locator("[data-own-name]")).toHaveText("claude");
   await expect(card.getByLabel("Join code")).toHaveText(CODE);
   await card.getByRole("button", { name: "Approve" }).click();
   // The e2e host holds no such join, so it adds its outcome beside the answer; the answer is what the app wrote.
@@ -54,7 +53,7 @@ test("a solo host's agent request waits in Settings > Machines and is refused th
   await page.goto("/settings#machines");
   const waiting = page.locator('[data-mesh-group="pending"]');
   await expect(waiting).toContainText("claude", { timeout: 30_000 });
-  await expect(waiting).toContainText('Approve "claude" (AI agent)?');
+  await expect(waiting).toContainText("An assistant wants to connect");
   await waiting.locator('[data-mesh-verdict="deny"]').click();
   // The e2e host holds no such join, so it adds its outcome beside the answer; the answer is what the app wrote.
   await expect.poll(() => getCoreDoc(MESH_APPROVAL_DOC), { timeout: 20_000 }).toMatchObject({ deny: NONCE });

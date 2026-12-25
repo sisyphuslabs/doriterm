@@ -10,7 +10,7 @@ export type { Verdict } from "./mesh-reader.ts";
 export interface Mesh {
   readonly read: MeshRead;
   /** Answers on the machine that holds the join; settles once the documents, read again after the write, are shown. */
-  readonly answer: (request: JoinRequest, verdict: Verdict) => Promise<void>;
+  readonly answer: (request: JoinRequest, verdict: Verdict, digits?: string) => Promise<void>;
   /** Reads the documents again now: after a Disconnect, so the row leaves before the next change event (#3439). */
   readonly refresh: () => void;
 }
@@ -59,7 +59,10 @@ export function useMesh(connection: HcConnection): Mesh {
       stop();
     };
   }, [reader, roster]);
-  const answer = useCallback((request: JoinRequest, verdict: Verdict) => reader.answer(request, verdict), [reader]);
+  const answer = useCallback(
+    (request: JoinRequest, verdict: Verdict, digits?: string) => reader.answer(request, verdict, digits),
+    [reader],
+  );
   const refresh = useCallback(() => void reader.refresh(), [reader]);
   return { read, answer, refresh };
 }

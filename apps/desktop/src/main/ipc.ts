@@ -9,6 +9,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(Channel.startLocalHost, (event) => handlers.startLocalHost(event));
   ipcMain.handle(Channel.startOwnHost, (event, hostIds: unknown) => handlers.startOwnHost(event, hostIds));
   ipcMain.handle(Channel.restartLocalHost, (event) => handlers.restartLocalHost(event));
+  ipcMain.handle(Channel.admitThisApp, (event, digits: unknown) => handlers.admitThisApp(event, digits));
   ipcMain.handle(Channel.pairOffer, (event, candidate: unknown) => handlers.pairOffer(event, candidate));
   ipcMain.handle(Channel.pairedDevices, (event) => handlers.pairedDevices(event));
   ipcMain.handle(Channel.revokeDevice, (event, candidate: unknown) => handlers.revokeDevice(event, candidate));

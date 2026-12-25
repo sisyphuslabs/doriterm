@@ -1,3 +1,4 @@
+import { isMeshName } from "./mesh-name.ts";
 import { describe, expect, test } from "bun:test";
 import { type MeshStatus } from "./mesh-status.ts";
 import { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
@@ -160,8 +161,25 @@ describe("parseMeshStatus", () => {
     expect(nestedRows.length).toBeGreaterThan(60);
   });
 
-  test.each(nestedRows)("does not read a document's part without %s", (_, path, key) => {
-    expect(parseMeshStatus(withoutNested(path, key))).toEqual(withoutBroken(path));
+  test.each(nestedRows.filter(([row]) => !/^notices\.\d+\.id$/.test(row)))(
+    "does not read a document's part without %s",
+    (_, path, key) => {
+      expect(parseMeshStatus(withoutNested(path, key))).toEqual(withoutBroken(path));
+    },
+  );
+
+  test("a member and a join notice are named by a mesh name, and so is the question before a disconnect", () => {
+    const free = "My phone";
+    expect(isMeshName(free)).toBe(false);
+    expect(parseMeshStatus(memberAt(0, { name: free }))).toBeUndefined();
+    const notices = status.notices.map((notice) => ({ ...notice, name: free }));
+    expect(parseMeshStatus({ ...status, notices })).toBeUndefined();
+  });
+
+  test("a host before v0.1.157 names no join: its notices, and the mesh with them, still read", () => {
+    const notices = status.notices.map(({ id: _id, ...notice }) => notice);
+    expect(notices.length).toBeGreaterThan(0);
+    expect(parseMeshStatus({ ...status, notices })).toEqual({ ...status, notices });
   });
 
   test.each(formLeaves(status))("does not read %s in another form", (_, path, replacement) => {
@@ -355,7 +373,7 @@ test.each([
   { name: "right\u202Eleft" },
   { name: " " },
   { code: "1" },
-])("a request that cannot be read is left out alone: %p", (broken) => {
+])("a request in another form is left out, and the others are read: %p", (broken) => {
   const waiting = { ...status.pending[0], kind: "agent", name: "claude" };
   const pending = [{ ...waiting, nonce: "broken", ...broken }, waiting];
   expect(parseMeshStatus({ ...status, pending })?.pending.map((join) => join.name)).toEqual(["claude"]);

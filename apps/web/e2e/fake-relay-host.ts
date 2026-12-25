@@ -187,9 +187,11 @@ try {
   });
   for await (const line of createInterface({ input: process.stdin })) {
     if (line.startsWith("join ")) say({ joined: await joinWith(line.slice("join ".length)) });
-    else if (line === "mesh-link" || line === "mesh-link-auto") {
+    else if (line === "mesh-link" || line === "mesh-link-auto" || line === "asking-link") {
+      // `asking-link` is what `doriface-host pair` prints in a terminal: its host asks before it lets the device in.
+      const mesh = line !== "asking-link";
       const offer = pendingFromWire(
-        await requestControl(stateDir, { op: "mesh-pair", auto: line === "mesh-link-auto" }),
+        await requestControl(stateDir, mesh ? { op: "mesh-pair", auto: line === "mesh-link-auto" } : { op: "pair" }),
       );
       const identity = loadHostIdentity(stateDir);
       const artifact = pairingArtifact(
@@ -199,7 +201,7 @@ try {
           signPub: identity.sign.publicKey,
           linkSecret: offer.linkSecret,
           relayUrl: relayAddress,
-          mesh: true,
+          mesh,
         },
         webOrigin,
       );

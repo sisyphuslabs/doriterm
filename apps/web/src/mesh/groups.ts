@@ -6,7 +6,7 @@ import type { Answered, JoinRequest } from "./mesh-reader.ts";
  * What a pending join's row offers: the two answers (also after the host refused one), nothing (expired), an answer
  * the host has not read yet, the answer the host took, or word that the host holds no such join any more.
  */
-export type PendingAnswer = "open" | "expired" | "sending" | "approve" | "deny" | "gone";
+export type PendingAnswer = "open" | "expired" | "sending" | "approve" | "deny" | "gone" | "over";
 
 /**
  * A join dies with its offer (design 4.3), and the document can outlive the host that wrote it, so an expired offer
@@ -24,7 +24,7 @@ export function pendingAnswer(join: MeshPendingJoin, now: number, answered: Answ
     case "gone":
       return "gone";
     case "refused":
-      return "open";
+      return answered.outcome.triesLeft === 0 ? "over" : "open";
   }
 }
 
@@ -52,18 +52,56 @@ export const isOnline = (member: MeshMemberStatus): boolean =>
   !member.overCap && (member.line === "self" || member.line === "connected");
 
 /**
+ * What an approved agent may do, after "It can" or "lets the agent". The host that holds the join says what the pairing
+ * gives, and only `read` alone gets the narrow words. A host that does not say, one before v0.1.157, keeps the broad ones.
+ */
+export function agentGrant({ mcp }: Pick<MeshPendingJoin, "mcp">, holder: string): string {
+  return mcp?.length === 1 && mcp[0] === "read"
+    ? `read the terminals and state of ${holder}, but not type, run commands or open files`
+    : `read and type into your terminals, run commands and write files on ${holder}`;
+}
+
+/** What `act` comes to, under the words of an assistant that asks for it; the host's own terminal says the same. */
+export function actMeans({ mcp }: Pick<MeshPendingJoin, "mcp">, holder: string): string | undefined {
+  return mcp?.includes("act") === true
+    ? `act runs commands as you: with it, an assistant can do whatever you can do on ${holder}.`
+    : undefined;
+}
+
+/** What the owner reads before typing the digits of a waiting device; the card and the Settings row say the same. */
+export interface DeviceQuestion {
+  readonly title: string;
+  readonly check: string;
+  readonly grant: string;
+}
+
+/**
+ * The device's own name is not in here: it is free text and stands apart (`OwnName`). An invite connects one device, the
+ * one that opened it first: an owner whose own device shows no digits has nothing to type, and says no.
+ */
+export function deviceQuestion(holder: string): DeviceQuestion {
+  return {
+    title: "A new device wants to connect",
+    check:
+      "Type the six digits your new device shows now, never digits somebody sends you. If your device shows none, or says the invite was used already, somebody else was faster: say no.",
+    grant: `It will see and use every terminal and file on ${holder}.`,
+  };
+}
+
+/**
  * What approving this join grants, said on the row itself.
  *
  * A client is owner-equivalent: the gateway forwards its plaintext to hc with no method policy, so approving it is
  * approving control of every machine it can reach, and the row has to say that rather than call it a device (design of
  * #942, section 4). A machine joining is the ordinary case and gets no line of its own.
  */
-export function approvalConsequence(kind: MeshPendingJoin["kind"], name: string): string | undefined {
+export function approvalConsequence(
+  join: Pick<MeshPendingJoin, "kind" | "name" | "mcp">,
+  holder: string,
+): string | undefined {
+  const { kind, name } = join;
   if (kind === "client") return `Approving gives ${name} control of every machine in this mesh.`;
-  if (kind === "device") return `Approving gives ${name} every terminal and file on this computer.`;
-  // An agent pairs as a device of the inviting host (#2939): what a paired device gets there, it gets.
-  if (kind === "agent")
-    return `Approving lets this agent read and type into your terminals, run commands and write files on this computer.`;
+  if (kind === "agent") return `Approving lets this assistant ${agentGrant(join, holder)}.`;
   return undefined;
 }
 

@@ -146,8 +146,7 @@ const readRevoked = objectOf<MeshRevokedStatus>({
 });
 const readEntry = objectOf<{ readonly hostId: string; readonly name: string }>({ hostId: readId, name: readName });
 const readRemoved = objectOf<MeshRemovedStatus>({ members: listOf(readEntry), revokedKey: readEntry });
-const readNoticeBase = objectOf<Omit<MeshNotice, "unasked">>({
-  id: readString,
+const readNoticeBase = objectOf<Omit<MeshNotice, "id" | "unasked">>({
   hostId: readId,
   name: readName,
   admittedBy: readId,
@@ -157,7 +156,13 @@ const readNoticeBase = objectOf<Omit<MeshNotice, "unasked">>({
 });
 const readNotice: Reader<MeshNotice> = (value) => {
   const base = readNoticeBase(value);
-  return base !== undefined && isJsonObject(value) && value["unasked"] === true ? { ...base, unasked: true } : base;
+  if (base === undefined || !isJsonObject(value)) return undefined;
+  const id = value["id"];
+  return {
+    ...base,
+    ...(typeof id === "string" ? { id } : {}),
+    ...(value["unasked"] === true ? { unasked: true } : {}),
+  };
 };
 const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed" | "via" | "mcp">>({
   nonce: readString,
@@ -176,7 +181,7 @@ const readScopes = (value: unknown): readonly McpScope[] | undefined => {
 const readPending: Reader<MeshPendingJoin> = (value) => {
   const base = readPendingBase(value);
   if (base === undefined || !isJsonObject(value)) return undefined;
-  // An assistant or a device calls itself what it is called; a machine or a browser joins under a mesh name.
+  // An assistant calls itself what its computer is called; a machine or a browser joins under a mesh name.
   if (base.kind !== "agent" && base.kind !== "device" && readName(base.name) === undefined) return undefined;
   const code = value["code"];
   const joinerConfirmed = value["joinerConfirmed"];
@@ -194,7 +199,7 @@ const readPending: Reader<MeshPendingJoin> = (value) => {
 };
 /**
  * Approving a join grants what its kind says, so a join of a kind a newer host added is left out: this reader could not
- * say what approving it grants (#1139). So is one that cannot be read: it must not hide the others or the mesh.
+ * say what approving it grants (#1139). So is one that cannot be read; the others and the mesh are read as they are.
  */
 const readPendingList: Reader<readonly MeshPendingJoin[]> = (value) =>
   Array.isArray(value)

@@ -172,6 +172,33 @@ export function useSoftKeyboard(scope: HTMLElement | null): {
   return { up: typing && keyboard.open, inset: keyboard.inset, cramped: typing && keyboard.cramped };
 }
 
+/** The soft keyboard's reach over the page, and the height it leaves, for a sheet at the bottom that holds a field. */
+export function useKeyboardRoom(): { readonly inset: number; readonly room: number | undefined } {
+  const [state, setState] = useState<{ readonly inset: number; readonly room: number | undefined }>({
+    inset: 0,
+    room: undefined,
+  });
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (viewport === null) return undefined;
+    const abort = new AbortController();
+    const measure = (): void => {
+      const inset = keyboardInset(document.documentElement.clientHeight, viewport);
+      const room = inset > 0 ? viewport.height : undefined;
+      setState((was) => (was.inset === inset && was.room === room ? was : { inset, room }));
+    };
+    for (const [target, event] of [
+      [viewport, "resize"],
+      [viewport, "scroll"],
+      [window, "scroll"],
+    ] as const)
+      target.addEventListener(event, measure, { signal: abort.signal, passive: true });
+    measure();
+    return () => abort.abort();
+  }, []);
+  return state;
+}
+
 const ANY_TOUCH = "(any-pointer: coarse)";
 
 /**

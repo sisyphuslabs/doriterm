@@ -1,3 +1,4 @@
+import type { MeshStatus } from "@doriface/protocol";
 import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, cn } from "@doriface/ui";
@@ -5,29 +6,34 @@ import { Bot, Monitor, Smartphone, X } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWidthTier } from "../layout/width-tier.ts";
+import { DeviceRequest } from "./device-request.tsx";
 import { formatAge } from "../workspace/model.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { refusalText, settledText } from "./join-answer-text.ts";
-import { pendingAnswer } from "./groups.ts";
+import { actMeans, agentGrant, pendingAnswer } from "./groups.ts";
 import { holderOf, type JoinRequest } from "./mesh-reader.ts";
-import { shownName } from "./shown-name.ts";
+import { noticeId, useOpenNotices } from "./dismissed-notices.ts";
+import { JoinedNotice, joinedTitle } from "./joined-notice.tsx";
+import { OwnName } from "./own-name.tsx";
 import { useJoinAnswer } from "./use-join-answer.ts";
 import { useMesh } from "./use-mesh.ts";
 
+const memberName = (status: MeshStatus, hostId: string): string =>
+  status.members.find((member) => member.hostId === hostId)?.name ?? hostId;
+
 /** What approving gives, by what the join asks to be (#2939: an agent pairs as a device of the inviting host). */
-const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], string>> = {
-  client: "Approve only if it shows the same code. It will reach every machine in this mesh.",
-  machine: "Approve only if it shows the same code. It joins this mesh as a machine.",
-  agent:
-    "Approve only if the agent shows the same code. It can read and type into your terminals, run commands and write files on this computer.",
-  device: "Approve only if your device shows the same code now. It gets every terminal and file on this computer.",
+const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], (join: JoinRequest["join"], holder: string) => string>> = {
+  client: () => "Approve only if it shows the same code. It will reach every machine in this mesh.",
+  machine: () => "Approve only if it shows the same code. It joins this mesh as a machine.",
+  device: () => "",
+  agent: (join, holder) => `Approve only if the agent shows the same code. It can ${agentGrant(join, holder)}.`,
 };
 const TITLES: Readonly<Record<JoinRequest["join"]["kind"], (name: string) => string>> = {
   client: (name) => `${name} wants to join`,
   machine: (name) => `${name} wants to join`,
-  // Its own free words, unlike a mesh name: quoted, so they cannot pass for ours.
-  agent: (name) => `The agent "${shownName(name)}" wants to connect`,
-  device: (name) => `A device named "${shownName(name)}" wants to connect`,
+  // These two choose their names freely: such a name stands below, on its own.
+  agent: () => "An assistant wants to connect",
+  device: () => "A new device wants to connect",
 };
 const ICONS = { client: Smartphone, machine: Monitor, agent: Bot, device: Smartphone } as const;
 
@@ -67,16 +73,18 @@ interface CardProps {
   readonly now: number;
   readonly more: number;
   readonly compact: boolean;
-  readonly onAnswer: (request: JoinRequest, verdict: "approve" | "deny") => Promise<void>;
+  readonly onAnswer: (request: JoinRequest, verdict: "approve" | "deny", digits?: string) => Promise<void>;
   readonly onLater: () => void;
 }
 
 function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardProps) {
   const { join } = request;
-  const { busy, failure, send } = useJoinAnswer((verdict) => onAnswer(request, verdict));
+  const answer = useJoinAnswer((verdict, digits) => onAnswer(request, verdict, digits));
+  const { busy, failure, send } = answer;
   const state = pendingAnswer(join, now, request.answered);
   const shownFailure = failure ?? refusalText(join, holder, request.answered);
   const Icon = ICONS[join.kind];
+  const act = join.kind === "agent" ? actMeans(join, holder) : undefined;
   const keepFocus = useFocusReturn();
   const source = `Invite from ${holder} · ends in ${formatAge(0, Date.parse(join.expiresAt) - now)}${more > 0 ? ` · ${more} more in Settings` : ""}`;
   const buttons =
@@ -124,22 +132,43 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
     >
       <header className="flex items-center gap-2">
         <Icon aria-hidden className="size-4 text-muted-foreground" />
-        <h2 id="join-request-title" className="min-w-0 flex-1 truncate text-lg font-semibold">
+        <h2
+          id="join-request-title"
+          className={cn("min-w-0 flex-1 text-lg font-semibold", join.kind !== "device" && "truncate")}
+        >
           {TITLES[join.kind](join.name)}
         </h2>
         <IconButton label="Not now" icon={<X />} onClick={onLater} />
       </header>
-      {join.code === undefined ? (
-        <p className="text-prose text-muted-foreground">Update the inviting machine to compare a join code.</p>
+      {join.kind === "device" && state !== "expired" ? (
+        <DeviceRequest
+          join={join}
+          holder={holder}
+          here={request.machine === null}
+          state={state}
+          answer={answer}
+          problem={shownFailure}
+          large={compact}
+        />
       ) : (
-        <p aria-label="Join code" data-selectable="all" className="font-mono text-2xl tabular-nums">
-          {join.code}
-        </p>
+        <>
+          {join.code === undefined ? (
+            <p className="text-prose text-muted-foreground">Update the inviting machine to compare a join code.</p>
+          ) : (
+            <p aria-label="Join code" data-selectable="all" className="font-mono text-2xl tabular-nums">
+              {join.code}
+            </p>
+          )}
+          {join.kind === "agent" ? <OwnName join={join} /> : null}
+          <p className="max-w-measure text-prose text-muted-foreground">{GRANTS[join.kind](join, holder)}</p>
+          {act === undefined ? null : <p className="max-w-measure text-prose text-muted-foreground">{act}</p>}
+          {shownFailure === undefined ? null : <p className="text-prose text-status-blocked-text">{shownFailure}</p>}
+          {settled}
+        </>
       )}
-      <p className="max-w-measure text-prose text-muted-foreground">{GRANTS[join.kind]}</p>
-      {shownFailure === undefined ? null : <p className="text-prose text-status-blocked-text">{shownFailure}</p>}
-      {settled}
-      {compact ? (
+      {join.kind === "device" ? (
+        <p className="text-sm text-muted-foreground">{source}</p>
+      ) : compact ? (
         <>
           {buttons}
           <p className="text-center text-sm text-muted-foreground">{source}</p>
@@ -159,11 +188,26 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
  * its code and what approving gives, answered on the machine that holds it. "Not now" hides that one join here; it
  * stays in Settings > Machines until its offer ends.
  */
-export function JoinRequestCard({ connection }: { readonly connection: HcConnection }) {
+export function JoinRequestCard({
+  connection,
+  keyboard,
+}: {
+  readonly connection: HcConnection;
+  /** The soft keyboard's reach over the page, and the height it leaves. */
+  readonly keyboard: { readonly inset: number; readonly room: number | undefined };
+}) {
   const attachedName = useMachineName(connection);
-  const { read, answer } = useMesh(connection);
+  const { read, answer, refresh } = useMesh(connection);
+  const { open: joined, dismiss } = useOpenNotices(read.phase === "ready" ? read.status.notices : []);
   const now = useNow();
   const compact = useWidthTier() === "compact";
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // With the keyboard up the card is taller than what is left: the digits and both answers come first.
+    const active = document.activeElement;
+    if (keyboard.room !== undefined && sheet.current?.contains(active) === true)
+      active?.closest("form")?.scrollIntoView({ block: "end" });
+  }, [keyboard.room]);
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
   // The workspace stays mounted under Settings, whose Machines section lists the same joins: the card is the workspace's.
   const onWorkspace = useRouterState({ select: (state) => state.location.pathname }) === "/";
@@ -175,35 +219,56 @@ export function JoinRequestCard({ connection }: { readonly connection: HcConnect
       : [];
   const first = waiting[0];
   // Mounted, empty, before any card, so a screen reader announces a card arriving without moving focus to it.
-  const announced = first === undefined ? "" : TITLES[first.join.kind](first.join.name);
+  // A machine that came in without a question is told where the person is looking; the others stay in Settings.
+  const unasked = joined.find((notice) => notice.unasked === true);
+  const announced =
+    first !== undefined ? TITLES[first.join.kind](first.join.name) : unasked === undefined ? "" : joinedTitle(unasked);
   const live = (
     <p aria-live="polite" aria-atomic="true" className="sr-only" data-join-request-live>
       {announced}
     </p>
   );
   if (!onWorkspace) return null;
-  if (first === undefined) return live;
+  if (first === undefined && unasked === undefined) return live;
   return (
     <>
       {live}
       <div
+        ref={sheet}
+        style={compact ? { bottom: keyboard.inset, maxHeight: keyboard.room ?? "100dvh" } : undefined}
         className={cn(
           "pointer-events-none fixed z-40 flex",
           compact
-            ? "inset-x-0 bottom-0 flex-col"
+            ? "inset-x-0 flex-col overflow-y-auto overscroll-contain"
             : "right-3 bottom-[calc(var(--statusbar-height)+0.75rem)] justify-end",
         )}
       >
-        <Card
-          key={first.join.nonce}
-          request={first}
-          holder={read.phase === "ready" ? holderOf(first, read.status) : attachedName}
-          now={now}
-          more={waiting.length - 1}
-          compact={compact}
-          onAnswer={answer}
-          onLater={() => setLater((hidden) => new Set([...hidden, first.join.nonce]))}
-        />
+        {first === undefined ? (
+          unasked === undefined || read.phase !== "ready" ? null : (
+            <div className="pointer-events-auto max-w-[25rem] border border-border bg-popover text-popover-foreground shadow-overlay max-sm:max-w-none sm:rounded-xl">
+              <JoinedNotice
+                key={noticeId(unasked)}
+                notice={unasked}
+                admittedBy={memberName(read.status, unasked.admittedBy)}
+                member={read.status.members.some(({ hostId }) => hostId === unasked.hostId)}
+                size={compact ? "lg" : "md"}
+                onDismiss={() => dismiss(unasked)}
+                onRemoved={refresh}
+              />
+            </div>
+          )
+        ) : (
+          <Card
+            key={first.join.nonce}
+            request={first}
+            holder={read.phase === "ready" ? holderOf(first, read.status) : attachedName}
+            now={now}
+            more={waiting.length - 1}
+            compact={compact}
+            onAnswer={answer}
+            onLater={() => setLater((hidden) => new Set([...hidden, first.join.nonce]))}
+          />
+        )}
       </div>
     </>
   );

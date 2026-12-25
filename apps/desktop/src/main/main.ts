@@ -618,6 +618,7 @@ function ready(): void {
         (line) => console.log(line),
       ),
     restartLocalHost: () => localHost.stop(),
+    admitThisApp: (digits) => localHost.admitThisApp(digits),
     pairOffer: hostOwner.pairOffer,
     pairedDevices: hostOwner.pairedDevices,
     revokeDevice: hostOwner.revokeDevice,

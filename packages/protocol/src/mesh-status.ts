@@ -193,8 +193,8 @@ export type MeshRemovedStatus = {
 
 /** Shown for 7 days on every member after an admission; an `unasked` one until the person dismisses it. */
 export type MeshNotice = {
-  /** Names this one join: a device that dismissed it still shows the next one, of the same machine too. */
-  readonly id: string;
+  /** Names this one join: a device that dismissed it still shows the next one, of the same machine too. Absent from a host before v0.1.157. */
+  readonly id?: string;
   readonly hostId: string;
   readonly name: string;
   readonly admittedBy: string;
