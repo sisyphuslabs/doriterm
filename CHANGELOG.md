@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## v0.1.155 - 2026-12-25
+## v0.1.156 - 2026-12-25
 
-This version is v0.1.154 with one change and one fix. What an AI assistant may do over MCP is decided when you pair it, and an assistant can now be approved whatever its computer is called.
+This version is v0.1.154 with one change and one fix; v0.1.155 was not released. What an AI assistant may do over MCP is decided when you pair it, and an assistant can now be approved whatever its computer is called.
 
 ### Before you update
 
