@@ -8,6 +8,7 @@ import { statesOf } from "./processes.ts";
 export const relayFault = (line: Line): Fault => ({
   dials: () => line.opened,
   passed: () => line.passed,
+  fromRelay: () => line.fromRelay,
   atCut: () => line.atCut,
   dark: () => line.dark(),
   pause: () => line.pause(),

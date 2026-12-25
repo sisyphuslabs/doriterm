@@ -1,8 +1,8 @@
 /** A herdr-core of one run's own, and the terminal in it that writes down what it is given. */
 import { hcInstallDir } from "@doriface/host/hc-install";
 import type { Page } from "@playwright/test";
-import { existsSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { WINDOWS } from "../perf/app-session.ts";
 import { type Core, coreCall } from "../perf/core-rpc.ts";
@@ -12,6 +12,10 @@ import { terminalOf, until } from "./fault.ts";
 export interface OwnCore extends Core {
   readonly id: string;
 }
+
+/** A folder for one run. macOS keeps a core's socket in it, whose whole path may have 103 bytes there: its own temporary folder is too long. */
+export const runFolder = (name: string): string =>
+  mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), name));
 
 const coreProgram = (): string => {
   const given = process.env["HC_BIN"] ?? "";

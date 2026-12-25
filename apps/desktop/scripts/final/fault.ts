@@ -30,6 +30,8 @@ export interface Fault {
   };
   /** Bytes let out to the relay since the line was slowed. */
   readonly passed?: () => number;
+  /** What came from the relay's side of the page's line. */
+  readonly fromRelay?: () => readonly { readonly at: number; readonly what: string }[];
   readonly onDial?: (heard: () => void) => void;
   readonly silence?: () => void;
   /** The app's own hosts and what the system says they do; T is stopped. */

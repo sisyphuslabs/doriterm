@@ -1,7 +1,6 @@
 /** Another computer for the packed app: a core and a released host of its own, added by hand or as a mesh member. */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { corePids } from "../perf/core-rpc.ts";
 import { endProcesses } from "../perf/process-memory.ts";
@@ -10,7 +9,7 @@ import { type Budget } from "./budget.ts";
 import { Line } from "./line.ts";
 import { handLine } from "./hand-line.ts";
 import { blockDials, dialsTo, pauseDials, stallDials } from "./local-relay.ts";
-import { type OwnCore, ownCore } from "./own-terminal.ts";
+import { type OwnCore, ownCore, runFolder } from "./own-terminal.ts";
 import { type Opened } from "./places.ts";
 import { throwawayHost } from "./throwaway-host.ts";
 
@@ -91,10 +90,10 @@ export async function otherComputer(
   budget: Budget,
   at: string,
 ): Promise<Other> {
-  const folder = mkdtempSync(join(tmpdir(), "other-"));
+  const folder = runFolder("other-");
   const [line, cliLine] = [new Line(budget), new Line(budget)];
   const [proxy, cliProxy] = await Promise.all([line.listen(), cliLine.listen()]);
-  const core = ownCore(folder, `other-${at}`);
+  const core = ownCore(folder, `io-${at}`);
   const host = await throwawayHost(program, folder, proxy, core);
   const connected = (): Promise<void> =>
     until("the other computer", 90_000, async () => (await stateIn(here.core)) === "connected");
@@ -112,7 +111,7 @@ export async function otherComputer(
     const own = existsSync(join(here.folder, "host-state")) ? ["--state-dir", join(here.folder, "host-state")] : [];
     const mine = {
       ...here.core.env,
-      XDG_STATE_HOME: join(here.folder, "state"),
+      DORIFACE_HOST_STATE_DIR: join(here.folder, "state", "doriface-host"),
       HTTPS_PROXY: cliProxy,
       https_proxy: cliProxy,
     };

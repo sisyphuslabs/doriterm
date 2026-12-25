@@ -1,7 +1,6 @@
 /** Where the input check runs: the published web page or the installed app, against a released host of this run's own. */
 import { type BrowserType, chromium, devices, type Page, webkit } from "@playwright/test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { UPDATES_ENV } from "../../src/main/update-mode.ts";
 import { attach } from "../perf/app-session.ts";
@@ -12,7 +11,7 @@ import type { Fault } from "./fault.ts";
 import { ownHostFault, relayFault } from "./line-fault.ts";
 import type { Budget } from "./budget.ts";
 import { Line } from "./line.ts";
-import { type OwnCore, ownCore } from "./own-terminal.ts";
+import { type OwnCore, ownCore, runFolder } from "./own-terminal.ts";
 import { hostsAmong, runs, treeOf } from "./processes.ts";
 import { type Host, throwawayHost } from "./throwaway-host.ts";
 
@@ -81,10 +80,10 @@ export async function open(
   programs: { host: string; app: string },
   at: string,
 ): Promise<Opened> {
-  const folder = mkdtempSync(join(tmpdir(), "input-check-"));
+  const folder = runFolder("input-check-");
   const [line, hostLine] = [new Line(budget), new Line(budget)];
   const [proxy, hostProxy] = await Promise.all([line.listen(), hostLine.listen()]);
-  const core = ownCore(folder, `input-check-${at}`);
+  const core = ownCore(folder, `ic-${at}`);
   const heard: string[] = [];
   let appLog: readonly string[] = [];
   const endings: (() => unknown)[] = [];
@@ -165,7 +164,9 @@ export async function open(
       if (process.platform === "linux") args.push("--no-sandbox", "--disable-gpu");
       const own = {
         ...core.env,
-        XDG_STATE_HOME: join(folder, "state"),
+        // Only the host's folder is its own: under XDG_STATE_HOME macOS keeps the core's socket as well, and the app would start
+        // a second core there.
+        DORIFACE_HOST_STATE_DIR: join(folder, "state", "doriface-host"),
         HTTPS_PROXY: hostProxy,
         https_proxy: hostProxy,
         DORIFACE_RELAY_TRAFFIC: "test",

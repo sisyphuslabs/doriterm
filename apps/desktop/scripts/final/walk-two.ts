@@ -80,7 +80,7 @@ async function withTwo(
   steps: (opened: Opened, other: Other, file: string) => Promise<void>,
 ): Promise<void> {
   const endings: (() => Promise<string>)[] = [];
-  const at = `${process.pid}-${way}-${place}`;
+  const at = `${process.pid}-${way}${place === "chromium" ? "-web" : ""}`;
   try {
     if (hosted) await budget.room(20);
     const opened = await open(place, budget, programs, at);

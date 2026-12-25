@@ -38,6 +38,8 @@ export class Line {
   atCut = "";
   /** When bytes from the relay were last handed to the app, and how many of them since `silentAfter`. */
   heardAt = 0;
+  /** What came from the relay's side, with its time: bytes, and ends. */
+  readonly fromRelay: { readonly at: number; readonly what: string }[] = [];
   heard = 0;
   get taken(): number {
     return this.#sent;
@@ -146,6 +148,7 @@ export class Line {
         }
         if (relay && !pair.silent) {
           this.heardAt = Date.now();
+          this.fromRelay.push({ at: this.heardAt, what: `${bytes.length} bytes` });
           this.heard += bytes.length;
         }
         if (!pair.silent && !near.write(bytes)) far.pause();
@@ -154,7 +157,10 @@ export class Line {
       near.on("drain", () => pair.held || far.resume());
     });
     // A line that is silent says nothing about its other end's close either.
-    far.on("close", () => pair.silent || end());
+    far.on("close", () => {
+      if (relay) this.fromRelay.push({ at: Date.now(), what: "END" });
+      if (!pair.silent) end();
+    });
     near.on("close", end);
   }
 
