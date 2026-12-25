@@ -1,7 +1,7 @@
 /** Do a person's keys, a click and a paste reach an ordinary Safari window, and does its page go on meanwhile? */
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { timersOf, watchTimers } from "./own-terminal.ts";
+import { timersOf, watchTimers } from "./stillness.ts";
 import { PersonDriver } from "./person-driver.ts";
 import { WebDriverPage } from "./webdriver-page.ts";
 

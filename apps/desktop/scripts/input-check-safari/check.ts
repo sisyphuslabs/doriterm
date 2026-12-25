@@ -28,9 +28,10 @@ import {
   typedBeforeCut,
 } from "./cases.ts";
 import { Budget } from "./line.ts";
-import { record, timersOf } from "./own-terminal.ts";
+import { record } from "./own-terminal.ts";
 import { saidConnected } from "./proof.ts";
 import { open, type Way } from "./places.ts";
+import { askFromOutside, stoodStill, timersOf } from "./stillness.ts";
 
 /** 2 Mbit/s, in bytes. */
 const SLOW = 250_000;
@@ -131,14 +132,6 @@ interface Row {
 }
 const rows: Row[] = [];
 
-const STILL_MS = 2_000;
-const stoodStill = (timers: string): string[] => {
-  const gaps = [...timers.matchAll(/"(\w+)":(\d+)/g)].filter(([, , ms]) => Number(ms) > STILL_MS);
-  return gaps.length === 0
-    ? []
-    : [`THE PAGE STOOD STILL: ${gaps.map(([, kind, ms]) => `${kind} ${ms} ms`).join(", ")}`];
-};
-
 async function one({ way, name, run }: (typeof jobs)[number], at: number): Promise<void> {
   await budget.room(Math.min(RUN_CONNECTIONS, LIMIT));
   if (budget.stopped !== undefined) return;
@@ -154,10 +147,11 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
   try {
     const opened = await open(way, budget, programs, `${process.pid}-${at}`);
     try {
+      const answers = way === "safari" ? askFromOutside(opened.page) : undefined;
       const file = await record(opened);
       say("the terminal records");
-      const before = await timersOf(opened.page);
-      say(before);
+      say(`before the case, not counted: ${await timersOf(opened.page)}`);
+      if (answers !== undefined) say(`before the case: ${await answers()}`);
       if (way === "safari") spawnSync("screencapture", ["-x", `shots/${at}-while-it-runs.png`], { timeout: 5_000 });
       const test = CASES[name];
       if (test === undefined) throw new Error("no such case");
@@ -165,9 +159,8 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
       const meanwhile = await timersOf(opened.page);
       say(`during the case: ${meanwhile}`);
       // The line was not the page's only way: whatever the outcome says, it says nothing about the product.
-      // Nor does a run whose page stood still: the PO counts only one that drew all the time, as in front of a person.
+      // Nor does a run whose page stood still during its case: the PO counts only one that drew all the time.
       empty = [
-        ...stoodStill(before),
         ...stoodStill(meanwhile),
         ...saidConnected(await seenBy(opened.page), opened.line.downs),
         ...[...opened.around].map((other) => `beside our line while it was away: ${other}`),

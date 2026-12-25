@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { WINDOWS } from "../perf/app-session.ts";
 import { type Core, coreCall } from "../perf/core-rpc.ts";
 import { terminalOf, until } from "./cases.ts";
+import { watchTimers } from "./stillness.ts";
 
 /** A core this run started: nothing here reaches the one a person on this computer uses. */
 export interface OwnCore extends Core {
@@ -55,38 +56,6 @@ function mustBeOwn(core: OwnCore): void {
   if (idOf(core) !== core.id || !Array.isArray(listed) || listed.length !== 1)
     throw new Error("the page does not show this run's own core: nothing was typed");
 }
-
-/** Notes how much later than asked the page's own timers run: the page asks by timers whether a key is there (#5287). */
-export const watchTimers = (page: Page): Promise<void> =>
-  page.evaluate(() => {
-    const worst = { short: 0, second: 0, frame: 0 };
-    Reflect.set(globalThis, "inputCheckTimers", worst);
-    const watch = (kind: "short" | "second", ms: number): void => {
-      const asked = performance.now();
-      setTimeout(() => {
-        worst[kind] = Math.max(worst[kind], Math.round(performance.now() - asked - ms));
-        watch(kind, ms);
-      }, ms);
-    };
-    watch("short", 8);
-    watch("second", 1_000);
-    let drawn = performance.now();
-    const draw = (): void => {
-      const now = performance.now();
-      worst.frame = Math.max(worst.frame, Math.round(now - drawn));
-      drawn = now;
-      requestAnimationFrame(draw);
-    };
-    requestAnimationFrame(draw);
-  });
-/** What the page's timers and its drawing did since this was last asked. */
-export const timersOf = (page: Page): Promise<string> =>
-  page.evaluate(() => {
-    const worst = (Reflect.get(globalThis, "inputCheckTimers") ?? {}) as Record<string, number>;
-    const said = `timers late by at most ${JSON.stringify(worst)} ms; the page is ${document.visibilityState}, ${document.hasFocus() ? "has" : "does not have"} the focus`;
-    for (const kind of Object.keys(worst)) worst[kind] = 0;
-    return said;
-  });
 
 /** A terminal of its own that records what it is given into the file. */
 export async function record({

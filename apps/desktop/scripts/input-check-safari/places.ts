@@ -130,7 +130,16 @@ async function throughPairing(page: Page, address: string): Promise<void> {
   const terminals = page
     .getByRole("link", { name: "Open terminals" })
     .or(page.getByRole("button", { name: "Open terminals" }));
-  await terminals.click({ timeout: 60_000 });
+  await terminals.click({ timeout: 60_000 }).catch(async (error: unknown) => {
+    await page.screenshot({ path: `shots/not-open-${Date.now()}.png` }).catch(() => undefined);
+    const words = await page
+      .locator("body")
+      .innerText()
+      .catch(() => "it does not answer");
+    throw new Error(
+      `${String(error).split("\n")[0]?.slice(0, 90)}; the page says: ${words.replaceAll("\n", " / ").slice(0, 500)}`,
+    );
+  });
 }
 
 const relayFault = (line: Line): Fault => ({
