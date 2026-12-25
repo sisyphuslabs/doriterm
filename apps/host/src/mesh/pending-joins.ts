@@ -30,17 +30,16 @@ export type JoinDecision = "approved" | "denied" | "expired";
 type AdmittedJoin = Pick<PendingJoin, "name" | "hostId" | "expiresAt">;
 
 /** What the terminal that opened an offer hears: a device to answer for, or one whose app cannot wait for an answer. */
-export type Asking = { readonly join: Omit<PendingJoin, "code"> } | { readonly outdated: string };
+export type Asking = { readonly join: ShownJoin } | { readonly outdated: string };
 
-/** A request as this host shows it: a device's digits stay here, because its owner types what the device shows. */
-export type UncodedJoin = Omit<PendingJoin, "code"> & { readonly code?: string | undefined };
-export function shownJoin(join: PendingJoin): UncodedJoin {
-  if (join.kind !== "device") return join;
+/** A request as this host shows it anywhere: its digits stay here, because the owner types what the joining side shows. */
+export type ShownJoin = Omit<PendingJoin, "code">;
+export function shownJoin(join: PendingJoin): ShownJoin {
   const { code: _kept, ...shown } = join;
   return shown;
 }
 
-/** The owner typed other digits than the device shows; with no try left the request has ended. */
+/** The owner typed other digits than the joining side shows; with no try left the request has ended. */
 export class WrongDigits extends JoinRefused {
   readonly triesLeft: number;
 
@@ -50,13 +49,13 @@ export class WrongDigits extends JoinRefused {
   }
 }
 
-/** How many times an owner may mistype the digits of a device or agent: the last wrong try ends the request. */
-const DEVICE_TRIES = 3;
+/** How many times an owner may mistype the digits: the last wrong try ends the request. */
+const TRIES = 3;
 
 interface Waiting {
   join: PendingJoin;
   approved: boolean;
-  /** Wrong digits typed for a device so far. */
+  /** Wrong digits typed so far. */
   wrong: number;
   readonly decided: PromiseWithResolvers<JoinDecision>;
   readonly timer: ReturnType<typeof setTimeout>;
@@ -143,13 +142,11 @@ export class PendingJoins {
     }
     if (!approve) return this.#settle(nonce, "denied");
     if (code === undefined) throw new JoinRefused("update this client to approve");
-    const paired = waiting.join.kind === "device" || waiting.join.kind === "agent";
-    if (paired && code.replaceAll(/\D/g, "") !== waiting.join.code.replaceAll(" ", "")) {
-      const left = DEVICE_TRIES - ++waiting.wrong;
+    if (code.replaceAll(/\D/g, "") !== waiting.join.code.replaceAll(" ", "")) {
+      const left = TRIES - ++waiting.wrong;
       if (left === 0) this.#settle(nonce, "denied");
       throw new WrongDigits(left);
     }
-    if (!paired && code !== waiting.join.code) throw new JoinRefused("the approval code does not match this join");
     waiting.approved = true;
     if (waiting.join.joinerConfirmed) this.#settle(nonce, "approved");
     return true;
@@ -208,7 +205,7 @@ export class PendingJoins {
     const ended = new AbortController();
     this.#outdated.add(listener);
     try {
-      const joined = this.next(AbortSignal.any([signal, ended.signal])).then(({ code: _kept, ...join }) => ({ join }));
+      const joined = this.next(AbortSignal.any([signal, ended.signal])).then((join) => ({ join: shownJoin(join) }));
       joined.catch(() => undefined);
       return await Promise.race([joined, old.promise]);
     } finally {

@@ -54,7 +54,7 @@ export function anotherJoin(): MeshPendingJoin {
 /**
  * This computer's core as the desktop app reaches it over loopback. Its host answers a client offer request with an
  * invite link of its own keys (`serveMeshOffers`), and an approval as `PendingJoins.decide` does: taken for a listed
- * join whose code matches, gone otherwise. `expire()` ends every wait the way its deadline would.
+ * join whose code matches (`CODE` for one it lists without its code), gone otherwise. `expire()` ends every wait the way its deadline would.
  */
 export function thisComputer(initial: Readonly<Record<string, JsonValue>> = {}, offer: "link" | "expired" = "link") {
   const host = generateHostIdentity();
@@ -84,7 +84,7 @@ export function thisComputer(initial: Readonly<Record<string, JsonValue>> = {}, 
   const decide = (value: JsonValue): JsonValue => {
     if (!isJsonObject(value) || typeof value["approve"] !== "string") return value;
     const nonce = value["approve"];
-    const held = pending.find((join) => join.nonce === nonce && join.code === value["code"]);
+    const held = pending.find((join) => join.nonce === nonce && (join.code ?? CODE) === value["code"]);
     if (held !== undefined) approved.push(nonce);
     return { ...value, decided: held !== undefined };
   };

@@ -71,7 +71,6 @@ export interface PendingJoinFact {
   /** What it joins as; the approval copy says what that grants. */
   readonly kind: "machine" | "client" | "agent" | "device";
   readonly via?: "relay" | "lan" | undefined;
-  readonly code?: string | undefined;
   readonly joinerConfirmed?: boolean;
   readonly mcp?: readonly Scope[] | undefined;
 }

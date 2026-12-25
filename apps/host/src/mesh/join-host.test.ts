@@ -121,6 +121,32 @@ async function mcpSession(on: Running, scopes: readonly Scope[]) {
 
 const records = (dir: string) => new MeshStore(dir, { log: () => {} }).read()?.records;
 
+/** An invite of `host` that asks, as its link. */
+async function askingInvite(host: Running): Promise<string> {
+  const offer = pendingFromWire(await requestControl(host.dir, { op: "mesh-pair", auto: false }));
+  const identity = loadHostIdentity(host.dir);
+  return buildPairingUrl({
+    webOrigin: "https://doriface.example",
+    hostId: identity.hostId,
+    noiseStaticPub: identity.noise.publicKey,
+    signPub: identity.sign.publicKey,
+    linkSecret: offer.linkSecret,
+    relayUrl: bridge.url,
+    mesh: true,
+  });
+}
+
+/** `from` joins on `target`, its person answering with `confirm`: "joined", or why not. */
+const joinAsking = (from: Running, target: string, confirm: (code: string) => Promise<boolean>): Promise<string> =>
+  requestControl(
+    from.dir,
+    { op: "mesh-join", target, fingerprint: undefined, name: undefined, relay: undefined, yes: true, ask: true },
+    confirm,
+  ).then(
+    () => "joined",
+    (error: unknown) => String(error),
+  );
+
 describe("J-1: a link join run by the joiner's running host", () => {
   test("the first pending comparison is published without a mesh file, and denial clears its document", async () => {
     const a = await start("approval", true);
@@ -170,17 +196,17 @@ describe("J-1: a link join run by the joiner's running host", () => {
       let observedDocument: ReturnType<typeof parseMeshStatus>;
       let persisted = true;
       let comparedCode: string | undefined;
+      let asked: unknown;
       const result = await requestControl(
         b.dir,
         { op: "mesh-join", target, fingerprint: undefined, name: undefined, relay: undefined, yes: true, ask: true },
         async (code) => {
           comparedCode = code;
+          asked = await requestControl(a.dir, { op: "mesh-pending" });
           observedStatus = parseMeshStatus(await requestControl(a.dir, { op: "mesh-status" }));
           persisted = new MeshStore(a.dir, { log: () => {} }).read() !== undefined;
           observedDocument = parseMeshStatus(
-            await documentWhen(
-              (value) => parseMeshStatus(value)?.pending.some((entry) => entry.code === code) === true,
-            ),
+            await documentWhen((value) => parseMeshStatus(value)?.pending.length === 1),
           );
           return false;
         },
@@ -190,8 +216,11 @@ describe("J-1: a link join run by the joiner's running host", () => {
       );
       expect(result).toContain("not joined");
       expect(comparedCode).toBeDefined();
-      expect(observedStatus?.pending).toMatchObject([{ code: comparedCode }]);
-      expect(observedDocument?.pending).toMatchObject([{ code: comparedCode }]);
+      // The digits stand on the joining side only: no status, document or answer of this host has them.
+      expect(observedStatus?.pending).toMatchObject([{ kind: "machine", hostId: loadHostIdentity(b.dir).hostId }]);
+      expect(observedDocument?.pending).toEqual(observedStatus?.pending ?? []);
+      expect(JSON.stringify([observedStatus, observedDocument, asked])).not.toContain(comparedCode ?? "none");
+      expect(asked).toMatchObject({ kind: "machine" });
       expect(persisted).toBe(false);
       await refused;
       expect(await documentWhen((value) => value === null)).toBeNull();
@@ -235,6 +264,88 @@ describe("J-1: a link join run by the joiner's running host", () => {
     expect(new PairingStore(a.dir).read()?.expiresAt).toBe(offer.expiresAt);
     expect(records(a.dir)).toBeUndefined();
     expect(records(b.dir)).toBeUndefined();
+  });
+
+  test("mesh pair asks in its terminal for the digits the joining side shows, and shows none itself", async () => {
+    const a = await start("asking", true);
+    await relay.answers.next();
+    const b = await start("joining", false);
+    let screen = "";
+    let changed = Promise.withResolvers<void>();
+    const decoder = new TextDecoder();
+    const command = ["mesh", "pair", "--no-qr", "--relay", bridge.url, "--state-dir", a.dir];
+    const run = Bun.spawn([process.execPath, join(import.meta.dir, "..", "cli.ts"), ...command], {
+      terminal: {
+        cols: 400,
+        rows: 50,
+        data(_terminal, bytes) {
+          screen += decoder.decode(bytes, { stream: true });
+          changed.resolve();
+        },
+      },
+    });
+    const shows = async (pattern: RegExp): Promise<string> => {
+      for (;;) {
+        changed = Promise.withResolvers();
+        const found = pattern.exec(screen)?.[0];
+        if (found !== undefined) return found;
+        // oxlint-disable-next-line no-await-in-loop -- until the terminal shows it
+        await changed.promise;
+      }
+    };
+    try {
+      const target = await shows(/doriface:\/\/pair#\S+(?=\s)/);
+      const asked = { fingerprint: undefined, name: "studio", relay: undefined, yes: true, ask: true };
+      let shown = "";
+      const joined = requestControl(b.dir, { op: "mesh-join", target, ...asked }, async (code) => {
+        shown = code;
+        await shows(/Type them yourself, not an assistant\.\s+Digits:/);
+        expect([screen.includes('A machine that calls itself "studio"'), screen.includes(code)]).toEqual([true, false]);
+        run.terminal?.write(`${code === "000 000" ? "111111" : "000000"}\r`);
+        await shows(/2 tries left\s+Digits:/);
+        run.terminal?.write(`${code.replace(" ", "")}\r`);
+        await shows(/approved; now confirm on that machine/);
+        return true;
+      });
+      expect(await joined).toMatchObject({ hostId: loadHostIdentity(a.dir).hostId });
+      expect(shown).toMatch(/^\d{3} \d{3}$/);
+      expect(await run.exited).toBe(0);
+    } finally {
+      run.kill();
+    }
+  });
+
+  test("the digits of a join on another host's invite are refused, and that join goes nowhere", async () => {
+    const real = await start("real", true);
+    await relay.answers.next();
+    const between = await start("between", true);
+    await relay.answers.next();
+    const joining = await start("joining", false);
+    // The host in between uses the real invite itself and hands its own to the joining one.
+    const itsDigits = Promise.withResolvers<string>();
+    const over = Promise.withResolvers<boolean>();
+    const itsJoin = joinAsking(between, await askingInvite(real), (code) => (itsDigits.resolve(code), over.promise));
+    const own = await itsDigits.promise;
+    const outcome = await joinAsking(joining, await askingInvite(between), async (shown) => {
+      expect(shown).not.toBe(own);
+      const { nonce } = Object(await requestControl(real.dir, { op: "mesh-pending" }));
+      const typed = requestControl(real.dir, { op: "mesh-approve", nonce, approve: true, code: shown });
+      const approved = await typed.then(
+        () => true,
+        (error: unknown) => {
+          expect(String(error)).toContain("the code does not match, 2 tries left");
+          return false;
+        },
+      );
+      over.resolve(true);
+      // The host in between lets the joining one in at once; its person confirms only once the real one says approved.
+      const { nonce: caught } = Object(await requestControl(between.dir, { op: "mesh-pending" }));
+      await requestControl(between.dir, { op: "mesh-approve", nonce: caught, approve: true, code: shown });
+      if (!approved) await requestControl(real.dir, { op: "mesh-approve", nonce, approve: false });
+      return approved;
+    });
+    expect([outcome.includes("not joined"), (await itsJoin) === "joined"]).toEqual([true, false]);
+    expect([records(real.dir), records(joining.dir)]).toEqual([undefined, undefined]);
   });
 
   test("a session with the mesh scope does not approve a join, even with its digits; the owner does", async () => {

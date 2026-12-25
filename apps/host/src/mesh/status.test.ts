@@ -10,12 +10,14 @@ const fixture = meshFixture(NOW);
 const { ids } = fixture;
 const status = meshStatus(fixture.sources, NOW);
 
-test("pending status publishes the same code and confirmation state as the host holds", () => {
+test("pending status publishes the confirmation state the host holds, and no digits", () => {
   const sources = {
     ...fixture.sources,
-    pending: fixture.sources.pending.map((join) => ({ ...join, code: "123 456", joinerConfirmed: true })),
+    pending: fixture.sources.pending.map((join) => ({ ...join, joinerConfirmed: true, code: "123 456" })),
   };
-  expect(meshStatus(sources, NOW).pending[0]).toMatchObject({ code: "123 456", joinerConfirmed: true });
+  const [shown] = meshStatus(sources, NOW).pending;
+  expect(shown).toMatchObject({ joinerConfirmed: true });
+  expect(JSON.stringify(shown)).not.toContain("123 456");
 });
 const memberNamed = (name: string) => status.members.find((member) => member.name === name);
 

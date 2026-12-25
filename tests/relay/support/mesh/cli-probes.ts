@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 /** Each mesh command the scenarios run, and the control operation it must send to the running host (section 10.1). */
 const COMMANDS = [
-  { command: "join", args: ["mesh", "pair", "--auto", "--out", "<state>/link", "--no-qr"], op: "mesh-pair" },
+  { command: "join", args: ["mesh", "pair", "--auto"], op: "mesh-pair" },
   { command: "join", args: ["mesh", "join", "ABCD2345", "--fingerprint", "ABCD", "--yes"], op: "mesh-join" },
   { command: "status", args: ["mesh", "status", "--json"], op: "mesh-status" },
   { command: "revoke", args: ["mesh", "revoke", "probe", "--yes"], op: "mesh-revoke" },

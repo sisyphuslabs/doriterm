@@ -147,7 +147,6 @@ function pendingJoinsOf(pending: readonly PendingJoinFact[]): MeshPendingJoin[] 
     expiresAt: join.expiresAt.toISOString(),
     kind: join.kind,
     ...(join.via === undefined ? {} : { via: join.via }),
-    ...(join.code === undefined ? {} : { code: join.code }),
     ...(join.joinerConfirmed === undefined ? {} : { joinerConfirmed: join.joinerConfirmed }),
     ...(join.mcp === undefined ? {} : { mcp: join.mcp }),
   }));

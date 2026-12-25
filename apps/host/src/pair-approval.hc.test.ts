@@ -1,4 +1,5 @@
-import { openPairing } from "@doriface/client";
+import { HcConnection, openPairing } from "@doriface/client";
+import { MESH_APPROVAL_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
 import {
   agentPairingCode,
   base64urlEncode,
@@ -18,6 +19,7 @@ import { generateToken } from "./auth.ts";
 import { requestControl } from "./control.ts";
 import type { ControlRequest } from "./control-requests.ts";
 import { type Host, startHost } from "./host.ts";
+import { spawnHcLink } from "./mesh/hc-machines.ts";
 import { DeviceStore } from "./state/devices.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { McpSwitch } from "./state/mcp-switch.ts";
@@ -231,13 +233,57 @@ test("an app that cannot wait is sent away with the link unspent, and the termin
   expect(await updated.connected).toBe(true);
 });
 
+/** The first joins this host publishes: it writes its documents from its first client on. */
+async function firstPublishedJoins(): Promise<{ readonly published: Promise<unknown> }> {
+  const link = spawnHcLink({ hc: session.hc, session: session.name, env: session.env });
+  const core = await HcConnection.open(link);
+  const published = Promise.withResolvers<unknown>();
+  const read = async (): Promise<void> => {
+    const { value } = await core.call("doc.get", { name: SOLO_JOINS_DOC });
+    published.resolve(value);
+    core.close();
+    link.close();
+  };
+  (await core.subscribe()).onEvent((event) => {
+    if (event.type !== "doc" || event.data.name !== SOLO_JOINS_DOC) return;
+    void read().catch(published.reject);
+  });
+  const phone = generateX25519();
+  new DeviceStore(stateDir).add(phone.publicKey, "phone");
+  const { link: line, reader: lines } = await dial({}, phone);
+  line.send(HELLO);
+  await lines.line();
+  return { published: published.promise };
+}
+
 test("an assistant's request says what it may do, a device's says nothing of the kind", async () => {
+  const { published } = await firstPublishedJoins();
   const terminal = await pairInTerminal("--mcp", "act");
   const assistant = await device(linkOn(await terminal.shows("Keep this open")), "claude", true);
   const digits = await assistant.digits;
   const asked = Object(await requestControl(stateDir, { op: "mesh-pending" }));
   expect([asked.kind, asked.mcp, asked.via]).toEqual(["agent", ["read", "act"], "lan"]);
   await terminal.shows("Digits:");
+  // Another assistant that may read finds the digits nowhere, and without them nobody lets this one in.
+  const read = await reader();
+  const seen: unknown[] = [];
+  const looks = [
+    ["read", "owner", "--lines", "200"],
+    ["mesh", "status"],
+  ];
+  for (const args of [
+    ...looks,
+    ...[SOLO_JOINS_DOC, MESH_STATUS_DOC, MESH_APPROVAL_DOC].map((name) => ["doc", "get", name]),
+  ])
+    // oxlint-disable-next-line no-await-in-loop -- one request after another on one session
+    seen.push(await read(...args));
+  const solo = JSON.stringify(await published);
+  expect(solo).toContain(asked.nonce);
+  for (const shown of [JSON.stringify([asked, seen]), solo])
+    expect([shown.includes(digits), shown.includes(digits.replace(" ", ""))]).toEqual([false, false]);
+  const approve = { op: "mesh-approve", nonce: asked.nonce, approve: true } as const;
+  await expect(requestControl(stateDir, approve)).rejects.toThrow("update this client to approve");
+  expect(assistant.stored()).toBe(false);
   await terminal.answer(digits);
   expect(await assistant.connected).toBe(true);
   expect(new DeviceStore(stateDir).scopes(base64urlEncode(assistant.key.publicKey))).toEqual(["read", "act"]);

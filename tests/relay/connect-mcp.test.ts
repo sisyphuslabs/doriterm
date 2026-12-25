@@ -126,7 +126,12 @@ describe("doriface-host connect --mcp: the Model Context Protocol to a paired ho
     const pairing = runConnect(state, relayUrl, opened.offer.link, "--name", "assistant", "--mcp");
     pairing.end();
     const waiting = Object(await requestControl(stateDir, { op: "mesh-pending" }));
-    await requestControl(stateDir, { op: "mesh-approve", nonce: waiting.nonce, approve: true, code: waiting.code });
+    await requestControl(stateDir, {
+      op: "mesh-approve",
+      nonce: waiting.nonce,
+      approve: true,
+      code: await digitsOn(pairing),
+    });
     expect(await within(pairing.exited, "the pairing run exiting")).toBe(0);
 
     const terminal = runConnect(state, relayUrl, hostId);

@@ -38,7 +38,7 @@ export interface Mesh {
   onWake(wake: () => void): () => void;
   /** Waits for `check` to hold, re-evaluating it on every wake and re-reading it every {@link REREAD_MS} meanwhile. */
   until(what: string, check: () => Promise<boolean> | boolean, ms?: number): Promise<void>;
-  /** `mesh pair --auto --out` on `inviter`, then `mesh join` on `joiner`: the only operator steps a join takes. */
+  /** `mesh pair --auto` on `inviter`, then `mesh join` on `joiner`: the only operator steps a join takes. */
   join(inviter: string, joiner: string): Promise<void>;
   /** Every process this mesh owns now: the relay tree, the hosts and their children, and each host's hc core. */
   owned(): Promise<readonly Owned[]>;

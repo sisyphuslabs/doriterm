@@ -76,7 +76,7 @@ export function meshDeps(options: MeshDepsOptions) {
     hostMesh.pending
       .list()
       .map(shownJoin)
-      .map(({ nonce, name, hostId, noisePub, expiresAt, kind, via, code, joinerConfirmed, mcp }) => ({
+      .map(({ nonce, name, hostId, noisePub, expiresAt, kind, via, joinerConfirmed, mcp }) => ({
         nonce,
         name,
         hostId,
@@ -84,7 +84,6 @@ export function meshDeps(options: MeshDepsOptions) {
         expiresAt: new Date(expiresAt),
         kind,
         via,
-        code,
         joinerConfirmed,
         mcp,
       }));

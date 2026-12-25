@@ -1,4 +1,3 @@
-import type { MeshStatus } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import type { RevokeRequest } from "../mesh/commands.ts";
 import type { PushLink } from "../push/push-stream.ts";
@@ -15,9 +14,9 @@ const JOIN = {
   noisePub: "pub",
   kind: "machine" as const,
   expiresAt: 9e15,
-  code: "123456",
   joinerConfirmed: true,
 };
+const DIGITS = "123456";
 const REF = { hostId: "h-laptop", name: "laptop" };
 
 /** A session on a host whose mesh records every call; a reply is there as soon as the tool's promise settles. */
@@ -124,24 +123,6 @@ test("mesh_status answers the members, the paired devices and the joins that wai
   });
 });
 
-const status = async () => ({ meshId: "m1", pending: [JOIN] }) as unknown as MeshStatus;
-
-async function told(scopes: readonly Scope[]) {
-  const { content } = await session({ status }, true, scopes).run(["mesh", "status"]);
-  return [Object(content).joins[0], Object(content).mesh.pending[0]].map((join) => [join.nonce, join.code]);
-}
-
-test("the digits of a waiting join are told to no session", async () => {
-  expect(await told(["read", "files", "act", "machines"])).toEqual([
-    ["n1", undefined],
-    ["n1", undefined],
-  ]);
-  expect(await told(SCOPES)).toEqual([
-    ["n1", undefined],
-    ["n1", undefined],
-  ]);
-});
-
 test("no join is approved over MCP, with its digits or without; a machine's may be denied", async () => {
   const s = session({
     pending: () => [
@@ -153,8 +134,8 @@ test("no join is approved over MCP, with its digits or without; a machine's may 
   const refused = { isError: true, content: { kind: "refused", message: OWNER_ONLY_JOIN } };
   for (const join of ["n1", "a1", "d1"])
     // oxlint-disable-next-line no-await-in-loop -- one request after another on one session
-    expect(await s.call("mesh_join_answer", { join, approve: true, code: JOIN.code })).toEqual(refused);
-  expect(await s.run(["mesh", "join", "n1", "approve", JOIN.code])).toEqual(refused);
+    expect(await s.call("mesh_join_answer", { join, approve: true, code: DIGITS })).toEqual(refused);
+  expect(await s.run(["mesh", "join", "n1", "approve", DIGITS])).toEqual(refused);
   expect(await s.call("mesh_join_answer", { join: "n1", approve: "yes" })).toMatchObject({ isError: true });
   // A device's or an AI agent's is the owner's to answer either way (#2993).
   for (const join of ["a1", "d1"])
@@ -219,8 +200,7 @@ test("the mesh, the devices and the host's status are reached through the one to
   const s = session();
   expect(await s.run(["devices", "revoke", "d1"])).toEqual({ isError: false, content: { devices: [] } });
   expect(s.acts).toEqual([{ revokeDevice: "d1" }]);
-  const { code: _digits, ...shown } = JOIN;
-  expect(await s.run(["mesh", "status"])).toMatchObject({ isError: false, content: { joins: [shown] } });
+  expect(await s.run(["mesh", "status"])).toMatchObject({ isError: false, content: { joins: [JOIN] } });
   expect(await s.run(["host", "status"])).toMatchObject({ isError: false, content: { hostId: "h-studio", mcp: "on" } });
   expect(MESH_TOOLS.every((tool) => tool.name.startsWith("mesh_"))).toBe(true);
 });

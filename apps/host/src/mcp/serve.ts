@@ -4,7 +4,7 @@ import type { McpAudit } from "../audit/mcp-audit.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import { FileToolRefused } from "./file-tools.ts";
 import { fitReply, type RunHcCli } from "./hc-cli.ts";
-import { type MeshToolDeps, MeshToolRefused, withoutCodes } from "./mesh-tools.ts";
+import { type MeshToolDeps, MeshToolRefused } from "./mesh-tools.ts";
 import { type PlanContext, planCall, scopesFor } from "./one-tool.ts";
 import { elsewhere, shownFeed, shownTo } from "./this-machine.ts";
 import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
@@ -144,7 +144,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
       }
       if (plan.kind === "mesh") {
         if (deps.mesh === undefined) throw new Error("this host keeps no state, so it has no mesh or devices");
-        return answer(withoutCodes(await plan.tool.run(plan.args, deps.mesh)), false);
+        return answer(await plan.tool.run(plan.args, deps.mesh), false);
       }
       if (plan.kind === "hc") {
         if (deps.runHc === undefined) throw new Error("this host runs no hc commands");

@@ -10,8 +10,8 @@ import {
 } from "@doriface/crypto";
 import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
-import { HostRefused, requestControl } from "../control.ts";
-import { typed } from "./mesh-join.ts";
+import { requestControl } from "../control.ts";
+import { typeDigits, typeWhat } from "./digits.ts";
 import { pause, waitForHost, waitSeconds } from "./wait-host.ts";
 import { DeviceStore } from "../state/devices.ts";
 import { defaultStateDir } from "../state/files.ts";
@@ -171,24 +171,6 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
   await answerDevice(stateDir, offer.expiresAt, out);
 }
 
-/** Sends the host what the person types until it matches, is empty, or the host ended the request. */
-async function typeDigits(stateDir: string, nonce: string, out: (text: string) => void): Promise<boolean> {
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one try after another
-    const code = await typed("Digits:", out);
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const decided = await requestControl(stateDir, { op: "mesh-approve", nonce, approve: code !== "", code });
-      if (Object(decided).decided !== true) throw new Error("the device left or the offer expired before the answer");
-      return code !== "";
-    } catch (error) {
-      if (!(error instanceof HostRefused)) throw error;
-      out(`${error.message}\n`);
-      if (error.message.includes("the request ended")) return false;
-    }
-  }
-}
-
 /** Waits for the device that uses the offer and asks the person at this terminal whether to connect it. */
 async function answerDevice(stateDir: string, expiresAt: number, out: (text: string) => void): Promise<void> {
   out("\nKeep this open: it asks here before a device connects.\n");
@@ -212,8 +194,7 @@ async function answerDevice(stateDir: string, expiresAt: number, out: (text: str
           (Array.isArray(mcp)
             ? `It asks for: ${mcp.join(", ")}.${mcp.includes("act") ? ` Note: ${ACT_MEANS}.` : ""}\n`
             : "") +
-          "Type the six digits your device shows now. If it shows none, or says the link was used, this request is not from it: press Enter to refuse.\n" +
-          "Type them yourself, not an assistant.\n",
+          typeWhat("your device shows"),
       );
       // oxlint-disable-next-line no-await-in-loop -- the answer to the one device that asks
       const connected = await typeDigits(stateDir, nonce, out);

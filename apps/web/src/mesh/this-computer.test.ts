@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { memoryStore } from "../storage/idb.ts";
 import { AdmissionEnded } from "./admission.ts";
 import { MembershipStore } from "./membership.ts";
-import { type JoinWith } from "./this-computer.ts";
+import type { JoinWith, OwnJoin } from "./this-computer.ts";
 import {
   CODE,
   OWN_NONCE,
@@ -31,6 +31,21 @@ describe("the desktop app approves its own join on its own computer's host, and 
     expect(confirmed).toEqual([true]);
     expect(computer.approved).toEqual([OWN_NONCE]);
     expect(adopted).toEqual([computer.host.hostId]);
+  });
+
+  test("its own join is approved on a host that shows no code, and another device's there is not", async () => {
+    const computer = thisComputer();
+    const [ownOnly, other] = [pendingOf, anotherJoin].map((make) => (own: OwnJoin) => {
+      const { code: _hidden, ...shown } = make(own);
+      return shown;
+    });
+    const { join } = joinShowing(computer, (own) =>
+      [other?.(own), ownOnly?.(own)].filter((held) => held !== undefined),
+    );
+    await talkOn(computer, join)(NOBODY, await contextOn(new MembershipStore(memoryStore())));
+
+    expect(computer.approved).toEqual([OWN_NONCE]);
+    expect(computer.written.find((write) => write.name === MESH_APPROVAL_DOC)?.value).toMatchObject({ code: CODE });
   });
 
   test("another device's join with the same code is not approved and stays pending", async () => {

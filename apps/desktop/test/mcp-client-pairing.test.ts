@@ -1,4 +1,5 @@
 import {
+  agentPairingCode,
   base64urlEncode,
   CloseCode,
   generateX25519,
@@ -84,7 +85,12 @@ test.each(["the host the app runs", "a host running as a service"])(
     const pairing = await dial({ pairing: { mode: "link", linkSecret, name: "assistant" } }, key);
     pairing.link.send(HELLO);
     const waiting = Object(await requestControl(stateDir, { op: "mesh-pending" }));
-    await requestControl(stateDir, { op: "mesh-approve", nonce: waiting.nonce, approve: true, code: waiting.code });
+    await requestControl(stateDir, {
+      op: "mesh-approve",
+      nonce: waiting.nonce,
+      approve: true,
+      code: agentPairingCode(pairing.link.handshakeHash),
+    });
     expect(JSON.parse(new TextDecoder().decode(await pairing.reader.line()))).toHaveProperty("result");
     expect(pairing.link.kind).not.toBe(SessionKind.Session);
     expect(await pairing.closed).toBe(1000);

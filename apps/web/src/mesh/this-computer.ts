@@ -93,7 +93,8 @@ const isOwn = (held: MeshPendingJoin, own: OwnJoin): boolean =>
   held.nonce === own.nonce &&
   held.hostId === own.hostId &&
   held.fingerprint === own.fingerprint &&
-  held.code === own.code;
+  // A host that keeps the digits to itself shows none, and checks the ones this device sends with its approval.
+  (held.code === undefined || held.code === own.code);
 
 export interface ThisComputerDeps {
   readonly calls: DocCalls;

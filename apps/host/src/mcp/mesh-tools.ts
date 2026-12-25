@@ -2,7 +2,7 @@ import type { JsonObject, MeshStatus } from "@doriface/protocol";
 import type { DeviceView } from "../device-surface.ts";
 import type { LeaveReply, MemberRef, RenameReply, RevokeReply } from "../mesh/command-replies.ts";
 import type { RenameRequest, RevokeRequest } from "../mesh/commands.ts";
-import type { UncodedJoin } from "../mesh/pending-joins.ts";
+import type { ShownJoin } from "../mesh/pending-joins.ts";
 import type { PairingOfferView } from "../pair-offer.ts";
 
 /**
@@ -13,7 +13,7 @@ export interface MeshToolDeps {
   /** Who this host is: what host_status answers before its devices. */
   readonly host: { readonly version: string; readonly hostId: string; readonly relay: string };
   readonly status: () => Promise<MeshStatus | undefined>;
-  readonly pending: () => readonly UncodedJoin[];
+  readonly pending: () => readonly ShownJoin[];
   readonly devices: () => readonly DeviceView[];
   /** Opens a fresh mesh offer for a machine, replacing any pending one; its join waits for an answer. */
   readonly invite: () => Promise<PairingOfferView>;
@@ -35,16 +35,6 @@ export interface MeshTool {
 
 /** A tool call whose arguments do not fit; the caller reads the message. */
 export class MeshToolRefused extends Error {}
-
-const uncoded = (joins: unknown): unknown =>
-  Array.isArray(joins) ? joins.map((join: unknown) => ({ ...Object(join), code: undefined })) : joins;
-
-/** An answer without the six digits of a waiting join: the person reads them off the joining screen, never off this session. */
-export function withoutCodes(told: unknown): unknown {
-  const { joins, mesh, ...facts } = Object(told);
-  if (joins === undefined) return told;
-  return { ...facts, joins: uncoded(joins), mesh: mesh === null ? null : { ...mesh, pending: uncoded(mesh.pending) } };
-}
 
 const NO_MESH = "this host is in no mesh";
 /** Only the owner lets anything new in (#2993): an MCP session may be an agent itself. */
