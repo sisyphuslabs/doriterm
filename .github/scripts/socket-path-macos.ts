@@ -30,34 +30,39 @@ async function startHost(stateDir: string): Promise<HostRun> {
     { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
   );
   const lines: string[] = [];
-  let buffer = "";
-  const decoder = new TextDecoder();
-  const reader = child.stderr.getReader();
+  const listening = Promise.withResolvers<void>();
+  const add = (line: string): void => {
+    if (line.trim() === "") return;
+    lines.push(line.trim());
+    if (line.includes("listening on")) listening.resolve();
+  };
   const pump = (async () => {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+    let buffer = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of child.stderr) {
+      buffer += decoder.decode(chunk, { stream: true });
       const parts = buffer.split("\n");
       buffer = parts.pop() ?? "";
-      for (const part of parts) if (part.trim() !== "") lines.push(part.trim());
+      for (const part of parts) add(part);
     }
-    if (buffer.trim() !== "") lines.push(buffer.trim());
+    add(buffer);
   })();
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    if (lines.some((line) => line.includes("listening on"))) break;
-    if (child.exitCode !== null) {
-      await pump;
-      throw new Error(`the host exited before listening:\n${lines.join("\n")}`);
-    }
-    if (Date.now() > deadline) {
-      child.kill("SIGTERM");
-      await child.exited;
-      await pump;
-      throw new Error(`the host did not listen within 30 s:\n${lines.join("\n")}`);
-    }
-    await Bun.sleep(50);
+  const ended = pump.then(() => {
+    throw new Error(`the host exited before listening:\n${lines.join("\n")}`);
+  });
+  const late = Promise.withResolvers<never>();
+  const timer = setTimeout(
+    () => late.reject(new Error(`the host did not listen within 30 s:\n${lines.join("\n")}`)),
+    30_000,
+  );
+  try {
+    await Promise.race([listening.promise, ended, late.promise]);
+  } catch (error) {
+    child.kill("SIGTERM");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    ended.catch(() => undefined);
   }
   return {
     lines,
