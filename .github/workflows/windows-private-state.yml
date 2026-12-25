@@ -1,0 +1,84 @@
+name: Windows private state
+run-name: ${{ inputs.commit && format('Windows private state at {0}', inputs.commit) || 'Windows private state' }}
+
+# Host key custody on Windows (#406): ACLs, not POSIX mode bits. Both supported Windows architectures run the real-ACL
+# suite and the compiled host, so bun:ffi is proven in the packaged binary too. ci.yml calls this on every push to dev.
+#
+# By hand it is the proof of a Windows change before its merge (#1886), and nothing else of CI runs:
+# - A branch of this repository that has this file: `gh workflow run windows-private-state.yml --ref <branch>`. Both
+#   results then stand on that branch's commit.
+# - Any other commit, a fork's too: `gh workflow run windows-private-state.yml -f commit=<full SHA>`. The run's name says
+#   which commit it was. Read a stranger's change first: this runs it, with a token that can only read this repository.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The full SHA of the commit to check; empty for the head of the branch chosen above
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# A run by hand starts on dev, so it could save caches that dev and the release restore. The code of a chosen commit can take
+# the job's cache token whatever the steps do, so the token itself gets no access.
+cache-mode: none
+
+jobs:
+  windows-private-state:
+    name: Windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest, target: win-x64 }
+          - { arch: arm64, runner: windows-11-arm, target: win-arm64 }
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ci-dev-windows-private-state-{0}', matrix.arch) || format('ci-{0}-windows-private-state-{1}', github.run_id, matrix.arch) }}
+      cancel-in-progress: false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Only a full SHA names one commit
+        if: inputs.commit != ''
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full SHA of 40 characters"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - run: git log -1 --format='%H %s'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: Real-ACL suite (every case must run; a skip fails the job)
+        shell: bash
+        run: |
+          bun test apps/host/src/state/win32 2>&1 | tee win32.log
+          grep -E '^ +0 fail' win32.log
+          if grep -qE '^ +[1-9][0-9]* skip' win32.log; then
+            echo "a case was skipped"
+            exit 1
+          fi
+          grep -E '^\(pass\) .*W[0-9]+ ' win32.log
+      - name: The state units on Windows
+        run: bun test apps/host/src/state/host-keys.test.ts apps/host/src/state/known-hosts.test.ts
+      # host.sock reads its caller's user from Winsock and the caller's token on Windows (#4079); the own user must pass.
+      - name: host.sock takes requests from the host's own user on Windows
+        run: bun test apps/host/src/peer-credentials.test.ts
+      - name: Compiled host keeps its keys across two starts
+        shell: bash
+        run: |
+          bun run --cwd apps/desktop build:host ${{ matrix.target }}
+          host="apps/desktop/dist/host/${{ matrix.target }}/doriface-host.exe"
+          state="$USERPROFILE/.doriterm-406-state"  # under the profile: $RUNNER_TEMP sits on runner paths other accounts may re-permission, which the namespace rule refuses
+          first=$("$host" fingerprint --state-dir "$state")
+          second=$("$host" fingerprint --state-dir "$state")
+          echo "$first"
+          test -n "$first" && test "$first" = "$second"

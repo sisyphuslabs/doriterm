@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { viewOf } from "../src/doc.ts";
 import { DoritermError } from "../src/errors.ts";
 import { workspaceApi } from "../src/workspace.ts";
 import { depsFor, fakeCore, shape, space, tab } from "./support/fake-core.ts";
@@ -20,6 +21,8 @@ const window = () =>
       { address: "t9", name: "opened-0a1b2c" },
     ],
   });
+
+type Workspace = ReturnType<typeof workspaceApi>;
 
 const kindOf = (work: Promise<unknown>): Promise<string> =>
   work.then(
@@ -90,6 +93,105 @@ describe("removeSpace", () => {
     expect(await kindOf(workspaceApi(depsFor(core), NO_CONFIG).removeSpace(name))).toBe(kind);
 
     expect(core.value()).toEqual(before);
+  });
+});
+
+describe("a space by its id", () => {
+  const unnamed = () =>
+    fakeCore({
+      spaces: [
+        space("sp-empty", ""),
+        space("sp-lanes", "", [tab("tb-api", "", "t1")]),
+        space("sp-dori", "api-dori"),
+      ],
+      terminals: [
+        { address: "t1", name: "api-fix" },
+        { address: "t2", name: "web" },
+      ],
+    });
+  const layout = (core: ReturnType<typeof unnamed>) =>
+    viewOf(core.value()).map((each) => [each.id, each.name, each.tabs.length]);
+
+  test("one of two unnamed spaces is removed, the other keeps its tab", async () => {
+    const core = unnamed();
+
+    await workspaceApi(depsFor(core), NO_CONFIG).removeSpace("sp-empty");
+
+    expect(layout(core)).toEqual([
+      ["sp-lanes", "", 1],
+      ["sp-dori", "api-dori", 0],
+    ]);
+  });
+
+  test("one of two unnamed spaces is renamed, and undo takes the name back", async () => {
+    const core = unnamed();
+    const workspace = workspaceApi(depsFor(core), NO_CONFIG);
+
+    await workspace.renameSpace("sp-lanes", "lanes");
+    const renamed = layout(core);
+    await workspace.undo();
+
+    expect(renamed[1]).toEqual(["sp-lanes", "lanes", 1]);
+    expect(layout(core)[1]).toEqual(["sp-lanes", "", 1]);
+  });
+
+  test("show and move land in the space the id names and make no new one", async () => {
+    const core = unnamed();
+    const workspace = workspaceApi(depsFor(core), NO_CONFIG);
+
+    await workspace.show("t2", "sp-empty");
+    await workspace.move(["t1"], "sp-empty", { create: true });
+
+    expect(layout(core)).toEqual([
+      ["sp-empty", "", 2],
+      ["sp-lanes", "", 0],
+      ["sp-dori", "api-dori", 0],
+    ]);
+  });
+
+  test("ensureSpace given the id of a space that is there makes no second one", async () => {
+    const core = unnamed();
+
+    const change = await workspaceApi(depsFor(core), NO_CONFIG).ensureSpace("sp-empty");
+
+    expect(change.written).toBe(false);
+  });
+
+  test("a space is not renamed to another one's id", async () => {
+    const workspace = workspaceApi(depsFor(unnamed()), NO_CONFIG);
+
+    expect(await kindOf(workspace.renameSpace("api-dori", "sp-empty"))).toBe("ambiguous");
+  });
+
+  test.each([
+    ["show", (ws: Workspace, id: string) => ws.show("t2", id)],
+    ["move", (ws: Workspace, id: string) => ws.move(["t1"], id, { create: true })],
+    ["ensureSpace", (ws: Workspace, id: string) => ws.ensureSpace(id)],
+  ])("%s given the id of a space that is gone is refused and makes none", async (_name, call) => {
+    const core = unnamed();
+    const before = core.value();
+
+    const gone = `spc${"0a".repeat(16)}`;
+    expect(await kindOf(call(workspaceApi(depsFor(core), NO_CONFIG), gone))).toBe("missing");
+
+    expect(core.value()).toEqual(before);
+  });
+
+  test("a space with tabs is still not removed", async () => {
+    const core = unnamed();
+
+    expect(await kindOf(workspaceApi(depsFor(core), NO_CONFIG).removeSpace("sp-lanes"))).toBe(
+      "not_empty",
+    );
+  });
+
+  test("the shared name is refused with the ids to pass instead", async () => {
+    const refused = workspaceApi(depsFor(unnamed()), NO_CONFIG).removeSpace("");
+
+    expect(await refused.catch((error: unknown) => error)).toMatchObject({
+      code: "ambiguous",
+      hint: expect.stringContaining("sp-empty, sp-lanes"),
+    });
   });
 });
 

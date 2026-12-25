@@ -117,6 +117,35 @@ describe("OTLP/HTTP transport and /v1/forget wire protocol", () => {
     expect(requests[1]?.headers.get("content-type")).toBe("application/json");
   });
 
+  test("a reply whose body never ends is given up at the request's deadline", async () => {
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) =>
+        new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode("{")) }), {
+          status: request.url.endsWith("/v1/forget") ? 202 : 200,
+        }),
+    });
+    const common = { endpoint: server.url.origin, fetch, timeoutMs: 50 };
+    try {
+      expect(await registerInstallKey({ ...common, product: "doriterm", installHash: VALID_HASH })).toMatchObject({
+        kind: "unavailable",
+      });
+      expect(await requestForget({ ...common, installId: VALID_ID })).toEqual({ kind: "scheduled", deadlineDays: 30 });
+      const sent = await postOtlpLogs({
+        ...common,
+        ingestKey: "k",
+        body: new TextEncoder().encode("{}"),
+        sleep: async () => {},
+        random: () => 0,
+        now: () => 1_000,
+      });
+      expect(sent.kind).toBe("accepted");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("stops immediately when beforeAttempt reports withdrawn mid-retry", async () => {
     let attempts = 0;
     const outcome = await postOtlpLogs({

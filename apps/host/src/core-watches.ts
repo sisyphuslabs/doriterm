@@ -1,4 +1,5 @@
 import { endSweeper } from "./end-sweeper.ts";
+import { stopWriter } from "./host-writers.ts";
 import { type HcTarget, spawnHcLink } from "./mesh/hc-machines.ts";
 import { compareHcVersions } from "@doriface/protocol";
 import { meshProgram } from "./mesh/program.ts";
@@ -68,7 +69,7 @@ export function coreWatches(
     },
     runTokens: resume === undefined ? undefined : () => runTokens((run) => resume.started(run)),
     stop: async () => {
-      await Promise.all([ends.stop(), resume?.stop()]);
+      await Promise.all([stopWriter(ends), stopWriter(resume)]);
     },
   };
 }

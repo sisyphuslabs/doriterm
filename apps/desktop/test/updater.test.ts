@@ -389,6 +389,29 @@ describe("UpdateWatch", () => {
     expect(w.timer.live()).toEqual([RETRY_MS[0] ?? 0]);
   });
 
+  test("a release that did not start here is not downloaded again, and the next one is (#5125)", () => {
+    const { updater, emit, calls } = fakeUpdater();
+    const statuses: UpdateStatus[] = [];
+    const updates = new UpdateWatch(updater, {
+      currentVersion: "0.1.16",
+      channel: "stable",
+      skipped: "0.1.17",
+      onReady: () => undefined,
+      onStatus: (status) => statuses.push(status),
+      log: () => undefined,
+      verify: async () => undefined,
+    });
+    updates.start();
+    emit("update-available", { version: "0.1.17" });
+    expect([calls.downloads, statuses.at(-1)]).toEqual([
+      0,
+      expect.objectContaining({ state: "failed", reason: "skipped" }),
+    ]);
+    updates.check();
+    emit("update-available", { version: "0.1.18" });
+    expect([calls.downloads, statuses.at(-1)?.state]).toEqual([1, "downloading"]);
+  });
+
   test("a build below the feed's floor is told so and downloads nothing", () => {
     const w = watch("0.1.9");
     w.updates.start();

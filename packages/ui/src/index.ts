@@ -106,6 +106,7 @@ export {
   MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuReason,
   MenuSeparator,
   MenuSubmenu,
   type MenuSubmenuProps,

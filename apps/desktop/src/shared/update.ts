@@ -7,7 +7,7 @@ export const isUpdateChannel = (value: unknown): value is UpdateChannel =>
   UPDATE_CHANNELS.some((channel) => channel === value);
 
 /** Why an update did not arrive, each with its own line in Settings rather than only a log entry. */
-export type UpdateFailure = "check" | "download" | "stalled" | "below-floor";
+export type UpdateFailure = "check" | "download" | "stalled" | "below-floor" | "skipped";
 
 export type UpdateStatus =
   | { readonly state: "idle" }
@@ -66,7 +66,7 @@ export function isUpdateNotice(value: unknown): value is UpdateNotice {
 }
 
 const STATES = new Set(["idle", "checking", "current", "downloading", "ready", "failed"]);
-const REASONS = new Set(["check", "download", "stalled", "below-floor"]);
+const REASONS = new Set(["check", "download", "stalled", "below-floor", "skipped"]);
 
 export function isUpdateStatus(value: unknown): value is UpdateStatus {
   if (typeof value !== "object" || value === null) return false;

@@ -92,7 +92,10 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
 });
 
 type CiJob = { concurrency?: Concurrency; strategy?: { matrix?: Record<string, unknown> } };
-const ciJobs = (Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+const jobsOf = (file: string): Record<string, CiJob> =>
+  (Bun.YAML.parse(readFileSync(join(DIR, file), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+// ci.yml calls the Windows job's own workflow, which holds the group (#1886).
+const ciJobs = { ...jobsOf("ci.yml"), ...jobsOf("windows-private-state.yml") };
 /** The values of a matrix job's one dimension (shard, or arch from include), or [{}] for a plain job. */
 const cells = (job: CiJob): Record<string, Value>[] => {
   const matrix = job.strategy?.matrix;

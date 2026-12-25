@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { act, createRef, startTransition, Suspense, use, useImperativeHandle, useState } from "react";
 import { mountQuietBusyEnv } from "../terminal/quiet-busy-dom.test-support.ts";
-import { useDraftWriter } from "./use-draft-writer.ts";
+import { useDraftMessage, useDraftWriter } from "./use-draft-writer.ts";
 
 test("a draft uses the visible inspector during a suspended switch and stops on unmount", async () => {
   const env = mountQuietBusyEnv();
@@ -37,6 +37,30 @@ test("a draft uses the visible inspector during a suspended switch and stops on 
     await env.advanceTime(400);
     expect(writes).toEqual(["Aedit", "Bother"]);
   } finally {
+    await env.cleanup();
+  }
+});
+
+test("a draft saved earlier that shows late never takes back what was typed since", async () => {
+  const env = mountQuietBusyEnv();
+  const box = createRef<{ readonly text: string; readonly type: (text: string) => void }>();
+  function Box({ saved }: { readonly saved: string }) {
+    const [text, type] = useDraftMessage(saved, () => undefined);
+    useImperativeHandle(box, () => ({ text, type }), [text, type]);
+    return null;
+  }
+  try {
+    await env.render(<Box saved="" />);
+    await act(async () => box.current?.type("Fix"));
+    await act(async () => box.current?.type("Fix the"));
+    await env.render(<Box saved="Fix" />);
+    expect(box.current?.text).toBe("Fix the");
+    await env.render(<Box saved="Fix the" />);
+    // Caught up: a draft written on another device shows again.
+    await env.render(<Box saved="Fix the build" />);
+    expect(box.current?.text).toBe("Fix the build");
+  } finally {
+    await env.unmount();
     await env.cleanup();
   }
 });

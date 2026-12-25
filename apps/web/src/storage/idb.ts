@@ -52,7 +52,14 @@ function open(): Promise<IDBDatabase> {
   opened ??= new Promise((resolve, reject) => {
     const req = indexedDB.open(DB, 1);
     req.addEventListener("upgradeneeded", () => req.result.createObjectStore(STORE));
-    req.addEventListener("success", () => resolve(req.result));
+    req.addEventListener("success", () => {
+      // The browser can end a connection under a running page (its storage process died, or the site's data was cleared).
+      // Every later call on it throws, so the next one opens again.
+      req.result.addEventListener("close", () => {
+        opened = null;
+      });
+      resolve(req.result);
+    });
     req.addEventListener("error", () => reject(req.error ?? new Error("cannot open IndexedDB")));
   });
   // A failed open is not remembered: the next call opens again.

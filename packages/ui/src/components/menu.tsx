@@ -229,6 +229,15 @@ export function MenuCaption({ children }: { readonly children: ReactNode }) {
   return <div className="max-w-80 px-2 pt-1 pb-1.5 font-mono text-xs break-all text-muted-foreground">{children}</div>;
 }
 
+/** Why the items below it are disabled, in a sentence; they name it by `id` in aria-describedby. */
+export function MenuReason({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  return (
+    <p id={id} className="max-w-64 px-2 pt-1 pb-1.5 text-xs text-pretty text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
 /** A menu item lights at once and fades over --duration-micro when the pointer or the keys move on (DESIGN.md 6). */
 const HIGHLIGHT_FEEL = "transition-[background-color] duration-(--duration-micro) ease-out data-highlighted:duration-0";
 

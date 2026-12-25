@@ -125,9 +125,12 @@ export function coreWriters({
     () => meshDoc?.stop(),
     () => pids(meshDoc?.kill()),
   );
+  let stopping = false;
   // A waiting join is on every client at once, not at the next tick: the person beside it waits to compare its code.
   e2ee?.hostMesh.pending.onChange(() => void meshDoc?.tick());
   const start = (): void => {
+    // A relay client can still arrive while the host stops: a writer it started would never be stopped.
+    if (stopping) return;
     info ??= publishHostInfo(core, options.platform ?? process.platform, options.log, undefined, skill?.status);
     git ??= publishGitFacts(core, options.log);
     meshDoc ??=
@@ -182,7 +185,10 @@ export function coreWriters({
     meshStatusSettled: () => meshDoc?.settled() ?? Promise.resolve(),
     /** Publishes the status now rather than at the next tick: a client must not read a gone uplink as up for 10 s. */
     meshStatusChanged: (): void => void meshDoc?.tick(),
-    stopMeshDoc: () => stopWriter(meshDoc),
+    stopMeshDoc: () => {
+      stopping = true;
+      return stopWriter(meshDoc);
+    },
     stopOthers: () => Promise.all([stopWriter(info), stopWriter(git), stopWriter(offers)]),
   };
 }

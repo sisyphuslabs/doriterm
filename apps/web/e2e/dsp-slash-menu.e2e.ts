@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { key as phoneKey, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 
 // The composer's slash-command menu (2026-12-22 backlog: composer 슬래시 커맨드): sits above the composer in normal
 // flow, highlights one item, and a click on another sends the same "pick" event a keyboard Enter would.
@@ -197,4 +198,43 @@ test("a slash menu with more than 8 matches scrolls to reveal /rename on 8 Arrow
   await expect(menu).toBeHidden({ timeout: 10_000 });
   await expect(surface.getByRole("textbox")).toContainText("/rename ", { timeout: 10_000 });
   await expect(terminal).toContainText("enter-pick-8", { timeout: 10_000 });
+});
+
+test.describe("on a phone", () => {
+  test.use(PHONE);
+
+  test("each slash-menu row is at least 44 px tall, a touch target, and the last match is reached by scrolling (#4682)", async ({
+    page,
+  }) => {
+    await page.addInitScript((key) => localStorage.setItem(key, "on"), SETTING);
+    const terminal = await openPhoneTerminal(page);
+    const path = test.info().outputPath("slash-menu-phone.sh");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${LONG_SCRIPT.join("\n")}\n`);
+    await page.keyboard.type(`bash ${path}`);
+    await page.keyboard.press("Enter");
+    const menu = page.locator("[data-dsp-surface]").getByRole("listbox", { name: "Slash commands" });
+    await expect(menu).toBeVisible({ timeout: 20_000 });
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "the viewport is a coarse pointer").toBe(
+      true,
+    );
+    const rows = menu.getByRole("option");
+    await expect
+      .poll(() => rows.evaluateAll((all) => Math.min(...all.map((row) => row.getBoundingClientRect().height))))
+      .toBeGreaterThanOrEqual(44);
+    // The rows are placed by a measured height: none lies over the next one.
+    const gaps = await rows.evaluateAll((all) => {
+      const boxes = all.map((row) => row.getBoundingClientRect()).toSorted((a, b) => a.top - b.top);
+      return boxes.slice(1).map((box, at) => box.top - (boxes[at]?.bottom ?? 0));
+    });
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0);
+
+    await menu.evaluate((list) => list.scrollTo(0, list.scrollHeight));
+    const last = menu.getByRole("option", { name: /tree/ });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await last.tap();
+    await expect(terminal).toContainText("click-pick-11", { timeout: 10_000 });
+    // The keyboard stays, so typing goes on after the pick.
+    await expect(phoneKey(page, "Hide keyboard")).toBeVisible();
+  });
 });

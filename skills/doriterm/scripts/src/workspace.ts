@@ -1,13 +1,5 @@
-import {
-  commit,
-  snapshot,
-  spaceNamed,
-  type Change,
-  type Deps,
-  type Plan,
-  type Snapshot,
-} from "./commit.ts";
-import { readDoc, spaceFor, tabFor, viewOf } from "./doc.ts";
+import { commit, snapshot, type Change, type Deps, type Plan, type Snapshot } from "./commit.ts";
+import { readDoc, tabFor, viewOf } from "./doc.ts";
 import { DoritermError, NEXT_STEP } from "./errors.ts";
 import { loadConfig, planOrganize, planSyncNames } from "./organize.ts";
 import { tabNameOf } from "./project.ts";
@@ -35,7 +27,7 @@ import {
   wordsOf,
   type Target,
 } from "./targets.ts";
-import { destination, needSpace } from "./space-lookup.ts";
+import { destination, needSpace, newSpace, spaceOf } from "./space-lookup.ts";
 import { report } from "./space-report.ts";
 import { listing, type Listing } from "./terminals.ts";
 
@@ -91,13 +83,13 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
       run(checked("ensureSpace", given, [...PLACED, "folder"]), `create space ${name}`, (snap) => {
         const ordered = placed(given);
         const anchor = (other: string) => needSpace(snap, other).id;
-        const existing = spaceNamed(snap, name);
+        const existing = spaceOf(snap, name);
         if (existing !== undefined) {
           return ordered
             ? { ops: spaceMove(snap, existing.id, given, anchor), notes: [] }
             : NOTHING;
         }
-        const space = spaceFor(name, given.folder);
+        const space = newSpace(snap, name, given.folder);
         const slot = ordered ? { at: spaceSlot(snap, given, anchor) } : {};
         return { ops: [{ kind: "space.add", space, ...slot }], notes: [] };
       }),
@@ -206,11 +198,12 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
           notes: [],
         };
       }),
-    renameSpace: async (from: string, to: string, at: At = {}) =>
-      run(checked("renameSpace", at, AT), `rename space ${from} to ${to}`, (snap) => {
-        const space = needSpace(snap, from);
+    renameSpace: async (target: string, to: string, at: At = {}) =>
+      run(checked("renameSpace", at, AT), `rename space ${target} to ${to}`, (snap) => {
+        const space = needSpace(snap, target);
+        const from = space.name;
         if (from === to) return NOTHING;
-        if (spaceNamed(snap, to) !== undefined) {
+        if (spaceOf(snap, to) !== undefined) {
           throw new DoritermError(
             "ambiguous",
             `a space named '${to}' already exists`,

@@ -5,19 +5,26 @@ import type { Log } from "./window-state.ts";
 
 const LOOK_MS = 500;
 const GIVE_UP_MS = 60_000;
+const VERSION = "CFBundleShortVersionString";
 
 export interface PreviousAppOptions {
   /** This copy, and the app it was made from. */
   readonly copy: string;
   readonly original: string;
   readonly log: Log;
-  readonly versions: Pick<StartedVersions, "opened">;
+  readonly versions: Pick<StartedVersions, "opened" | "doesNotStart">;
   /** Opens the app; whether macOS took it. */
   readonly open: (app: string) => Promise<boolean>;
   /** Whether Squirrel's installer runs: what it has moved half may still become whole. */
   readonly installing: () => Promise<boolean>;
   /** Takes Squirrel's installer off launchd's list, which would start it again under the app put back. */
   readonly dismissInstaller: () => Promise<void>;
+  /** Whether the app runs. */
+  readonly running: () => Promise<boolean>;
+  /** Asks the person whether to go back to this version from `version`, which did not start. */
+  readonly goBack: (version: string) => Promise<boolean>;
+  /** Tells the person that the app could not be taken away for that, and that this version stays open instead. */
+  readonly stays: (why: string) => Promise<void>;
   /** Takes an app away so that the person can still get it back. */
   readonly trash: (app: string) => Promise<void>;
   readonly files?: BundleFiles;
@@ -28,8 +35,9 @@ export interface PreviousAppOptions {
 /**
  * A kept version (mac-app-keeper.ts) that was started, by a person or by a link macOS gave it. It never runs beside the
  * app it was made from: it opens that one, and puts it back first when an update that stopped half way took it. The copy
- * itself stays until the app has shown its page. Resolves to false when there is still no app to open: then the person
- * is better off with this one.
+ * itself stays until the app has shown its page. So a person who starts it again, after it has opened an app that has never
+ * shown one and does not run now, has a new version that does not start: they are asked whether to go back to this one
+ * (#5125). Resolves to false when there is still no app to open: then the person is better off with this one.
  */
 export async function openOriginal({
   copy,
@@ -39,22 +47,48 @@ export async function openOriginal({
   open,
   installing,
   dismissInstaller,
+  running,
+  goBack,
+  stays,
   trash,
   files = macBundles,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
 }: PreviousAppOptions): Promise<boolean> {
-  const deadline = now() + GIVE_UP_MS;
+  let deadline = now() + GIVE_UP_MS;
   let broken = false;
   let dismissed = false;
   const openIt = (): Promise<boolean> => {
-    versions.opened(bundleValue(original, "CFBundleShortVersionString") ?? "");
+    versions.opened(bundleValue(original, VERSION) ?? "");
     return open(original);
   };
+  const doesNotStart = async (version: string): Promise<boolean> =>
+    version !== bundleValue(copy, VERSION) &&
+    versions.doesNotStart(version) &&
+    !(await running()) &&
+    !(await installing()) &&
+    goBack(version);
   // Each look does one step, on what is there now, and none while Squirrel's installer works: on another disk that would
   // copy over an app we had put back and started.
   const look = async (): Promise<boolean> => {
-    if (files.whole(original)) return openIt();
+    if (files.whole(original)) {
+      const version = bundleValue(original, VERSION);
+      if (version !== undefined && (await doesNotStart(version))) {
+        log(`previous version: goes back from ${version}`);
+        try {
+          await trash(original);
+        } catch (error) {
+          // An app an administrator put there, say. Looking on would only ask the same again.
+          deadline = 0;
+          await stays(error instanceof Error ? error.message : String(error));
+          throw error;
+        }
+        // The person took their time to answer.
+        deadline = now() + GIVE_UP_MS;
+        return false;
+      }
+      return openIt();
+    }
     if (await installing()) broken = false;
     else if (!dismissed) {
       dismissed = true;

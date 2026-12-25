@@ -47,10 +47,10 @@ allow("ci", "macos-latest", "install-macos");
 // Fork PRs and non-team authors must run desktop tests on a GitHub-hosted Mac.
 allow("ci", "macos-latest", "desktop-macos");
 allow("ci", "macos-15", "ios");
-allow("ci", "windows-latest", "windows-private-state");
+allow("windows-private-state", "windows-latest", "windows-private-state");
 // The via child count test needs native Windows process and pipe semantics (#3667).
 allow("via-cleanup", "windows-latest", "redial");
-allow("ci", "windows-11-arm", "windows-private-state");
+allow("windows-private-state", "windows-11-arm", "windows-private-state");
 // The dictation addon needs MSVC, SAPI and Electron on both Windows architectures (#749).
 allow("windows-dictation", "windows-2025", "addon");
 allow("windows-dictation", "windows-11-arm", "addon");

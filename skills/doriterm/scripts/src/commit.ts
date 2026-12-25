@@ -47,8 +47,8 @@ export const spaceNamed = (snap: Pick<Snapshot, "spaces">, name: string): SpaceV
   if (hits.length > 1) {
     throw new DoritermError(
       "ambiguous",
-      `${hits.length} spaces are named '${name}'; rename one first`,
-      "rename one of them in Doriterm so each space name is unique",
+      `${hits.length} spaces are named '${name}'`,
+      `pass the id of the one you mean (dt.workspace.spaces()): ${hits.map(({ id }) => id).join(", ")}`,
     );
   }
   return hits[0];

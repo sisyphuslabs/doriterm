@@ -14,6 +14,7 @@ Holds for every section:
 - ONLY this document moves a tab; an hc label does not. Writes carry the document version: a write that loses a race replans on the newer one. The `herdr workspace` store (ids like `w46`) is a different store, NEVER the target.
 - Window-changing calls take `{ on, dryRun }` → `{ machine, label, ops, notes, skipped, written }`. `spaces({ on })` → the report in the table. `history({ on })` → the journal's two stacks `{ done, undone }`, each in the order of the writes.
 - `machine` = older name for `on`, still works; the two naming different machines: `usage` (code `conflicting_options`).
+- A space = its id from `spaces()` or its name. Unnamed spaces all share the name `""`: take the id. `ambiguous` lists the ids of the spaces that share a name.
 - A tab = tab id, terminal address or tab name. Roster-machine prefix (`build/t3`): acts on that machine's window. `usage`: targets on two machines in one call, or prefixed mixed with unprefixed.
 - With `on` named, a prefix that is not that machine is part of a tab name. `ambiguous` (use the tab id): without `on`, a prefixed target (`build/t3`) that is also a local tab's name; with `machine` named, a tab there named exactly the whole prefixed text; any name two tabs share.
 
@@ -22,18 +23,18 @@ Holds for every section:
 | `dt.workspace.spaces()` | spaces, tabs, their terminals; each terminal: `known`, `opener` (`person` or `agent`; undefined when the core no longer knows it), `protected` (true when a person opened it, and for one the core no longer knows) |
 | `dt.workspace.ensureSpace(name, { folder, before, after, at })` | creates the space when absent, at that place; with a place, an existing space moves there |
 | `dt.workspace.open(folder, { on, name, dryRun })` | opens an absolute folder (a git worktree, say) as a space, like the Worktrees tab. A space already showing it (its first terminal is in that folder, else its own folder is): nothing changes, the note names that space. Else a shell starts there and a new space holds its tab, one journaled change; a call overtaken by another ends its shell |
-| `dt.workspace.moveSpace(name, { before, after, at })` | moves a space; a place is required |
+| `dt.workspace.moveSpace(space, { before, after, at })` | moves a space; a place is required |
 | `dt.workspace.show(terminal, space, { name, before, after, at })` | shows a terminal as a tab, once, at that place; one that has ended, one shown in another space (use `move`) and the person's own are refused |
 | `dt.workspace.hide(tab)` | removes the tab; the terminal keeps running |
 | `dt.workspace.move(tabs, space, { create, before, after, at, asked })` | moves tabs as one block in the given order; missing space refused without `create`; `asked` lets the person's own tabs move |
 | `dt.workspace.renameTab(tab, name)` | renames one tab |
-| `dt.workspace.renameSpace(from, to)` | renames a space showing none of the person's terminals |
-| `dt.workspace.removeSpace(name)` | removes an empty space |
+| `dt.workspace.renameSpace(space, to)` | renames a space showing none of the person's terminals |
+| `dt.workspace.removeSpace(space)` | removes an empty space |
 | `dt.workspace.syncNames()` | names each lane's tab after its terminal, other agents' too |
 | `dt.workspace.organize({ prune })` | sorts lanes into spaces, then syncs names |
 | `dt.workspace.undo()`, `dt.workspace.redo()`, `dt.workspace.history()` | that machine's change journal |
 
-**Place**: `before` or `after` (spaces: a space name; tabs: a tab id, address or name in the destination space) or `at` (index from 0; past the end = last). None = the end. `usage`: two of them, or a neighbour that is itself being moved. With a place, `move` also reorders tabs within their own space; without, a tab already in the space stays put. New space directly above `~`, filled:
+**Place**: `before` or `after` (spaces: a space's id or name; tabs: a tab id, address or name in the destination space) or `at` (index from 0; past the end = last). None = the end. `usage`: two of them, or a neighbour that is itself being moved. With a place, `move` also reorders tabs within their own space; without, a tab already in the space stays put. New space directly above `~`, filled:
 
 ```js
 await dt.workspace.ensureSpace("works", { before: "~" });

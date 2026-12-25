@@ -99,6 +99,11 @@ function mac(version = "1.0.0", free = 1e12) {
         versions,
         open: async (path) => opened.push(versionOf(path) ?? "none") > 0,
         installing: async () => false,
+        running: async () => false,
+        goBack: async () => {
+          throw new Error("nobody is to be asked");
+        },
+        stays: async () => undefined,
         dismissInstaller: async () => undefined,
         trash: async (path) => {
           trashed.push(path);
@@ -379,6 +384,71 @@ describe("starting the kept version", () => {
     const started = pc.startCopy();
     expect([await started.done, started.opened]).toEqual([false, []]);
     expect(versionOf(pc.copy)).toBe("1.0.0");
+  });
+});
+
+/** The new version is there, and the kept one has opened it once already. */
+async function openedOnce() {
+  const pc = mac();
+  pc.run().keep();
+  install(pc.app, "1.1.0");
+  const first = pc.startCopy();
+  expect([await first.done, first.opened]).toEqual([true, ["1.1.0"]]);
+  return pc;
+}
+
+describe("a new version that does not start (#5125)", () => {
+  test("the kept version, started again, asks once and takes its place; the new one is in the Trash", async () => {
+    const pc = await openedOnce();
+    const asked: string[] = [];
+    let clock = 0;
+    const again = pc.startCopy({
+      now: () => clock,
+      // A person may read the question for longer than the whole search takes.
+      goBack: async (version) => (asked.push(version), (clock += 600_000), true),
+    });
+    expect([await again.done, asked, again.trashed, again.opened]).toEqual([true, ["1.1.0"], [pc.app], ["1.0.0"]]);
+    expect(versionOf(pc.app)).toBe("1.0.0");
+  });
+
+  test("a person who says no gets the new version once more", async () => {
+    const pc = await openedOnce();
+    const again = pc.startCopy({ goBack: async () => false });
+    expect([await again.done, again.trashed, again.opened]).toEqual([true, [], ["1.1.0"]]);
+  });
+
+  test("a new version that cannot be moved to the Trash is asked about once, and the reason is said", async () => {
+    const pc = await openedOnce();
+    const said: string[] = [];
+    const again = pc.startCopy({
+      goBack: async (version) => said.push(version) > 0,
+      trash: () => Promise.reject(new Error("not permitted")),
+      stays: async (why) => void said.push(why),
+    });
+    expect([await again.done, said, again.opened]).toEqual([false, ["1.1.0", "not permitted"], []]);
+    expect([versionOf(pc.app), existsSync(previousOf(pc.app))]).toEqual(["1.1.0", true]);
+  });
+
+  test("nobody is asked while it runs, or while Squirrel's installer works", async () => {
+    for (const more of [{ running: async () => true }, { installing: async () => true }]) {
+      // oxlint-disable-next-line no-await-in-loop -- one Mac after the other
+      const again = (await openedOnce()).startCopy(more);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect([await again.done, again.trashed, again.opened]).toEqual([true, [], ["1.1.0"]]);
+    }
+  });
+
+  test("nobody is asked about a version that has shown its page once, or one the kept version has not opened yet", async () => {
+    const shown = await openedOnce();
+    shown.versions.shown("1.1.0");
+    // Opened once more, and quit before its page was there.
+    expect(await shown.startCopy().done).toBe(true);
+    const again = shown.startCopy();
+    expect([await again.done, again.trashed, again.opened]).toEqual([true, [], ["1.1.0"]]);
+    const newer = await openedOnce();
+    install(newer.app, "1.2.0");
+    const first = newer.startCopy();
+    expect([await first.done, first.opened]).toEqual([true, ["1.2.0"]]);
   });
 });
 

@@ -3,11 +3,11 @@
 // paths relative to `folder` (doriterm packages/protocol/src/panels). The app on every device
 // draws what the document says.
 import { readDoc, viewOf, type SpaceView } from "./doc.ts";
-import { spaceNamed } from "./commit.ts";
 import { checkOptions } from "./dialect/refusals.ts";
 import { DoritermError, fail } from "./errors.ts";
 import { isRaw, rawOf, text, type Raw, sameJson } from "./json.ts";
 import { LOCAL, type Rpc } from "./rpc.ts";
+import { spaceOf } from "./space-lookup.ts";
 import { editUiDoc, readUiDoc } from "./ui-doc.ts";
 
 export const INSPECTOR_TABS = ["files", "changes", "worktrees"] as const;
@@ -39,12 +39,9 @@ const SPACES = "dt.workspace.spaces() lists the spaces";
 const texts = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((each): each is string => typeof each === "string") : [];
 
-const spaceOf = async (rpc: Rpc, machine: string, wanted?: string): Promise<SpaceView> => {
+const wantedSpace = async (rpc: Rpc, machine: string, wanted?: string): Promise<SpaceView> => {
   const spaces = viewOf((await readDoc(rpc, machine)).value);
-  const space =
-    wanted === undefined
-      ? spaces[0]
-      : (spaces.find((each) => each.id === wanted) ?? spaceNamed({ spaces }, wanted));
+  const space = wanted === undefined ? spaces[0] : spaceOf({ spaces }, wanted);
   if (space === undefined) throw usage(`no space ${wanted ?? "in this window"}`, SPACES);
   return space;
 };
@@ -114,7 +111,7 @@ export const inspectorApi = (rpc: Rpc) => {
   const where = async (at: FilesAt) => {
     checkOptions(fail, "an inspector or files call", at, ["on", "space", "folder"]);
     const machine = at.on ?? LOCAL;
-    const space = await spaceOf(rpc, machine, at.space);
+    const space = await wantedSpace(rpc, machine, at.space);
     const folder = at.folder ?? space.folder;
     if (folder === "") throw usage(`space ${space.name} has no folder`, "pass folder");
     return { machine, space, folder };

@@ -73,6 +73,16 @@ test("a space on a machine that went offline offers Close and Rename disabled, a
         expect(page.getByRole("menuitem", { name: action })).toHaveAttribute("aria-disabled", "true"),
       ),
     );
+    // Each says why, on screen and to a screen reader, and what to do about a machine that is gone for good (#5264).
+    await Promise.all(
+      ACTIONS.map((action) =>
+        expect(page.getByRole("menuitem", { name: action })).toHaveAccessibleDescription(
+          new RegExp(`${MACHINE_NAME} is offline.*remove it in Settings, Machines`),
+        ),
+      ),
+    );
+    await expect(page.getByRole("menu")).toContainText(`${MACHINE_NAME} is offline`);
+    await page.screenshot({ path: testInfo.outputPath("space-menu-offline.png") });
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     // The space's tab can still be asked to rename (its name is in view), but the question waits: Rename disabled, why

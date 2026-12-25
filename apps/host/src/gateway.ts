@@ -112,7 +112,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     maxOutputBytes?: number,
     audited?: { readonly caller: AuditCaller; readonly via: string },
   ): void => {
-    let pipe: ChildLink;
+    let pipe: ChildLink | undefined;
     try {
       const idleWindow = audited?.via === "relay" ? relayIdleWindow : undefined;
       pipe = options.openPipe(maxOutputBytes === undefined && !idleWindow ? undefined : { maxOutputBytes, idleWindow });
@@ -121,6 +121,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       closeClient(1011, "hc connect failed to start");
       return;
     }
+    if (pipe === undefined) return closeClient(1001, "host shutting down");
     const exited = pipe.exited.finally(() => children.delete(exited));
     children.add(exited);
     const core = attachAfterRun(pipe, options.runTokens?.(), options.home);

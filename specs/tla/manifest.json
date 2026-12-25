@@ -198,9 +198,10 @@
       "watch": [
         "apps/desktop/src/main/mac-app-keeper.ts",
         "apps/desktop/src/main/mac-installer-job.ts",
-        "apps/desktop/src/main/mac-previous-app.ts"
+        "apps/desktop/src/main/mac-previous-app.ts",
+        "apps/desktop/src/main/mac-started-versions.ts"
       ],
-      "description": "However a Mac update is stopped after an orderly end of the app, a version that has started before is on the disk; the kept version never replaces a newer one, goes once another has started, and no installer comes back to take the app it put there while that runs"
+      "description": "However a Mac update is stopped after an orderly end of the app, a version that has started before is on the disk; the kept version never replaces a newer one by itself, a person never goes back from one that has started, the kept one goes once another has started, and no installer comes back to take the app it put there while that runs"
     },
     {
       "id": "update-watch-real",
@@ -212,7 +213,7 @@
       "id": "auto-install",
       "spec": "specs/tla/auto-install.tla.ts",
       "watch": ["apps/desktop/src/main/auto-install.ts", "apps/desktop/src/main/main.ts"],
-      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed before"
+      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed or was refused before, even when that happens while it waits"
     },
     {
       "id": "push-presence",

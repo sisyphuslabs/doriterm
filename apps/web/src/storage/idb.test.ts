@@ -28,7 +28,7 @@ const fake: { values: Map<string, unknown>; commit: "complete" | "abort"; abortC
   commit: "complete",
   abortCause: new Error("transaction aborted"),
 };
-const db = {
+const db = Object.assign(new EventTarget(), {
   transaction: () => {
     const tx: Fake = new EventTarget();
     let settled = false;
@@ -68,7 +68,7 @@ const db = {
     };
     return Object.assign(tx, { objectStore: () => store, abort });
   },
-};
+});
 
 const realIndexedDB = Reflect.get(globalThis, "indexedDB");
 Reflect.set(globalThis, "indexedDB", { open: () => settle({ result: db }) });
@@ -88,6 +88,22 @@ describe("deviceStore", () => {
     await expect(deviceStore.get("k")).rejects.toThrow("blocked");
     expect(await deviceStore.get("k")).toBe("stored");
     expect(opens).toBe(2);
+  });
+
+  test("a connection the browser closed is opened again on the next call", async () => {
+    let opens = 0;
+    fake.values = new Map([["k", "stored"]]);
+    Reflect.set(globalThis, "indexedDB", {
+      open: () => {
+        opens += 1;
+        return settle({ result: db });
+      },
+    });
+    expect(await deviceStore.get("k")).toBe("stored");
+    expect(opens).toBe(0);
+    db.dispatchEvent(new Event("close"));
+    expect(await deviceStore.get("k")).toBe("stored");
+    expect(opens).toBe(1);
   });
 
   test("a put rejects when its transaction aborts after the request succeeded", async () => {

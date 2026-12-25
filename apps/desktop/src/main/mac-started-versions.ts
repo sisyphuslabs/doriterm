@@ -27,6 +27,11 @@ export class StartedVersions {
     writeSaved(this.#file, { ...(shown === undefined ? {} : { shown }), opened: version });
   }
 
+  /** Whether the kept version has opened `version` before and it has never shown its page. */
+  doesNotStart(version: string): boolean {
+    return this.#read("opened") === version && this.#read("shown") !== version;
+  }
+
   /** Whether the version that was opened has not shown its page since. */
   get pending(): boolean {
     return this.#read("opened") !== undefined;

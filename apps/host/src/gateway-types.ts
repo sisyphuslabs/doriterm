@@ -30,7 +30,7 @@ export interface GatewayOptions {
   readonly hcVersion: string;
   /** Names besides IP literals and localhost that a token-free HTTP read may carry in Host: this machine's own names. */
   readonly hostNames: ReadonlySet<string>;
-  readonly openPipe: (options?: OpenPipeOptions) => ChildLink;
+  readonly openPipe: (options?: OpenPipeOptions) => ChildLink | undefined;
   /** The OSC 7577 token hook each client connection's runs go through; unset while program resume is off. */
   readonly runTokens?: (() => RunTokens) | undefined;
   /** Where a new terminal that names no folder starts (#3040): the user's home on this machine. */

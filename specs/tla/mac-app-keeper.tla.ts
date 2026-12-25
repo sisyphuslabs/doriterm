@@ -25,6 +25,9 @@ let proven = 1;
 let broken = false;
 let replacedNewer = false;
 let putUnderInstaller = false;
+// The version the kept one has opened that has not shown its page since, and whether a version that starts was sent away.
+let tried = 0;
+let sentAwayAGoodOne = false;
 let takenWhileItRan = false;
 
 // While an update waits, its installer may still come back; and what it put there may never have started.
@@ -66,6 +69,7 @@ export const pageShown = () => {
   if (running !== "app" || shown) return;
   shown = true;
   proven = runs;
+  tried = 0;
   crashed = false;
   drop();
 };
@@ -147,12 +151,21 @@ export const look = () => {
   }
   // Opened as it is found whole, and in the same step once it has been put back.
   if (app > 0) {
+    tried = app;
     running = "app";
     runs = app;
     shown = false;
   }
   if (app > 0 && app < found) replacedNewer = true;
   if (app > 0 && found <= 0 && installer !== "none") putUnderInstaller = true;
+};
+
+// Started again after it had opened a version that has never shown its page and does not run now, the kept one asks, and the
+// person goes back (#5125). `proven` stands for what the app saves once it has shown its page.
+export const goesBack = () => {
+  if (running !== "copy" || installer !== "none" || app <= 0 || app !== tried || app === proven || app === copy) return;
+  if (app === proven) sentAwayAGoodOne = true;
+  app = 0;
 };
 
 export const anAppThatStartsIsThere = () => crashed || app > 0 || copy > 0;
@@ -163,4 +176,5 @@ export const neverOverANewerApp = () => !replacedNewer;
 // Without that right only this is lost: a version that starts is still there.
 export const theAppThatRunsIsNeverTakenAway = () => !lets || !takenWhileItRan;
 export const neverUnderAWorkingInstaller = () => !putUnderInstaller;
+export const neverBackFromAVersionThatStarts = () => !sentAwayAGoodOne;
 export const theKeptVersionIsNeverNewer = () => copy === 0 || app <= 0 || copy <= app;

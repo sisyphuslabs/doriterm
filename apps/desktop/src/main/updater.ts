@@ -66,6 +66,7 @@ const FAILURE_STAGES: Readonly<Record<UpdateFailure, string>> = {
   download: "download",
   stalled: "stalled",
   "below-floor": "below_floor",
+  skipped: "install",
 };
 
 /** The states that end a step of an update, each recorded once as the watch enters it. */
@@ -96,6 +97,8 @@ interface Download {
 
 export interface WatchOptions {
   readonly currentVersion: string;
+  /** A release that did not start here and that the person went back from: it is not installed again. */
+  readonly skipped?: string | undefined;
   readonly channel: UpdateChannel;
   readonly origin?: string;
   readonly onReady: (ready: UpdateReady) => void;
@@ -199,7 +202,7 @@ export class UpdateWatch {
     });
   }
 
-  #fail(reason: "check" | "download" | "stalled" | "below-floor", message: string): void {
+  #fail(reason: UpdateFailure, message: string): void {
     this.#cancelStall();
     this.#options.log(`update ${reason}: ${message}`);
     this.#set({ state: "failed", reason, message });
@@ -339,6 +342,12 @@ export class UpdateWatch {
     this.#out = undefined;
     // electron-updater would answer with the download that was told to stop: it is asked for once that has ended.
     if (this.#download?.running && this.#download.dropped) return this.#set({ state: "idle" });
+    if (info.version === this.#options.skipped) {
+      return this.#fail(
+        "skipped",
+        `Doriterm ${info.version} did not start here, so it is not installed again. The next version is offered as usual.`,
+      );
+    }
     const floor = info.minimumVersion;
     const current = this.#options.currentVersion;
     if (typeof floor === "string" && isBelow(current, floor)) {

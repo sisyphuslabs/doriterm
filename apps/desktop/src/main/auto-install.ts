@@ -37,10 +37,16 @@ export interface InstallAttempt {
  * What is kept of an attempt that did not take. An automatic one is marked failed. One the person asked for says
  * nothing about automatic installs, so only a mark from before it is kept.
  */
-export function untaken({ from, to, failed, asked }: InstallAttempt): InstallAttempt | undefined {
+function untaken({ from, to, failed, asked }: InstallAttempt): InstallAttempt | undefined {
   if (asked === true && !failed) return undefined;
   return { from, to, failed: true };
 }
+
+/**
+ * What is kept of an attempt the system refused, whoever asked for it: an automatic one would be refused as well, so the
+ * release is not installed on its own again (#5168). The refusal was told as it came, so the next launch says nothing.
+ */
+export const refusedAttempt = ({ from, to }: InstallAttempt): InstallAttempt => ({ from, to, failed: true });
 
 export function readAttempt(file: string, log?: Log): InstallAttempt | undefined {
   const saved = readSaved(file, log);
@@ -88,19 +94,28 @@ export interface KeptAttempt {
 }
 
 /**
- * Restart to update: records the attempt, then installs `to`, and answers whether that began. The person asked for it,
- * so unlike an automatic install it goes ahead without a record. An install that never began, one already under way for
- * one, leaves what was kept before; a refused one was settled as it was refused (`untaken`).
+ * Records `next`, then installs, and answers whether that began. An install that never began, one already under way for
+ * one, leaves what was kept before; a refused one was settled as it was refused (`refusedAttempt`).
  */
-export function restartToUpdate(kept: KeptAttempt, from: string, to: string, install: () => boolean): boolean {
+function tryInstall(kept: KeptAttempt, next: InstallAttempt, install: () => boolean): boolean {
   const before = kept.current();
-  // A release that failed to install on its own stays marked, whatever comes of this one.
-  const asked: InstallAttempt = { from, to, failed: before?.to === to && before.failed, asked: true };
-  kept.keep(asked);
-  if (install()) return true;
-  if (kept.current() === asked) kept.keep(before);
+  const recorded = kept.keep(next);
+  // The person asked for it, so it goes ahead without a record. An automatic one does not: a launch after it failed would
+  // not know, and would try again.
+  if ((recorded || next.asked === true) && install()) return true;
+  if (kept.current() === next) kept.keep(before);
   return false;
 }
+
+/** Restart to update. A release that failed to install on its own stays marked, whatever comes of this one. */
+export function restartToUpdate(kept: KeptAttempt, from: string, to: string, install: () => boolean): boolean {
+  const before = kept.current();
+  return tryInstall(kept, { from, to, failed: before?.to === to && before.failed, asked: true }, install);
+}
+
+/** The restart into `to` that nobody asked for. */
+export const installAlone = (kept: KeptAttempt, from: string, to: string, install: () => boolean): boolean =>
+  tryInstall(kept, { from, to, failed: false }, install);
 
 export interface AutoInstallOptions {
   /** Install updates automatically, read at each step so turning it off stops a countdown. */
@@ -148,6 +163,11 @@ export class AutoInstall {
     if (staged === undefined || this.#options.failedBefore(staged) || this.#version === staged) return;
     this.#version = staged;
     this.#wait();
+  }
+
+  /** The system refused to install `version`, whoever asked for it: a wait or a countdown for it ends (#5168). */
+  refused(version: string): void {
+    if (this.#version === version) this.#stop();
   }
 
   #stop(): void {
