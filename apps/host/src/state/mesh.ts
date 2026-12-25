@@ -66,7 +66,7 @@ export class MeshStore {
     this.#dir = ensureStateDir(stateDir);
     this.#path = join(this.#dir, MESH_FILE);
     this.#options = options;
-    this.joinLog = new JoinLog(this.#dir);
+    this.joinLog = new JoinLog(this.#dir, this.#options.log);
   }
 
   /**
@@ -197,7 +197,8 @@ export class MeshStore {
         log: this.#options.log,
         self: this.#options.self,
         joined: (entries) => {
-          this.joinLog.addAll(entries, this.#options.durable ?? true);
+          if (!this.joinLog.addAll(entries, this.#options.durable ?? true))
+            throw new Error("mesh: cannot record a join while mesh-joins.json cannot be read");
         },
       });
       try {

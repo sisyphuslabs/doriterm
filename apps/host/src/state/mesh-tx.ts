@@ -192,6 +192,7 @@ export class Transaction implements MeshTx {
     for (const { hash, body, card } of admissions) {
       if (card.signPub === this.#self || view.governing.get(card.signPub) !== hash) continue;
       entries.push({
+        id: hash,
         hostId: card.hostId,
         name: view.name.get(card.signPub) ?? card.name,
         admittedBy: hostIdOf(base64urlDecode(body.by)),

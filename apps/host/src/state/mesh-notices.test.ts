@@ -1,13 +1,15 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { fingerprintOf } from "@doriface/crypto";
-import { signRecord } from "@doriface/mesh";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { base64urlEncode, fingerprintOf } from "@doriface/crypto";
+import { hashOf, parseRecord, signCard, signReadmit, signRecord } from "@doriface/mesh";
+import { cardBodyFor } from "@doriface/mesh/join";
 import { MAX_MESH_NOTICES } from "@doriface/protocol";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDLE_MESH_HOOKS } from "../mesh/host-hooks.ts";
 import { storedMeshStatus } from "../mesh/status-store.ts";
-import { cardFor, machine, MeshFixture, signPubOf } from "../testing/mesh-history.ts";
+import { cardFor, machine, MeshFixture, noiseOf, signPubOf } from "../testing/mesh-history.ts";
 import { NOTICE_MS } from "./join-log.ts";
 import { MeshStore } from "./mesh.ts";
 
@@ -37,11 +39,12 @@ describe("a successful join is recorded in the host's own record", () => {
     const f = machine("f");
     const a = machine("a");
     const mesh = new MeshFixture(dir, f);
-    mesh.admit(f, a);
+    const admit = mesh.admit(f, a);
     const entries = mesh.store.joinLog.standing(new Date());
     expect(entries).toHaveLength(1);
     const [entry] = entries;
     expect(entry).toMatchObject({
+      id: hashOf(admit),
       hostId: a.identity.hostId,
       name: "a",
       admittedBy: f.identity.hostId,
@@ -49,7 +52,6 @@ describe("a successful join is recorded in the host's own record", () => {
       seenAt: T0.toISOString(),
       until: new Date(T0.getTime() + NOTICE_MS).toISOString(),
     });
-    expect(entry?.id).toMatch(/^[0-9a-f-]{36}$/);
     const status = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
     expect(status?.notices).toEqual(entries);
   });
@@ -170,19 +172,21 @@ describe("a successful join is recorded in the host's own record", () => {
     const f = machine("f");
     const a = machine("a");
     const mesh = new MeshFixture(dir, f);
-    mesh.admit(f, a);
+    const firstAdmit = mesh.admit(f, a);
     const [first] = mesh.store.joinLog.standing(T0);
     if (first === undefined) throw new Error("no notice");
+    expect(first.id).toBe(hashOf(firstAdmit));
     mesh.record(f, "name", { signPub: signPubOf(a), name: "laptop" });
     expect(mesh.store.joinLog.standing(T0)[0]).toEqual(first);
     setSystemTime(at(DAY));
     mesh.revoke(f, a);
     expect(storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS)?.notices).toEqual([first]);
     setSystemTime(at(2 * DAY));
-    mesh.admit(f, a);
+    const secondAdmit = mesh.admit(f, a);
     const entries = mesh.store.joinLog.standing(at(2 * DAY));
     expect(entries).toHaveLength(2);
     expect(entries[1]).toMatchObject({
+      id: hashOf(secondAdmit),
       hostId: a.identity.hostId,
       name: "a",
       admittedBy: f.identity.hostId,
@@ -207,6 +211,119 @@ describe("a successful join is recorded in the host's own record", () => {
     mesh.revoke(f, b);
     expect(mesh.store.joinLog.standing(T0).find((entry) => entry.hostId === b.identity.hostId)).toEqual(notice);
     expect(storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS)?.notices).toContainEqual(notice);
+  });
+
+  test("a failed mesh.json write and a retry store one notice with its first days", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const a = machine("a");
+    const mesh = new MeshFixture(dir, f);
+    const admit = signRecord(mesh.next(f, "admit", { card: cardFor(a, mesh.meshId, f) }), f.identity.sign.secretKey);
+    const original = fs.renameSync;
+    let fail = true;
+    const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (fail && String(to) === join(dir, "mesh.json")) {
+        fail = false;
+        throw new Error("mesh write failed");
+      }
+      original(from, to);
+    });
+    try {
+      expect(() => mesh.store.merge([admit])).toThrow("mesh write failed");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mesh.store.read()?.records.map(hashOf)).not.toContain(hashOf(admit));
+    expect(mesh.store.joinLog.standing(T0)).toHaveLength(1);
+    setSystemTime(at(DAY));
+    mesh.store.merge([admit]);
+    expect(mesh.store.read()?.records.map(hashOf)).toContain(hashOf(admit));
+    const entries = mesh.store.joinLog.standing(at(DAY));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: hashOf(admit),
+      hostId: a.identity.hostId,
+      seenAt: T0.toISOString(),
+      until: at(7 * DAY).toISOString(),
+    });
+    expect(storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS)?.notices).toEqual(entries);
+  });
+
+  test("a readmit whose mesh.json write failed shows no notice", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const holder = machine("studio");
+    const old = machine("phone");
+    const fresh = machine("restored");
+    const mesh = new MeshFixture(dir, holder);
+    const card = signCard(
+      cardBodyFor(
+        { ...old.identity, noisePub: old.identity.noise.publicKey },
+        { name: old.name, hcId: "", devicePub: noiseOf(old) },
+        { mesh: mesh.meshId, inviter: signPubOf(holder), kind: "client" },
+      ),
+      old.identity.sign.secretKey,
+    );
+    const admit = mesh.next(holder, "admit", { card });
+    mesh.store.sign(holder.identity, (n, prev) => ({ ...admit, n, prev }));
+    const records = mesh.store.read()?.records ?? [];
+    const last = records.at(-1);
+    if (last === undefined) throw new Error("no mesh record");
+    const ineffective = signRecord(
+      {
+        v: 2,
+        mesh: mesh.meshId,
+        type: "admit",
+        by: signPubOf(fresh),
+        n: 1,
+        prev: [hashOf(last)],
+        subject: { card: cardFor(fresh, mesh.meshId, holder) },
+      },
+      fresh.identity.sign.secretKey,
+    );
+    const meshPath = join(dir, "mesh.json");
+    const stored: Record<string, unknown> = JSON.parse(readFileSync(meshPath, "utf8"));
+    delete stored["index"];
+    stored["records"] = [...records, ineffective];
+    writeFileSync(meshPath, JSON.stringify(stored));
+    const fields = {
+      old: signPubOf(old),
+      signPub: signPubOf(fresh),
+      noise: noiseOf(fresh),
+      name: "phone",
+      nonce: base64urlEncode(new Uint8Array(16).fill(9)),
+      at: 1_795_747_200_000,
+    };
+    const proof = {
+      ...fields,
+      oldSig: signReadmit(mesh.meshId, fields, old.identity.sign.secretKey),
+      newSig: signReadmit(mesh.meshId, fields, fresh.identity.sign.secretKey),
+    };
+    const original = fs.renameSync;
+    let renames = 0;
+    const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (String(to) === join(dir, "mesh.json") && ++renames === 2) throw new Error("mesh write failed");
+      original(from, to);
+    });
+    try {
+      expect(() =>
+        mesh.store.sign(holder.identity, (n, prev) => ({
+          v: 3,
+          mesh: mesh.meshId,
+          by: signPubOf(holder),
+          n,
+          prev,
+          type: "readmit",
+          subject: proof,
+        })),
+      ).toThrow("mesh write failed");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mesh.store.read()?.records.some((record) => parseRecord(record)?.type === "readmit")).toBe(false);
+    const status = storedMeshStatus(mesh.store, holder.identity, IDLE_MESH_HOOKS);
+    expect(status?.notices.some((notice) => notice.hostId === fresh.identity.hostId)).toBe(false);
   });
 
   test("the status document carries at most the newest standing notices, while the record keeps every join", () => {

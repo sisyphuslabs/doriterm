@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JoinLog, NOTICE_MS } from "./join-log.ts";
@@ -18,16 +18,16 @@ afterEach(() => {
 const HOST = "a".repeat(26);
 const ADMITTER = "b".repeat(26);
 const FINGERPRINT = "3FA9 4C0E 7B21 D855 9E10 0A2B 44C1 9F3E 5D6A 7788";
-const ENTRY = { hostId: HOST, name: "laptop", admittedBy: ADMITTER, fingerprint: FINGERPRINT };
+const ENTRY = { id: "admit-1", hostId: HOST, name: "laptop", admittedBy: ADMITTER, fingerprint: FINGERPRINT };
 const T0 = new Date("2026-11-03T12:00:00.000Z");
 
 describe("the host's join record", () => {
-  test("add writes a private { version: 1, joins } file with a new id and 7 days", () => {
+  test("add writes a private { version: 1, joins } file with the given id and 7 days", () => {
     setSystemTime(T0);
     const dir = scratch();
     const log = new JoinLog(dir);
     log.add(ENTRY, false);
-    log.add({ ...ENTRY, name: "tablet" }, false);
+    log.add({ ...ENTRY, id: "admit-2", name: "tablet" }, false);
     const path = join(dir, "mesh-joins.json");
     expect(statSync(path).mode & 0o777).toBe(0o600);
     const file = JSON.parse(readFileSync(path, "utf8"));
@@ -35,6 +35,7 @@ describe("the host's join record", () => {
     expect(file.joins).toHaveLength(2);
     const [first, second] = file.joins;
     expect(first).toMatchObject({
+      id: "admit-1",
       hostId: HOST,
       name: "laptop",
       admittedBy: ADMITTER,
@@ -42,9 +43,27 @@ describe("the host's join record", () => {
       seenAt: "2026-11-03T12:00:00.000Z",
       until: "2026-11-10T12:00:00.000Z",
     });
-    expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    expect(second.id).not.toBe(first.id);
+    expect(second.id).toBe("admit-2");
     expect(NOTICE_MS).toBe(7 * 24 * 60 * 60 * 1000);
+  });
+
+  test("addAll keeps the existing entry when its id is already there, so its days do not start again", () => {
+    setSystemTime(T0);
+    const log = new JoinLog(scratch());
+    log.add(ENTRY, false);
+    setSystemTime(new Date(T0.getTime() + 2 * 24 * 60 * 60 * 1000));
+    log.addAll(
+      [
+        { ...ENTRY, name: "renamed" },
+        { ...ENTRY, id: "admit-2", name: "tablet" },
+      ],
+      false,
+    );
+    const entries = log.standing(new Date(T0.getTime() + 2 * 24 * 60 * 60 * 1000));
+    expect(entries.map((entry) => [entry.id, entry.name, entry.seenAt])).toEqual([
+      ["admit-1", "laptop", "2026-11-03T12:00:00.000Z"],
+      ["admit-2", "tablet", "2026-11-05T12:00:00.000Z"],
+    ]);
   });
 
   test("standing keeps an entry for 7 days and leaves it out at the end of the seventh day", () => {
@@ -99,12 +118,54 @@ describe("the host's join record", () => {
     setSystemTime(T0);
     log.add(ENTRY, false);
     setSystemTime(new Date(T0.getTime() + 6 * 24 * 60 * 60 * 1000));
-    log.add({ ...ENTRY, name: "tablet" }, false);
+    log.add({ ...ENTRY, id: "admit-2", name: "tablet" }, false);
     expect(log.standing(new Date(T0.getTime() + 6 * 24 * 60 * 60 * 1000))).toHaveLength(2);
     setSystemTime(new Date(T0.getTime() + 8 * 24 * 60 * 60 * 1000));
-    log.add({ ...ENTRY, name: "phone" }, false);
+    log.add({ ...ENTRY, id: "admit-3", name: "phone" }, false);
     const names = log.standing(new Date(T0.getTime() + 8 * 24 * 60 * 60 * 1000)).map((entry) => entry.name);
     expect(names).toContain("phone");
     expect(names).not.toContain("laptop");
   });
+
+  test("a damaged file logs one plain line without its content, and a new add replaces it", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const path = join(dir, "mesh-joins.json");
+    writeFileSync(path, '{not json "hidden-value"');
+    const logs: string[] = [];
+    const log = new JoinLog(dir, (line) => void logs.push(line));
+    expect(log.standing(T0)).toEqual([]);
+    expect(log.standing(T0)).toEqual([]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("mesh-joins.json");
+    expect(logs[0]).not.toContain("hidden-value");
+    log.add(ENTRY, false);
+    expect(logs).toHaveLength(1);
+    expect(log.standing(T0)).toHaveLength(1);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "an I/O read error logs one line, keeps the host working and leaves the file untouched",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const path = join(dir, "mesh-joins.json");
+      new JoinLog(dir).add(ENTRY, false);
+      const before = readFileSync(path, "utf8");
+      const logs: string[] = [];
+      const log = new JoinLog(dir, (line) => void logs.push(line));
+      chmodSync(path, 0o000);
+      try {
+        expect(log.standing(T0)).toEqual([]);
+        expect(log.standing(T0)).toEqual([]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain("mesh-joins.json");
+        expect(log.addAll([{ ...ENTRY, id: "admit-2" }], false)).toBe(false);
+        expect(logs).toHaveLength(1);
+      } finally {
+        chmodSync(path, 0o600);
+      }
+      expect(readFileSync(path, "utf8")).toBe(before);
+    },
+  );
 });

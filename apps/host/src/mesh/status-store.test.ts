@@ -102,7 +102,7 @@ describe("what a status keeps between reads (#4876)", () => {
       version: 1,
       joins: [
         {
-          id: "notice-b",
+          id: hashOf(host.mesh.store.read()?.records.at(-1) ?? { body: "", sig: "" }),
           hostId: host.b.identity.hostId,
           name: "b",
           admittedBy: host.f.identity.hostId,

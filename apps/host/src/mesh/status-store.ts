@@ -4,7 +4,6 @@ import {
   type FailClosed,
   failClosedOf,
   hashOf,
-  memberCardOf,
   parseRecord,
   type RecordBody,
   recordsHead,
@@ -123,8 +122,8 @@ export interface RecordFacts {
   readonly revocations: ReadonlyMap<string, RevocationFact>;
   readonly failClosed: readonly FailClosed[];
   readonly witness: ReadonlyMap<string, WitnessFacts>;
-  /** Every hostId an admission in these records names, including members that later left or were removed. */
-  readonly hostIds: ReadonlySet<string>;
+  /** The hashes of the admission records in these records, including members that later left or were removed. */
+  readonly admissionHashes: ReadonlySet<string>;
 }
 
 export function recordFactsOf(records: readonly Signed[], self: string, cache: ViewCache): RecordFacts {
@@ -139,11 +138,8 @@ export function recordFactsOf(records: readonly Signed[], self: string, cache: V
     revocations: revocationsOf(parsed, view),
     failClosed: failClosedFor(failClosedOf(records, cache), self),
     witness: new Map(others.map((key) => [key, witnessFacts(records, view, self, key, cache)])),
-    hostIds: new Set(
-      parsed.flatMap(({ body }) => {
-        const card = memberCardOf(body);
-        return card === undefined ? [] : [card.hostId];
-      }),
+    admissionHashes: new Set(
+      parsed.flatMap(({ hash, body }) => (body.type === "admit" || body.type === "readmit" ? [hash] : [])),
     ),
   };
 }
@@ -178,7 +174,7 @@ export function meshSourcesOf(
     revocations: facts.revocations,
     failClosed: facts.failClosed,
     local: { ...localOf(file, view, self, live), possiblyRevoked: live.possiblyRevoked || !inView },
-    notices: notices.filter((notice) => facts.hostIds.has(notice.hostId)),
+    notices: notices.filter((notice) => facts.admissionHashes.has(notice.id)),
     pending: live.pending,
     peers: live.peers,
     lines: live.lines,
