@@ -37,7 +37,7 @@ export function meshToolDeps({ e2ee, devices, status, relayUrl, version }: MeshT
     leave: async (expect) => {
       // A host in no mesh shows no notices, and the owner is to see this one.
       const now = new Date();
-      const recent = e2ee.mesh.joins
+      const recent = e2ee.mesh.joinLog
         .standing(now)
         .find((join) => join.unasked === true && now.getTime() < Date.parse(join.until));
       if (recent !== undefined)

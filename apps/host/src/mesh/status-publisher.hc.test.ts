@@ -172,6 +172,47 @@ test("ticks asked for while one waits are that one: a burst of mesh.json writes 
   }
 });
 
+test("a status document rewritten without its notices is restored from the host's own record", async () => {
+  const session = createHcSession("dh-mesh-publish-notice");
+  const publisher = publishMeshStatusOnCore(
+    { hc: session.hc, session: session.name, env: session.env },
+    () => status,
+    status.self,
+    () => {},
+    spawnHcLink,
+    NEVER,
+  );
+  try {
+    await publisher.settled();
+    const first = await docOf(session);
+    expect(first.value).toMatchObject({ notices: [expect.objectContaining({ id: "notice-tablet" })] });
+    await withCore(session, async (core) => {
+      const feed = await core.subscribe();
+      const restored = Promise.withResolvers<{ readonly value: JsonValue; readonly version: number }>();
+      feed.onEvent((event) => {
+        if (event.type !== "doc" || event.machine !== undefined || event.data.name !== MESH_STATUS_DOC) return;
+        if (event.data.version <= first.version + 1) return;
+        void core.call("doc.get", { name: MESH_STATUS_DOC }).then(
+          (doc) => restored.resolve(doc),
+          () => undefined,
+        );
+      });
+      await core.call("doc.set", {
+        name: MESH_STATUS_DOC,
+        value: { ...status, notices: [] },
+        version: first.version,
+      });
+      expect((await restored.promise).value).toMatchObject({
+        notices: [expect.objectContaining({ id: "notice-tablet" })],
+      });
+      feed.close();
+    });
+  } finally {
+    await publisher.stop();
+    await session.dispose();
+  }
+});
+
 test("a host in no mesh clears the document the mesh it left had written", async () => {
   const session = createHcSession("dh-mesh-publish-clear");
   await withCore(session, (core) => core.call("doc.set", { name: MESH_STATUS_DOC, value: status, version: 0 }));

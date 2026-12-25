@@ -191,10 +191,18 @@ export type MeshRemovedStatus = {
   readonly revokedKey: { readonly hostId: string; readonly name: string };
 };
 
-/** Shown for 7 days on every member after an admission; an `unasked` one until the person dismisses it. */
+/**
+ * The most standing notices a host publishes and the app draws. The host's own join record keeps every entry for its
+ * 7 days; the document and the screen stay bounded when many members join at once.
+ */
+export const MAX_MESH_NOTICES = 32;
+
+/**
+ * Shown for 7 days on every member after an admission, as it was at the join: a later rename, leave or removal changes
+ * no field and does not hide the notice before `until`. `id` is new for every join.
+ */
 export type MeshNotice = {
-  /** Names this one join: a device that dismissed it still shows the next one, of the same machine too. Absent from a host before v0.1.157. */
-  readonly id?: string;
+  readonly id: string;
   readonly hostId: string;
   readonly name: string;
   readonly admittedBy: string;
@@ -204,6 +212,16 @@ export type MeshNotice = {
   /** The machine joined on an invite that admits without asking anybody. */
   readonly unasked?: true;
 };
+
+/**
+ * The notices to show at `now`: the newest whose days are not over, and every one that nobody was asked about, which
+ * neither time nor many other joins at once push out.
+ */
+export function standingNotices(notices: readonly MeshNotice[], now: number): readonly MeshNotice[] {
+  const standing = notices.filter((notice) => notice.unasked === true || Date.parse(notice.until) > now);
+  const newest = new Set(standing.slice(-MAX_MESH_NOTICES));
+  return standing.filter((notice) => notice.unasked === true || newest.has(notice));
+}
 
 /**
  * What an MCP session may do on this host: look at terminals and state, read files, change things, manage the mesh. Each
@@ -283,6 +301,7 @@ export type MeshStatus = {
   readonly members: readonly MeshMemberStatus[];
   readonly revoked: readonly MeshRevokedStatus[];
   readonly removed: readonly MeshRemovedStatus[];
+  /** Standing new-member notices, oldest first, at most MAX_MESH_NOTICES. */
   readonly notices: readonly MeshNotice[];
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;

@@ -11,7 +11,7 @@ import { useNow } from "../workspace/use-now.ts";
 import { refusalText, settledText } from "./join-answer-text.ts";
 import { actMeans, agentGrant, asksForDigits, pendingAnswer, typedQuestion } from "./groups.ts";
 import { holderOf, type JoinRequest } from "./mesh-reader.ts";
-import { noticeId, useOpenNotices } from "./dismissed-notices.ts";
+import { useOpenNotices } from "./dismissed-notices.ts";
 import { JoinedNotice, joinedTitle } from "./joined-notice.tsx";
 import { OwnName } from "./own-name.tsx";
 import { TypedRequest } from "./typed-request.tsx";
@@ -245,7 +245,7 @@ export function JoinRequestCard({
           unasked === undefined || read.phase !== "ready" ? null : (
             <div className="pointer-events-auto max-w-[25rem] border border-border bg-popover text-popover-foreground shadow-overlay max-sm:max-w-none sm:rounded-xl">
               <JoinedNotice
-                key={noticeId(unasked)}
+                key={unasked.id}
                 notice={unasked}
                 admittedBy={memberName(read.status, unasked.admittedBy)}
                 member={read.status.members.some(({ hostId }) => hostId === unasked.hostId)}

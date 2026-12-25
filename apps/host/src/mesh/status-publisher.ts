@@ -1,5 +1,12 @@
-import type { HcConnection } from "@doriface/client";
-import type { MeshStatus, PairedDevicesDoc, RelayUsageDoc, SoloJoins } from "@doriface/protocol";
+import type { EventFeed, HcConnection } from "@doriface/client";
+import {
+  isJsonObject,
+  MESH_STATUS_DOC,
+  type MeshStatus,
+  type PairedDevicesDoc,
+  type RelayUsageDoc,
+  type SoloJoins,
+} from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./hc-machines.ts";
 import {
   docStoreOf,
@@ -56,6 +63,8 @@ export function publishMeshStatusOnCore(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastError: string | undefined;
   let running: Promise<void> = Promise.resolve();
+  let follow: EventFeed | undefined;
+  let requestTick: (() => void) | undefined;
   const stopping = new AbortController();
 
   const dropConnection = async (): Promise<void> => {
@@ -63,6 +72,8 @@ export function publishMeshStatusOnCore(
     const currentChild = child;
     const currentExited = exited;
     open = undefined;
+    follow?.close();
+    follow = undefined;
     currentOpen?.close();
     currentChild?.close();
     await currentExited;
@@ -89,6 +100,24 @@ export function publishMeshStatusOnCore(
       return undefined;
     }
     open = connection;
+    void connection.subscribe().then(
+      (feed) => {
+        if (stopped || open !== connection) {
+          feed.close();
+          return undefined;
+        }
+        follow = feed;
+        feed.onEvent((event) => {
+          if (event.type === "doc" && event.machine === undefined && event.data.name === MESH_STATUS_DOC)
+            requestTick?.();
+        });
+        feed.onClose(() => {
+          if (follow === feed) follow = undefined;
+        });
+        return undefined;
+      },
+      () => undefined,
+    );
     return connection;
   };
 
@@ -146,6 +175,25 @@ export function publishMeshStatusOnCore(
       void tick().finally(schedule);
     }, tickMs);
   };
+  const docMatches = async (connection: HcConnection): Promise<boolean> => {
+    try {
+      const doc = await connection.call("doc.get", { name: MESH_STATUS_DOC });
+      const status = current();
+      return status === undefined
+        ? doc.value === null || !isJsonObject(doc.value) || doc.value["self"] !== self
+        : isJsonObject(doc.value) && Bun.deepEquals(doc.value, status);
+    } catch {
+      return true;
+    }
+  };
+  requestTick = () => {
+    const connection = open;
+    if (stopped || connection === undefined) return;
+    void docMatches(connection).then((same) => {
+      if (!same) void tick();
+      return undefined;
+    });
+  };
   void tick().finally(schedule);
 
   return {
@@ -155,6 +203,8 @@ export function publishMeshStatusOnCore(
       stopped = true;
       clearTimeout(timer);
       stopping.abort(new Error("the host is stopping"));
+      follow?.close();
+      follow = undefined;
       open?.close();
       open = undefined;
       child?.close();

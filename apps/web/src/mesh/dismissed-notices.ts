@@ -6,10 +6,6 @@ const KEY = "doriface.mesh.dismissed-notices";
 /** Far more joins than any mesh sees while their notices last. */
 const KEPT = 200;
 
-/** One join, not one machine: the same machine that joins again has another. */
-export const noticeId = (notice: Pick<MeshNotice, "hostId" | "seenAt" | "id">): string =>
-  notice.id ?? `${notice.hostId} ${notice.seenAt}`;
-
 function idsIn(text: string | null): readonly string[] {
   try {
     const value: unknown = JSON.parse(text ?? "[]");
@@ -20,7 +16,7 @@ function idsIn(text: string | null): readonly string[] {
 }
 
 /**
- * The join notices a person put away on this device. A dismissal is this device's own: it is kept in its storage alone,
+ * The join notices a person put away on this device, each by the id of that one join. A dismissal is this device's own: it is kept in its storage alone,
  * and every other device keeps showing the notice until it is put away there.
  */
 export class DismissedNotices {
@@ -65,9 +61,10 @@ export function useOpenNotices(notices: readonly MeshNotice[]): {
   readonly open: readonly MeshNotice[];
   readonly dismiss: (notice: MeshNotice) => void;
 } {
-  const ids = useSyncExternalStore(dismissed.subscribe, () => dismissed.ids);
+  const kept = () => dismissed.ids;
+  const ids = useSyncExternalStore(dismissed.subscribe, kept, kept);
   return {
-    open: notices.filter((notice) => !ids.includes(noticeId(notice))),
-    dismiss: (notice) => dismissed.dismiss(noticeId(notice)),
+    open: notices.filter((notice) => !ids.includes(notice.id)),
+    dismiss: (notice) => dismissed.dismiss(notice.id),
   };
 }

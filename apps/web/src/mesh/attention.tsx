@@ -1,4 +1,10 @@
-import type { MeshPendingJoin, MeshRemovedStatus, MeshStatus, MeshStuckReason } from "@doriface/protocol";
+import {
+  type MeshPendingJoin,
+  type MeshRemovedStatus,
+  type MeshStatus,
+  type MeshStuckReason,
+  standingNotices,
+} from "@doriface/protocol";
 import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
 import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
@@ -14,7 +20,7 @@ import { TypedRequest } from "./typed-request.tsx";
 import { OwnName } from "./own-name.tsx";
 import { refusalText, settledText } from "./join-answer-text.ts";
 import { shownName } from "./shown-name.ts";
-import { noticeId, useOpenNotices } from "./dismissed-notices.ts";
+import { useOpenNotices } from "./dismissed-notices.ts";
 import { JoinedNotice } from "./joined-notice.tsx";
 import { logFullText } from "./log-capacity.ts";
 import { LogFillingBanner } from "./log-filling.tsx";
@@ -232,12 +238,13 @@ export interface BannersProps {
   readonly status: MeshStatus;
   readonly disagreement: Disagreement | undefined;
   readonly nameOf: NameOf;
+  readonly now?: number | undefined;
   readonly onRemoved: () => void;
 }
 
 /** The status document is advisory: a disagreement with what this device sees comes first, then problems, then news. */
-export function MeshBanners({ status, disagreement, nameOf, onRemoved }: BannersProps) {
-  const { open, dismiss } = useOpenNotices(status.notices);
+export function MeshBanners({ status, disagreement, nameOf, now, onRemoved }: BannersProps) {
+  const { open, dismiss } = useOpenNotices(standingNotices(status.notices, now ?? Date.now()));
   return (
     <>
       {disagreement === undefined ? null : (
@@ -270,7 +277,7 @@ export function MeshBanners({ status, disagreement, nameOf, onRemoved }: Banners
       )}
       {open.map((notice) => (
         <JoinedNotice
-          key={noticeId(notice)}
+          key={notice.id}
           notice={notice}
           admittedBy={nameOf(notice.admittedBy)}
           member={status.members.some(({ hostId }) => hostId === notice.hostId)}

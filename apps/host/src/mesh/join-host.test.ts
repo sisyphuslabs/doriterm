@@ -561,8 +561,8 @@ describe("mesh pair --auto: an invite that admits without asking", () => {
       notices: [{ name: "studio", unasked: true }],
     });
     const inEightDays = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
-    const { joins } = new MeshStore(a.dir, { log: () => {} });
-    expect(joins.standing(inEightDays)).toMatchObject([{ name: "studio" }]);
+    const { joinLog } = new MeshStore(a.dir, { log: () => {} });
+    expect(joinLog.standing(inEightDays)).toMatchObject([{ name: "studio" }]);
     // The notice stays as it is, whatever an assistant with the mesh scope does in the mesh.
     const shown = async () => Object(await requestControl(a.dir, { op: "mesh-status" })).notices;
     const before = await shown();
@@ -576,7 +576,7 @@ describe("mesh pair --auto: an invite that admits without asking", () => {
     const { hostId } = loadHostIdentity(b.dir);
     expect(await assistant("mesh", "revoke", "printer", "--yes", "--expect", hostId)).toContain('"written":true');
     expect(await shown()).toEqual(before);
-    expect(joins.standing(inEightDays)).toEqual([]);
+    expect(joinLog.standing(inEightDays)).toEqual([]);
     // A machine of the mesh counts as paired: a script's device offer is for a host with nothing connected to it.
     await expect(requestControl(a.dir, { op: "pair", auto: true, link: { relay: bridge.url } })).rejects.toThrow(
       "a device is paired",

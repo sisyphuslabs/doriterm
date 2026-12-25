@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { fingerprintOf } from "@doriface/crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashOf, signRecord, ViewCache, viewOf } from "@doriface/mesh";
 import { parseMeshStatus } from "@doriface/protocol";
 import { machine, MeshFixture, signPubOf } from "../testing/mesh-history.ts";
-import { JoinLog } from "../state/join-log.ts";
 import { planRevoke } from "./revoke-plan.ts";
 import { IDLE_MESH_HOOKS } from "./host-hooks.ts";
 import { meshStatus } from "./status.ts";
 import { meshSourcesOf, recordFactsOf, storedMeshStatus } from "./status-store.ts";
+import { writePrivateJson } from "../state/files.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -40,10 +41,7 @@ describe("mesh status and the revoke plan build every engine through the call's 
     const view = viewOf(file.records, cache);
     cache.engines = 0;
     const self = signPubOf(f);
-    meshStatus(
-      meshSourcesOf(file, recordFactsOf(file.records, self, cache), self, IDLE_MESH_HOOKS.live(), []),
-      new Date(),
-    );
+    meshStatus(meshSourcesOf(file, recordFactsOf(file.records, self, cache), self, IDLE_MESH_HOOKS.live()), new Date());
     expect(cache.engines).toBeGreaterThan(0);
     cache.engines = 0;
     planRevoke(file.records, view, self, "a", true, cache);
@@ -97,17 +95,28 @@ describe("what a status keeps between reads (#4876)", () => {
   test("what expires still expires while the records stay the same", () => {
     const host = meshAtF();
     const path = join(host.dir, "mesh.json");
+    const seenAt = "2026-11-02T12:00:00.000Z";
     const file: unknown = JSON.parse(readFileSync(path, "utf8"));
-    const local = { readOnlyUntil: "2026-11-04T12:00:00.000Z" };
-    writeFileSync(path, JSON.stringify(Object.assign({}, file, local)));
+    writeFileSync(path, JSON.stringify(Object.assign({}, file, { readOnlyUntil: "2026-11-04T12:00:00.000Z" })));
+    writePrivateJson(join(host.dir, "mesh-joins.json"), {
+      version: 1,
+      joins: [
+        {
+          id: hashOf(host.mesh.store.read()?.records.at(-1) ?? { body: "", sig: "" }),
+          hostId: host.b.identity.hostId,
+          name: "b",
+          admittedBy: host.f.identity.hostId,
+          fingerprint: fingerprintOf(host.b.identity.noise.publicKey),
+          seenAt,
+          until: "2026-11-09T12:00:00.000Z",
+        },
+      ],
+    });
     const shown = () => {
       const { notices, stuck } = read(host);
       return { notices: notices.length, readOnly: stuck.some((reason) => reason.kind === "read_only") };
     };
     try {
-      setSystemTime(new Date("2026-11-02T12:00:00.000Z"));
-      const { hostId } = host.b.identity;
-      new JoinLog(host.dir, () => true).add({ hostId, name: "b", admittedBy: hostId, fingerprint: "1A2B" }, false);
       setSystemTime(new Date("2026-11-03T12:00:00.000Z"));
       expect(shown()).toEqual({ notices: 1, readOnly: true });
       setSystemTime(new Date("2026-11-05T12:00:00.000Z"));

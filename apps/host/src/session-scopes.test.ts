@@ -260,6 +260,45 @@ test("a phone keeps its terminal, push and roster connections", async () => {
   await dial(key, { stream: "roster" });
 });
 
+test("a mesh client's MCP session cannot remove or hide a join notice through the status document or the state files", async () => {
+  const client = machine("assistant");
+  const identity = loadHostIdentity(stateDir);
+  const self = base64urlEncode(identity.sign.publicKey);
+  const mesh = new MeshStore(stateDir, { log: () => undefined, self });
+  mesh.found(identity, { name: "studio", hcId: "studio-core" });
+  const meshId = mesh.read()?.meshId ?? "";
+  const card = signCard(
+    cardBody(
+      client.identity,
+      { name: "assistant", hcId: "", devicePub: noiseOf(client) },
+      meshId,
+      self,
+      undefined,
+      "client",
+    ),
+    client.identity.sign.secretKey,
+  );
+  mesh.sign(identity, (n, prev) => ({ v: 2, mesh: meshId, type: "admit", by: self, n, prev, subject: { card } }));
+  const call = await calling(client.identity.noise);
+  const status = async () =>
+    (JSON.parse(await call("mesh", "status")) as { readonly mesh?: { readonly notices?: readonly unknown[] } }).mesh;
+  const before = await status();
+  expect(before?.notices).toHaveLength(1);
+  const hidden = JSON.parse(await call("doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self, notices: [] }))) as {
+    readonly kind?: string;
+    readonly message?: string;
+  };
+  expect(hidden).toMatchObject({ kind: "refused", message: expect.stringContaining("not read or written over MCP") });
+  const read = JSON.parse(await call("doc", "get", MESH_STATUS_DOC)) as { readonly kind?: string };
+  expect(read.kind).toBe("refused");
+  const edited = JSON.parse(await call("file", "write", join(stateDir, "mesh-joins.json"), "{}")) as {
+    readonly kind?: string;
+    readonly message?: string;
+  };
+  expect(edited).toMatchObject({ kind: "refused", message: "that path is the host's private state" });
+  expect((await status())?.notices).toEqual(before?.notices);
+});
+
 test("a mesh client's MCP session does all that a member may, and loses it with its membership", async () => {
   const client = machine("assistant");
   const mesh = new MeshStore(stateDir, { log: () => undefined });

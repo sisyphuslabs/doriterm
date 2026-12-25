@@ -176,12 +176,6 @@ describe("parseMeshStatus", () => {
     expect(parseMeshStatus({ ...status, notices })).toBeUndefined();
   });
 
-  test("a host before v0.1.157 names no join: its notices, and the mesh with them, still read", () => {
-    const notices = status.notices.map(({ id: _id, ...notice }) => notice);
-    expect(notices.length).toBeGreaterThan(0);
-    expect(parseMeshStatus({ ...status, notices })).toEqual({ ...status, notices });
-  });
-
   test.each(formLeaves(status))("does not read %s in another form", (_, path, replacement) => {
     expect(parseMeshStatus(withValueAt(path, replacement))).toEqual(withoutBroken(path));
   });

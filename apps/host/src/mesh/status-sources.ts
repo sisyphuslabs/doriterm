@@ -97,9 +97,9 @@ export interface MeshSources {
   readonly revocations: ReadonlyMap<string, RevocationFact>;
   /** The fail-closed removals the view evaluation found (section 3.7); PR 2 exports these beside View too. */
   readonly failClosed: readonly FailClosedFact[];
-  /** This host's join log. */
-  readonly joins: readonly MeshNotice[];
   readonly local: LocalFacts;
+  /** The joins this host learned of, as its own record holds them. */
+  readonly notices: readonly MeshNotice[];
   readonly pending: readonly PendingJoinFact[];
   readonly peers: ReadonlyMap<string, PeerFacts>;
   readonly lines: ReadonlyMap<string, LineFacts>;

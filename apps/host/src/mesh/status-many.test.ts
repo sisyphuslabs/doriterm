@@ -76,6 +76,7 @@ const sources: MeshSources = {
     self: keyOf(founder),
     localNames: new Map(),
   },
+  notices: [],
   pending: [],
   peers: new Map(),
   lines: new Map(),

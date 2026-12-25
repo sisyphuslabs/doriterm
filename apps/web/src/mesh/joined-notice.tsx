@@ -9,7 +9,7 @@ import { useMeshRevoke } from "./use-mesh-revoke.ts";
 const dayOf = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 export const joinedTitle = ({ name, unasked }: MeshNotice): string =>
-  unasked === true ? `"${shownName(name)}" joined your mesh, and nobody was asked` : `${name} joined the mesh`;
+  `"${shownName(name)}" joined ${unasked === true ? "your mesh, and nobody was asked" : "the mesh"}`;
 
 export interface JoinedNoticeProps {
   readonly notice: MeshNotice;
@@ -29,7 +29,7 @@ export function JoinedNotice({ notice, admittedBy, member, size = "md", onDismis
   const unasked = notice.unasked === true;
   const command = meshRevokeCommand(notice.name);
   return (
-    <div data-mesh-banner="notice" data-mesh-notice={notice.hostId}>
+    <div data-mesh-banner="notice" data-mesh-notice={notice.hostId} data-mesh-notice-id={notice.id}>
       <Notice
         tone={unasked ? "warning" : "info"}
         title={joinedTitle(notice)}

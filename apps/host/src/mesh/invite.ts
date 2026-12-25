@@ -13,7 +13,6 @@ import { checkFloor, type CounterFloor } from "./merge.ts";
 import type { PendingJoin, PendingJoins } from "./pending-joins.ts";
 import type { DeviceStore } from "../state/devices.ts";
 import { finishJoin, type JoinResumes } from "./join-resumes.ts";
-import { hostIdOfKey } from "./status.ts";
 
 export interface InviteDeps {
   readonly identity: HostIdentity;
@@ -121,7 +120,7 @@ function admit(
       const room = requireWithin(deps.policy, client ? "devices" : "machines", joining);
       if (!room.allowed) throw new JoinRefused(room.message);
       checkFloor(tx.records, inviter, deps.floor());
-      tx.sign(deps.identity, (n, prev) => ({
+      const admission = tx.sign(deps.identity, (n, prev) => ({
         v: 2,
         mesh: meshId,
         type: "admit",
@@ -130,10 +129,7 @@ function admit(
         prev,
         subject: { card: signed },
       }));
-      if (unasked) {
-        const fingerprint = fingerprintOf(base64urlDecode(card.noisePub));
-        tx.joined({ hostId: card.hostId, name: card.name, admittedBy: hostIdOfKey(inviter), fingerprint, unasked });
-      }
+      if (unasked) tx.unasked(admission);
       deps.log(
         `mesh: admitted "${card.name}" ${card.hostId}, fingerprint ${fingerprintOf(base64urlDecode(card.noisePub))}`,
       );

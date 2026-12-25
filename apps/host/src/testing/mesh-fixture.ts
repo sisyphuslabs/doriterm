@@ -1,7 +1,14 @@
 // A mesh with one member in every state the status shows, keyed by real host identities derived from fixed seeds so
 // hostIds and fingerprints are the same on every run (tests and screenshot captures depend on that).
-import { fingerprintOf, base64urlEncode, type HostIdentity, hostIdentityFromSecrets } from "@doriface/crypto";
+import {
+  base64urlDecode,
+  base64urlEncode,
+  fingerprintOf,
+  type HostIdentity,
+  hostIdentityFromSecrets,
+} from "@doriface/crypto";
 import type { LineFacts, MeshSources, PeerFacts } from "../mesh/status-sources.ts";
+import { NOTICE_MS } from "../state/join-log.ts";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -66,17 +73,6 @@ export function meshFixture(now: Date): MeshFixture {
       [key("spare"), { name: "spare", noisePub: noise("spare"), by: [key("kiosk")], reason: "revoke", at: null }],
     ]),
     failClosed: [{ removed: [key("spare")], revokedKey: key("kiosk") }],
-    joins: [
-      {
-        id: "0b9b6f0e-6f0f-4f0e-9d55-1f6c9b1d2a77",
-        hostId: ids.tablet.hostId,
-        name: "tablet",
-        admittedBy: ids["build-box"].hostId,
-        fingerprint: fingerprintOf(ids.tablet.noise.publicKey),
-        seenAt: ago(DAY).toISOString(),
-        until: new Date(ago(DAY).getTime() + 7 * DAY).toISOString(),
-      },
-    ],
     local: {
       meshId: "q7m2k4xw2d3b5n6r6t7v3c2z4a",
       self: key("studio"),
@@ -87,6 +83,17 @@ export function meshFixture(now: Date): MeshFixture {
       readOnlyUntil: null,
       possiblyRevoked: false,
     },
+    notices: [
+      {
+        id: "notice-tablet",
+        hostId: ids.tablet.hostId,
+        name: "tablet",
+        admittedBy: ids["build-box"].hostId,
+        fingerprint: fingerprintOf(base64urlDecode(noise("tablet"))),
+        seenAt: ago(DAY).toISOString(),
+        until: new Date(ago(DAY).getTime() + NOTICE_MS).toISOString(),
+      },
+    ],
     pending: [
       {
         nonce: "dGhlIGpvaW5lcidzIG5vbmNl",

@@ -3,6 +3,7 @@ import {
   MESH_LINE_STATES_WITH_REASON,
   MESH_STATUS_VERSION,
   type MeshMemberStatus,
+  type MeshNotice,
   type MeshPendingJoin,
   type MeshRemovedStatus,
   type MeshRevokedStatus,
@@ -10,11 +11,14 @@ import {
   type MeshStuckReason,
   SOLO_JOINS_VERSION,
   type SoloJoins,
+  standingNotices,
 } from "@doriface/protocol";
 import { MAX_OPEN_RECORDS } from "@doriface/mesh";
 import type { MeshSources, PendingJoinFact } from "./status-sources.ts";
 
-/** How long a new-member notice shows, and how long a member may be unreachable before status offers a revoke. */
+export { NOTICE_MS } from "../state/join-log.ts";
+
+/** How long a member may be unreachable before status offers a revoke. */
 export const UNREACHABLE_REVOKE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const hostIdOfKey = (signPub: string): string => hostIdOf(base64urlDecode(signPub));
@@ -111,6 +115,12 @@ function removedOf(sources: MeshSources, names: Names): MeshRemovedStatus[] {
   }));
 }
 
+const noticesOf = (sources: MeshSources, names: Names, now: Date): readonly MeshNotice[] =>
+  standingNotices(
+    sources.notices.filter((notice) => notice.hostId !== names.hostId(sources.local.self)),
+    now.getTime(),
+  );
+
 function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason[] {
   const { local, view } = sources;
   const reasons: MeshStuckReason[] = [];
@@ -175,7 +185,7 @@ export function meshStatus(sources: MeshSources, now: Date): MeshStatus {
     members: [...view.members].map((key) => member(sources, names, key, now)),
     revoked: revokedOf(sources, names),
     removed: removedOf(sources, names),
-    notices: sources.joins,
+    notices: noticesOf(sources, names, now),
     pending: pendingJoinsOf(sources.pending),
     budget: {
       waiting: budget.waiting,

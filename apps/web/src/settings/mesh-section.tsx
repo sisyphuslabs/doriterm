@@ -133,6 +133,7 @@ export function MeshBody({
       <MeshBanners
         status={status}
         nameOf={nameOf}
+        now={now}
         disagreement={disagreement(status, machines, pairedHost)}
         onRemoved={refresh}
       />

@@ -146,7 +146,8 @@ const readRevoked = objectOf<MeshRevokedStatus>({
 });
 const readEntry = objectOf<{ readonly hostId: string; readonly name: string }>({ hostId: readId, name: readName });
 const readRemoved = objectOf<MeshRemovedStatus>({ members: listOf(readEntry), revokedKey: readEntry });
-const readNoticeBase = objectOf<Omit<MeshNotice, "id" | "unasked">>({
+const readNoticeBase = objectOf<Omit<MeshNotice, "unasked">>({
+  id: when((value): value is string => typeof value === "string" && value.length > 0 && value.length <= 128),
   hostId: readId,
   name: readName,
   admittedBy: readId,
@@ -157,12 +158,7 @@ const readNoticeBase = objectOf<Omit<MeshNotice, "id" | "unasked">>({
 const readNotice: Reader<MeshNotice> = (value) => {
   const base = readNoticeBase(value);
   if (base === undefined || !isJsonObject(value)) return undefined;
-  const id = value["id"];
-  return {
-    ...base,
-    ...(typeof id === "string" ? { id } : {}),
-    ...(value["unasked"] === true ? { unasked: true } : {}),
-  };
+  return { ...base, ...(value["unasked"] === true ? { unasked: true } : {}) };
 };
 const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed" | "via" | "mcp">>({
   nonce: readString,
