@@ -16,6 +16,11 @@ on:
         type: choice
         options: [both, macos, windows]
         default: both
+      part:
+        description: One part alone, on both cores; all for the whole proof
+        type: choice
+        options: [all, gate, commands, page, rest, two]
+        default: all
       rounds:
         description: Rounds of every row; empty for as many as the proof asks for
         default: ""
@@ -34,8 +39,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rest]
-        core: [0.1.23]
+        part: ["${{ inputs.part == 'all' && 'rest' || inputs.part }}"]
+        core: ${{ fromJSON(inputs.part == 'all' && '["0.1.23"]' || '["0.1.23", "0.1.22"]') }}
     timeout-minutes: 90
     env:
       OLD: ${{ inputs.old }}
@@ -111,7 +116,11 @@ jobs:
           BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
         run: |
           code=0
-          bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
+          if [ "${{ matrix.part }}" = two ]; then
+            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh || code=$?
+          else
+            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
+          fi
           # A red row is a result: the others go on. Only a script that ran nothing at all stops them.
           if [ $code -lt 3 ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; fi
           exit $code
@@ -127,7 +136,7 @@ jobs:
     name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
     # One job first: a fault of the script then costs minutes and not the whole set.
     needs: macos-first
-    if: ${{ !cancelled() && needs.macos-first.outputs.ran == 'true' }}
+    if: ${{ !cancelled() && inputs.part == 'all' && needs.macos-first.outputs.ran == 'true' }}
     runs-on: macos-15
     strategy:
       fail-fast: false
@@ -233,8 +242,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rest]
-        core: [0.1.23]
+        part: ["${{ inputs.part == 'all' && 'rest' || inputs.part }}"]
+        core: ${{ fromJSON(inputs.part == 'all' && '["0.1.23"]' || '["0.1.23", "0.1.22"]') }}
     timeout-minutes: 90
     env:
       OLD: ${{ inputs.old }}
@@ -316,7 +325,11 @@ jobs:
           BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
         run: |
           code=0
-          bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
+          if [ "${{ matrix.part }}" = two ]; then
+            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh || code=$?
+          else
+            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
+          fi
           # A red row is a result: the others go on. Only a script that ran nothing at all stops them.
           if [ $code -lt 3 ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; fi
           exit $code
@@ -332,7 +345,7 @@ jobs:
     name: Windows x64, ${{ matrix.part }}, core ${{ matrix.core }}
     # One job first: a fault of the script then costs minutes and not the whole set.
     needs: windows-first
-    if: ${{ !cancelled() && needs.windows-first.outputs.ran == 'true' }}
+    if: ${{ !cancelled() && inputs.part == 'all' && needs.windows-first.outputs.ran == 'true' }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
