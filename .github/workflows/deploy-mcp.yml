@@ -108,19 +108,27 @@ jobs:
           OUTPUT: ${{ runner.temp }}/wrangler.ndjson
         run: echo "version=$(jq -re 'select(.type == "version-upload").version_id' "$OUTPUT")" >> "$GITHUB_OUTPUT"
       - name: Make it live
-        id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}
           VERSION: ${{ steps.upload.outputs.version }}
         run: bun .github/scripts/deploy-wrangler.ts versions deploy "$VERSION@100" --yes
+      - name: It is the live version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}
+          VERSION: ${{ steps.upload.outputs.version }}
+        run: |
+          live=$(bun .github/scripts/get-deploy.ts live doriterm-mcp-staging)
+          [ "$live" = "$VERSION" ] || { echo "::error title=Deploy MCP::the version just uploaded is not the live one"; exit 1; }
       - name: Probe staging
         env:
           MCP_STAGING_ORIGIN: ${{ secrets.MCP_STAGING_ORIGIN }}
         run: bun .github/scripts/probe-mcp.ts
-      # A version that does not answer as it must goes back to the one recorded before it.
+      # A version that does not answer as it must goes back to the one recorded before it, and so does one Cloudflare made
+      # live although the step above failed or was stopped.
       - name: Roll back to the recorded version
-        if: failure() && steps.deploy.outcome == 'success'
+        if: (failure() || cancelled()) && steps.upload.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}

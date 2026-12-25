@@ -58,10 +58,23 @@ test("the job with the token installs nothing and reaches its one Worker only; a
     "bun .github/scripts/deploy-wrangler.ts versions upload",
     expect.stringContaining("version-upload"),
     'bun .github/scripts/deploy-wrangler.ts versions deploy "$VERSION@100" --yes',
+    expect.stringMatching(/^live=\$\(bun \.github\/scripts\/get-deploy\.ts live doriterm-mcp-staging\)\n/),
     "bun .github/scripts/probe-mcp.ts",
     'bun .github/scripts/deploy-wrangler.ts rollback "$VERSION" --message "deploy-mcp probe failed" --yes',
   ]);
-  expect(staging?.steps.at(-1)?.if).toBe("failure() && steps.deploy.outcome == 'success'");
+  // Cloudflare may have switched although the step that asked for it failed, timed out or was cancelled.
+  expect(staging?.steps.at(-1)?.if).toBe("(failure() || cancelled()) && steps.upload.outcome == 'success'");
+});
+
+test("a deploy counts only when the version just uploaded is the one that answers", async () => {
+  const step = workflow.jobs["staging"]?.steps.find(({ name }) => name === "It is the live version");
+  const [ours, other] = ["1", "2"].map((digit) => `${digit.repeat(8)}-1111-4111-8111-${digit.repeat(12)}`);
+  const ends = async (live: string): Promise<number> => {
+    // Stands in for the bun that asks Cloudflare.
+    const script = `bun() { echo "${live}"; }; ${step?.run ?? "exit 9"}`;
+    return Bun.spawn(["bash", "-e", "-c", script], { env: { VERSION: ours }, stdout: "ignore" }).exited;
+  };
+  expect(await Promise.all([ours, other, "none", ""].map((live) => ends(live ?? "")))).toEqual([0, 1, 1, 1]);
 });
 
 const at = "https://doriterm-mcp-staging.example.workers.dev";
