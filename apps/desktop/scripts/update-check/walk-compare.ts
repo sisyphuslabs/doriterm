@@ -5,10 +5,22 @@
  * second computer.
  */
 import type { Locator, Page } from "@playwright/test";
-import { mkdtempSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { WINDOWS } from "../perf/app-session.ts";
-import { failed, hide, hosts, install, openApp, start, step, summary, tell, within } from "./walk-kit.ts";
+import {
+  failed,
+  hide,
+  hosts,
+  install,
+  openApp,
+  secondComputer,
+  start,
+  step,
+  summary,
+  tell,
+  within,
+} from "./walk-kit.ts";
 
 const [before, build] = process.argv.slice(2);
 const scratch = process.env["RUNNER_TEMP"] ?? "";
@@ -54,12 +66,12 @@ for (const turn of [1, 2, 3])
     // oxlint-disable-next-line no-await-in-loop -- one app after the other
     await step(`${name} try ${turn}`, "an assistant pairs with the app's own invite", [], async () => {
       const installed = install(from);
-      const state = join(scratch, `state-${name}`);
+      const state = join(homedir(), `walk-state-${name}`);
       const app = await openApp(installed, { DORIFACE_HOST_STATE_DIR: state }, join(scratch, `profile-${name}`));
       try {
         await ready(app.page);
         const command = await invitation(app.page);
-        const second = mkdtempSync(join(scratch, "second-"));
+        const second = secondComputer();
         const env = {
           PATH: `${dirname(installed.host)}${delimiter}${process.env["PATH"] ?? ""}`,
           DORIFACE_HOST_STATE_DIR: second,

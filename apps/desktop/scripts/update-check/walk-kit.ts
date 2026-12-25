@@ -1,7 +1,7 @@
 /** What the walk of v0.1.155 shares: words without secrets, pictures without secrets, and the installed app of each version. */
 import type { Browser, Locator, Page } from "@playwright/test";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { findHc } from "../../src/main/host-command.ts";
@@ -207,6 +207,8 @@ export async function browserPage(browser: Browser, link: string): Promise<Page>
   return page;
 }
 
+/** A new second computer: a folder only this person may change, as the host demands of a place for its keys. */
+export const secondComputer = (): string => mkdtempSync(join(homedir(), "walk-second-"));
 /** Runs one command of a host to its end. */
 export function run(host: string, args: readonly string[], stateDir?: string): { code: number | null; text: string } {
   const env = environment(stateDir === undefined ? {} : { DORIFACE_HOST_STATE_DIR: stateDir });
@@ -255,6 +257,9 @@ export function hosts(): string {
 /** The herdr-core the app has installed. */
 export function core(): string {
   const { platform, env } = process;
+  const own = join(env["LOCALAPPDATA"] ?? "", "Programs", "herdr-core");
+  const windows = ["hc.exe", "herdr-core.exe"].map((name) => join(own, name)).find((path) => existsSync(path));
+  if (WINDOWS && windows !== undefined) return windows;
   const found = findHc({ packaged: true, resourcesPath: "", appPath: "", platform, home: homedir(), env });
   if (found === undefined) throw new Error("no hc after the app was used");
   return found;
