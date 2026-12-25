@@ -19,4 +19,11 @@ jobs:
           bun-version: 1.5.0
           no-cache: true
       - run: bun install --frozen-lockfile
+      - name: Install herdr-core
+        run: |
+          mkdir -p "$RUNNER_TEMP/hc" && cd "$RUNNER_TEMP/hc"
+          curl -fsSL https://releases.herdr.dev/core/0.1.22/herdr-core-macos-aarch64.tar.gz -o core.tgz
+          echo "90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e  core.tgz" | shasum -a 256 --check --strict
+          tar -xzf core.tgz && ln -sf herdr-core hc && ./hc --version
+          echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
       - run: git rev-parse HEAD && sw_vers && bun test apps/host/src/mcp
