@@ -35,6 +35,8 @@ import { open, type Way } from "./places.ts";
 /** 2 Mbit/s, in bytes. */
 const SLOW = 250_000;
 
+const heldBehindPaste = (away: number): ((place: Place) => Promise<Outcome>) =>
+  pasteOverStop({ kind: "held", rate: 50_000, bytes: 60_000, midway: 20_000, away, typed: "q" });
 const CASES: Readonly<Record<string, (place: Place) => Promise<Outcome>>> = {
   "typed, back after 5 s": typedAway(5),
   "typed, back after 63 s": typedAway(63),
@@ -51,6 +53,8 @@ const CASES: Readonly<Record<string, (place: Place) => Promise<Outcome>>> = {
     midway: 100_000,
   }),
   "keys while the line is held": pasteOverStop({ kind: "held", rate: SLOW, typed: "qwertyui" }),
+  "a key behind a paste, line held 20 s": heldBehindPaste(20),
+  "a key behind a paste, line held 30 s": heldBehindPaste(30),
   "line shut 15 s in a slow paste": pasteOverStop({ kind: "closed", rate: SLOW }),
   "keys while the line is shut": pasteOverStop({ kind: "closed", rate: SLOW, typed: "qwertyui" }),
   "keys behind a slow paste, line cut": pasted({ rate: SLOW, typed: "typed-behind;" }),

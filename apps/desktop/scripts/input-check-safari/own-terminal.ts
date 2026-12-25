@@ -57,7 +57,7 @@ function mustBeOwn(core: OwnCore): void {
 }
 
 /** Notes how much later than asked the page's own timers run: the page asks by timers whether a key is there (#5287). */
-const watchTimers = (page: Page): Promise<void> =>
+export const watchTimers = (page: Page): Promise<void> =>
   page.evaluate(() => {
     const worst = { short: 0, second: 0, frame: 0 };
     Reflect.set(globalThis, "inputCheckTimers", worst);

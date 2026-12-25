@@ -475,7 +475,9 @@ export const pasteOverStop =
     );
     const numbers = text.match(/\d{8}:/g) ?? [];
     const twice = numbers.length - new Set(numbers).size;
-    const wrong = twice > 0 ? `${twice} lines TWICE` : paste.startsWith(text) ? note : "WITH A GAP or out of order";
+    const untold = typed !== "" && away >= 20 && notices.all().length === 0 ? "LATE WITHOUT A WORD" : undefined;
+    const wrong =
+      twice > 0 ? `${twice} lines TWICE` : paste.startsWith(text) ? (note ?? untold) : "WITH A GAP or out of order";
     const more = fault.dials() - dials;
     return {
       ok: wrong === undefined && (text === paste || notices.all().length > 0),

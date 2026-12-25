@@ -77,14 +77,12 @@ jobs:
           echo "HOST=$PWD/doriface-host-mac-arm64" >> "$GITHUB_ENV"
       - run: bun install --frozen-lockfile
         working-directory: .
-      - name: What this Mac allows for a person's keys
-        if: inputs.what == 'person-probe'
-        run: bash scripts/input-check-safari/person-probe.sh
       - name: An ordinary Safari window may be read by this program
-        if: inputs.person
-        run: |
-          defaults write com.apple.Safari IncludeDevelopMenu -bool true
-          defaults write com.apple.Safari AllowJavaScriptFromAppleEvents -bool true
+        if: inputs.person || inputs.what == 'person-probe'
+        run: bash scripts/input-check-safari/allow-safari.sh
+      - name: A person's keys reach it
+        if: inputs.person || inputs.what == 'person-probe'
+        run: bun scripts/input-check-safari/person-probe.ts
       - run: sudo safaridriver --enable
       - name: The four questions
         if: inputs.what == 'probe'
