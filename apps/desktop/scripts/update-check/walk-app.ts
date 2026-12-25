@@ -299,7 +299,16 @@ async function terminal(page: Page): Promise<string> {
   const pane = page.locator("[data-focused='true'] [data-terminal]").first();
   const use = page.getByRole("button", { name: "Use this computer" });
   const fresh = page.getByRole("button", { name: /^New (?:terminal|tab)$/ }).first();
-  await pane.or(use).or(fresh).first().waitFor({ timeout: 60_000 });
+  await pane
+    .or(use)
+    .or(fresh)
+    .first()
+    .waitFor({ timeout: 60_000 })
+    .catch(async (error: unknown) => {
+      throw new Error(
+        `${String(error).slice(0, 60)}; it shows: ${(await page.locator("body").innerText()).slice(0, 500)}`,
+      );
+    });
   let first = "no first screen";
   if (await use.isVisible()) {
     first = "after Use this computer";
@@ -371,10 +380,9 @@ async function invite(bin: string, on: Computer, ...args: string[]) {
     },
   });
   ends.push(() => run.kill());
-  const link = await until(
-    "pair prints a link",
-    () => new RegExp(`${origin}/pair#\\S+`).exec(screen)?.[0] ?? /doriface:\/\/pair#\S+/.exec(screen)?.[0],
-  );
+  // The link ends at a space or, in a Windows terminal, at a sequence of that terminal's own.
+  const found = (scheme: string) => new RegExp(`${scheme}/pair#[^\\s\\u001b]+(?=[\\s\\u001b])`).exec(screen)?.[0];
+  const link = await until("pair prints a link", () => found(origin) ?? found("doriface:/"));
   return { link, screen: () => screen, exited: run.exited };
 }
 const members = async (bin: string, on: Computer): Promise<string> => (await command(bin, on, "mesh", "status")).text;
@@ -435,9 +443,11 @@ async function serviceUpdated(): Promise<void> {
   let app = await open(before, own);
   let phone: Page | undefined;
   await step("before: the app and a phone-size browser use the host of the release before", async () => {
-    const said = await terminal(app.page);
-    const answer = await ownInvite(app.page);
-    phone = await browser(`${origin}/pair${new URL(String(answer.offer.phoneLink)).hash}`, true);
+    const said = await beside(app.page);
+    const link = WINDOWS
+      ? (await invite(old, own)).link
+      : `${origin}/pair${new URL(String((await ownInvite(app.page)).offer.phoneLink)).hash}`;
+    phone = await browser(link, true);
     await paired(phone);
     await phoneTerminal(phone);
     return `${said}; ${(await command(old, own, "devices", "list")).text}`;
@@ -446,6 +456,7 @@ async function serviceUpdated(): Promise<void> {
   host = await service(now, own);
   tell(`the host is now ${spawnSync(now, ["--version"], { encoding: "utf8" }).stdout.trim()} of the build`);
   await step("the open app goes on by itself", async () => {
+    if (WINDOWS) return saysAnotherRuns(app.page);
     const since = Date.now();
     await app.page.getByText("Connected", { exact: true }).first().waitFor({ timeout: 60_000 });
     const said = await terminal(app.page);
@@ -493,14 +504,31 @@ async function serviceUpdated(): Promise<void> {
   await app.quit();
   await step("the app quit and opened again", async () => {
     app = await open(before, own);
-    const said = await terminal(app.page);
-    need(`it asked again: ${said}`, said.includes("no first screen"));
+    const said = await beside(app.page);
+    need(`it asked again: ${said}`, WINDOWS || said.includes("no first screen"));
     await shoot(app.page, "again");
     await app.quit();
     return `${said}; ${(await command(now, own, "devices", "list")).text}`;
   });
   await host.stop();
 }
+/**
+ * On Windows the app cannot ask a host that runs by itself for an invite (its control socket is no named pipe), in this
+ * release as in those before: it says so and starts no second host.
+ */
+async function saysAnotherRuns(page: Page): Promise<string> {
+  await page
+    .getByText("Another Doriterm host is already running on this computer.")
+    .first()
+    .waitFor({ timeout: 60_000 })
+    .catch(async (error: unknown) => {
+      throw new Error(
+        `${String(error).slice(0, 60)}; it shows: ${(await page.locator("body").innerText()).slice(0, 500)}`,
+      );
+    });
+  return "it says that another host is already running, as on every release for Windows";
+}
+const beside = async (page: Page): Promise<string> => (WINDOWS ? saysAnotherRuns(page) : terminal(page));
 /** A command in a terminal at phone size. */
 async function phoneTerminal(page: Page): Promise<string> {
   const pane = page.locator("[data-terminal]").filter({ visible: true }).first();
@@ -553,7 +581,7 @@ async function update(): Promise<void> {
     const own = computer("sa");
     const host = await service(old, own);
     const app = await open(build, own);
-    const said = await terminal(app.page);
+    const said = await beside(app.page);
     await app.quit();
     await host.stop();
     return said;
@@ -562,7 +590,7 @@ async function update(): Promise<void> {
     const own = computer("sc");
     const host = await service(old, own);
     const app = await open(before, own);
-    const said = await terminal(app.page);
+    const said = await beside(app.page);
     await app.quit();
     await host.stop();
     return said;
