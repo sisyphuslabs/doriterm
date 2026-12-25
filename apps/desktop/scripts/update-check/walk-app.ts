@@ -443,8 +443,9 @@ async function serviceUpdated(): Promise<void> {
   let host = await service(old, own);
   let app = await open(before, own);
   let phone: Page | undefined;
+  if (WINDOWS) await step("the app of the release before says what it cannot do", () => saysAnotherRuns(app.page));
   await step("before: the app and a phone-size browser use the host of the release before", async () => {
-    const said = await beside(app.page);
+    const said = WINDOWS ? "the browser alone" : await terminal(app.page);
     const link = WINDOWS
       ? (await invite(old, own)).link
       : `${origin}/pair${new URL(String((await ownInvite(app.page)).offer.phoneLink)).hash}`;
@@ -518,12 +519,22 @@ async function serviceUpdated(): Promise<void> {
  * release as in those before: it says so and starts no second host.
  */
 async function saysAnotherRuns(page: Page): Promise<string> {
-  await page
-    .getByText("Another Doriterm host is already running on this computer.")
+  const use = page.getByRole("button", { name: "Use this computer" });
+  const says = page.locator("[data-host-start-code]");
+  await use
+    .or(says)
     .first()
     .waitFor({ timeout: 60_000 })
     .catch((error: unknown) => missing(page, error));
-  return "it says that another host is already running, as on every release for Windows";
+  if (!(await says.isVisible())) await use.click();
+  await says
+    .first()
+    .waitFor({ timeout: 60_000 })
+    .catch((error: unknown) => missing(page, error));
+  const text = (await says.first().locator("xpath=..").innerText()).replaceAll(/\s+/g, " ");
+  await shoot(page, `beside-${(shots += 1)}`);
+  need(`it says something else: ${text}`, text.includes("Another Doriterm host is already running on this computer."));
+  return `it says: ${text}`;
 }
 const beside = async (page: Page): Promise<string> => (WINDOWS ? saysAnotherRuns(page) : terminal(page));
 /** A command in a terminal at phone size. */
