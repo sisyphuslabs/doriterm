@@ -19,6 +19,11 @@ This version is v0.1.154 with one change: what an AI assistant may do over MCP i
 - Any scope beyond `read` needs a new pairing with `--mcp`. **Connect an MCP client** in the app now pairs an assistant
   for MCP only, with `read`.
 
+### Agents and MCP
+
+- An assistant can now be approved when its computer has capital letters, spaces or a long name, such as
+  `Minas-MacBook-Pro.local`. Until now Doriterm showed no question for it.
+
 ### Known issues
 
 - **The very first terminal after "Use this computer" can stay empty or close by itself.** This is rare and older than
