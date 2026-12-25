@@ -76,6 +76,8 @@ test.each(["the host the app runs", "a host running as a service"])(
     const answer = await owner.pairOffer("open-agent");
     if (answer.state !== "pending") throw new Error(`no offer: ${JSON.stringify(answer)}`);
     expect(answer.offer.mcp).toEqual(["read"]);
+    // The page says from this how far the host's "read" reaches.
+    expect(answer.offer.mcpScopes).toContain("machines");
 
     const key = generateX25519();
     const { linkSecret } = parsePairingLink(answer.offer.link);

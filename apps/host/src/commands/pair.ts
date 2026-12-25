@@ -26,8 +26,8 @@ export const PAIR_USAGE = `usage: doriface-host pair [options]
   --state-dir <dir>   the host's state (default $DORIFACE_HOST_STATE_DIR, else $XDG_STATE_HOME/doriface-host)
   --no-qr             print no QR code
   --mcp <scopes>      pair an assistant for MCP only, and say what it may do: read (terminals and state, always
-                      included), files (read files), act (type, run commands, write files), mesh (manage the mesh);
-                      several with commas
+                      included), files (read files), act (type, run commands, write files), mesh (manage the mesh),
+                      machines (all of it on the connected machines too); several with commas
   --wait-host <secs>  wait up to <secs> for the running host (a service still starting) and fail if none answers`;
 
 /**

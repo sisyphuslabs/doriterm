@@ -122,11 +122,16 @@ async function asking(key: KeyPair) {
   return async (...args: string[]) => (/needs the \w+ scope/.test(await call(...args)) ? "refused" : "ran");
 }
 
-/** One command for each scope, each one able to run on this host. */
-const commands = (): Readonly<Record<Scope, readonly string[]>> => {
+/** One command for each scope that is about this machine, each one able to run on this host. */
+const commands = (): Readonly<Record<Exclude<Scope, "machines">, readonly string[]>> => {
   const file = join(stateDir, "..", `${stateDir.split("/").at(-1)}.txt`);
   writeFileSync(file, "text");
-  return { read: ["ls"], files: ["file", "read", file], act: ["exec", "true"], mesh: ["mesh", "invite", "device"] };
+  return {
+    read: ["ls"],
+    files: ["file", "read", file],
+    act: ["exec", "true"],
+    mesh: ["mesh", "invite", "device"],
+  };
 };
 
 async function allowed(key: KeyPair): Promise<Readonly<Record<string, string>>> {

@@ -61,12 +61,16 @@ The assistant now lists my terminals and reads a screen. To let it do more, I pa
 
 The host decides for each call, by the scopes the pairing gave:
 
-| Scope   | Allows                                                                 |
-| ------- | ---------------------------------------------------------------------- |
-| `read`  | listing terminals, reading their screens, the state of host and mesh   |
-| `files` | reading files and documents, but the owner's own                       |
-| `act`   | typing, running commands, writing files, starting and ending terminals |
-| `mesh`  | inviting, admitting, renaming and removing members and devices         |
+| Scope      | Allows                                                                 |
+| ---------- | ---------------------------------------------------------------------- |
+| `read`     | listing terminals, reading their screens, the state of host and mesh   |
+| `files`    | reading files and documents, but the owner's own                       |
+| `act`      | typing, running commands, writing files, starting and ending terminals |
+| `mesh`     | inviting, admitting, renaming and removing members and devices         |
+| `machines` | each scope held, on the machines connected to this one too             |
+
+Without `machines` a session sees and reaches the terminals of this machine only, in every command, resource and event.
+Without `act` a terminal is shown with its program's name, not its arguments.
 
 `read` is always held, and alone for a device no pairing gave more to. A device paired with `--mcp` opens the MCP stream
 only. A mesh client (`mcp join`) may do what a member may. A refused call names the scope it needs and how to pair again,

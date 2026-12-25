@@ -147,8 +147,8 @@
           <p>Until now someone had to open a laptop and SSH in for that.</p>
           <h2 id="set-up">Set it up</h2>
           <p>
-            The assistant pairs like a phone and can then read the terminals of your machine and of the machines
-            connected to it. Setup has three steps.
+            The assistant pairs like a phone and can then read the terminals of the machine it is paired with. Setup has
+            three steps.
           </p>
           <h2 id="turn-on">1. Turn MCP on</h2>
           <p>
@@ -451,11 +451,15 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           <h2 id="tools">What the assistant can do</h2>
           <p>
             One tool, <code>doriterm</code>, runs one Doriterm command per call, written as the <code>hc</code> CLI
-            takes it. A paired assistant can list and read the terminals of your machine and of the machines connected
-            to it. To let it do more, pair it on your machine with <code>doriface-host pair --mcp act</code> (type, run
-            commands, write files), <code>files</code> (read files) or <code>mesh</code> (manage the mesh), several with
-            commas. Then run <code>doriface-host connect --mcp &lt;link&gt;</code> on the assistant's computer. A call
-            it may not make says which of these it needs.
+            takes it. A paired assistant can list and read the terminals of the machine it is paired with. To let it do
+            more, pair it on that machine with <code>doriface-host pair --mcp act</code> (type, run commands, write
+            files), <code>files</code> (read files), <code>mesh</code> (manage the mesh) or <code>machines</code> (all
+            of it on the connected machines too), several with commas. Then run
+            <code>doriface-host connect --mcp &lt;link&gt;</code> on the assistant's computer. A call it may not make
+            says which of these it needs.
+          </p>
+          <p>
+            <code>act</code> runs commands as you: with it, an assistant can do whatever you can do on this computer.
           </p>
           <div class="code">
             <div class="code__head">
@@ -500,7 +504,10 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
             <code>bytes</code>, and <code>["host","status"]</code> answers the host's version, id and relay with the
             phones, browsers and assistants paired with it.
           </p>
-          <p>Add <code>--on</code> and a machine's name to run a command or reach a file on another machine.</p>
+          <p>
+            With <code>machines</code>, add <code>--on</code> and a machine's name to run a command or reach a file on
+            another machine.
+          </p>
           <p>
             With <code>mesh</code> it can also do what a paired phone does with the mesh: read its members, devices and
             waiting joins (<code>["mesh","status"]</code>), open an invite for another machine

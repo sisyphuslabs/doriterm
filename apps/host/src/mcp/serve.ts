@@ -4,13 +4,24 @@ import type { McpAudit } from "../audit/mcp-audit.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import { FileToolRefused } from "./file-tools.ts";
 import { fitReply, type RunHcCli } from "./hc-cli.ts";
-import { type MeshToolDeps, MeshToolRefused } from "./mesh-tools.ts";
-import { type PlanContext, planCall } from "./one-tool.ts";
-import { DEFAULT_SCOPES, type Scope, SCOPES } from "../state/scopes.ts";
+import { type MeshToolDeps, MeshToolRefused, withoutCodes } from "./mesh-tools.ts";
+import { type PlanContext, planCall, scopesFor } from "./one-tool.ts";
+import { elsewhere, shownFeed, shownTo } from "./this-machine.ts";
+import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
 import { OWNERS_DOCUMENT, ownersDocument } from "./owner-documents.ts";
-import { ended, type HcFeed, realEvery, serveListen, serveStream, terminalUri, type Every } from "./subscriptions.ts";
+import {
+  ended,
+  type Every,
+  type HcFeed,
+  readResourceUri,
+  realEvery,
+  serveListen,
+  serveStream,
+  terminalUri,
+} from "./subscriptions.ts";
 import type { SkillFile } from "../skill/bundle-macro.ts";
 import { type Id, MAX_MCP_LINE, type McpLine, readMcpLine, rpcError, skillResources, toolResult } from "./lines.ts";
+import { needsScope } from "./needs-scope.ts";
 
 const encoder = new TextEncoder();
 
@@ -56,16 +67,6 @@ export interface McpServeDeps {
 
 const NO_PLAN: PlanContext = { stateDirs: [], home: "/", cwd: "/" };
 
-/** Which scope a refused call needs, and how the owner gives it: by pairing again. */
-function needsScope(scope: Scope, held: readonly Scope[]): string {
-  const wanted = SCOPES.filter((each) => each !== "read" && (each === scope || held.includes(each)));
-  return (
-    `This needs the ${scope} scope, and this session holds only ${held.join(", ")}. To give it, the owner runs ` +
-    `"doriface-host pair --mcp ${wanted.join(",")}" on this machine, and then "doriface-host connect --mcp <link>" with ` +
-    "the link it prints on the assistant's computer."
-  );
-}
-
 /** One LF-delimited JSON-RPC message at a time; tool calls run concurrently and each reply is one whole line. */
 export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
   let pending: Uint8Array | undefined;
@@ -107,6 +108,14 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
     );
     return hc;
   };
+  const holds = (scope: Scope): boolean => (deps.scopes?.() ?? DEFAULT_SCOPES).includes(scope);
+  /** Why this session may not do what needs `scopes`, told to the host's log too; undefined when it may. */
+  const refusalOf = (scopes: readonly Scope[]): string | undefined => {
+    const missing = scopes.filter((scope) => !holds(scope));
+    if (missing.length === 0) return undefined;
+    for (const scope of missing) deps.refused?.(scope);
+    return needsScope(missing, deps.scopes?.() ?? DEFAULT_SCOPES);
+  };
   // The one tool: the plan decides what runs and which scope it needs before anything is opened.
   const runOne = async (line: Extract<McpLine, { kind: "one" }>): Promise<void> => {
     deps.called?.();
@@ -123,11 +132,9 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
         deps.refused?.(undefined);
         return answer({ kind: "refused", message: plan.message }, true);
       }
+      const refusal = refusalOf(scopesFor(line.args, plan));
+      if (refusal !== undefined) return answer({ kind: "refused", message: refusal }, true);
       const held = deps.scopes?.() ?? DEFAULT_SCOPES;
-      if (!held.includes(plan.scope)) {
-        deps.refused?.(plan.scope);
-        return answer({ kind: "refused", message: needsScope(plan.scope, held) }, true);
-      }
       if (plan.kind === "rpc" && ownersDocument(plan.method, plan.args)) {
         return answer({ kind: "refused", message: OWNERS_DOCUMENT }, true);
       }
@@ -137,12 +144,14 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
       }
       if (plan.kind === "mesh") {
         if (deps.mesh === undefined) throw new Error("this host keeps no state, so it has no mesh or devices");
-        return answer(await plan.tool.run(plan.args, deps.mesh), false);
+        const told = await plan.tool.run(plan.args, deps.mesh);
+        return answer(held.includes("mesh") ? told : withoutCodes(told), false);
       }
       if (plan.kind === "hc") {
         if (deps.runHc === undefined) throw new Error("this host runs no hc commands");
         const options = { stdin: line.stdin, timeoutMs: line.timeoutMs, signal: abort.signal };
-        const result = fitReply(await deps.runHc(plan.argv, options));
+        const ran = await deps.runHc(plan.argv, options);
+        const result = fitReply(shownTo(held, plan.argv, ran));
         if (abort.signal.aborted) return;
         return answer(result, result.exitCode !== 0);
       }
@@ -179,7 +188,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
         const terminals = Reflect.get(Object(listed), "terminals");
         const resources = (Array.isArray(terminals) ? terminals : []).flatMap((terminal: unknown) => {
           const address = Reflect.get(Object(terminal), "address");
-          if (typeof address !== "string") return [];
+          if (typeof address !== "string" || (elsewhere(address) && !holds("machines"))) return [];
           const name = Reflect.get(Object(terminal), "name");
           return [
             {
@@ -201,6 +210,8 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
         });
         return;
       }
+      const refusal = refusalOf(elsewhere(line.address) ? ["read", "machines"] : ["read"]);
+      if (refusal !== undefined) return send(rpcError(line.id, -32602, refusal));
       const read = await connection.callByName("terminal.read", { terminal: line.address }, { signal });
       const text = Reflect.get(Object(read), "text");
       const contents = [{ uri: line.uri, mimeType: "text/plain", text: typeof text === "string" ? text : "" }];
@@ -226,15 +237,22 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
     calls.set(line.id, abort);
     let stopBeat: (() => void) | undefined;
     try {
-      const connection = await openHc();
       const filter = line.kind === "stream" ? line.request.filter : {};
+      const narrowed = [filter.terminal, filter.children_of].some((address) => elsewhere(address ?? ""));
+      const refusal = narrowed ? refusalOf(["machines"]) : undefined;
+      if (refusal !== undefined) return send(rpcError(line.id, -32602, refusal));
+      const connection = await openHc();
       const feed = await connection.subscribe(filter, { signal: abort.signal });
       if (abort.signal.aborted) return feed.close();
       const finished = Promise.withResolvers<string>();
       feed.onClose((info) => finished.resolve(info.reason));
       abort.signal.addEventListener("abort", () => feed.close(), { once: true });
-      if (line.kind === "listen") serveListen(line.id, line.filter, feed, send);
-      else stopBeat = serveStream(line.id, line.request, feed, send, deps.every ?? realEvery);
+      const all = (): boolean => holds("machines");
+      const shown = shownFeed(holds, feed);
+      if (line.kind === "listen") {
+        const uris = line.filter.uris.filter((uri) => all() || !elsewhere(readResourceUri(uri) ?? ""));
+        serveListen(line.id, { ...line.filter, uris }, shown, send);
+      } else stopBeat = serveStream(line.id, line.request, shown, send, deps.every ?? realEvery);
       if ((await finished.promise) !== "detached") send(ended(line.id));
     } catch (error) {
       if (abort.signal.aborted) return;

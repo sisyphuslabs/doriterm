@@ -300,7 +300,6 @@ const NEEDS = [
   ["act", ["file", "write", "/tmp/a"]],
   ["act", ["file", "edit", "/tmp/a"]],
   ["act", ["doc", "set", "a", "b"]],
-  ["act", ["machine", "add", "box"]],
   ["mesh", ["mesh", "invite", "device"]],
   ["mesh", ["mesh", "join", "n1", "approve", "1"]],
   ["mesh", ["mesh", "leave"]],

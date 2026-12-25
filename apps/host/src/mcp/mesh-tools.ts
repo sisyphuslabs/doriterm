@@ -35,6 +35,16 @@ export interface MeshTool {
 /** A tool call whose arguments do not fit; the caller reads the message. */
 export class MeshToolRefused extends Error {}
 
+const uncoded = (joins: unknown): unknown =>
+  Array.isArray(joins) ? joins.map((join: unknown) => ({ ...Object(join), code: undefined })) : joins;
+
+/** An answer without the six digits of a waiting join: only a session that may answer it compares them. */
+export function withoutCodes(told: unknown): unknown {
+  const { joins, mesh, ...facts } = Object(told);
+  if (joins === undefined) return told;
+  return { ...facts, joins: uncoded(joins), mesh: mesh === null ? null : { ...mesh, pending: uncoded(mesh.pending) } };
+}
+
 const NO_MESH = "this host is in no mesh";
 /** Only the owner's own devices let a new agent or device in (#2993): an MCP session may be such an agent itself. */
 export const OWNER_ONLY_AGENT =

@@ -20,6 +20,9 @@ describe("the pairing offer the shell relays to the page", () => {
       offer: { ...OFFER, phoneLink },
     });
     expect(pairAnswer({ state: "pending", offer: OFFER })).toEqual({ state: "pending", offer: OFFER });
+    const mcpScopes = ["read", "machines"];
+    const named = { state: "pending" as const, offer: { ...OFFER, mcpScopes } };
+    expect(pairAnswer(named)).toEqual(named);
   });
 
   test("a phone link that is not a string refuses the whole offer", () => {

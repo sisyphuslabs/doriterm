@@ -1,9 +1,10 @@
+import type { MeshStatus } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import type { RevokeRequest } from "../mesh/commands.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshToolDeps, OWNER_ONLY_AGENT, OWNER_ONLY_DEVICE } from "./mesh-tools.ts";
 import { serveMcpLines } from "./serve.ts";
-import { SCOPES } from "../state/scopes.ts";
+import { type Scope, SCOPES } from "../state/scopes.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const JOIN = {
@@ -20,7 +21,7 @@ const JOIN = {
 const REF = { hostId: "h-laptop", name: "laptop" };
 
 /** A session on a host whose mesh records every call; a reply is there as soon as the tool's promise settles. */
-function session(over: Partial<MeshToolDeps> = {}, withMesh = true) {
+function session(over: Partial<MeshToolDeps> = {}, withMesh = true, scopes: readonly Scope[] = SCOPES) {
   const acts: unknown[] = [];
   const replies: { id: number; result: { isError: boolean; structuredContent: unknown } }[] = [];
   const waiters: (() => void)[] = [];
@@ -66,7 +67,7 @@ function session(over: Partial<MeshToolDeps> = {}, withMesh = true) {
     },
     ...over,
   };
-  serveMcpLines(link, { hostVersion: "0.0.0-test", scopes: () => SCOPES, mesh: withMesh ? mesh : undefined });
+  serveMcpLines(link, { hostVersion: "0.0.0-test", scopes: () => scopes, mesh: withMesh ? mesh : undefined });
   const call = async (name: string, args: object = {}) => {
     const tool = [...HOST_TOOLS, ...MESH_TOOLS].find((candidate) => candidate.name === name);
     if (tool === undefined) throw new Error(`no ${name}`);
@@ -121,6 +122,22 @@ test("mesh_status answers the members, the paired devices and the joins that wai
     devices: [{ name: "phone", id: "d1", pairedAt: "2026-11-24T00:00:00Z" }],
     joins: [JOIN],
   });
+});
+
+test("the digits of a waiting join are told only to a session that may answer it", async () => {
+  const status = async () => ({ meshId: "m1", pending: [JOIN] }) as unknown as MeshStatus;
+  const told = async (scopes: readonly Scope[]) => {
+    const { content } = await session({ status }, true, scopes).run(["mesh", "status"]);
+    return [Object(content).joins[0], Object(content).mesh.pending[0]].map((join) => [join.nonce, join.code]);
+  };
+  expect(await told(["read", "files", "act", "machines"])).toEqual([
+    ["n1", undefined],
+    ["n1", undefined],
+  ]);
+  expect(await told(["read", "mesh"])).toEqual([
+    ["n1", JOIN.code],
+    ["n1", JOIN.code],
+  ]);
 });
 
 test("a join is approved only with its digits: without them nothing reaches the host, and a deny needs none", async () => {

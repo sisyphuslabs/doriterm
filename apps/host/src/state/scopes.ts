@@ -1,5 +1,8 @@
-/** What an MCP session may do on this host: look at terminals and state, read files, change things, manage the mesh. */
-export const SCOPES = ["read", "files", "act", "mesh"] as const;
+/**
+ * What an MCP session may do on this host: look at terminals and state, read files, change things, manage the mesh. Each
+ * is for this machine; with `machines` they hold for the machines connected to it too.
+ */
+export const SCOPES = ["read", "files", "act", "mesh", "machines"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /** What a session holds when no pairing gave it more. */

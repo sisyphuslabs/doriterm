@@ -279,6 +279,8 @@ export interface PairOffer {
   readonly codeUsable: boolean;
   /** Set when the offer pairs a device for MCP only: the scopes its sessions hold. */
   readonly mcp?: readonly string[];
+  /** Every scope the host knows; absent from one that knows no `machines` scope. */
+  readonly mcpScopes?: readonly string[];
 }
 
 export interface PairedDevice {

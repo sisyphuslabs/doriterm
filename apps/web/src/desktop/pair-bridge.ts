@@ -14,6 +14,11 @@ export interface DesktopPairOffer {
   readonly expiresAt: number;
   readonly slot: "pending" | "registered" | "unavailable";
   readonly codeUsable: boolean;
+  /**
+   * Every MCP scope the host knows. With `machines` among them, what an assistant may do holds for this computer alone;
+   * a host that names none lets it reach the connected machines too.
+   */
+  readonly mcpScopes?: readonly string[];
 }
 
 export interface DesktopPairedDevice {
@@ -86,7 +91,12 @@ function offerOf(value: unknown): DesktopPairOffer | undefined {
   if (slot !== "pending" && slot !== "registered" && slot !== "unavailable") return undefined;
   if (phoneLink !== undefined && typeof phoneLink !== "string") return undefined;
   const offer: DesktopPairOffer = { code, link, opens, hostId, fingerprint, expiresAt, slot, codeUsable };
-  return phoneLink === undefined ? offer : { ...offer, phoneLink };
+  const mcpScopes: unknown = Reflect.get(value, "mcpScopes");
+  return {
+    ...offer,
+    ...(phoneLink === undefined ? {} : { phoneLink }),
+    ...(Array.isArray(mcpScopes) ? { mcpScopes: mcpScopes.filter((scope) => typeof scope === "string") } : {}),
+  };
 }
 
 function deviceOf(value: unknown): DesktopPairedDevice | null | undefined {

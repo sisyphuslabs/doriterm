@@ -4,6 +4,7 @@ import { FILE_TOOLS, type FileTool } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshTool } from "./mesh-tools.ts";
 import { absolute, isWithin, namesRemoteState, type Place } from "./private-paths.ts";
 import type { Scope } from "../state/scopes.ts";
+import { aboutElsewhere } from "./this-machine.ts";
 
 export const SKILL_URI = "doriterm://skill/SKILL.md";
 
@@ -107,6 +108,10 @@ export interface PlanContext {
   /** This machine's system; the running one by default. */
   readonly platform?: NodeJS.Platform | undefined;
 }
+
+/** The scopes a planned command needs: its own, and `machines` when it is about another machine. */
+export const scopesFor = (args: readonly string[], plan: { readonly scope: Scope }): readonly Scope[] =>
+  aboutElsewhere(args) ? [plan.scope, "machines"] : [plan.scope];
 
 /** Decides what `args` runs and which scope it needs, refusing what an MCP session must never do. */
 export function planCall(args: readonly string[], context: PlanContext): Plan {

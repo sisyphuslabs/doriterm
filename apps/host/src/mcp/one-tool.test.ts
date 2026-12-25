@@ -1,4 +1,4 @@
-import { MCP_EXCLUDED_METHODS, MCP_TOOLS } from "@doriface/protocol";
+import { MCP_EXCLUDED_METHODS, MCP_TOOLS, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,6 +106,8 @@ test("each verb needs its scope: looking is read, a file's content is files, cha
       ["doc", "get", "layout"],
     ].map(scope),
   ).toEqual(["files", "files", "files"]);
+  // The mesh's own documents hold its members and the digits of waiting joins.
+  expect([MESH_STATUS_DOC, SOLO_JOINS_DOC].map((name) => scope(["doc", "get", name]))).toEqual(["mesh", "mesh"]);
   expect(
     [
       ["run", "ls"],
