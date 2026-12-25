@@ -12,12 +12,13 @@ import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
 import { HostRefused, requestControl } from "../control.ts";
 import { typed } from "./mesh-join.ts";
-import { intoOfferFile, requireAutoOut } from "./offer-file.ts";
 import { pause, waitForHost, waitSeconds } from "./wait-host.ts";
 import { DeviceStore } from "../state/devices.ts";
 import { defaultStateDir } from "../state/files.ts";
 import { anyPaired, PAIRED_ALREADY } from "../state/first-device.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
+import { type InviteFile, inviteFileFromWire, inviteFileText, intoInviteFile } from "../invite-file.ts";
+import type { LinkForm } from "../control-requests.ts";
 import { AUTO_OFFER_TTL_MS, type PendingPairing, PairingStore, pendingFromWire } from "../state/pairing.ts";
 import { MeshStore } from "../state/mesh.ts";
 import { ACT_MEANS, type Scope, scopesOf } from "../state/scopes.ts";
@@ -34,8 +35,8 @@ export const PAIR_USAGE = `usage: doriface-host pair [options]
                       included), files (read files), act (type, run commands, write files), mesh (manage the mesh),
                       machines (all of it on the connected machines too); several with commas.
                       ${ACT_MEANS}
-  --auto --out <file> for a script that sets up a new host: connects the first device without asking, and only while
-                      none is paired. The link goes into <file>, a new one in the state dir, never to the terminal
+  --auto              for a script that sets up a new host: connects the first device without asking, and only while
+                      none is paired. The host puts the link in a file only you can read, and prints the file's path
   --wait-host <secs>  wait up to <secs> for the running host (a service still starting) and fail if none answers`;
 
 /**
@@ -66,18 +67,24 @@ async function waitForSlot(
 
 const OLDER_HOST = "the running host is older than this command: restart it, then pair again";
 
-/** Asks the running host to open the pairing (it registers the relay slot first); without one, writes it directly. */
-async function openOffer(stateDir: string, mcp: readonly Scope[] | undefined, auto: boolean): Promise<PendingPairing> {
-  const answer = await requestControl(stateDir, { op: "pair", mcp, auto });
-  if (answer === undefined) {
-    if (!auto) throw new Error("doriface-host is not running on this state dir: it asks here before a device connects");
-    if (anyPaired(new DeviceStore(stateDir), new MeshStore(stateDir, { log: () => {} })))
-      throw new Error(PAIRED_ALREADY);
-    return new PairingStore(stateDir).offer(undefined, false, false, AUTO_OFFER_TTL_MS, undefined, mcp, "auto");
-  }
+/** Opens the pairing of `--auto` in the running host, or in its state dir when none runs yet. */
+async function openUnasked(stateDir: string, mcp: readonly Scope[] | undefined, link: LinkForm): Promise<InviteFile> {
+  const answer = await requestControl(stateDir, { op: "pair", mcp, auto: true, link });
+  if (answer !== undefined) return inviteFileFromWire(answer);
+  if (anyPaired(new DeviceStore(stateDir), new MeshStore(stateDir, { log: () => {} }))) throw new Error(PAIRED_ALREADY);
+  const pairing = new PairingStore(stateDir);
+  const offer = pairing.offer(undefined, false, false, AUTO_OFFER_TTL_MS, undefined, mcp, "auto");
+  return intoInviteFile({ identity: loadHostIdentity(stateDir), pairing }, offer, link);
+}
+
+/** Asks the running host to open the pairing: it registers the relay slot first. */
+async function openOffer(stateDir: string, mcp: readonly Scope[] | undefined): Promise<PendingPairing> {
+  const answer = await requestControl(stateDir, { op: "pair", mcp });
+  if (answer === undefined)
+    throw new Error("doriface-host is not running on this state dir: it asks here before a device connects");
   const offer = pendingFromWire(answer);
   // An older host does not ask here: its link is not shown.
-  if (!auto && Object(answer).asks !== true) throw new Error(OLDER_HOST);
+  if (Object(answer).asks !== true) throw new Error(OLDER_HOST);
   // A host started before --mcp existed answers with an ordinary offer: its link is not shown, so nobody pairs on it.
   if (mcp !== undefined && offer.mcp === undefined) throw new Error(OLDER_HOST);
   return offer;
@@ -112,7 +119,6 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
       "wait-host": { type: "string" },
       mcp: { type: "string" },
       auto: { type: "boolean", default: false },
-      out: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -121,16 +127,16 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
   if (webOrigin !== undefined) pairingWebOrigin(webOrigin);
   relayWebSocketUrl(values.relay);
   const mcp = values.mcp === undefined ? undefined : scopesOf(values.mcp.split(","));
-  requireAutoOut(values.auto, values.out);
   if (!values.auto && process.stdin.isTTY !== true)
     throw new Error("pair asks here before a device connects: run it in a terminal");
   const wait = values["wait-host"] === undefined ? undefined : waitSeconds(values["wait-host"]);
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const deadline = wait === undefined ? undefined : Date.now() + wait * 1000;
   if (deadline !== undefined) await waitForHost(stateDir, deadline, out);
+  if (values.auto) return out(inviteFileText(await openUnasked(stateDir, mcp, { relay: values.relay, webOrigin })));
   const identity = loadHostIdentity(stateDir);
   const opening = async (): Promise<{ readonly offer: PendingPairing; readonly text: string }> => {
-    const opened = await openOffer(stateDir, mcp, values.auto);
+    const opened = await openOffer(stateDir, mcp);
     const offer = deadline === undefined ? opened : await waitForSlot(stateDir, opened, deadline, out);
     const target = {
       hostId: identity.hostId,
@@ -148,7 +154,7 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
         ? `${opensWith(artifact.opens)} on the device you want to pair, ${ways}.`
         : `On the assistant's computer, run doriface-host connect --mcp with this link in quotes. It may: ${mcp.join(", ")}.`;
     const lines = [
-      `${how} It works once, for ${(values.auto ? AUTO_OFFER_TTL_MS : PAIRING_TTL_MS) / 60_000} minutes.`,
+      `${how} It works once, for ${PAIRING_TTL_MS / 60_000} minutes.`,
       "",
       ...(noQr ? [] : [renderUnicodeCompact(phonePairingLink(target, webOrigin), { ecc: "L", border: 2 }), ""]),
       artifact.url,
@@ -160,10 +166,6 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
     ];
     return { offer, text: `${lines.join("\n")}\n` };
   };
-  if (values.out !== undefined) {
-    await intoOfferFile(stateDir, values.out, opening);
-    return out("the link is in the file, for two minutes or its first use\n");
-  }
   const { offer, text } = await opening();
   out(text);
   await answerDevice(stateDir, offer.expiresAt, out);

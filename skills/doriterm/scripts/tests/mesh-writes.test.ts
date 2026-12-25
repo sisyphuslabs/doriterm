@@ -37,7 +37,7 @@ const changingHost = () => {
 describe("irreversible mesh writes", () => {
   test("revoke writes with the expect list of the preview the person approved, not a fresh one", async () => {
     const host = changingHost();
-    const mesh = meshApi(host.control, () => "/absent");
+    const mesh = meshApi(host.control);
     const approved = await mesh.previewRevoke("m1");
     await mesh.previewRevoke("m1");
 
@@ -53,7 +53,7 @@ describe("irreversible mesh writes", () => {
 
   test("leave writes with the approved client list", async () => {
     const host = changingHost();
-    const mesh = meshApi(host.control, () => "/absent");
+    const mesh = meshApi(host.control);
 
     await mesh.leave(await mesh.previewLeave());
 
@@ -74,7 +74,7 @@ describe("irreversible mesh writes", () => {
       return answer;
     };
 
-    const left = await meshApi(control, () => "/absent").leave({ clients: [], expect: [] });
+    const left = await meshApi(control).leave({ clients: [], expect: [] });
 
     expect(left).toEqual({ ...answer, machinesKept: undefined });
     // The host itself waits 30 s for members before it answers.
@@ -94,18 +94,19 @@ describe("irreversible mesh writes", () => {
             lines: [warning],
           };
 
-    const preview = await meshApi(control, () => "/absent").previewRevoke("m1");
+    const preview = await meshApi(control).previewRevoke("m1");
 
     expect(preview.lines).toEqual([warning]);
   });
 
   test("a misnamed option is refused before the host hears anything", async () => {
     const host = changingHost();
-    const mesh = meshApi(host.control, () => "/absent");
+    const mesh = meshApi(host.control);
     const calls: readonly [(...given: never[]) => unknown, readonly unknown[]][] = [
       [mesh.previewRevoke, ["m1", { compromized: true }]],
       [mesh.invite, [{ ttlMs: 1000 }]],
-      [mesh.invite, ["/absent/invite", { ttlMs: 1000 }]],
+      // The host names the file: a path is no option.
+      [mesh.invite, ["/absent/invite"]],
     ];
 
     const codes = await Promise.all(
@@ -117,7 +118,7 @@ describe("irreversible mesh writes", () => {
       ),
     );
 
-    expect(codes).toEqual(["unknown_option", "unknown_option", "unknown_option"]);
+    expect(codes).toEqual(["unknown_option", "unknown_option", "bad_options"]);
     expect(host.sent).toEqual([]);
   });
 
@@ -134,7 +135,7 @@ describe("irreversible mesh writes", () => {
         needsYes: true,
       });
     };
-    const mesh = meshApi(control, () => "/absent");
+    const mesh = meshApi(control);
 
     const approved = await mesh.previewRevoke("m1", { compromised: true });
     await mesh.revoke(approved);
@@ -145,10 +146,7 @@ describe("irreversible mesh writes", () => {
   });
 
   test("on a host in no mesh, every revoke and leave call is no_mesh", async () => {
-    const mesh = meshApi(
-      () => Promise.resolve(null),
-      () => "/absent",
-    );
+    const mesh = meshApi(() => Promise.resolve(null));
     const preview = {
       member: "m1",
       compromised: false,
@@ -189,10 +187,7 @@ describe("finding a member", () => {
     members: names.map((name, index) => ({ hostId: `h${index}`, name, line: "connected" })),
   });
   const kindOf = (names: readonly string[], wanted: string) =>
-    meshApi(
-      () => Promise.resolve(status(...names)),
-      () => "/absent",
-    )
+    meshApi(() => Promise.resolve(status(...names)))
       .member(wanted)
       .then(
         (found) => found.hostId,

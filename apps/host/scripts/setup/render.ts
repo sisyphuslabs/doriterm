@@ -330,6 +330,7 @@ export function bunMeetsFloor(version: string, floor = "1.5.0"): boolean {
 
 /** The join argument and the public facts `mesh pair` printed; the code and link never leave the invite file. */
 export interface MeshInvite {
+  readonly file: string | undefined;
   readonly fingerprint: string | undefined;
   readonly expires: string | undefined;
 }
@@ -341,7 +342,11 @@ export function readMeshPair(output: string): MeshInvite {
       .find((line) => line.startsWith(`${name} `))
       ?.slice(name.length)
       .trim();
-  return { fingerprint: field("fingerprint"), expires: field("expires") };
+  return {
+    file: /^in (.+), for one use$/.exec(field("link") ?? "")?.[1],
+    fingerprint: field("fingerprint"),
+    expires: field("expires"),
+  };
 }
 
 export interface MeshMemberLine {

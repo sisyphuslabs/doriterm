@@ -88,9 +88,9 @@ jobs:
       - name: The host keeps a copy of its log of remote calls at the first start, for its owner only
         if: ${{ !cancelled() }}
         run: bun test apps/host/src/audit/audit-copy.test.ts
-      - name: The file of an invite that asks nobody goes with the invite
+      - name: The file of an invite that asks nobody is the host's own and goes with the invite
         if: ${{ !cancelled() }}
-        run: bun test apps/host/src/commands/offer-file.test.ts
+        run: bun test apps/host/src/state/invite-file.test.ts
       # host.sock reads its caller's user from Winsock and the caller's token on Windows (#4079); the own user must pass.
       - name: host.sock takes requests from the host's own user on Windows
         if: ${{ !cancelled() }}
@@ -123,5 +123,6 @@ jobs:
           "$host" devices list --state-dir "$state" | grep 'no paired devices'
           "$host" audit status --state-dir "$state" | tee status.txt
           grep '^written:' status.txt
-          "$host" pair --auto --out "$state/invite" --state-dir "$state"
-          grep -q 'pair#' "$state/invite"
+          "$host" pair --auto --state-dir "$state" | tee pair.txt
+          grep -q '^link  *in ' pair.txt
+          grep -q 'pair#' "$state"/invites/*

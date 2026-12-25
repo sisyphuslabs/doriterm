@@ -238,8 +238,8 @@ doriface-host mesh revoke <member>            # remove a member on every machine
 doriface-host mesh revoke --compromised <member>   # …and everyone it admitted
 ```
 
-The setup skill's `invite --out <file>` and `join --from <file>` wrap `mesh pair --auto --out <file>` and `mesh join`, which keep
-the single-use link in a 0600 file in the host's state dir, never on screen ([docs/install.md](docs/install.md)).
+The setup skill's `invite` and `join --from <file>` wrap `mesh pair --auto` and `mesh join`, which keep the single-use link in a
+0600 file the host makes in its state dir, never on screen ([docs/install.md](docs/install.md)).
 
 A machine joins only after you approve it on the member it dialed (in that member's terminal, or on a device paired to it),
 unless the invite was opened with `--auto`. Membership is a grow-only set of signed, hash-linked records. Every member keeps

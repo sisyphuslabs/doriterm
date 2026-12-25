@@ -25,10 +25,11 @@ import { DeviceStore } from "../state/devices.ts";
 import { MeshStore } from "../state/mesh.ts";
 import { type Scope, SCOPES } from "../state/scopes.ts";
 import { openE2eeClient } from "../testing/e2ee-client.ts";
-import { PairingStore, pendingFromWire } from "../state/pairing.ts";
+import { INVITES, PairingStore, pendingFromWire } from "../state/pairing.ts";
 import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, HELLO, type HcSession } from "../testing/hc-session.ts";
 import { RelayClientBridge } from "../testing/relay-client-bridge.ts";
+import { unaskedLink } from "../testing/unasked-link.ts";
 import { openWsClient } from "../testing/ws-client.ts";
 import { spawnHcLink } from "./hc-machines.ts";
 
@@ -315,17 +316,8 @@ describe("J-1: a link join run by the joiner's running host", () => {
     const a = await start("alpha", true);
     await relay.answers.next();
     const b = await start("beta", false);
-    const offer = pendingFromWire(await requestControl(a.dir, { op: "mesh-pair", auto: true }));
     const identity = loadHostIdentity(a.dir);
-    const link = buildPairingUrl({
-      webOrigin: "https://doriface.example",
-      hostId: identity.hostId,
-      noiseStaticPub: identity.noise.publicKey,
-      signPub: identity.sign.publicKey,
-      linkSecret: offer.linkSecret,
-      relayUrl: bridge.url,
-      mesh: true,
-    });
+    const link = await unaskedLink(a.dir, bridge.url);
     const ackReached = a.logged(/^mesh: merged 1 records from /);
     // B holds an open mesh invite of its own: the join withdraws it and says so in its reply (#2136).
     await requestControl(b.dir, { op: "mesh-pair", auto: false });
@@ -412,31 +404,28 @@ test("while a computer's one-line join is open, no MCP session gets its link, wh
   }
 });
 
-describe("mesh pair --auto --out: an invite that admits without asking", () => {
+describe("mesh pair --auto: an invite that admits without asking", () => {
   test("its link is in a file only its user reads, gone once a machine joined, which the owner is told", async () => {
     const a = await start("laptop", true);
     await relay.answers.next();
     const b = await start("studio", false);
     let said = "";
-    const invite = (...args: readonly string[]): Promise<void> =>
+    const args = ["pair", "--auto", "--relay", bridge.url, "--state-dir", a.dir];
+    const invite = (): Promise<void> =>
       meshJoinCommand(
-        ["pair", ...args, "--relay", bridge.url, "--state-dir", a.dir],
+        args,
         (text) => void (said += text),
         () => {},
       );
-    const elsewhere = join(b.dir, "invite");
-    await expect(invite("--auto", "--out", elsewhere)).rejects.toThrow("in the host's state dir");
-    await expect(invite("--auto")).rejects.toThrow("--auto and --out <file> go together");
-    expect([existsSync(elsewhere), new PairingStore(a.dir).read()]).toEqual([false, undefined]);
-    const file = join(a.dir, "invite");
-    await invite("--auto", "--out", file);
+    const files = () => readdirSync(join(a.dir, INVITES)).map((name) => join(a.dir, INVITES, name));
+    await invite();
+    const [file = ""] = files();
+    expect(said).toContain(file);
     const target = readFileSync(file, "utf8").trim();
     expect(target).toStartWith("doriface://pair#");
     const { code } = new PairingStore(a.dir).read() ?? { code: "" };
     expect([said.includes("pair#"), said.includes(formatPairingCode(code))]).toEqual([false, false]);
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    // A file that is there already is never written into, and its offer stays the pending one.
-    await expect(invite("--auto", "--out", file)).rejects.toThrow("EEXIST");
     const told = a.logged(/^mesh: New machine "/);
     const joined = { fingerprint: undefined, name: "studio", relay: undefined, yes: true };
     await requestControl(b.dir, { op: "mesh-join", target, ...joined });
@@ -464,17 +453,14 @@ describe("mesh pair --auto --out: an invite that admits without asking", () => {
     expect(await shown()).toEqual(before);
     expect(joins.standing(inEightDays)).toEqual([]);
     // A machine of the mesh counts as paired: a script's device offer is for a host with nothing connected to it.
-    await expect(requestControl(a.dir, { op: "pair", auto: true })).rejects.toThrow("a device is paired");
-    // Another program of this user, as the skill's SDK, may write the link itself: the host still deletes that file.
-    writeFileSync(file, "link", { mode: 0o600 });
-    await expect(requestControl(a.dir, { op: "mesh-pair", auto: true, file: elsewhere })).rejects.toThrow("state dir");
-    await requestControl(a.dir, { op: "mesh-pair", auto: true, file });
-    await requestControl(a.dir, { op: "mesh-pair", auto: false });
-    expect(existsSync(file)).toBe(false);
+    await expect(requestControl(a.dir, { op: "pair", auto: true, link: { relay: bridge.url } })).rejects.toThrow(
+      "a device is paired",
+    );
     // An unused invite takes its file along when another offer replaces it.
-    await invite("--auto", "--out", file);
+    await invite();
+    expect(files()).toHaveLength(1);
     await requestControl(a.dir, { op: "mesh-pair", auto: false });
-    expect(existsSync(file)).toBe(false);
+    expect(files()).toEqual([]);
   });
 });
 
@@ -482,17 +468,7 @@ describe("J-1b: a link join with no running host on the joiner", () => {
   test("a joiner holding its own open mesh invite says the join withdrew it, and keeps none (#2162)", async () => {
     const a = await start("inviting", true);
     await relay.answers.next();
-    const offer = pendingFromWire(await requestControl(a.dir, { op: "mesh-pair", auto: true }));
-    const identity = loadHostIdentity(a.dir);
-    const link = buildPairingUrl({
-      webOrigin: "https://doriface.example",
-      hostId: identity.hostId,
-      noiseStaticPub: identity.noise.publicKey,
-      signPub: identity.sign.publicKey,
-      linkSecret: offer.linkSecret,
-      relayUrl: bridge.url,
-      mesh: true,
-    });
+    const link = await unaskedLink(a.dir, bridge.url);
     const dir = mkdtempSync(join(tmpdir(), "dh-join-host-offline-"));
     try {
       loadHostIdentity(dir);

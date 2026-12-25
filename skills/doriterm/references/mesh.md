@@ -47,7 +47,7 @@ Options: `dryRun`, `allowRoot`, `timeoutSeconds` (120), `stateDir` (remote state
    - `host_unreadable`: a host binary with no keys, a host whose mesh state cannot be read, or a second host state on the machine holding a mesh (a stopped service host beside the app's host, say).
    - `other_mesh`: that second state names another mesh; joining the other host would leave the machine in two meshes.
 3. **Invite.** Opens a single-use invite here, valid 10 minutes, that admits without asking. A host holds ONE: a new one voids an unused one. Enrollments and invites of one `dt` take turns; other sessions do not. A missing host is installed for the user ssh logged in as: installer downloaded to a file first; failed download: `enroll_failed`.
-4. **The link is NEVER on disk or on a command line.** It travels as stdin of hc's `machine.exec`. On the remote it stays in the shell: to the host's socket in a request, or through a pipe to `doriface-host mesh join --from-file /dev/stdin`; with the host missing, in the installer's environment. A signal ending the script ends everything it started; the downloaded installer file is removed however the script ends, short of a kill no script can catch.
+4. **The link is NEVER on a command line, and on disk only in the inviting host's own 0600 file**, which that host deletes with the invite. It travels as stdin of hc's `machine.exec`. On the remote it stays in the shell: to the host's socket in a request, or through a pipe to `doriface-host mesh join --from-file /dev/stdin`; with the host missing, in the installer's environment. A signal ending the script ends everything it started; the downloaded installer file is removed however the script ends, short of a kill no script can catch.
 5. **Wait.** Up to 120 seconds (`timeoutSeconds`) for the new member. The remote reports its own hostId, so the member returned is that machine and no other. Listed but not yet `connected`: returned as is. None by the deadline: `enroll_failed`; read `dt.mesh.status()` a little later.
 
 A remote that cannot report its hostId: the new member is the one machine not in the mesh before. One client's enrollments take turns: the next one, and an invite, waits until the member is known, `timeoutSeconds` at most. A machine that another client or the app joins meanwhile makes it `ambiguous`. A Linux target needs a systemd user manager (a real ssh login has one, most containers do not). To survive logout the host needs lingering: the installer turns it on or names the `sudo loginctl enable-linger <user>` command an admin must run.
@@ -59,7 +59,7 @@ const { file } = await dt.mesh.invite(); // on a member: { file, fingerprint, ex
 await dt.mesh.join(file); // in a session on the joining machine: its own path of the carried file
 ```
 
-- `invite` writes a new 0600 file in the host's state dir, which no MCP session reads; pass a path to choose its name there. `usage`: a path outside the state dir, one already holding a file or a link, or a folder that does not exist. The offer opens only after the file exists, and the host deletes the file once the invite is used, expired or replaced.
+- `invite` has the host write the link to a new 0600 file in its state dir, which no MCP session reads. The host names the file and deletes it once the invite is used, expired or replaced.
 - Carry the file like a key; the person moves it, into the joining host's state dir too. When hc reaches that machine, `dt.mesh.enroll` does all of this instead.
 - `dt.mesh.join` talks to the host of the machine it runs on. It takes a mesh link from the first line, or a pairing code when the file holds nothing else; any other file is refused and left as is. It removes the invite (and a link pointing at it) whether or not the join worked, and masks the link in any error.
 
@@ -92,6 +92,5 @@ await dt.mesh.join(file); // in a session on the joining machine: its own path o
 | `unreachable` from `enroll` | hc could not log in over ssh without a prompt. Fix the key or the alias, run again. |
 | `host_unreadable` | From `dt.mesh.status()`: this host's mesh file is damaged; the message names it. From `enroll`: the remote has a host that did not answer or whose mesh file is damaged, a host binary with no keys, or a second host state holding a mesh. Start that host there (and leave its mesh, if it is a second one), run again. |
 | `enroll_failed` | The message has the remote step's last line. Exit 7: the installer could not be downloaded. "The member has not appeared": the remote finished; read `dt.mesh.status()` again shortly. |
-| `no_host_keys` from `invite` | No keys in this host's state dir yet. Start the host once. |
 | A machine is missing from `machines` | Check `dt.mesh.status()` on a member: revoked members are listed at the end; a revoked machine has to join again. |
 | `no systemd user manager answers` | Log in over ssh or at the console and run again; `sudo` and `su` sessions have none. |

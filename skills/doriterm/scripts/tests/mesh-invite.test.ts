@@ -1,19 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { coreError, DoritermError } from "../src/errors.ts";
 import type { Control } from "../src/host.ts";
 import type { Raw } from "../src/json.ts";
-import { hostIdOf, meshApi } from "../src/mesh.ts";
-import { hostState } from "./support/host-state.ts";
+import { meshApi } from "../src/mesh.ts";
 import { scratchDir } from "./support/scratch.ts";
 
-const LINK_SECRET = Buffer.alloc(32, 7).toString("base64url");
 const SECRET = "doriface://pair#h=abc&p=TOPSECRETTOPSECRET";
 
-const host = (
-  answer: (request: Raw) => unknown = () => ({ linkSecret: LINK_SECRET, expiresAt: 0 }),
-) => {
+/** A host that makes the invite's file, as the running one does. */
+const invited = () => {
+  const file = join(scratchDir(), "invite");
+  writeFileSync(file, `${SECRET}\n`, { mode: 0o600 });
+  return { file, fingerprint: "1A2B 3C4D", expiresAt: 0 };
+};
+
+const host = (answer: (request: Raw) => unknown = invited) => {
   const sent: Raw[] = [];
   const control: Control = (request) => {
     sent.push(request);
@@ -28,120 +31,40 @@ const kindOf = (work: Promise<unknown>): Promise<string> =>
     (error: unknown) => (error instanceof DoritermError ? error.code : String(error)),
   );
 
-describe("the link offer builds", () => {
-  test("carries what the product's parsePairingLink accepts, field by field", async () => {
-    const state = await hostState();
-    const offer = await meshApi(host().control, () => state.dir).offered((opened) => opened);
-
-    const url = new URL(offer.link);
-    const fragment = new URLSearchParams(url.hash.slice(1));
-    const key = (name: string) => fragment.get(name) ?? "";
-
-    expect([url.protocol, url.host, url.pathname, url.search]).toEqual([
-      "doriface:",
-      "pair",
-      "",
-      "",
-    ]);
-    expect([key("k").length, key("s").length, key("p").length]).toEqual([43, 43, 43]);
-    expect(Buffer.from(key("k"), "base64url")).toEqual(Buffer.from(state.noisePub));
-    expect(Buffer.from(key("s"), "base64url")).toEqual(Buffer.from(state.signPub));
-    expect(key("h")).toBe(hostIdOf(state.signPub));
-    expect(key("p")).toBe(LINK_SECRET);
-    expect(key("r")).toBe("wss://relay-doriface.omo.dev");
-    expect(key("m")).toBe("1");
-  });
-
-  test("missing keys and a reply with no linkSecret are typed errors", async () => {
-    const state = await hostState();
-    const empty = scratchDir();
-
-    expect(await kindOf(meshApi(host().control, () => empty).offered((opened) => opened))).toBe(
-      "no_host_keys",
-    );
-    expect(
-      await kindOf(
-        meshApi(host(() => ({ expiresAt: 0 })).control, () => state.dir).offered(
-          (opened) => opened,
-        ),
-      ),
-    ).toBe("bad_reply");
-  });
-});
-
-describe("the invite file", () => {
-  test("is created 0600 and holds the link", async () => {
-    const state = await hostState();
-    const file = join(state.dir, "invite");
-
-    await meshApi(host().control, () => state.dir).invite(file);
-
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(await Bun.file(file).text()).toStartWith("doriface://pair#");
-  });
-
-  test("is refused outside the host's state dir, a link to another folder included", async () => {
-    const state = await hostState();
-    const elsewhere = scratchDir();
-    symlinkSync(elsewhere, join(state.dir, "shared"));
-    const quiet = host();
-    const mesh = meshApi(quiet.control, () => state.dir);
-
-    const kinds = [
-      await kindOf(mesh.invite(join(elsewhere, "invite"))),
-      await kindOf(mesh.invite(join(state.dir, "shared", "invite"))),
-    ];
-
-    expect(kinds).toEqual(["usage", "usage"]);
-    expect([quiet.sent, existsSync(join(elsewhere, "invite"))]).toEqual([[], false]);
-  });
-
-  test.each(["file", "symlink", "directory"])(
-    "is refused at a path that holds a %s, and no offer is opened",
-    async (kind) => {
-      const state = await hostState();
-      const { dir } = state;
-      const file = join(dir, "invite");
-      if (kind === "file") writeFileSync(file, "keep me");
-      if (kind === "symlink") symlinkSync(join(dir, "elsewhere"), file);
-      if (kind === "directory") mkdirSync(file);
-      const quiet = host();
-
-      expect(await kindOf(meshApi(quiet.control, () => state.dir).invite(file))).toBe("usage");
-      expect(quiet.sent).toEqual([]);
-      expect(existsSync(join(dir, "elsewhere"))).toBe(false);
-    },
-  );
-
-  test("is removed when the offer fails after it was created", async () => {
-    const state = await hostState();
-    const file = join(state.dir, "invite");
-
-    await kindOf(meshApi(host(() => null).control, () => state.dir).invite(file));
-
-    expect(existsSync(file)).toBe(false);
-  });
-});
-
-describe("a path the invite cannot use", () => {
-  test("a folder that does not exist is refused, nothing is created and no offer is opened", async () => {
-    const state = await hostState();
+describe("an invite", () => {
+  test("is a file the host made: its path is told, its link only to the step that hands it on", async () => {
     const { sent, control } = host();
-    const missing = join(state.dir, "a", "b");
+    const mesh = meshApi(control);
 
-    const error = await meshApi(control, () => state.dir)
-      .invite(join(missing, "invite"))
-      .catch((caught: unknown) => caught);
+    const invite = await mesh.invite({ ttl: 30_000, scope: "browser" });
+    const offered = await mesh.offered((opened) => opened);
 
-    expect(error instanceof DoritermError ? error.code : "none").toBe("usage");
-    expect(existsSync(join(missing, ".."))).toBe(false);
-    expect(sent).toEqual([]);
+    expect(Object.keys(invite).toSorted()).toEqual(["expires", "file", "fingerprint"]);
+    expect(JSON.stringify(invite)).not.toContain("TOPSECRET");
+    expect(offered.link).toBe(SECRET);
+    const link = { relay: "wss://relay-doriface.omo.dev" };
+    expect(sent).toEqual([
+      { op: "mesh-pair", auto: true, ttlMs: 30_000, scope: "browser", link },
+      { op: "mesh-pair", auto: true, link },
+    ]);
   });
 
+  test("a reply without a file, and a file without a link, are typed errors", async () => {
+    const older = { linkSecret: "s".repeat(43), expiresAt: 0 };
+    const gone = { ...invited(), file: join(scratchDir(), "gone") };
+
+    expect(await kindOf(meshApi(host(() => older).control).invite())).toBe("bad_reply");
+    expect(await kindOf(meshApi(host(() => gone).control).offered((opened) => opened))).toBe(
+      "bad_reply",
+    );
+  });
+});
+
+describe("a path that holds no invite", () => {
   test("joining from a missing path or a folder is a usage error and sends nothing", async () => {
     const { sent, control } = host();
     const dir = scratchDir();
-    const mesh = meshApi(control, () => dir);
+    const mesh = meshApi(control);
 
     const kinds = await Promise.all(
       [join(dir, "nope"), dir].map((path) =>
@@ -164,7 +87,7 @@ describe("joining from a path that is not a plain invite", () => {
     const file = join(scratchDir(), "notes.txt");
     writeFileSync(file, "shopping list\nmilk\n");
 
-    const error = await meshApi(control, () => "/absent")
+    const error = await meshApi(control)
       .join(file)
       .catch((thrown: unknown) => thrown);
 
@@ -179,10 +102,10 @@ describe("joining from a path that is not a plain invite", () => {
     writeFileSync(join(dir, "list.txt"), "Shopping\nmilk\neggs\n");
     writeFileSync(join(dir, "code.txt"), "\n  7KQ2-M9XP \n\n");
 
-    const refused = await meshApi(control, () => "/absent")
+    const refused = await meshApi(control)
       .join(join(dir, "list.txt"))
       .catch((thrown: unknown) => thrown);
-    await meshApi(control, () => "/absent").join(join(dir, "code.txt"));
+    await meshApi(control).join(join(dir, "code.txt"));
 
     expect(refused instanceof DoritermError ? refused.kind : refused).toBe("usage");
     expect(existsSync(join(dir, "list.txt"))).toBe(true);
@@ -196,7 +119,7 @@ describe("joining from a path that is not a plain invite", () => {
     writeFileSync(join(dir, "invite"), `${SECRET}\n`, { mode: 0o600 });
     symlinkSync(join(dir, "invite"), join(dir, "pointer"));
 
-    await meshApi(control, () => "/absent").join(join(dir, "pointer"));
+    await meshApi(control).join(join(dir, "pointer"));
 
     expect([existsSync(join(dir, "pointer")), existsSync(join(dir, "invite"))]).toEqual([
       false,
@@ -216,7 +139,7 @@ describe("joining with a pasted invite", () => {
   ])("%s sends its link", async (_, pasted, link) => {
     const { sent, control } = host();
 
-    await meshApi(control, () => "/absent").join(pasted);
+    await meshApi(control).join(pasted);
 
     expect(sent.map((request) => request["target"])).toEqual([link]);
   });
@@ -227,7 +150,7 @@ describe("joining with a pasted invite", () => {
   ])("a link %s is refused and not repeated", async (_, pasted) => {
     const { sent, control } = host();
 
-    const error = await meshApi(control, () => "/absent")
+    const error = await meshApi(control)
       .join(pasted)
       .catch((thrown: unknown) => thrown);
 
@@ -243,7 +166,7 @@ describe("joining from a file", () => {
     writeFileSync(file, `\n  ${SECRET}  \nsecond line\n`, { mode: 0o600 });
     const joined = host(() => ({ meshId: "m", hostId: "h" }));
 
-    expect(await meshApi(joined.control, () => "/absent").join(file)).toEqual({
+    expect(await meshApi(joined.control).join(file)).toEqual({
       meshId: "m",
       hostId: "h",
     });
@@ -262,7 +185,7 @@ describe("joining from a file", () => {
         ),
       );
 
-    const error = await meshApi(refusing, () => "/absent")
+    const error = await meshApi(refusing)
       .join(file)
       .catch((thrown: unknown) => thrown);
 

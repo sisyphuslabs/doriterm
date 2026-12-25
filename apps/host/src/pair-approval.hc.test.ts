@@ -3,6 +3,7 @@ import {
   agentPairingCode,
   base64urlEncode,
   CloseCode,
+  formatPairingCode,
   generateX25519,
   type KeyPair,
   type ParsedPairingLink,
@@ -10,15 +11,17 @@ import {
   rawStaticKey,
 } from "@doriface/crypto";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "./auth.ts";
 import { requestControl } from "./control.ts";
+import type { ControlRequest } from "./control-requests.ts";
 import { type Host, startHost } from "./host.ts";
 import { DeviceStore } from "./state/devices.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { McpSwitch } from "./state/mcp-switch.ts";
+import { INVITES, PairingStore } from "./state/pairing.ts";
 import { type E2eeClient, openE2eeClient } from "./testing/e2ee-client.ts";
 import { createHcSession, HELLO, type HcSession } from "./testing/hc-session.ts";
 
@@ -259,42 +262,100 @@ test("without a terminal pair opens no offer, and says where to run it", async (
   expect(refused.printed).not.toContain("doriface://");
 });
 
+/** A request as any program of this user may send it. */
+const asked = (request: object): Promise<unknown> => requestControl(stateDir, request as ControlRequest);
+
+/** The files of invites that ask nobody. */
+const inviteFiles = (): string[] =>
+  existsSync(join(stateDir, INVITES))
+    ? readdirSync(join(stateDir, INVITES)).map((name) => join(stateDir, INVITES, name))
+    : [];
+
 test("a script connects a new host's first device with --auto, from a file only its user can read", async () => {
-  const out = join(stateDir, "link.txt");
-  const opened = await pairScripted("--auto", "--out", out);
-  expect([opened.code, statSync(out).mode & 0o777]).toEqual([0, 0o600]);
-  const phone = await device(linkOn(readFileSync(out, "utf8")), "phone", false);
+  const opened = await pairScripted("--auto");
+  const [file = ""] = inviteFiles();
+  expect([opened.code, opened.printed.includes(file), statSync(file).mode & 0o777]).toEqual([0, true, 0o600]);
+  const phone = await device(linkOn(readFileSync(file, "utf8")), "phone", false);
   expect(await phone.connected).toBe(true);
   expect(logs).toContain('paired device "phone" without asking: its offer was opened with pair --auto');
-  expect(existsSync(out)).toBe(false);
-  // --auto alone writes and opens nothing.
-  expect((await pairScripted("--auto")).said).toContain("--auto and --out <file> go together");
+  expect(inviteFiles()).toEqual([]);
+});
+
+test("the offer of pair --auto lives two minutes, and its link connects nothing after them", async () => {
+  const before = Date.now();
+  await pairScripted("--auto");
+  const pairing = new PairingStore(stateDir);
+  const expiresAt = pairing.read()?.expiresAt ?? 0;
+  expect(expiresAt - before).toBeGreaterThanOrEqual(120_000);
+  expect(expiresAt - Date.now()).toBeLessThanOrEqual(120_000);
+  expect(pairing.claimLink(expiresAt - 1)).toHaveProperty("secret");
+  expect(pairing.claimLink(expiresAt)).toMatchObject({ reason: "the pairing offer expired" });
+  expect([pairing.read(), inviteFiles()]).toEqual([undefined, []]);
+});
+
+test("the host alone names an invite's file, and answers an invite that asks nobody with its path only", async () => {
+  const keys = join(stateDir, "host-keys.json");
+  const identity = readFileSync(keys, "utf8");
+  const link = { relay: "https://relay.example" };
+  for (const op of ["pair", "mesh-pair"] as const) {
+    for (const file of [keys, "host-keys.json", join(stateDir, "new")]) {
+      // oxlint-disable-next-line no-await-in-loop -- the host holds one offer at a time
+      await expect(asked({ op, auto: true, link, file })).rejects.toThrow("the host names an invite's file itself");
+    }
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await expect(asked({ op, auto: true })).rejects.toThrow("update the command or skill that asked");
+    expect([new PairingStore(stateDir).read(), inviteFiles()]).toEqual([undefined, []]);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const answer = await asked({ op, auto: true, link });
+    const [file = ""] = inviteFiles();
+    expect(Object.keys(Object(answer)).toSorted()).toEqual(["expiresAt", "file", "fingerprint"]);
+    expect(answer).toMatchObject({ file });
+    const secret = base64urlEncode(new PairingStore(stateDir).read()?.linkSecret ?? new Uint8Array());
+    expect([readFileSync(file, "utf8").includes(secret), JSON.stringify(answer).includes(secret)]).toEqual([
+      true,
+      false,
+    ]);
+    // Another offer takes the file along.
+    new PairingStore(stateDir).offer();
+    new PairingStore(stateDir).expire(Number.POSITIVE_INFINITY);
+    expect(inviteFiles()).toEqual([]);
+  }
+  // A name this host did not give deletes nothing, though it stands in the stored offer.
+  for (const file of ["../host-keys.json", keys]) {
+    new PairingStore(stateDir).offer();
+    const stored = join(stateDir, "pairing.json");
+    writeFileSync(stored, JSON.stringify({ ...JSON.parse(readFileSync(stored, "utf8")), file }));
+    new PairingStore(stateDir).expire(Number.POSITIVE_INFINITY);
+    expect(existsSync(stored)).toBe(false);
+  }
+  expect(readFileSync(keys, "utf8")).toBe(identity);
 });
 
 test("pair --auto shows no link in its terminal, and its link asks once a device is paired", async () => {
-  const out = join(stateDir, "link.txt");
-  const terminal = await pairInTerminal("--auto", "--out", out);
-  await terminal.shows("the link is in the file");
+  const terminal = await pairInTerminal("--auto");
+  await terminal.shows("expires ");
   const read = await reader();
   const { stdout } = await read("read", "owner", "--lines", "200");
-  const text = readFileSync(out, "utf8");
-  const code = /^code +(\S{4} \S{4})/m.exec(text)?.[1] ?? "none";
-  expect(stdout).toContain("the link is in the file");
-  expect([stdout.includes("pair#"), stdout.includes(code)]).toEqual([false, false]);
-  const other = await device(linkOn(text), "iPhone", true);
-  expect(await Promise.race([other.digits.then(() => "asked"), other.connected.then(() => "connected")])).toBe("asked");
-  expect(other.stored()).toBe(false);
+  const code = formatPairingCode(new PairingStore(stateDir).read()?.code ?? "");
+  expect([stdout.includes("fingerprint"), stdout.includes("pair#"), stdout.includes(code)]).toEqual([
+    true,
+    false,
+    false,
+  ]);
+  const link = linkOn(readFileSync(inviteFiles()[0] ?? "", "utf8"));
+  const phone = await device(link, "iPhone", true);
+  expect(await Promise.race([phone.digits.then(() => "asked"), phone.connected.then(() => "connected")])).toBe("asked");
+  expect(phone.stored()).toBe(false);
 });
 
 test("pair --auto is refused once a device is paired, by the running host and without one", async () => {
   new DeviceStore(stateDir).add(generateX25519().publicKey, "phone");
-  const out = join(stateDir, "link.txt");
-  const refused = await pairScripted("--auto", "--out", out);
-  expect([refused.code === 0, existsSync(out)]).toEqual([false, false]);
+  const refused = await pairScripted("--auto");
+  expect(refused.code).not.toBe(0);
   expect(refused.said).toContain("a device is paired with this host already: run doriface-host pair in a terminal");
   await host.stop();
-  expect((await pairScripted("--auto", "--out", out)).said).toContain("a device is paired with this host already");
-  expect(existsSync(out)).toBe(false);
+  expect((await pairScripted("--auto")).said).toContain("a device is paired with this host already");
+  expect(inviteFiles()).toEqual([]);
 });
 
 /** The link the desktop app gets over host.sock, and its answer there with the digits it shows. */

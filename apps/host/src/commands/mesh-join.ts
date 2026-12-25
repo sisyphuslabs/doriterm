@@ -19,15 +19,15 @@ import { loadHostIdentity } from "../state/host-keys.ts";
 import { pendingFromWire, type PendingPairing } from "../state/pairing.ts";
 import { waitForHost, waitSeconds } from "./wait-host.ts";
 import { pairingArtifact } from "../pair-link.ts";
-import { intoOfferFile, requireAutoOut } from "./offer-file.ts";
+import { inviteFileFromWire, inviteFileText } from "../invite-file.ts";
 
-export const MESH_JOIN_USAGE = `usage: doriface-host mesh pair [--auto --out <file>] [--no-qr] [--web-origin <url>] [--relay <url>]
+export const MESH_JOIN_USAGE = `usage: doriface-host mesh pair [--auto] [--no-qr] [--web-origin <url>] [--relay <url>]
        doriface-host mesh join <mesh link | code> [--fingerprint <fp>] [--name <mesh name>] [--yes] [--wait-host <secs>]
        doriface-host mesh join --from-file <file> [options as above]
 
   mesh pair opens a single-use offer (10 minutes) for another machine to join this host's mesh. The running host
   serves the join and asks here before it admits the machine (--auto admits without asking, for
-  scripts: the link goes into <file>, a new one in the state dir, never to the terminal).
+  scripts: the host puts the link in a file only you can read, and this prints the file's path).
   mesh join compares a short code with the inviting machine. --yes trusts a one-line machine invite; it never
   answers a code question. --fingerprint adds a pin from another channel on every kind of invite.
 
@@ -57,6 +57,8 @@ export function joinTargetOf(positional: string | undefined, fromFile: string | 
   return given;
 }
 
+const NO_HOST = "doriface-host is not running on this state dir: it serves the join";
+
 /** The next line the person at this terminal types; empty when there is none. */
 export async function typed(question: string, out: (text: string) => void): Promise<string> {
   out(`${question} `);
@@ -73,26 +75,30 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
     strict: true,
     options: {
       auto: { type: "boolean", default: false },
-      out: { type: "string" },
       "no-qr": { type: "boolean", default: false },
       "web-origin": { type: "string" },
       relay: { type: "string", default: DEFAULT_RELAY_URL },
       "state-dir": { type: "string" },
     },
   });
-  requireAutoOut(values.auto, values.out);
   const webOrigin = values["web-origin"];
   if (webOrigin !== undefined) pairingWebOrigin(webOrigin);
   relayWebSocketUrl(values.relay);
   const stateDir = values["state-dir"] ?? defaultStateDir();
+  if (values.auto) {
+    const link = { relay: values.relay, webOrigin };
+    const answer = await requestControl(stateDir, { op: "mesh-pair", auto: true, link });
+    if (answer === undefined) throw new Error(NO_HOST);
+    return out(inviteFileText(inviteFileFromWire(answer)));
+  }
   const identity = loadHostIdentity(stateDir);
   const opening = async (): Promise<{
     readonly offer: PendingPairing;
     readonly link: string;
     readonly text: string;
   }> => {
-    const answer = await requestControl(stateDir, { op: "mesh-pair", auto: values.auto });
-    if (answer === undefined) throw new Error("doriface-host is not running on this state dir: it serves the join");
+    const answer = await requestControl(stateDir, { op: "mesh-pair", auto: false });
+    if (answer === undefined) throw new Error(NO_HOST);
     const offer = pendingFromWire(answer);
     const artifact = pairingArtifact(
       {
@@ -120,16 +126,6 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
     ].join("\n");
     return { offer, link: artifact.url, text };
   };
-  if (values.out !== undefined) {
-    // The file holds the link alone, as `mesh join --from-file` reads it.
-    const { offer } = await intoOfferFile(stateDir, values.out, async () => {
-      const opened = await opening();
-      return { offer: opened.offer, text: `${opened.link}\n` };
-    });
-    return out(
-      `the link is in the file, for one machine\nfingerprint ${fingerprintOf(identity.noise.publicKey)}\nexpires     ${new Date(offer.expiresAt).toISOString()}\n`,
-    );
-  }
   const { offer, text } = await opening();
   out(text);
   const expired = Promise.withResolvers<never>();

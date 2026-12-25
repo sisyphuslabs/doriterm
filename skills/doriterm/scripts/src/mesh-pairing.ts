@@ -1,10 +1,9 @@
-import { open, realpath, rm, stat, type FileHandle } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { realpath, rm, stat } from "node:fs/promises";
 import { DoritermError } from "./errors.ts";
 import type { Control } from "./host.ts";
-import { count, parseJson, rawOf, text } from "./json.ts";
+import { count, rawOf, text } from "./json.ts";
 import { textOfFile } from "./local-file.ts";
-import { fingerprintOf, hostIdOf, publicKey, relayWebSocketUrl } from "./pairing.ts";
+import { relayWebSocketUrl } from "./pairing.ts";
 import { redactError, redactor } from "./redact.ts";
 
 export type Offer = {
@@ -17,142 +16,44 @@ export type Invite = Omit<Offer, "link"> & { readonly file: string };
 export type Joined = { readonly meshId: string; readonly hostId: string };
 
 const JOIN_TIMEOUT_MS = 120_000;
-const KEY_CHARS = 43;
 
-const keyPair = async (stateDir: string) => {
-  const path = join(stateDir, "host-keys.json");
-  const json = await textOfFile(path);
-  if (json === undefined)
-    throw new DoritermError(
-      "no_host_keys",
-      `${path} does not exist`,
-      "install or start doriface-host on this state dir first",
-    );
-  const keys = rawOf(parseJson(json));
-  const [noiseSecret, signSecret] = [text(keys, "noiseSecret"), text(keys, "signSecret")];
-  if (noiseSecret === undefined || signSecret === undefined)
-    throw new DoritermError(
-      "no_host_keys",
-      `${path} holds no noiseSecret and signSecret`,
-      "start the Doriterm host once so it writes its keys (dt.host.status())",
-    );
-  try {
-    const [noise, sign] = await Promise.all([
-      publicKey("X25519", noiseSecret),
-      publicKey("Ed25519", signSecret),
-    ]);
-    return { noise, sign };
-  } catch (error) {
-    throw new DoritermError(
-      "host_state_corrupt",
-      `${path} holds a key that cannot be read: ${String(error)}`,
-      "restore that file from the host's backup, or report it",
-    );
-  }
-};
-
-const encoded = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
-
-export const openOffer = async (
+/** Asks the host for an invite: it writes the link to a 0600 file it makes, and deletes the file with the offer. */
+export const openInvite = async (
   control: Control,
-  stateDir: string,
   relay: string,
-  options: { readonly ttlMs?: number; readonly scope?: string; readonly file?: string } = {},
-) => {
-  const { noise, sign } = await keyPair(stateDir);
-  const pending = rawOf(
+  options: { readonly ttlMs?: number; readonly scope?: string } = {},
+): Promise<Invite> => {
+  const reply = rawOf(
     await control({
       op: "mesh-pair",
       auto: true,
       ...(options.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }),
       ...(options.scope === undefined ? {} : { scope: options.scope }),
-      ...(options.file === undefined ? {} : { file: options.file }),
+      link: { relay: relayWebSocketUrl(relay) },
     }),
   );
-  const linkSecret = text(pending, "linkSecret");
-  const expiresAt = count(pending, "expiresAt");
-  if (linkSecret?.length !== KEY_CHARS || expiresAt === undefined)
+  const [file, fingerprint] = [text(reply, "file"), text(reply, "fingerprint")];
+  const expiresAt = count(reply, "expiresAt");
+  if (file === undefined || fingerprint === undefined || expiresAt === undefined)
     throw new DoritermError(
       "bad_reply",
-      "mesh-pair answered without a linkSecret and expiresAt",
+      "mesh-pair answered without the invite's file, fingerprint and expiresAt",
       "check that the Doriterm host and this skill are both current, then report it",
     );
-  const fragment = new URLSearchParams({
-    h: hostIdOf(sign),
-    k: encoded(noise),
-    s: encoded(sign),
-    p: linkSecret,
-    r: relayWebSocketUrl(relay),
-    m: "1",
-  });
   return {
-    link: `doriface://pair#${fragment.toString()}`,
-    fingerprint: fingerprintOf(noise),
+    file,
+    fingerprint,
     expires: new Date(expiresAt).toISOString(),
-    ...(typeof pending["scope"] === "string" ? { scope: pending["scope"] } : {}),
-  } satisfies Offer;
+    ...(typeof reply["scope"] === "string" ? { scope: reply["scope"] } : {}),
+  };
 };
 
-// The folder must exist already: an invite path is chosen on purpose, and a folder made here
-// would be left behind, readable by others, when the offer fails.
-const createPrivate = async (file: string): Promise<FileHandle> => {
-  try {
-    return await open(file, "wx", 0o600);
-  } catch (error) {
-    const exists = error instanceof Error && "code" in error && error.code === "EEXIST";
-    throw new DoritermError(
-      "usage",
-      exists
-        ? `${file} already exists (a file or a link): an invite is written only to a new path`
-        : `cannot create the invite file ${file}: ${String(error)}`,
-      exists ? "pass a path that does not exist yet" : "pass a path in a folder you can write",
-    );
-  }
-};
-
-/**
- * The path in the host's state dir, which no MCP session reads: a link that lets a machine in without asking is written
- * nowhere else.
- */
-const inStateDir = async (stateDir: string, file: string): Promise<string> => {
-  const [state, folder] = await Promise.all([
-    realpath(stateDir),
-    realpath(dirname(resolve(file))).catch(() => undefined),
-  ]);
-  if (folder !== state && folder?.startsWith(`${state}${sep}`) !== true)
-    throw new DoritermError(
-      "usage",
-      `cannot write an invite to ${file}: it goes into the host's state dir only`,
-      `pass a new path in ${stateDir}, or none`,
-    );
-  return join(folder, basename(file));
-};
-
-/** Writes a fresh link to a new 0600 file; the offer is opened only once the file exists, and the host deletes it with the offer. */
-export const writeInvite = async (
-  offer: (file: string) => Promise<Offer>,
-  stateDir: string,
-  given: string,
-): Promise<Invite> => {
-  const file = await inStateDir(stateDir, given);
-  const handle = await createPrivate(file);
-  let opened: Offer | undefined;
-  try {
-    opened = await offer(file);
-    await handle.writeFile(`${opened.link}\n`);
-    await handle.close();
-  } catch (error) {
-    await handle.close().catch(() => undefined);
-    await rm(file, { force: true });
-    if (opened === undefined) throw error;
-    throw new DoritermError(
-      "usage",
-      `writing the invite to ${file} failed: ${String(error)}`,
-      `the auto-admit offer stays open until ${opened.expires}: the host has no request that withdraws it`,
-    );
-  }
-  const { link: _kept, ...said } = opened;
-  return { ...said, file };
+/** The link of an invite, for a caller that hands it on inside this process. */
+export const offerOf = async ({ file, ...said }: Invite): Promise<Offer> => {
+  const link = joinTargetIn((await textOfFile(file)) ?? "");
+  if (link === undefined)
+    throw new DoritermError("bad_reply", `${file} holds no link`, "open a new invite");
+  return { ...said, link };
 };
 
 // What the host accepts to join: a mesh link, or a pairing code as the product normalises one
@@ -185,7 +86,7 @@ const readInvite = async (
     new DoritermError(
       "usage",
       `${file} ${why}; it was left as it is`,
-      "pass the invite file another host wrote with mesh.invite(file)",
+      "pass the invite file another host wrote with mesh.invite()",
     );
   const real = await realpath(file).catch((error: unknown) => {
     throw unusable(`cannot be read (${String(error)})`);

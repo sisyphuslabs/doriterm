@@ -10,12 +10,23 @@ import {
   pairingSlotOf,
 } from "@doriface/crypto";
 import { join } from "node:path";
-import { ensureStateDir, isRecord, readJson, removeFile, stringField, writePrivateJson } from "./files.ts";
+import {
+  createPrivateBytes,
+  ensureStateDir,
+  isRecord,
+  readJson,
+  removeFile,
+  stringField,
+  writePrivateJson,
+} from "./files.ts";
 import { DEFAULT_LOCK_TIMEOUT_MS, withStateLock } from "./lock.ts";
 import { type Scope, scopesOf } from "./scopes.ts";
 
 const FILE = "pairing.json";
 const VERSION = 3;
+/** The folder in the state dir for the files of offers that connect without asking, and how this host names each. */
+export const INVITES = "invites";
+const INVITE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Where the typed code's relay slot stands: `pending` until the running host's uplink answers. */
 export type SlotStatus = "pending" | "registered" | "unavailable";
@@ -34,7 +45,7 @@ export interface PendingPairing extends PairingOffer {
   readonly mcp?: readonly Scope[] | undefined;
   /** Why the owner is not asked before the device is paired. An offer without a reason asks. */
   readonly unasked?: Unasked | undefined;
-  /** The file a script's offer was written to; it is deleted with the offer. */
+  /** The name this host gave the file in `invites` that holds a script's link; the file is deleted with the offer. */
   readonly file?: string | undefined;
 }
 
@@ -185,13 +196,25 @@ export class PairingStore {
     return pending;
   }
 
-  /** Ties the file a script's offer was written to to that offer: it goes once the offer is used, expired or replaced. */
-  keptIn(offer: PendingPairing, file: string): void {
-    this.#locked(() => {
+  /**
+   * Writes the link of an offer to a new file only this user can read, and returns its path. This host alone names it, in a
+   * folder of the state dir, which no MCP session reads, and deletes it once the offer is used, expired or replaced.
+   */
+  intoFile(offer: PendingPairing, link: string): string {
+    return this.#locked(() => {
       const current = this.read();
       if (current?.linkSecret.toHex() !== offer.linkSecret.toHex())
         throw new Error("another pairing replaced this offer: run it again");
+      const file = crypto.randomUUID();
       this.#write({ ...current, file });
+      try {
+        const path = join(ensureStateDir(join(this.#dir, INVITES)), file);
+        createPrivateBytes(path, Buffer.from(`${link}\n`));
+        return path;
+      } catch (error) {
+        this.#removeIfHeld(current);
+        throw error;
+      }
     });
   }
 
@@ -364,7 +387,7 @@ export class PairingStore {
 
   #dropFile(): void {
     const file = this.read()?.file;
-    if (file !== undefined) removeFile(file);
+    if (file !== undefined && INVITE.test(file)) removeFile(join(this.#dir, INVITES, file));
   }
 
   #locked<T>(fn: () => T): T {

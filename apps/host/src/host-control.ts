@@ -10,7 +10,7 @@ import type { PairOffers } from "./pair-surface.ts";
 
 /** How long the desktop app's `pair-offer` lives (#2805): the app redeems it at once, on a slow computer too. */
 export const APP_PAIR_OFFER_TTL_MS = 60 * 1000;
-import { inStateDir } from "./commands/offer-file.ts";
+import { intoInviteFile, requiredLink } from "./invite-file.ts";
 import { anyPaired, PAIRED_ALREADY } from "./state/first-device.ts";
 import { AUTO_OFFER_TTL_MS, pendingToWire } from "./state/pairing.ts";
 import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
@@ -80,19 +80,17 @@ export function openControl(
           meshJoined?.();
           push?.prune();
           return e2ee.sessions.closeRevoked();
-        case "pair":
-          if (request.auto === true && anyPaired(e2ee.devices, e2ee.mesh)) throw new Error(PAIRED_ALREADY);
+        case "pair": {
+          if (request.auto === true) {
+            if (anyPaired(e2ee.devices, e2ee.mesh)) throw new Error(PAIRED_ALREADY);
+            const link = requiredLink(request.link);
+            const offer = { mcp: request.mcp, unasked: "auto", ttlMs: AUTO_OFFER_TTL_MS } as const;
+            return intoInviteFile(e2ee, await e2ee.hostMesh.pairDevice(offer), link);
+          }
           // An assistant's offer is an agent offer: its command shows the digits and waits (#2939).
-          return {
-            ...pendingToWire(
-              await e2ee.hostMesh.pairDevice({
-                agent: request.mcp !== undefined && request.auto !== true,
-                mcp: request.mcp,
-                ...(request.auto === true ? { unasked: "auto", ttlMs: AUTO_OFFER_TTL_MS } : {}),
-              }),
-            ),
-            asks: request.auto !== true,
-          };
+          const offer = await e2ee.hostMesh.pairDevice({ agent: request.mcp !== undefined, mcp: request.mcp });
+          return { ...pendingToWire(offer), asks: true };
+        }
         case "pair-next":
           return e2ee.hostMesh.pending.nextAsking(closed);
         case "pair-state":
@@ -120,11 +118,9 @@ export function openControl(
           return answer;
         }
         case "mesh-pair": {
-          // Checked first: an offer whose link may not be written where the caller says is never opened.
-          const file = request.file === undefined ? undefined : inStateDir(stateDir, request.file);
+          const link = request.auto ? requiredLink(request.link) : undefined;
           const offer = await e2ee.hostMesh.pair(request.auto, request.ttlMs, request.scope);
-          if (file !== undefined) e2ee.pairing.keptIn(offer, file);
-          return pendingToWire(offer);
+          return link === undefined ? pendingToWire(offer) : intoInviteFile(e2ee, offer, link);
         }
         case "mesh-pending":
           return shownJoin(await e2ee.hostMesh.pending.next(closed));

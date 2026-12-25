@@ -150,13 +150,14 @@ describe("the host's own output", () => {
     expect(lastRelayState("listening on 127.0.0.1:7766")).toBeUndefined();
   });
 
-  test("mesh pair --out says the host's fingerprint and when the link expires", () => {
+  test("mesh pair --auto says where the link is, the host's fingerprint and when the link expires", () => {
     const output = [
-      "the link is in the file, for one machine",
+      "link        in /home/me/state dir/invites/0b9f, for one use",
       "fingerprint 1A2B 3C4D",
       "expires     2026-11-06T09:00:00.000Z",
     ].join("\n");
     expect(readMeshPair(output)).toEqual({
+      file: "/home/me/state dir/invites/0b9f",
       fingerprint: "1A2B 3C4D",
       expires: "2026-11-06T09:00:00.000Z",
     });

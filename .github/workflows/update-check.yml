@@ -149,8 +149,8 @@ jobs:
       - name: Make the pairing link once the app is installed
         run: |
           until gh api "$JOBS" --jq '.jobs[] | select(.name == env.PARTNER) | .steps[] | select(.name == "Install the release") | .conclusion' | grep -q .; do sleep 10; done
-          ./doriface-host-linux-x64 pair --auto --out "$HOME/.local/state/doriface-host/pair.txt" --no-qr --wait-host 60
-          grep -o 'doriface://pair#[^ ]*' "$HOME/.local/state/doriface-host/pair.txt" > link.txt
+          ./doriface-host-linux-x64 pair --auto --wait-host 60
+          cat "$HOME"/.local/state/doriface-host/invites/* > link.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: link-${{ strategy.job-index }}

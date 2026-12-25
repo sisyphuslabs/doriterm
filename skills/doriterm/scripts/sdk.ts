@@ -125,7 +125,7 @@ export const connect = (options: ConnectOptions = {}) => {
   const where = { home, env: process.env, exists: existsSync };
   const hostState = () => locateStateDir(where, options.hostStateDir);
   const control = hostControl(hostState);
-  const { offered, ...mesh } = meshApi(control, hostState);
+  const { offered, ...mesh } = meshApi(control);
   const hc = defineGuesses(hcClient(protectPersonsTerminals(rpc)), "dt.hc", HC_GUESSES, fail);
   const eventSource: EventSource =
     options.events ?? ((filter, signal) => hcEvents(filter, options.hc, undefined, { signal }));
