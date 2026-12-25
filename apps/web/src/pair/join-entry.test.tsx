@@ -33,6 +33,7 @@ function render(): string {
 
 test.each([
   { mark: { kind: "new" }, shown: null },
+  { mark: { kind: "removed" }, shown: "removed" },
   { mark: { kind: "cleared", container: "app", kept: "kept" }, shown: "cleared-app" },
   { mark: { kind: "cleared", container: null, kept: null }, shown: "cleared" },
   { mark: { kind: "cleared", container: "tab", kept: "best-effort" }, shown: "cleared-tab" },
@@ -47,5 +48,8 @@ test.each([
     expect(html).toContain("Join a mesh");
     const found = /data-storage-mark="([a-z-]+)"/.exec(html)?.[1] ?? null;
     expect(found).toBe(shown);
+    // The app has seen a missing pairing, never who cleared the storage (#5238).
+    expect(html).not.toMatch(/(?:iOS|Safari|browser) (?:cleared|removed|deleted)|storage was cleared/);
+    expect(html.includes("Doriterm removed")).toBe(mark.kind === "removed");
   },
 );

@@ -4,12 +4,13 @@ import { resumeOnWake } from "../connection/wake.ts";
 import { JOIN_ANCHOR_KEY } from "../pair/join-anchor.ts";
 import { loadPushRoute, savePushRoute } from "../push/push-route.ts";
 import { deviceStore, type KeyValueStore } from "../storage/idb.ts";
+import { notePairingRemoved } from "../storage/storage-mark.ts";
 import { hasBrowserIdentity, resetBrowserIdentity } from "./identity.ts";
 import { beginRetire, finishRetire, type RetireTarget, type RetiringClaim } from "./enrollment.ts";
 import { DEFAULT_SLOT, slotKeys } from "./identity-slots.ts";
 import { liveJoin } from "./join-locks.ts";
 import { currentRecord, readRecord } from "./mesh-record.ts";
-import { withMeshLock } from "./membership-list.ts";
+import { type HeldMembership, withMeshLock } from "./membership-list.ts";
 import * as view from "./membership-state.ts";
 
 /**
@@ -164,16 +165,23 @@ export function retryRestoreOnWake(): void {
   });
 }
 
-/** A membership whose keys are gone is retired alone; when none is left the browser is a stranger again. */
-async function restoreHeld(): Promise<void> {
-  const { memberships } = await currentRecord(deviceStore);
-  const present = await Promise.all(memberships.map((held) => hasBrowserIdentity(slotKeys(deviceStore, held.keySlot))));
+/** Retires the memberships whose keys are gone, and answers with the others. */
+export async function retireKeyless(storage: KeyValueStore): Promise<readonly HeldMembership[]> {
+  const { memberships } = await currentRecord(storage);
+  const present = await Promise.all(memberships.map((held) => hasBrowserIdentity(slotKeys(storage, held.keySlot))));
+  // Noted first: a start cut short in between still says why the pairing is gone.
+  if (memberships.length > 0 && !present.includes(true)) await notePairingRemoved(storage);
   await Promise.all(
     memberships
       .filter((_, index) => present[index] !== true)
-      .map((held) => retireSlot(held.keySlot, deviceStore, { generation: held.generation })),
+      .map((held) => retireSlot(held.keySlot, storage, { generation: held.generation })),
   );
-  const kept = memberships.filter((_, index) => present[index] === true);
+  return memberships.filter((_, index) => present[index] === true);
+}
+
+/** A membership whose keys are gone is retired alone; when none is left the browser is a stranger again. */
+async function restoreHeld(): Promise<void> {
+  const kept = await retireKeyless(deviceStore);
   const saved = await deviceStore.get(view.IN_VIEW_KEY);
   const shown = kept.find((held) => held.keySlot === saved) ?? kept[0];
   if (shown === undefined) return;

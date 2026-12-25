@@ -20,10 +20,13 @@ import { useNow } from "../workspace/use-now.ts";
 
 export function RemovedMembership() {
   const { replacedAt } = useBrowserMembership();
+  const othersStay = useHeldMeshes().length > 1;
   const [error, setError] = useState<string>();
   const again = async (): Promise<void> => {
     try {
       await forgetMembership();
+      // The person knows why: the next screen must not guess at a cleared storage (#5238).
+      if (!othersStay) await forgetStorageMark();
       window.location.assign("/join");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

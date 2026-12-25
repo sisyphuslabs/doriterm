@@ -20,10 +20,8 @@ function InstalledNotice() {
       {ios
         ? " An app added to the Home Screen keeps separate storage from the Safari tab you installed it from, which is why it asks again."
         : " An installed app keeps separate storage from the tab you installed it from, which is why it asks again."}{" "}
-      {ios
-        ? "If this app was paired before, iOS cleared its data (it can do that to a Home Screen app's storage), so it needs pairing once more; your machines and their terminals are untouched."
-        : "If this app was paired before, the browser cleared its data, so it needs pairing once more."}{" "}
-      Opening or pasting an invite below pairs it in place.
+      If this app was paired before, that pairing is no longer here, so it needs pairing once more; your machines and
+      their terminals are untouched. Opening or pasting an invite below pairs it in place.
     </p>
   );
 }
@@ -35,7 +33,7 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
   const [pending, startConnecting] = useTransition();
   const mark = useStorageMark();
   const marked = mark.kind !== "new" && connection.phase === "unconfigured";
-  const restoreFirst = marked && mark.kind === "cleared";
+  const restoreFirst = marked && (mark.kind === "cleared" || mark.kind === "removed");
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-[calc(var(--container-measure)+3rem)] flex-col justify-center gap-5 px-4 py-10 text-base md:px-6">
       <h1 className="text-2xl font-semibold text-balance">Join a mesh</h1>

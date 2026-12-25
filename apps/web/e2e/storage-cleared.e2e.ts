@@ -1,4 +1,4 @@
-// A device whose storage the browser cleared launches with no identity. The Worker's HttpOnly marker outlives the wipe
+// A device whose saved data is gone launches with no identity; the page does not know who cleared it (#5238). The Worker's HttpOnly marker outlives the wipe
 // and names the container that was paired, so Join a mesh tells a cleared Safari tab, a cleared Home Screen app and a
 // sibling container (iOS copies Safari's cookies into an app added to the Home Screen) apart, and a device that was
 // never paired sees plain Join a mesh. The marker is stubbed here: the e2e server serves no Worker.
@@ -12,7 +12,7 @@ const cases = [
     installed: false,
     mark: { paired: true, container: "tab", kept: "best-effort" },
     shown: "cleared-tab",
-    title: /cleared this site's data/,
+    title: /This device's pairing is gone/,
   },
   {
     installed: false,
@@ -24,13 +24,13 @@ const cases = [
     installed: false,
     mark: { paired: true, container: null, kept: null },
     shown: "cleared",
-    title: /This site's storage was cleared/,
+    title: /This device's pairing is gone/,
   },
   {
     installed: true,
     mark: { paired: true, container: "app", kept: "kept" },
     shown: "cleared-app",
-    title: /This device's storage was cleared/,
+    title: /This device's pairing is gone/,
   },
   {
     installed: true,

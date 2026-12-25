@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { KeepingStore, type StorageKeeping } from "./keep-storage.ts";
-import { STORAGE_MARK_PATH, markWhenOpen, readStorageMark, storageMarkStore } from "./storage-mark.ts";
+import { memoryStore } from "./idb.ts";
+import {
+  notePairingRemoved,
+  STORAGE_MARK_PATH,
+  markWhenOpen,
+  readStorageMark,
+  storageMarkStore,
+} from "./storage-mark.ts";
 
 type Call = { readonly url: string; readonly method: string; readonly body: unknown };
 
@@ -147,4 +154,17 @@ test("each new keep answer after the mark is written again, so the wipe-proof ma
     { container: "tab", kept: "kept" },
   ]);
   expect(s.listeners.size).toBe(0);
+});
+
+test("a pairing Doriterm dropped itself is told as that, whatever the marker says, until the device is paired again", async () => {
+  const storage = memoryStore();
+  const f = fetcher(() => Response.json({ paired: true, container: "app", kept: "kept" }));
+  await notePairingRemoved(storage);
+  expect(await readStorageMark("app", f.fetch, storage)).toEqual({ kind: "removed" });
+  expect(await readStorageMark("app", () => Promise.reject(new TypeError("offline")), storage)).toEqual({
+    kind: "removed",
+  });
+  markWhenOpen(openingStore("open").store, { container: "app", keeping: new KeepingStore() }, f.fetch, storage);
+  await drained();
+  expect(await readStorageMark("app", f.fetch, storage)).toEqual({ kind: "cleared", container: "app", kept: "kept" });
 });
