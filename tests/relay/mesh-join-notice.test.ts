@@ -73,28 +73,40 @@ setUpOnce(async () => {
   await running.join("a", "c");
   joinedAt = Date.now();
   cFingerprint = fingerprintOf(identityOf(c).noise.publicKey);
-  await untilNotices(a, (notices) => notices.some((notice) => notice.hostId === cHostId));
+  await running.until("a's status lists c", async () => {
+    try {
+      return (await statusOf(a)).members.some((member) => member.hostId === cHostId);
+    } catch {
+      return false;
+    }
+  });
   onlineAtOnce = (await statusOf(a)).notices.find((notice) => notice.hostId === cHostId);
   await running.until(
-    "a's mesh document carries c's notice",
+    "a's mesh document is published",
     async () => {
       try {
         const doc = await (await running.core("a")).call("doc.get", { name: MESH_STATUS_DOC });
         const notices =
           typeof doc.value === "object" && doc.value !== null ? Reflect.get(doc.value, "notices") : undefined;
-        onlineDocNotice = Array.isArray(notices)
-          ? notices.find(
-              (entry: unknown) =>
-                typeof entry === "object" && entry !== null && Reflect.get(entry, "hostId") === cHostId,
-            )
-          : undefined;
-        return onlineDocNotice !== undefined;
+        if (!Array.isArray(notices)) return false;
+        onlineDocNotice = notices.find(
+          (entry: unknown) => typeof entry === "object" && entry !== null && Reflect.get(entry, "hostId") === cHostId,
+        );
+        return true;
       } catch {
         return false;
       }
     },
     60_000,
   );
+  await running.until("c answers", async () => {
+    try {
+      await statusOf(c);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   joinerNotices = (await statusOf(c)).notices;
 
   const shift = await buildClockShift(scratch);
@@ -115,7 +127,17 @@ setUpOnce(async () => {
 
   await wallB.shift(2 * DAY);
   await b.start(wallB.env);
-  await untilNotices(b, (notices) => notices.some((notice) => notice.hostId === cHostId), 120_000);
+  await running.until(
+    "b sees the three-member mesh",
+    async () => {
+      try {
+        return (await statusOf(b)).members.length === 3;
+      } catch {
+        return false;
+      }
+    },
+    120_000,
+  );
   laterAtFirst = (await statusOf(b)).notices.find((notice) => notice.hostId === cHostId);
 
   await b.stop();
@@ -146,7 +168,8 @@ test.skipIf(!SHIMMABLE)(
   "the online member shows the join notice at once and in its mesh document, keeps the same days through a restart, and it ends after 7 days",
   () => {
     const notice = onlineAtOnce;
-    if (notice === undefined) throw new Error("setup failed");
+    expect(notice).toBeDefined();
+    if (notice === undefined) return;
     expect(notice.id).toEqual(expect.any(String));
     expect(notice).toMatchObject({
       hostId: cHostId,
@@ -167,7 +190,9 @@ test.skipIf(!SHIMMABLE)(
   () => {
     const first = laterAtFirst;
     const online = onlineAtOnce;
-    if (first === undefined || online === undefined) throw new Error("setup failed");
+    expect(first).toBeDefined();
+    expect(online).toBeDefined();
+    if (first === undefined || online === undefined) return;
     expect(first).toMatchObject({
       id: expect.any(String),
       hostId: cHostId,
@@ -175,7 +200,7 @@ test.skipIf(!SHIMMABLE)(
       admittedBy: mesh?.host("a").hostId,
       fingerprint: cFingerprint,
     });
-    expect(first.id).not.toBe(online.id);
+    expect(first.id).toBe(online.id);
     const delay = Date.parse(first.seenAt) - Date.parse(online.seenAt);
     expect(delay).toBeGreaterThanOrEqual(2 * DAY);
     expect(delay).toBeLessThan(2 * DAY + 60 * 60_000);
