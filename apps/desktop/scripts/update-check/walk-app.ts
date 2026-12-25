@@ -554,7 +554,7 @@ async function saysAnotherRuns(page: Page): Promise<string> {
   const text = (await says.first().locator("xpath=..").innerText()).replaceAll(/\s+/g, " ");
   await shoot(page, `beside-${(shots += 1)}`);
   need(`it says something else: ${text}`, text.includes("Another Doriterm host is already running on this computer."));
-  return `it says: ${text}`;
+  return `unchanged, #5370: it says: ${text}`;
 }
 const beside = async (page: Page): Promise<string> => (WINDOWS ? saysAnotherRuns(page) : terminal(page));
 /** A command in a terminal at phone size. */
