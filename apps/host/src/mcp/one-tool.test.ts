@@ -197,9 +197,15 @@ test("herdr-core's own state, where it saves every document, is as private, by a
     expect([args, planCall(args, context)]).toEqual([args, refused]);
   const excluded = (...args: readonly string[]) =>
     Reflect.get(Object(Reflect.get(planCall(["file", "grep", ...args], context), "args")), "exclude") as unknown;
-  for (const from of ["~", ".", root, "~/.local/state", "work/up", "links/herdr-core"])
+  // It starts where the path leads: the .. after a link goes up from the folder the link names.
+  mkdirSync(join(root, ".local", "state", "beside"));
+  symlinkSync(join(root, ".local", "state", "beside"), join(root, "work", "side"));
+  const through = process.platform === "win32" ? [] : ["work/side/.."];
+  for (const from of ["~", ".", root, "~/.local/state", "work/up", "links/herdr-core", ...through])
     expect(excluded(from, "x")).toEqual(["herdr-core"]);
   expect(excluded("~", "x", "--on", "box")).toEqual(["herdr-core"]);
+  // The name after --on may be this machine's own.
+  expect(excluded("links/herdr-core", "x", "--on", "box")).toEqual(["herdr-core"]);
   // A checkout of that name is searched as any other folder.
   expect([excluded("work", "x"), excluded("work/herdr-core", "x")]).toEqual([[], []]);
 });

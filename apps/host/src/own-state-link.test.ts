@@ -32,12 +32,14 @@ test("a file command from another machine for this host's own folder is refused,
       expect([path, judge("machine.exec", script(text, path))]).toEqual([path, "refused"]);
   }
   expect(judge("file.read", { path: "host-keys.json", cwd: own })).toBe("refused");
+  // A core answers a call that names it as one without a name.
+  expect(judge("file.read", { path: own, on: "this-machine" })).toBe("refused");
 });
 
-test("everything else passes as it came: other files, other commands, a call for a third machine", () => {
+test("everything else passes as it came: other files, other commands", () => {
   for (const path of [join(root, "work", "notes.txt"), "work/new.txt", join(root, "work", "unusual-notes")])
     expect(judge("file.read", { path })).toBeUndefined();
-  expect(judge("file.read", { path: own, on: "third" })).toBeUndefined();
+  expect(judge("file.read", { path: "work/notes.txt", on: "third" })).toBeUndefined();
   expect(judge("machine.exec", { argv: ["cat", join(own, "host-keys.json")] })).toBeUndefined();
   expect(judge("machine.exec", { line: `cat ${own}` })).toBeUndefined();
   expect(judge("doc.get", { name: own })).toBeUndefined();
@@ -51,6 +53,20 @@ test("a search that starts above the folder leaves it out by its own name", () =
     params: { ...script(FILE_SCRIPTS.grep, root, "word", "-i", "unusual", "unusual"), timeout: 60 },
   });
 });
+
+test.skipIf(process.platform === "win32")(
+  "a search starts where its path leads: the .. after a link goes up from there",
+  () => {
+    mkdirSync(join(root, "work", "beside"));
+    symlinkSync(join(root, "work", "beside"), join(root, "side"));
+    const call = script(FILE_SCRIPTS.grep, "side/..", "word", "-s", "doriface-host", "herdr-core");
+    expect(judge("machine.exec", call)).toEqual({
+      id: 1,
+      method: "machine.exec",
+      params: script(FILE_SCRIPTS.grep, "side/..", "word", "-s", "unusual", "unusual"),
+    });
+  },
+);
 
 const text = (parts: readonly Uint8Array[]): string => parts.map((part) => new TextDecoder().decode(part)).join("");
 

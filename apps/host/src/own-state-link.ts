@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { FrameCutter } from "./late-input/frame-cutter.ts";
 import type { DataHandler, Link } from "./link.ts";
 import { FILE_SCRIPTS } from "./mcp/file-tools.ts";
-import { isWithin, type Place } from "./mcp/private-paths.ts";
+import { isWithin, leadsTo, type Place } from "./mcp/private-paths.ts";
 import { field, isFramedHello, isFramedReply, joined, type Mode, type Rpc, rpcOf, scanLines } from "./rpc-lines.ts";
 
 /** What this host keeps to itself: its own active state folder first, then its core's. */
@@ -30,11 +30,10 @@ function scriptWords(argv: unknown): readonly string[] | undefined {
 /**
  * What becomes of a call another machine makes here: `refused` for a file command whose path is in this host's own state,
  * by its real path; the call to pass on in its place, for a search that starts above it; undefined to pass it as it came.
+ * A call that names a machine is judged as well: a core answers one that names itself.
  */
 export function judgeCall(call: Rpc, { dirs, place }: OwnState): "refused" | Rpc | undefined {
   const { method, params } = call;
-  // A call that names a machine goes on to that one, whose own host judges it.
-  if (typeof field(params, "on") === "string") return undefined;
   const words = method === "machine.exec" ? scriptWords(field(params, "argv")) : undefined;
   const path = words === undefined ? (FILE_CALLS.has(method) ? field(params, "path") : undefined) : words[4];
   if (typeof path !== "string") return undefined;
@@ -42,7 +41,8 @@ export function judgeCall(call: Rpc, { dirs, place }: OwnState): "refused" | Rpc
   const at = { ...place, cwd: typeof cwd === "string" ? cwd : place.home };
   if (isWithin(path, dirs, at)) return "refused";
   if (words === undefined || words[2] !== FILE_SCRIPTS.grep) return undefined;
-  const below = dirs.filter((dir) => isWithin(dir, [path], at)).map((dir) => basename(dir));
+  const from = leadsTo(path, at);
+  const below = dirs.filter((dir) => from === undefined || isWithin(dir, [from], at)).map((dir) => basename(dir));
   const [first] = below;
   if (first === undefined) return undefined;
   // The two names a search leaves out are for this machine's folders, which the caller cannot know.

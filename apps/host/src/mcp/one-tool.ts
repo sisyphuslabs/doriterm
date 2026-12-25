@@ -2,7 +2,7 @@ import type { JsonObject } from "@doriface/protocol";
 import { basename } from "node:path";
 import { FILE_TOOLS, type FileTool } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshTool } from "./mesh-tools.ts";
-import { absolute, isWithin, namesRemoteState, type Place } from "./private-paths.ts";
+import { isWithin, leadsTo, namesRemoteState, type Place } from "./private-paths.ts";
 import type { Scope } from "../state/scopes.ts";
 import { aboutElsewhere } from "./this-machine.ts";
 
@@ -196,10 +196,11 @@ function planFile(sub: string, rest: readonly string[], args: readonly string[],
     const own = context.stateDirs.map((dir) => basename(dir)).filter((name) => name !== "doriface-host");
     // herdr-core's is left out only of a walk that may reach it: a checkout may well be called herdr-core.
     const core = context.coreStateDir;
+    const end = leadsTo(path, placeOf(context));
+    // The name after --on may be this machine's own.
     const above =
-      "on" in where
-        ? basename(path) !== "herdr-core"
-        : core !== undefined && isWithin(core, [absolute(path, placeOf(context))], placeOf(context));
+      ("on" in where && basename(path) !== "herdr-core") ||
+      (core !== undefined && (end === undefined || isWithin(core, [end], placeOf(context))));
     const exclude = [...own, ...(above ? ["herdr-core"] : [])];
     const grep = { path, pattern: positional[1] ?? "", ignoreCase: named["ignore-case"] === true, exclude, ...where };
     return { kind: "file", tool: fileTool("file_grep"), args: grep, scope: "files" };
