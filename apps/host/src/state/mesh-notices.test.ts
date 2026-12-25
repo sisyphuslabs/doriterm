@@ -329,8 +329,8 @@ describe("a successful join is recorded in the host's own record", () => {
       expect(readable?.noticesProblem).toBe("damaged");
       expect(readable?.notices.some((notice) => notice.hostId === x.identity.hostId)).toBe(true);
       expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
-      setSystemTime(at(NOTICE_MS));
-      expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBeUndefined();
+      setSystemTime(at(NOTICE_MS + DAY));
+      expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
     },
   );
 
@@ -372,8 +372,8 @@ describe("a successful join is recorded in the host's own record", () => {
       spy.mockRestore();
     }
     expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
-    setSystemTime(at(NOTICE_MS));
-    expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBeUndefined();
+    setSystemTime(at(NOTICE_MS + DAY));
+    expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
   });
 
   test.skipIf(process.platform === "win32")(
@@ -405,7 +405,7 @@ describe("a successful join is recorded in the host's own record", () => {
   );
 
   test.skipIf(process.platform === "win32")(
-    "a restart and another change while the join record is unreadable do not end the warning before its 7 days",
+    "a restart and another change while the join record is unreadable do not end the warning",
     () => {
       setSystemTime(T0);
       const dir = scratch();
@@ -424,17 +424,19 @@ describe("a successful join is recorded in the host's own record", () => {
       chmodSync(path, 0o600);
       const problem = (store: MeshStore) => storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem;
       expect([problem(restarted), problem(reopens(dir, signPubOf(f)))]).toEqual(["damaged", "damaged"]);
-      setSystemTime(at(NOTICE_MS));
-      expect(problem(restarted)).toBeUndefined();
+      setSystemTime(at(NOTICE_MS + DAY));
+      expect(problem(restarted)).toBe("damaged");
     },
   );
+
+  const SEEN = { at: T0.toISOString(), user: "me", terminal: "console" };
 
   test.each([
     ["deleted", (path: string) => rmSync(path)],
     ["emptied", (path: string) => writeFileSync(path, JSON.stringify({ version: 1, joins: [] }))],
     ["damaged", (path: string) => writeFileSync(path, "{not json")],
   ])(
-    "a record that is %s warns for as long as its joins would stand, through a restart and further joins",
+    "a record that is %s warns until the owner confirms it, through restarts, further joins and 8 days",
     (_, spoil) => {
       setSystemTime(T0);
       const dir = scratch();
@@ -443,16 +445,88 @@ describe("a successful join is recorded in the host's own record", () => {
       mesh.admit(f, machine("a"));
       const told = () => {
         const status = storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS);
-        return [status?.noticesProblem, status?.notices.map(({ name }) => name)];
+        return [status?.noticesProblem, status?.notices.map(({ name }) => name), typeof status?.noticesLost];
       };
-      expect(told()).toEqual([undefined, ["a"]]);
+      expect(told()).toEqual([undefined, ["a"], "undefined"]);
       spoil(join(dir, "mesh-joins.json"));
       setSystemTime(at(60 * 60 * 1000));
-      expect(told()).toEqual(["damaged", []]);
+      expect(told()).toEqual(["damaged", [], "string"]);
       mesh.admit(f, machine("b"));
-      expect(told()).toEqual(["damaged", ["b"]]);
-      setSystemTime(at(NOTICE_MS));
-      expect(told()).toEqual([undefined, ["b"]]);
+      expect(told()).toEqual(["damaged", ["b"], "string"]);
+      setSystemTime(at(8 * DAY));
+      mesh.admit(f, machine("c"));
+      expect(told()).toEqual(["damaged", ["c"], "string"]);
+      reopens(dir, signPubOf(f)).confirmMissing(SEEN);
+      expect(told()).toEqual([undefined, ["c"], "undefined"]);
+      expect(JSON.parse(readFileSync(join(dir, "mesh.json"), "utf8")).joinsSeen).toEqual(SEEN);
+      // The running host does not bring it back, and the next loss is another one.
+      mesh.admit(f, machine("d"));
+      expect(told()).toEqual([undefined, ["c", "d"], "undefined"]);
+    },
+  );
+
+  test("another loss has another name, so a warning put away on a device shows again", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const mesh = new MeshFixture(dir, f);
+    const lost = () => storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS)?.noticesLost;
+    mesh.admit(f, machine("a"));
+    rmSync(join(dir, "mesh-joins.json"));
+    const first = lost();
+    expect([first, lost()]).toEqual([expect.any(String), first]);
+    mesh.admit(f, machine("b"));
+    expect(lost()).toBe(first);
+    rmSync(join(dir, "mesh-joins.json"));
+    expect(lost()).not.toBe(first);
+  });
+
+  test("a join whose days are over is no loss, however many come after it", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const mesh = new MeshFixture(dir, f);
+    const problem = () =>
+      storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem ?? "none";
+    const seen = ["a", "b", "c", "d"].map((name, index) => {
+      setSystemTime(at(index * 5 * DAY));
+      mesh.admit(f, machine(name));
+      return problem();
+    });
+    setSystemTime(at(40 * DAY));
+    expect([...seen, problem()]).toEqual(["none", "none", "none", "none", "none"]);
+    // Both files let go of the old ones in the end.
+    mesh.admit(f, machine("e"));
+    mesh.admit(f, machine("g"));
+    const kept = ["mesh.json", "mesh-joins.json"].map(
+      (name) => JSON.parse(readFileSync(join(dir, name), "utf8")).joins.length,
+    );
+    expect(kept).toEqual([2, 2]);
+  });
+
+  test.each([
+    ["an entry of another form", (joins: readonly unknown[]) => [...joins, { id: 7 }]],
+    ["no list", () => "soon"],
+  ])(
+    "the list of told joins in mesh.json with %s warns until confirmed, and none from an older host does not",
+    (_, spoil) => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const f = machine("f");
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, machine("a"));
+      const path = join(dir, "mesh.json");
+      const { joins, ...older } = JSON.parse(readFileSync(path, "utf8"));
+      const problem = () =>
+        storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem ?? "none";
+      writeFileSync(path, JSON.stringify(older));
+      expect(problem()).toBe("none");
+      writeFileSync(path, JSON.stringify({ ...older, joins: spoil(joins) }));
+      expect(problem()).toBe("damaged");
+      mesh.admit(f, machine("b"));
+      expect(problem()).toBe("damaged");
+      reopens(dir, signPubOf(f)).confirmMissing(SEEN);
+      expect(problem()).toBe("none");
     },
   );
 
@@ -467,25 +541,6 @@ describe("a successful join is recorded in the host's own record", () => {
     writeFileSync(path, JSON.stringify({ ...file, joins: [...file.joins, { ...file.joins[0], id: "never-stored" }] }));
     const status = storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS);
     expect([status?.noticesProblem, status?.notices.length]).toEqual([undefined, 1]);
-  });
-
-  test("a join nobody was asked about that is missing from the record warns for as long as its machine is a member", () => {
-    setSystemTime(T0);
-    const dir = scratch();
-    const [f, x] = [machine("f"), machine("x")];
-    const mesh = new MeshFixture(dir, f);
-    mesh.store.transact((tx) => {
-      const card = cardFor(x, mesh.meshId, f);
-      tx.unasked(tx.sign(f.identity, (n, prev) => ({ ...mesh.next(f, "admit"), n, prev, subject: { card } })));
-    });
-    rmSync(join(dir, "mesh-joins.json"));
-    const problem = () => storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem;
-    setSystemTime(at(3 * NOTICE_MS));
-    expect(problem()).toBe("damaged");
-    mesh.admit(f, machine("y"));
-    expect(problem()).toBe("damaged");
-    mesh.revoke(f, x);
-    expect(problem()).toBeUndefined();
   });
 
   test.skipIf(process.platform === "win32")("a join learned while the record is unreadable is shown at once", () => {

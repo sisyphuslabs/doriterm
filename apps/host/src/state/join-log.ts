@@ -83,9 +83,10 @@ export class JoinLog {
 
   /**
    * Adds entries in one write and returns them as they stand; an id already there keeps its entry and its days. When the
-   * file cannot be read or written, what is not on disk stays in memory with its first-receipt time.
+   * file cannot be read or written, what is not on disk stays in memory with its first-receipt time. An entry whose days are
+   * over goes only after mesh.json has let go of it (`told`), so an end is never taken for a loss.
    */
-  addAll(entries: readonly JoinEntry[], durable: boolean): readonly MeshNotice[] {
+  addAll(entries: readonly JoinEntry[], durable: boolean, told: readonly ToldJoin[] = []): readonly MeshNotice[] {
     if (entries.length === 0) return [];
     const now = new Date();
     const read = this.#read();
@@ -95,7 +96,8 @@ export class JoinLog {
       known.set(entry.id, notice);
       return notice;
     });
-    const standing = [...known.values()].filter((entry) => this.stands(entry, now) || added.includes(entry));
+    const kept = new Set([...told, ...added].map((entry) => entry.id));
+    const standing = [...known.values()].filter((entry) => this.stands(entry, now) || kept.has(entry.id));
     if (read.problem === "unreadable" || !this.#write(standing, durable)) {
       const disk = new Set(read.entries);
       this.#pending = standing.filter((entry) => !disk.has(entry));
@@ -105,21 +107,33 @@ export class JoinLog {
 
   /**
    * The standing entries and why some may be missing; neither a path nor its content is included. `told` is what this host
-   * recorded before: one of them that still stands and is not in the file makes it `damaged`, whatever became of the file.
+   * recorded before: one of them that is not in the file makes it `damaged`, whatever became of the file and however long ago.
    * It only reads: what waits in memory is shown from there and written with the next join.
    */
   snapshot(
     now: Date,
     told: readonly ToldJoin[] = [],
-  ): { readonly notices: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
+  ): {
+    readonly notices: readonly MeshNotice[];
+    readonly problem: MeshNoticesProblem | undefined;
+    readonly missing: readonly ToldJoin[];
+  } {
     const { entries, problem } = this.#read();
     const onDisk = new Set(entries.map((entry) => entry.id));
-    const missing = told.some((entry) => !onDisk.has(entry.id) && this.stands(entry, now));
+    const missing = problem === "unreadable" ? [] : told.filter((entry) => !onDisk.has(entry.id));
     const waiting = this.#pending.filter((entry) => !onDisk.has(entry.id));
     return {
       notices: [...entries, ...waiting].filter((entry) => this.stands(entry, now)),
-      problem: problem ?? (missing ? "damaged" : undefined),
+      problem: problem ?? (missing.length > 0 ? "damaged" : undefined),
+      missing,
     };
+  }
+
+  /** Writes the file anew with the entries that can be read, after the owner has seen that others are missing. */
+  mend(durable: boolean): void {
+    const { entries, problem } = this.#read();
+    if (problem === "unreadable") throw new Error("this computer cannot read its record of new members");
+    if (problem === "damaged") writePrivateJson(this.#path, { version: 1, joins: entries }, durable);
   }
 
   /** The entries that stand at `now`; damaged entries are left out, a damaged file reads as empty. */

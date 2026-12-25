@@ -18,7 +18,14 @@ const nameOf = (hostId: string): string => names.get(hostId) ?? hostId;
 
 const draw = (value: MeshStatus, now: number): string =>
   renderToStaticMarkup(
-    <MeshBanners status={value} disagreement={undefined} nameOf={nameOf} now={now} onRemoved={() => undefined} />,
+    <MeshBanners
+      status={value}
+      disagreement={undefined}
+      nameOf={nameOf}
+      now={now}
+      onRemoved={() => undefined}
+      devicesLink="Check your devices"
+    />,
   );
 
 describe("the web app's new-member notice", () => {
@@ -78,5 +85,10 @@ describe("the web app's new-member notice", () => {
       expect(html).not.toContain("mesh-joins");
     }
     expect(draw(status, NOW.getTime())).not.toContain('data-mesh-banner="notices-problem"');
+    // Missing joins can be put away on this device; a record that cannot be read now cannot.
+    const damaged = { ...status, noticesProblem: "damaged" as const, noticesLost: "loss-1" };
+    expect(draw(damaged, NOW.getTime())).toContain("I have seen this");
+    expect(draw(damaged, NOW.getTime())).toContain("Check your devices");
+    expect(draw({ ...status, noticesProblem: "unreadable" }, NOW.getTime())).not.toContain("I have seen this");
   });
 });

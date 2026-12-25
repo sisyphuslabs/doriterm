@@ -2,6 +2,7 @@ import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import type { MeshStatus } from "@doriface/protocol";
 import { Notice, SettingRow, Skeleton } from "@doriface/ui";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useSyncExternalStore } from "react";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { connectionStore, useConnection } from "../connection/store.ts";
@@ -136,6 +137,11 @@ export function MeshBody({
         now={now}
         disagreement={disagreement(status, machines, pairedHost)}
         onRemoved={refresh}
+        devicesLink={
+          <Link to="/settings" hash="device" className="underline">
+            Check your currently connected devices
+          </Link>
+        }
       />
       {!attentionOnly ? (
         <p className="max-w-measure text-prose text-muted-foreground">

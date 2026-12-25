@@ -13,7 +13,10 @@ import {
 import type { MeshNoticesProblem, MeshRecordsHead, MeshRelaySessions, MeshStatus, MeshUplink } from "./mesh-status.ts";
 
 /** The status fields newer hosts added: each may be absent, and a present one of another form refuses the document. */
-export type MeshStatusExtras = Pick<MeshStatus, "uplink" | "records" | "sessions" | "noticesMore" | "noticesProblem">;
+export type MeshStatusExtras = Pick<
+  MeshStatus,
+  "uplink" | "records" | "sessions" | "noticesMore" | "noticesProblem" | "noticesLost"
+>;
 
 export const readUplink = objectOf<MeshUplink>({
   state: oneOfOrUnknown("up", "reconnecting", "stopped"),
@@ -39,12 +42,14 @@ export function readStatusExtras(value: unknown): MeshStatusExtras | undefined {
   const sessions = optional(readSessions, value["sessions"]);
   const noticesMore = optional(readCount, value["noticesMore"]);
   const noticesProblem = optional(readNoticesProblem, value["noticesProblem"]);
+  const noticesLost = optional(readString, value["noticesLost"]);
   if (
     uplink === REFUSED ||
     records === REFUSED ||
     sessions === REFUSED ||
     noticesMore === REFUSED ||
-    noticesProblem === REFUSED
+    noticesProblem === REFUSED ||
+    noticesLost === REFUSED
   )
     return undefined;
   return {
@@ -53,5 +58,6 @@ export function readStatusExtras(value: unknown): MeshStatusExtras | undefined {
     ...(sessions === undefined ? {} : { sessions }),
     ...(noticesMore === undefined ? {} : { noticesMore }),
     ...(noticesProblem === undefined ? {} : { noticesProblem }),
+    ...(noticesLost === undefined ? {} : { noticesLost }),
   };
 }

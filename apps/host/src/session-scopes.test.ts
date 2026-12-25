@@ -146,6 +146,22 @@ async function allowed(key: KeyPair): Promise<Readonly<Record<string, string>>> 
 
 const REFUSED = { files: "refused", act: "refused", mesh: "refused" };
 
+function admitClient() {
+  const client = machine("assistant");
+  const mesh = new MeshStore(stateDir, { log: () => undefined });
+  const identity = loadHostIdentity(stateDir);
+  const self = base64urlEncode(identity.sign.publicKey);
+  mesh.found(identity, { name: "studio", hcId: "studio-core" });
+  const meshId = mesh.read()?.meshId ?? "";
+  const own = { name: "assistant", hcId: "", devicePub: noiseOf(client) };
+  const card = signCard(
+    cardBody(client.identity, own, meshId, self, undefined, "client"),
+    client.identity.sign.secretKey,
+  );
+  mesh.sign(identity, (n, prev) => ({ v: 2, mesh: meshId, type: "admit", by: self, n, prev, subject: { card } }));
+  return { client, mesh, identity, self, meshId };
+}
+
 test("a paired device's MCP session reads terminals, and what it may not do is refused and logged", async () => {
   const key = generateX25519();
   await pairOn(await offer(), key);
@@ -319,20 +335,27 @@ test("a mesh client's MCP session cannot remove or hide a join notice through th
   expect((await status())?.notices).toEqual(before?.notices);
 });
 
-test("a mesh client's MCP session does all that a member may, and loses it with its membership", async () => {
-  const client = machine("assistant");
-  const mesh = new MeshStore(stateDir, { log: () => undefined });
-  const identity = loadHostIdentity(stateDir);
-  const self = base64urlEncode(identity.sign.publicKey);
-  mesh.found(identity, { name: "studio", hcId: "studio-core" });
-  const meshId = mesh.read()?.meshId ?? "";
-  const own = { name: "assistant", hcId: "", devicePub: noiseOf(client) };
-  const card = signCard(
-    cardBody(client.identity, own, meshId, self, undefined, "client"),
-    client.identity.sign.secretKey,
-  );
-  mesh.sign(identity, (n, prev) => ({ v: 2, mesh: meshId, type: "admit", by: self, n, prev, subject: { card } }));
+test("the warning about missing joins is confirmed over no session, paired or of the mesh, whatever its scopes", async () => {
+  const { client, mesh } = admitClient();
+  rmSync(join(stateDir, "mesh-joins.json"));
+  const paired = generateX25519();
+  new DeviceStore(stateDir).add(paired.publicKey, "assistant", undefined, SCOPES);
+  const cli = join(import.meta.dir, "cli.ts");
+  const confirm = `echo y | '${process.execPath}' '${cli}' devices seen --state-dir '${stateDir}'`;
+  for (const key of [paired, client.identity.noise]) {
+    // oxlint-disable-next-line no-await-in-loop -- one session after another
+    const call = await calling(key);
+    // oxlint-disable-next-line no-await-in-loop -- one call after another on one session
+    const edited = await call("file", "edit", join(stateDir, "mesh.json"), "--old", '"joins"', "--new", '"gone"');
+    expect(JSON.parse(edited).kind).toBe("refused");
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    expect(await call("exec", "sh", "-c", confirm)).toContain("not confirmed");
+    expect(mesh.lostJoins()).toMatchObject({ problem: "damaged", lost: expect.any(String) });
+  }
+});
 
+test("a mesh client's MCP session does all that a member may, and loses it with its membership", async () => {
+  const { client, mesh, identity, self, meshId } = admitClient();
   expect(await allowed(client.identity.noise)).toEqual({ read: "ran", files: "ran", act: "ran", mesh: "ran" });
   const ask = await asking(client.identity.noise);
   const signPubs = [signPubOf(client)];

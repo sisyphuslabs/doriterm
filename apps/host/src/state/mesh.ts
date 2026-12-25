@@ -1,5 +1,7 @@
 import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
+import type { MeshNotice, MeshNoticesProblem } from "@doriface/protocol";
 import {
+  hashOf,
   meshIdOf,
   parseRecord,
   type RecordBody,
@@ -16,7 +18,7 @@ import { createPrivateJson, ensureStateDir, fileStamp, writePrivateJson } from "
 import { DEFAULT_LOCK_TIMEOUT_MS, withStateLock } from "./lock.ts";
 import { recordClientSession } from "./client-session-record.ts";
 import { cleanupAfterWrite, withIndex } from "./mesh-cleanup.ts";
-import { MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file.ts";
+import { type JoinsSeen, MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file.ts";
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";
@@ -51,6 +53,13 @@ export interface MeshCandidate {
  * authorize index with the records at a new `generation`, and in the same lock hold removes every paired device and
  * saved host that now belongs to a member or a revoked member. `authorizeIndex` never evaluates the view.
  */
+/** What `joinsAt` answers. */
+export interface JoinsNow {
+  readonly notices: readonly MeshNotice[];
+  readonly problem: MeshNoticesProblem | undefined;
+  readonly lost?: string;
+}
+
 export class MeshStore {
   readonly #dir: string;
   readonly #path: string;
@@ -189,7 +198,6 @@ export class MeshStore {
    */
   transact<T>(fn: (tx: MeshTx) => T, rollback?: () => void, initial?: MeshCandidate): T {
     return this.#locked(() => {
-      this.#told = [];
       const stored = this.read();
       this.#observeCommitted(stored);
       if (initial !== undefined && (stored === undefined ? initial.committed : stored.meshId !== initial.file.meshId)) {
@@ -204,7 +212,7 @@ export class MeshStore {
         log: this.#options.log,
         self: this.#options.self,
         joined: (entries) => {
-          const recorded = this.joinLog.addAll(entries, this.#options.durable ?? true);
+          const recorded = this.joinLog.addAll(entries, this.#options.durable ?? true, stored?.joins);
           this.#told = [...this.#told, ...recorded.map(toldJoin)];
         },
       });
@@ -220,6 +228,8 @@ export class MeshStore {
       } catch (error) {
         rollback?.();
         throw error;
+      } finally {
+        this.#told = [];
       }
     });
   }
@@ -272,11 +282,49 @@ export class MeshStore {
     this.#cleanup(indexed);
   }
 
-  /** `file` with the joins this host told of, this transaction's too, for as long as each is to be told. */
+  /**
+   * `file` with the joins this host told of, this transaction's too, for as long as each is to be told. One that is missing
+   * from the record stays until the owner confirms it (`confirmMissing`).
+   */
   #withTold(file: MeshFile): MeshFile {
     const now = new Date();
     const told = new Map([...file.joins, ...this.#told].map((entry) => [entry.id, entry]));
-    return { ...file, joins: [...told.values()].filter((entry) => this.joinLog.stands(entry, now)) };
+    const missing = new Set(this.joinLog.snapshot(now, [...told.values()]).missing);
+    const joins = [...told.values()].filter((entry) => this.joinLog.stands(entry, now) || missing.has(entry));
+    return { ...file, joins };
+  }
+
+  /**
+   * The joins to tell at `now`, and why some may be missing. `lost` names a loss for as long as the owner has not confirmed
+   * it: a join this host told of (`admitted`: with its admission stored) that is not in the record, or a damaged list of them.
+   */
+  joinsAt(now: Date, file: MeshFile, admitted: ReadonlySet<string>): JoinsNow {
+    const told = file.joins.filter((entry) => admitted.has(entry.id));
+    const { notices, problem, missing } = this.joinLog.snapshot(now, told);
+    const damaged = file.joinsDamaged === true;
+    if (missing.length === 0 && !damaged) return { notices, problem };
+    const names = [...missing.map(({ id }) => id).toSorted(), ...(damaged ? ["damaged"] : [])];
+    const lost = new Bun.CryptoHasher("sha256").update(names.join("\n")).digest("base64url");
+    return { notices, problem: problem ?? "damaged", lost };
+  }
+
+  /** `joinsAt` now, for a command; nothing for a host in no mesh. */
+  lostJoins(): Omit<JoinsNow, "notices"> {
+    const file = this.read();
+    return file === undefined
+      ? { problem: undefined }
+      : this.joinsAt(new Date(), file, new Set(file.records.map(hashOf)));
+  }
+
+  /** The owner has seen, at this terminal, that joins are missing: they are told no more, and who confirmed it is kept. */
+  confirmMissing(by: JoinsSeen): void {
+    this.#locked(() => {
+      const file = this.#require();
+      const { missing } = this.joinLog.snapshot(new Date(), file.joins);
+      this.joinLog.mend(this.#options.durable ?? true);
+      const joins = file.joins.filter((entry) => !missing.includes(entry));
+      this.#write({ ...file, joins, joinsDamaged: undefined, joinsSeen: by });
+    });
   }
 
   /**

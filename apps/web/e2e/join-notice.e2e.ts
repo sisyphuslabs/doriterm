@@ -52,6 +52,35 @@ test("put away on one device it stays away there, stands on another, and a new j
   await expect(notice(page)).toContainText("nobody was asked", { timeout: 30_000 });
 });
 
+for (const [name, width] of [
+  ["desktop", 1280],
+  ["phone", 390],
+] as const)
+  test(`missing joins are told on ${name} until the person has seen it, and lead to the devices`, async ({
+    page,
+  }, info) => {
+    const lose = (noticesLost: string) => {
+      const status = parseMeshStatus(getCoreDoc(MESH_STATUS_DOC));
+      setCoreDoc(MESH_STATUS_DOC, JSON.parse(JSON.stringify({ ...status, noticesProblem: "damaged", noticesLost })));
+    };
+    lose("loss-1");
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/settings#machines");
+    const warning = page.locator('[data-mesh-banner="notices-problem"]');
+    await expect(warning).toContainText("earlier joins may be missing", { timeout: 30_000 });
+    await page.screenshot({ path: info.outputPath(`missing-joins-${name}.png`) });
+    await warning.getByRole("link", { name: "Check your currently connected devices" }).click();
+    await expect(page.getByRole("heading", { name: "This device" }).first()).toBeVisible();
+    await page.goto("/settings#machines");
+    await warning.getByRole("button", { name: "I have seen this" }).click({ timeout: 30_000 });
+    await expect(warning).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('[data-mesh-group="online"]')).toBeVisible({ timeout: 30_000 });
+    await expect(warning).toHaveCount(0);
+    lose("loss-2");
+    await expect(warning).toBeVisible({ timeout: 30_000 });
+  });
+
 for (const [viewport, hasTouch] of [
   [{ width: 1280, height: 800 }, false],
   [{ width: 390, height: 844 }, true],

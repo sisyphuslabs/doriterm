@@ -80,7 +80,9 @@ export function formatMeshStatus(status: MeshStatus): string {
       status.noticesProblem === "damaged"
         ? "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing"
         : "new-member notices are unavailable: this host cannot read its record of new members",
+      "check your currently connected devices: doriface-host devices list",
     );
+    if (status.noticesLost !== undefined) out.push("to confirm that you have seen this: doriface-host devices seen");
   }
   const uplink = status.uplink;
   if (uplink !== undefined && uplink.state !== "up") {

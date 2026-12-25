@@ -314,6 +314,8 @@ export type MeshStatus = {
   readonly noticesMore?: number;
   /** Why this host's record of new members cannot be read now; absent when it reads and from hosts that predate it. */
   readonly noticesProblem?: MeshNoticesProblem;
+  /** Names the joins missing from that record, until the owner confirms it; a client puts the warning away by it. */
+  readonly noticesLost?: string;
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;
   /** Absent from a host with no relay uplink (`--local-only`, no relay) and from hosts that predate it. */

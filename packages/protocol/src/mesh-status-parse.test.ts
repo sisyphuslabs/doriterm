@@ -340,6 +340,7 @@ test("a host's join-record problem is read when present, and a broken one refuse
     expect(parseMeshStatus({ ...status, noticesProblem })?.noticesProblem).toBe(noticesProblem);
   expect(parseMeshStatus({ ...status, noticesProblem: "lost" })).toBeUndefined();
   expect(parseMeshStatus({ ...status, noticesProblem: true })).toBeUndefined();
+  expect(parseMeshStatus({ ...status, noticesProblem: "damaged", noticesLost: "l1" })?.noticesLost).toBe("l1");
 });
 
 test("a solo host's joins document is read forward compatibly, and refused in another version (#2939)", () => {

@@ -222,11 +222,12 @@ export function storedMeshStatus(store: MeshStore, identity: HostIdentity, hooks
   const records = recordsHead(file.records);
   const facts = keptFactsOf(store, file.records, records.digest, self);
   const now = new Date();
-  const { notices, problem: noticesProblem } = store.joinLog.snapshot(
-    now,
-    file.joins.filter((join) => facts.admissionHashes.has(join.id)),
-  );
-  return { ...meshStatus(meshSourcesOf(file, facts, self, hooks.live(), notices, noticesProblem), now), records };
+  const { notices, problem, lost } = store.joinsAt(now, file, facts.admissionHashes);
+  return {
+    ...meshStatus(meshSourcesOf(file, facts, self, hooks.live(), notices, problem), now),
+    records,
+    ...(lost === undefined ? {} : { noticesLost: lost }),
+  };
 }
 
 /** The joins this host publishes while it is in no mesh, or undefined in a mesh (its status carries them): `soloJoins`. */

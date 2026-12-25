@@ -39,7 +39,20 @@ export interface MeshFile {
   readonly index: IndexData | undefined;
   /** The joins this host told of that still stand, to notice one missing from mesh-joins.json. */
   readonly joins: readonly ToldJoin[];
+  /** `joins` had another form when it was read, so some may be missing from it: kept until the owner confirms it. */
+  readonly joinsDamaged?: true | undefined;
+  /** Who last confirmed that joins are missing from the record. */
+  readonly joinsSeen?: JoinsSeen | undefined;
 }
+
+export interface JoinsSeen {
+  readonly at: string;
+  readonly user: string;
+  readonly terminal: string;
+}
+
+const isJoinsSeen = (value: unknown): value is JoinsSeen =>
+  isRecord(value) && [value["at"], value["user"], value["terminal"]].every((field) => typeof field === "string");
 
 const isSigned = (value: unknown): value is Signed =>
   isRecord(value) && typeof value["body"] === "string" && typeof value["sig"] === "string";
@@ -128,7 +141,8 @@ const objectOr = (value: unknown): Readonly<Record<string, unknown>> => (isRecor
 export function parseMeshFile(value: unknown): MeshFile {
   if (!isRecord(value) || !READ_VERSIONS.has(Number(value["version"])))
     throw new Error(`${MESH_FILE}: unsupported format`);
-  const { meshId, generation, self, readOnlyUntil, joins } = value;
+  const { meshId, generation, self, readOnlyUntil, joins, joinsSeen, joinsDamaged } = value;
+  const told = Array.isArray(joins) ? joins.map(toldJoinOf).filter((join) => join !== undefined) : [];
   const selfN = isRecord(self) ? self["n"] : undefined;
   if (typeof meshId !== "string" || !Number.isSafeInteger(generation) || !Number.isSafeInteger(selfN)) {
     throw new Error(`${MESH_FILE}: malformed`);
@@ -143,7 +157,11 @@ export function parseMeshFile(value: unknown): MeshFile {
     local: objectOr(value["local"]),
     readOnlyUntil: typeof readOnlyUntil === "string" ? readOnlyUntil : null,
     index: indexData(value["index"]),
-    joins: Array.isArray(joins) ? joins.map(toldJoinOf).filter((join) => join !== undefined) : [],
+    ...(isJoinsSeen(joinsSeen) ? { joinsSeen } : {}),
+    joins: told,
+    ...(joinsDamaged === true || told.length !== (joins === undefined ? 0 : Array.isArray(joins) ? joins.length : -1)
+      ? { joinsDamaged: true }
+      : {}),
   };
 }
 
@@ -199,4 +217,6 @@ export const meshFileJson = (file: MeshFile) => ({
   readOnlyUntil: file.readOnlyUntil,
   ...(file.index === undefined ? {} : { index: file.index }),
   ...(file.joins.length === 0 ? {} : { joins: file.joins }),
+  ...(file.joinsDamaged === undefined ? {} : { joinsDamaged: file.joinsDamaged }),
+  ...(file.joinsSeen === undefined ? {} : { joinsSeen: file.joinsSeen }),
 });

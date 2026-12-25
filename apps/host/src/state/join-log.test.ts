@@ -171,21 +171,17 @@ describe("the host's join record", () => {
     expect(log.standing(T0)).toHaveLength(1);
   });
 
-  test("a join told before that is not in the record warns for as long as it would stand, and hides no other", () => {
+  test("a join told before that is not in the record warns however long ago it was, and hides no other", () => {
     setSystemTime(T0);
     const dir = scratch();
-    let members: readonly string[] = [HOST];
-    const log = new JoinLog(dir, undefined, (hostId) => members.includes(hostId));
-    const told = log.addAll([ENTRY, { ...ENTRY, id: "admit-2", unasked: true }], false);
-    expect(log.snapshot(T0, told).problem).toBeUndefined();
+    const log = new JoinLog(dir);
+    const told = log.addAll([ENTRY, { ...ENTRY, id: "admit-2" }], false);
+    expect(log.snapshot(T0, told)).toEqual({ notices: told, problem: undefined, missing: [] });
     writeFileSync(join(dir, "mesh-joins.json"), JSON.stringify({ version: 1, joins: told.slice(1) }));
-    expect(log.snapshot(T0, told)).toEqual({ notices: told.slice(1), problem: "damaged" });
-    expect(log.snapshot(new Date(T0.getTime() + NOTICE_MS), told).problem).toBeUndefined();
-    writeFileSync(join(dir, "mesh-joins.json"), JSON.stringify({ version: 1, joins: [] }));
+    const missing = told.slice(0, 1);
+    expect(log.snapshot(T0, told)).toEqual({ notices: told.slice(1), problem: "damaged", missing });
     const later = new Date(T0.getTime() + 2 * NOTICE_MS);
-    expect(log.snapshot(later, told).problem).toBe("damaged");
-    members = [];
-    expect(log.snapshot(later, told).problem).toBeUndefined();
+    expect(log.snapshot(later, told)).toEqual({ notices: [], problem: "damaged", missing });
   });
 
   test.skipIf(process.platform === "win32")(
