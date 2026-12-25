@@ -222,7 +222,10 @@ export function storedMeshStatus(store: MeshStore, identity: HostIdentity, hooks
   const records = recordsHead(file.records);
   const facts = keptFactsOf(store, file.records, records.digest, self);
   const now = new Date();
-  const { notices, problem: noticesProblem } = store.joinLog.snapshot(now);
+  const { notices, problem: noticesProblem } = store.joinLog.snapshot(
+    now,
+    file.joins.filter((join) => facts.admissionHashes.has(join.id)),
+  );
   return { ...meshStatus(meshSourcesOf(file, facts, self, hooks.live(), notices, noticesProblem), now), records };
 }
 

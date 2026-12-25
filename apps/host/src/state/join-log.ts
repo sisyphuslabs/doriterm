@@ -19,14 +19,26 @@ export interface JoinEntry {
 const ID = /^[a-z2-7]{26}$/;
 const FINGERPRINT = /^([0-9A-F]{4} ){9}[0-9A-F]{4}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
-/** Whether something of `time` still stands at `now`, as long as an ordinary notice does. */
-export const recently = (time: string | undefined, now: Date): boolean =>
-  time !== undefined && Date.parse(time) + NOTICE_MS > now.getTime();
+
+/** What mesh.json keeps of a join this host told of, so that an entry missing from the record is noticed. */
+export type ToldJoin = Pick<MeshNotice, "id" | "hostId" | "until" | "unasked">;
+
+const isTime = (value: unknown): value is string =>
+  typeof value === "string" && TIME.test(value) && Number.isFinite(Date.parse(value));
+
+export const toldJoin = ({ id, hostId, until, unasked }: MeshNotice): ToldJoin =>
+  unasked === true ? { id, hostId, until, unasked } : { id, hostId, until };
+
+export function toldJoinOf(value: unknown): ToldJoin | undefined {
+  if (!isRecord(value)) return undefined;
+  const { id, hostId, until, unasked } = value;
+  if (typeof id !== "string" || typeof hostId !== "string" || !isTime(until)) return undefined;
+  return { id, hostId, until, ...(unasked === true ? { unasked } : {}) };
+}
 
 interface JoinRecordRead {
   readonly entries: readonly MeshNotice[];
   readonly problem: MeshNoticesProblem | undefined;
-  readonly lostAt: string | undefined;
 }
 
 function noticeOf(value: unknown): MeshNotice | undefined {
@@ -37,8 +49,7 @@ function noticeOf(value: unknown): MeshNotice | undefined {
   if (typeof name !== "string" || !isMeshName(name)) return undefined;
   if (typeof admittedBy !== "string" || !ID.test(admittedBy)) return undefined;
   if (typeof fingerprint !== "string" || !FINGERPRINT.test(fingerprint)) return undefined;
-  if (typeof seenAt !== "string" || !TIME.test(seenAt) || !Number.isFinite(Date.parse(seenAt))) return undefined;
-  if (typeof until !== "string" || !TIME.test(until) || !Number.isFinite(Date.parse(until))) return undefined;
+  if (!isTime(seenAt) || !isTime(until)) return undefined;
   return { id, hostId, name, admittedBy, fingerprint, seenAt, until, ...(unasked === true ? { unasked } : {}) };
 }
 
@@ -51,28 +62,18 @@ export class JoinLog {
   readonly #path: string;
   readonly #log: (line: string) => void;
   readonly #isMember: (hostId: string) => boolean;
-  readonly #meshLostAt: () => string | undefined;
   #reported: "io" | "parse" | "write" | undefined;
   /** Notices learned while the record could not be written, with their first-receipt times. */
   #pending: MeshNotice[] = [];
-  /** When a join last could not be written to the record, until a later write stores it. */
-  #lostAt: string | undefined;
 
   constructor(
     stateDir: string,
     log: (line: string) => void = () => undefined,
     isMember: (hostId: string) => boolean = () => false,
-    meshLostAt: () => string | undefined = () => undefined,
   ) {
     this.#isMember = isMember;
     this.#path = join(ensureStateDir(stateDir), FILE);
     this.#log = log;
-    this.#meshLostAt = meshLostAt;
-  }
-
-  /** The time a join could not be written to the record and still waits to be stored; undefined once it is written. */
-  unwrittenLostAt(): string | undefined {
-    return this.#lostAt;
   }
 
   /** Adds an entry with the admission's record hash as its id; the caller holds the state lock. */
@@ -81,35 +82,44 @@ export class JoinLog {
   }
 
   /**
-   * Adds entries in one write; an id already in the record keeps its entry and its days. Returns false when the file
-   * cannot be read or writing it fails; entries not yet on disk stay in memory with their first-receipt times.
+   * Adds entries in one write and returns them as they stand; an id already there keeps its entry and its days. When the
+   * file cannot be read or written, what is not on disk stays in memory with its first-receipt time.
    */
-  addAll(entries: readonly JoinEntry[], durable: boolean): boolean {
-    if (entries.length === 0) return true;
+  addAll(entries: readonly JoinEntry[], durable: boolean): readonly MeshNotice[] {
+    if (entries.length === 0) return [];
     const now = new Date();
     const read = this.#read();
-    if (read.problem === "unreadable") {
-      this.#remember(entries, now);
-      this.#lostAt = now.toISOString();
-      return false;
+    const known = new Map([...read.entries, ...this.#pending].map((entry) => [entry.id, entry]));
+    const added = entries.map((entry) => {
+      const notice = known.get(entry.id) ?? this.#notice(entry, now);
+      known.set(entry.id, notice);
+      return notice;
+    });
+    const standing = [...known.values()].filter((entry) => this.stands(entry, now) || added.includes(entry));
+    if (read.problem === "unreadable" || !this.#write(standing, durable)) {
+      const disk = new Set(read.entries);
+      this.#pending = standing.filter((entry) => !disk.has(entry));
     }
-    return this.#write(entries, read, durable, now);
+    return added;
   }
 
   /**
-   * The standing entries and why the record cannot be read now; neither a path nor its content is included. It only reads:
-   * what waits in memory is shown from there and written with the next join.
+   * The standing entries and why some may be missing; neither a path nor its content is included. `told` is what this host
+   * recorded before: one of them that still stands and is not in the file makes it `damaged`, whatever became of the file.
+   * It only reads: what waits in memory is shown from there and written with the next join.
    */
-  snapshot(now: Date): { readonly notices: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
-    const read = this.#read();
-    if (read.problem === "unreadable")
-      return { notices: read.entries.filter((entry) => this.#stands(entry, now)), problem: "unreadable" };
-    const damaged =
-      read.problem === "damaged" ||
-      recently(read.lostAt, now) ||
-      recently(this.#lostAt, now) ||
-      recently(this.#meshLostAt(), now);
-    return { notices: this.#shown(read.entries, now), problem: damaged ? "damaged" : read.problem };
+  snapshot(
+    now: Date,
+    told: readonly ToldJoin[] = [],
+  ): { readonly notices: readonly MeshNotice[]; readonly problem: MeshNoticesProblem | undefined } {
+    const { entries, problem } = this.#read();
+    const onDisk = new Set(entries.map((entry) => entry.id));
+    const missing = told.some((entry) => !onDisk.has(entry.id) && this.stands(entry, now));
+    const waiting = this.#pending.filter((entry) => !onDisk.has(entry.id));
+    return {
+      notices: [...entries, ...waiting].filter((entry) => this.stands(entry, now)),
+      problem: problem ?? (missing ? "damaged" : undefined),
+    };
   }
 
   /** The entries that stand at `now`; damaged entries are left out, a damaged file reads as empty. */
@@ -117,7 +127,8 @@ export class JoinLog {
     return this.snapshot(now).notices;
   }
 
-  #stands(entry: MeshNotice, now: Date): boolean {
+  /** Whether a join is still to be told at `now`. */
+  stands(entry: ToldJoin, now: Date): boolean {
     return Date.parse(entry.until) > now.getTime() || (entry.unasked === true && this.#isMember(entry.hostId));
   }
 
@@ -134,56 +145,14 @@ export class JoinLog {
     };
   }
 
-  #remember(entries: readonly JoinEntry[], now: Date, disk: readonly MeshNotice[] = []): void {
-    const known = new Set([...disk, ...this.#pending].map((entry) => entry.id));
-    for (const entry of entries) {
-      if (known.has(entry.id)) continue;
-      known.add(entry.id);
-      this.#pending.push(this.#notice(entry, now));
-    }
-  }
-
-  #shown(disk: readonly MeshNotice[], now: Date): MeshNotice[] {
-    const seen = new Set<string>();
-    const out: MeshNotice[] = [];
-    for (const entry of [...disk, ...this.#pending]) {
-      if (seen.has(entry.id) || !this.#stands(entry, now)) continue;
-      seen.add(entry.id);
-      out.push(entry);
-    }
-    return out;
-  }
-
-  #write(entries: readonly JoinEntry[], read: JoinRecordRead, durable: boolean, now: Date): boolean {
-    const kept = read.entries.filter((entry) => this.#stands(entry, now));
-    const seen = new Set(kept.map((entry) => entry.id));
-    const pending = this.#pending.filter((entry) => {
-      if (seen.has(entry.id) || !this.#stands(entry, now)) return false;
-      seen.add(entry.id);
-      return true;
-    });
-    const added: MeshNotice[] = [];
-    for (const entry of entries) {
-      if (seen.has(entry.id)) continue;
-      seen.add(entry.id);
-      added.push(this.#notice(entry, now));
-    }
-    const lostAt =
-      read.problem === "damaged" ? now.toISOString() : recently(read.lostAt, now) ? read.lostAt : undefined;
+  #write(joins: readonly MeshNotice[], durable: boolean): boolean {
     try {
-      writePrivateJson(
-        this.#path,
-        { version: 1, joins: [...kept, ...pending, ...added], ...(lostAt === undefined ? {} : { lostAt }) },
-        durable,
-      );
+      writePrivateJson(this.#path, { version: 1, joins }, durable);
     } catch {
-      this.#remember(entries, now, read.entries);
-      this.#lostAt = now.toISOString();
       this.#report("write", "mesh: cannot write mesh-joins.json; keeping joins to write later");
       return false;
     }
     this.#pending = [];
-    this.#lostAt = undefined;
     this.#reported = undefined;
     return true;
   }
@@ -201,29 +170,20 @@ export class JoinLog {
     } catch (error) {
       if (error instanceof SyntaxError) {
         this.#report("parse", "mesh: cannot parse mesh-joins.json; ignoring it");
-        return { entries: [], problem: "damaged", lostAt: undefined };
+        return { entries: [], problem: "damaged" };
       }
       this.#report("io", "mesh: cannot read mesh-joins.json; leaving it untouched");
-      return { entries: [], problem: "unreadable", lostAt: undefined };
+      return { entries: [], problem: "unreadable" };
     }
     if (value === undefined) {
       this.#reported = undefined;
-      return { entries: [], problem: undefined, lostAt: undefined };
+      return { entries: [], problem: undefined };
     }
     if (!isRecord(value) || value["version"] !== 1 || !Array.isArray(value["joins"])) {
       this.#report("parse", "mesh: cannot parse mesh-joins.json; ignoring it");
-      return { entries: [], problem: "damaged", lostAt: undefined };
+      return { entries: [], problem: "damaged" };
     }
-    let lostAt: string | undefined;
     let damaged = false;
-    const rawLostAt = value["lostAt"];
-    if (rawLostAt !== undefined) {
-      if (typeof rawLostAt === "string" && TIME.test(rawLostAt) && Number.isFinite(Date.parse(rawLostAt))) {
-        lostAt = rawLostAt;
-      } else {
-        damaged = true;
-      }
-    }
     const entries: MeshNotice[] = [];
     for (const raw of value["joins"]) {
       const entry = noticeOf(raw);
@@ -235,6 +195,6 @@ export class JoinLog {
     } else {
       this.#reported = undefined;
     }
-    return { entries, problem: damaged ? "damaged" : undefined, lostAt };
+    return { entries, problem: damaged ? "damaged" : undefined };
   }
 }

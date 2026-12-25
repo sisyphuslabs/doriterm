@@ -20,7 +20,7 @@ import { MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";
-import { JoinLog, recently } from "./join-log.ts";
+import { JoinLog, type ToldJoin, toldJoin } from "./join-log.ts";
 
 export { CounterBehindError, type MergeResult, type MeshTx } from "./mesh-tx.ts";
 export { cardBody } from "./mesh-records.ts";
@@ -57,6 +57,8 @@ export class MeshStore {
   readonly #options: MeshStoreOptions;
   /** Who joined this host's mesh and when, kept beside mesh.json and never signed or synced. */
   readonly joinLog: JoinLog;
+  /** The joins the running transaction recorded, for mesh.json. */
+  #told: readonly ToldJoin[] = [];
   #cache: { readonly stamp: string; readonly index: AuthorizeIndex } | undefined;
   #candidate: { file: MeshFile; users: number; committed: boolean } | undefined;
   /** The file stamp an unreadable mesh.json was last reported at. */
@@ -70,7 +72,6 @@ export class MeshStore {
       this.#dir,
       this.#options.log,
       (hostId) => this.authorizeIndex()?.isMemberHost(hostId) ?? false,
-      () => this.read()?.joinLostAt,
     );
   }
 
@@ -188,6 +189,7 @@ export class MeshStore {
    */
   transact<T>(fn: (tx: MeshTx) => T, rollback?: () => void, initial?: MeshCandidate): T {
     return this.#locked(() => {
+      this.#told = [];
       const stored = this.read();
       this.#observeCommitted(stored);
       if (initial !== undefined && (stored === undefined ? initial.committed : stored.meshId !== initial.file.meshId)) {
@@ -202,7 +204,8 @@ export class MeshStore {
         log: this.#options.log,
         self: this.#options.self,
         joined: (entries) => {
-          this.joinLog.addAll(entries, this.#options.durable ?? true);
+          const recorded = this.joinLog.addAll(entries, this.#options.durable ?? true);
+          this.#told = [...this.#told, ...recorded.map(toldJoin)];
         },
       });
       try {
@@ -255,7 +258,7 @@ export class MeshStore {
 
   #create(meshId: string, records: readonly Signed[], selfN: number): boolean {
     const file: MeshFile = newMeshFile(meshId, records, selfN);
-    const indexed = this.#indexed(this.#withJoinLost(file));
+    const indexed = this.#indexed(this.#withTold(file));
     if (!createPrivateJson(this.#path, meshFileJson(indexed), this.#options.durable ?? true)) return false;
     this.#observeCommitted(indexed);
     this.#cleanup(indexed);
@@ -264,15 +267,16 @@ export class MeshStore {
 
   /** Writes `file` at the next generation with its index, then cleans the device and known-host stores. */
   #write(file: MeshFile, view?: View): void {
-    const indexed = this.#indexed(this.#withJoinLost({ ...file, generation: file.generation + 1 }), view);
+    const indexed = this.#indexed(this.#withTold({ ...file, generation: file.generation + 1 }), view);
     writePrivateJson(this.#path, meshFileJson(indexed), this.#options.durable ?? true);
     this.#cleanup(indexed);
   }
 
-  /** Keeps when a join could not be written to its record, for as long as its notice would stand: a restart still tells of it. */
-  #withJoinLost(file: MeshFile): MeshFile {
-    const lostAt = this.joinLog.unwrittenLostAt() ?? file.joinLostAt;
-    return { ...file, joinLostAt: recently(lostAt, new Date()) ? lostAt : undefined };
+  /** `file` with the joins this host told of, this transaction's too, for as long as each is to be told. */
+  #withTold(file: MeshFile): MeshFile {
+    const now = new Date();
+    const told = new Map([...file.joins, ...this.#told].map((entry) => [entry.id, entry]));
+    return { ...file, joins: [...told.values()].filter((entry) => this.joinLog.stands(entry, now)) };
   }
 
   /**
@@ -286,7 +290,7 @@ export class MeshStore {
     const counted = current
       ? { ...file, selfN, generation, index: file.index === undefined ? undefined : { ...file.index, generation } }
       : this.#indexed({ ...file, selfN, generation }, view);
-    const prepared = this.#withJoinLost(counted);
+    const prepared = this.#withTold(counted);
     writePrivateJson(this.#path, meshFileJson(prepared), this.#options.durable ?? true);
     if (!current) this.#cleanup(prepared);
     return prepared;

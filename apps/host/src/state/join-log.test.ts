@@ -135,8 +135,8 @@ describe("the host's join record", () => {
     expect(log.snapshot(T0).problem).toBe("damaged");
     log.add(ENTRY, false);
     expect(log.standing(T0)).toHaveLength(1);
-    expect(log.snapshot(T0).problem).toBe("damaged");
-    expect(log.snapshot(new Date(T0.getTime() + NOTICE_MS)).problem).toBeUndefined();
+    // Written anew it reads; what is missing from it is known by the joins told before.
+    expect(log.snapshot(T0).problem).toBeUndefined();
   });
 
   test("add keeps entries within their days and drops those whose days are over", () => {
@@ -171,66 +171,21 @@ describe("the host's join record", () => {
     expect(log.standing(T0)).toHaveLength(1);
   });
 
-  test("a damaged record written over keeps warning for 7 days, through a restart and another write", () => {
+  test("a join told before that is not in the record warns for as long as it would stand, and hides no other", () => {
     setSystemTime(T0);
     const dir = scratch();
-    const path = join(dir, "mesh-joins.json");
-    writeFileSync(path, "{not json");
-    const log = new JoinLog(dir);
-    expect(log.snapshot(T0).problem).toBe("damaged");
-    log.add({ ...ENTRY, id: "admit-new", name: "tablet" }, false);
-    expect(JSON.parse(readFileSync(path, "utf8")).lostAt).toBe(T0.toISOString());
-    const expected = [expect.objectContaining({ id: "admit-new" })];
-    expect(log.snapshot(T0)).toMatchObject({ problem: "damaged", notices: expected });
-    setSystemTime(new Date(T0.getTime() + 2 * 24 * 60 * 60 * 1000));
-    log.add({ ...ENTRY, id: "admit-2", name: "phone" }, false);
-    expect(JSON.parse(readFileSync(path, "utf8")).lostAt).toBe(T0.toISOString());
-    const restarted = new JoinLog(dir);
-    expect(restarted.snapshot(new Date(T0.getTime() + NOTICE_MS - 1)).problem).toBe("damaged");
-    expect(restarted.snapshot(new Date(T0.getTime() + NOTICE_MS)).problem).toBeUndefined();
-  });
-
-  test("one unreadable entry warns and keeps the good entries listed", () => {
-    setSystemTime(T0);
-    const dir = scratch();
-    const path = join(dir, "mesh-joins.json");
-    const valid = {
-      id: "a1",
-      hostId: HOST,
-      name: "laptop",
-      admittedBy: ADMITTER,
-      fingerprint: FINGERPRINT,
-      seenAt: T0.toISOString(),
-      until: new Date(T0.getTime() + NOTICE_MS).toISOString(),
-    };
-    writeFileSync(path, JSON.stringify({ version: 1, joins: [valid, { ...valid, id: "bad", until: "soon" }] }));
-    const log = new JoinLog(dir);
-    expect(log.snapshot(T0)).toMatchObject({ problem: "damaged", notices: [valid] });
-    log.add({ ...ENTRY, id: "admit-2", name: "tablet" }, false);
-    expect(JSON.parse(readFileSync(path, "utf8")).lostAt).toBe(T0.toISOString());
-    expect(log.snapshot(new Date(T0.getTime() + 1)).problem).toBe("damaged");
-  });
-
-  test("a damaged lostAt does not silence the warning, and the next write restores the seven days", () => {
-    setSystemTime(T0);
-    const dir = scratch();
-    const path = join(dir, "mesh-joins.json");
-    const valid = {
-      id: "a1",
-      hostId: HOST,
-      name: "laptop",
-      admittedBy: ADMITTER,
-      fingerprint: FINGERPRINT,
-      seenAt: T0.toISOString(),
-      until: new Date(T0.getTime() + NOTICE_MS).toISOString(),
-    };
-    writeFileSync(path, JSON.stringify({ version: 1, joins: [valid], lostAt: "soon" }));
-    const log = new JoinLog(dir);
-    expect(log.snapshot(T0)).toMatchObject({ problem: "damaged", notices: [valid] });
-    log.add({ ...ENTRY, id: "admit-2", name: "tablet" }, false);
-    expect(JSON.parse(readFileSync(path, "utf8")).lostAt).toBe(T0.toISOString());
-    expect(log.snapshot(new Date(T0.getTime() + NOTICE_MS - 1)).problem).toBe("damaged");
-    expect(log.snapshot(new Date(T0.getTime() + NOTICE_MS)).problem).toBeUndefined();
+    let members: readonly string[] = [HOST];
+    const log = new JoinLog(dir, undefined, (hostId) => members.includes(hostId));
+    const told = log.addAll([ENTRY, { ...ENTRY, id: "admit-2", unasked: true }], false);
+    expect(log.snapshot(T0, told).problem).toBeUndefined();
+    writeFileSync(join(dir, "mesh-joins.json"), JSON.stringify({ version: 1, joins: told.slice(1) }));
+    expect(log.snapshot(T0, told)).toEqual({ notices: told.slice(1), problem: "damaged" });
+    expect(log.snapshot(new Date(T0.getTime() + NOTICE_MS), told).problem).toBeUndefined();
+    writeFileSync(join(dir, "mesh-joins.json"), JSON.stringify({ version: 1, joins: [] }));
+    const later = new Date(T0.getTime() + 2 * NOTICE_MS);
+    expect(log.snapshot(later, told).problem).toBe("damaged");
+    members = [];
+    expect(log.snapshot(later, told).problem).toBeUndefined();
   });
 
   test.skipIf(process.platform === "win32")(
@@ -250,7 +205,7 @@ describe("the host's join record", () => {
         expect(log.snapshot(T0).problem).toBe("unreadable");
         expect(logs).toHaveLength(1);
         expect(logs[0]).toContain("mesh-joins.json");
-        expect(log.addAll([{ ...ENTRY, id: "admit-2" }], false)).toBe(false);
+        expect(log.addAll([{ ...ENTRY, id: "admit-2" }], false)).toHaveLength(1);
         expect(logs).toHaveLength(1);
       } finally {
         chmodSync(path, 0o600);

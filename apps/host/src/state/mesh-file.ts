@@ -7,6 +7,7 @@ import {
   type RevokedEntry,
 } from "../mesh/authorize-index.ts";
 import { isRecord } from "./files.ts";
+import { type ToldJoin, toldJoinOf } from "./join-log.ts";
 
 export const MESH_FILE = "mesh.json";
 /**
@@ -36,8 +37,8 @@ export interface MeshFile {
   readonly local: Readonly<Record<string, unknown>>;
   readonly readOnlyUntil: string | null;
   readonly index: IndexData | undefined;
-  /** When this host learned a join notice could not be written to mesh-joins.json; absent once its 7 days are over. */
-  readonly joinLostAt?: string | undefined;
+  /** The joins this host told of that still stand, to notice one missing from mesh-joins.json. */
+  readonly joins: readonly ToldJoin[];
 }
 
 const isSigned = (value: unknown): value is Signed =>
@@ -127,18 +128,11 @@ const objectOr = (value: unknown): Readonly<Record<string, unknown>> => (isRecor
 export function parseMeshFile(value: unknown): MeshFile {
   if (!isRecord(value) || !READ_VERSIONS.has(Number(value["version"])))
     throw new Error(`${MESH_FILE}: unsupported format`);
-  const { meshId, generation, self, readOnlyUntil } = value;
+  const { meshId, generation, self, readOnlyUntil, joins } = value;
   const selfN = isRecord(self) ? self["n"] : undefined;
   if (typeof meshId !== "string" || !Number.isSafeInteger(generation) || !Number.isSafeInteger(selfN)) {
     throw new Error(`${MESH_FILE}: malformed`);
   }
-  const rawJoinLostAt = value["joinLostAt"];
-  const joinLostAt =
-    typeof rawJoinLostAt === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(rawJoinLostAt) &&
-    Number.isFinite(Date.parse(rawJoinLostAt))
-      ? rawJoinLostAt
-      : undefined;
   return {
     version: Number(value["version"]),
     meshId,
@@ -149,7 +143,7 @@ export function parseMeshFile(value: unknown): MeshFile {
     local: objectOr(value["local"]),
     readOnlyUntil: typeof readOnlyUntil === "string" ? readOnlyUntil : null,
     index: indexData(value["index"]),
-    ...(joinLostAt === undefined ? {} : { joinLostAt }),
+    joins: Array.isArray(joins) ? joins.map(toldJoinOf).filter((join) => join !== undefined) : [],
   };
 }
 
@@ -181,6 +175,7 @@ export const newMeshFile = (meshId: string, records: readonly Signed[], selfN: n
   selfN,
   records,
   dangling: [],
+  joins: [],
   local: {},
   readOnlyUntil: null,
   index: undefined,
@@ -203,5 +198,5 @@ export const meshFileJson = (file: MeshFile) => ({
   local: file.local,
   readOnlyUntil: file.readOnlyUntil,
   ...(file.index === undefined ? {} : { index: file.index }),
-  ...(file.joinLostAt === undefined ? {} : { joinLostAt: file.joinLostAt }),
+  ...(file.joins.length === 0 ? {} : { joins: file.joins }),
 });
