@@ -12,7 +12,9 @@ This version is v0.1.154 with one change: what an AI assistant may do over MCP i
   your terminals. To let it type, run commands or change files, pair it again: run `doriface-host pair --mcp act` on your
   machine, then `doriface-host connect --mcp <link>` on the assistant's computer. `files` lets it read files and `mesh`
   lets it manage the mesh; give several with commas. A call it may not make says
-  what it needs. Phones, browsers and connections between your machines keep working as before, and so do assistants you added with `doriface-host mcp join`.
+  what it needs. Phones, browsers and connections between your machines keep working as before.
+- Assistants you added with `doriface-host mcp join` are members of your mesh and keep the permissions they have. You don't
+  need to pair them again.
 - Any scope beyond `read` needs a new pairing with `--mcp`. **Connect an MCP client** in the app now pairs an assistant
   for MCP only, with `read`.
 
