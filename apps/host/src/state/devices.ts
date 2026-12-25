@@ -1,5 +1,6 @@
 import { base64urlDecode, base64urlEncode, fingerprintOf } from "@doriface/crypto";
 import { join } from "node:path";
+import { NOTICE_MS } from "./join-log.ts";
 import { ensureStateDir, fileStamp, isRecord, readJson, stringField, writePrivateJson } from "./files.ts";
 import { withStateLock } from "./lock.ts";
 import { type Scope, scopesOf } from "./scopes.ts";
@@ -15,6 +16,18 @@ export interface PairedDevice {
   readonly pairedAt: string;
   /** Set for a device paired for MCP: what its sessions may do. It opens no other stream. */
   readonly mcp?: readonly Scope[] | undefined;
+}
+
+/** One pairing as it was: neither a disconnect nor a later pairing of the same device changes or removes it. */
+export interface Pairing {
+  /** Names this one pairing, so a client that put its notice away still shows the next one of the same device. */
+  readonly id: string;
+  readonly kind: "device" | "agent";
+  readonly name: string;
+  readonly fingerprint: string;
+  readonly pairedAt: string;
+  /** Nobody was asked (`pair --auto`): it stands for as long as the device is paired. */
+  readonly unasked?: true | undefined;
 }
 
 const fullFingerprintOf = (device: PairedDevice): string =>
@@ -68,6 +81,23 @@ export class DeviceStore {
     return paired;
   }
 
+  /**
+   * The pairings that stand at `now`, oldest first: those of the last 7 days, and one that nobody was asked about for as long
+   * as its device is paired. Damaged entries are left out.
+   */
+  recent(now: Date, paired: readonly PairedDevice[] = this.list()): readonly Pairing[] {
+    const value = readJson(this.#path);
+    const recent: readonly unknown[] = isRecord(value) && Array.isArray(value["recent"]) ? value["recent"] : [];
+    const still = new Set(paired.map((device) => fingerprintOf(base64urlDecode(device.clientStaticPub))));
+    return recent
+      .filter(isPairing)
+      .filter(
+        (entry) =>
+          now.getTime() < Date.parse(entry.pairedAt) + NOTICE_MS ||
+          (entry.unasked === true && still.has(entry.fingerprint)),
+      );
+  }
+
   /** What a device paired for MCP may do; undefined for every other key. */
   scopes(clientStaticPub: string): readonly Scope[] | undefined {
     return this.list().find((device) => device.clientStaticPub === clientStaticPub)?.mcp;
@@ -78,13 +108,28 @@ export class DeviceStore {
     return this.list().some((device) => device.clientStaticPub === key);
   }
 
-  /** Records a newly paired device, replacing an earlier entry for the same key. */
-  add(clientStaticPub: Uint8Array, name: string, now = new Date(), mcp?: readonly Scope[]): PairedDevice {
+  /** Records a newly paired device, replacing an earlier entry for the same key, and the pairing in the same write. */
+  add(
+    clientStaticPub: Uint8Array,
+    name: string,
+    now = new Date(),
+    mcp?: readonly Scope[],
+    unasked?: true,
+  ): PairedDevice {
     const paired = { clientStaticPub: base64urlEncode(clientStaticPub), name, pairedAt: now.toISOString() };
     const device = mcp === undefined ? paired : { ...paired, mcp };
     return this.#locked(() => {
       const others = this.list().filter((entry) => entry.clientStaticPub !== device.clientStaticPub);
-      this.#save([...others, device]);
+      const kind = mcp === undefined ? "device" : "agent";
+      const fingerprint = fingerprintOf(clientStaticPub);
+      this.#save([...others, device], {
+        id: crypto.randomUUID(),
+        kind,
+        name,
+        fingerprint,
+        pairedAt: device.pairedAt,
+        ...(unasked === true ? { unasked } : {}),
+      });
       return device;
     });
   }
@@ -121,12 +166,24 @@ export class DeviceStore {
   }
 
   /** MCP devices have a list of their own: a host from before it reads no such device, and so serves it nothing. */
-  #save(all: readonly PairedDevice[]): void {
+  #save(all: readonly PairedDevice[], paired?: Pairing): void {
+    const recent = [...this.recent(new Date(), all), ...(paired === undefined ? [] : [paired])];
     const devices = all.filter((device) => device.mcp === undefined);
     const mcp = all.flatMap(({ mcp: scopes, ...device }) => (scopes === undefined ? [] : [{ ...device, scopes }]));
-    writePrivateJson(this.#path, { version: 1, devices, ...(mcp.length === 0 ? {} : { mcp }) });
+    writePrivateJson(this.#path, {
+      version: 1,
+      devices,
+      ...(mcp.length === 0 ? {} : { mcp }),
+      ...(recent.length === 0 ? {} : { recent }),
+    });
   }
 }
+
+const isPairing = (value: unknown): value is Pairing =>
+  isRecord(value) &&
+  (value["kind"] === "device" || value["kind"] === "agent") &&
+  ["id", "name", "fingerprint", "pairedAt"].every((key) => typeof value[key] === "string") &&
+  !Number.isNaN(Date.parse(String(value["pairedAt"])));
 
 const keysOf = (devices: readonly PairedDevice[]): ReadonlySet<string> =>
   new Set(devices.map((device) => device.clientStaticPub));

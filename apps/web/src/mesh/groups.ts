@@ -6,7 +6,7 @@ import type { Answered, JoinRequest } from "./mesh-reader.ts";
  * What a pending join's row offers: the two answers (also after the host refused one), nothing (expired), an answer
  * the host has not read yet, the answer the host took, or word that the host holds no such join any more.
  */
-export type PendingAnswer = "open" | "expired" | "sending" | "approve" | "deny" | "gone";
+export type PendingAnswer = "open" | "expired" | "sending" | "approve" | "deny" | "gone" | "over";
 
 /**
  * A join dies with its offer (design 4.3), and the document can outlive the host that wrote it, so an expired offer
@@ -24,7 +24,7 @@ export function pendingAnswer(join: MeshPendingJoin, now: number, answered: Answ
     case "gone":
       return "gone";
     case "refused":
-      return "open";
+      return answered.outcome.triesLeft === 0 ? "over" : "open";
   }
 }
 
@@ -52,17 +52,83 @@ export const isOnline = (member: MeshMemberStatus): boolean =>
   !member.overCap && (member.line === "self" || member.line === "connected");
 
 /**
+ * What an approved agent may do, after "It can" or "lets the agent". The host that holds the join says what the pairing
+ * gives, and only `read` alone gets the narrow words. A host that does not say, one before v0.1.157, keeps the broad ones.
+ */
+export function agentGrant({ mcp }: Pick<MeshPendingJoin, "mcp">, holder: string): string {
+  return mcp?.length === 1 && mcp[0] === "read"
+    ? `read the terminals and state of ${holder}, but not type, run commands or open files`
+    : `read and type into your terminals, run commands and write files on ${holder}`;
+}
+
+/** What `act` comes to, under the words of an assistant that asks for it; the host's own terminal says the same. */
+export function actMeans({ mcp }: Pick<MeshPendingJoin, "mcp">, holder: string): string | undefined {
+  return mcp?.includes("act") === true
+    ? `act runs commands as you: with it, an assistant can do whatever you can do on ${holder}.`
+    : undefined;
+}
+
+/** Whether the owner types what the joining side shows: a device always asks so, the others when the host sends no code. */
+export const asksForDigits = ({ kind, code }: Pick<MeshPendingJoin, "kind" | "code">): boolean =>
+  kind === "device" || code === undefined;
+
+/** What the owner reads before typing the digits of a waiting request; the card and the Settings row say the same. */
+export interface TypedQuestion {
+  readonly title: string;
+  readonly check: string;
+  readonly grant: string;
+  /** The label of the field the digits go into. */
+  readonly field: string;
+}
+
+/** Whose digits they are: as they are first named, and again. */
+const SHOWN_BY: Readonly<Record<MeshPendingJoin["kind"], readonly [string, string]>> = {
+  device: ["your new device", "your device"],
+  machine: ["your new machine", "your machine"],
+  client: ["your new browser", "your browser"],
+  agent: ["your assistant", "your assistant"],
+};
+const TITLES: Readonly<Record<MeshPendingJoin["kind"], string>> = {
+  device: "A new device wants to connect",
+  machine: "A machine wants to join your mesh",
+  client: "A browser wants to join your mesh",
+  agent: "An assistant wants to connect",
+};
+
+/**
+ * The name the other side gives itself is not in here: it is free text and stands apart (`OwnName`). An invite lets one
+ * in, the one that opened it first: an owner whose own device shows no digits has nothing to type, and says no.
+ */
+export function typedQuestion(join: Pick<MeshPendingJoin, "kind" | "mcp">, holder: string): TypedQuestion {
+  const [first, again] = SHOWN_BY[join.kind];
+  const grant = {
+    device: `It will see and use every terminal and file on ${holder}.`,
+    machine: "It will reach every machine in this mesh, and they will reach it.",
+    client: "It will see and use every terminal and file on every machine in this mesh.",
+    agent: `It can ${agentGrant(join, holder)}.`,
+  }[join.kind];
+  return {
+    title: TITLES[join.kind],
+    check: `Type the six digits ${first} shows now, never digits somebody sends you. If ${again} shows none, or says the invite was used already, somebody else was faster: say no.`,
+    grant,
+    field: `Six digits shown ${join.kind === "agent" ? "by" : "on"} ${first}`,
+  };
+}
+
+/**
  * What approving this join grants, said on the row itself.
  *
  * A client is owner-equivalent: the gateway forwards its plaintext to hc with no method policy, so approving it is
  * approving control of every machine it can reach, and the row has to say that rather than call it a device (design of
  * #942, section 4). A machine joining is the ordinary case and gets no line of its own.
  */
-export function approvalConsequence(kind: "machine" | "client" | "agent", name: string): string | undefined {
+export function approvalConsequence(
+  join: Pick<MeshPendingJoin, "kind" | "name" | "mcp">,
+  holder: string,
+): string | undefined {
+  const { kind, name } = join;
   if (kind === "client") return `Approving gives ${name} control of every machine in this mesh.`;
-  // An agent pairs as a device of the inviting host (#2939): what a paired device gets there, it gets.
-  if (kind === "agent")
-    return `Approving lets this agent read and type into your terminals, run commands and write files on this computer.`;
+  if (kind === "agent") return `Approving lets this assistant ${agentGrant(join, holder)}.`;
   return undefined;
 }
 

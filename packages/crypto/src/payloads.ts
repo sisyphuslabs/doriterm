@@ -77,6 +77,8 @@ export interface HandshakePayloadOptions {
   readonly recordBatching?: boolean | undefined;
   /** Message 1: the client can use the host's suite record (`"pq":1`). Message 2: a record follows the line. */
   readonly pq?: boolean | undefined;
+  /** A pairing hello: the device waits for the owner's approval (`"wait":1`). */
+  readonly wait?: boolean | undefined;
 }
 
 const batchField = (options?: HandshakePayloadOptions): { readonly batch?: typeof RECORD_BATCH_VERSION } =>
@@ -92,6 +94,7 @@ export const encodePairingHello = (name: string, stream?: "mesh", options?: Hand
     name: stream === "mesh" ? meshName(name) : deviceName(name),
     ...streamField(stream),
     ...lineFields(options),
+    ...(options?.wait === true ? { wait: 1 } : {}),
   });
 
 /** IK message 1: `{"v":1}\n` (with optional `"stream"` and `"batch":1`) followed by up to {@link MAX_EARLY_BYTES} early stream bytes. */
@@ -111,6 +114,8 @@ export type Hello =
       readonly kind: "pairing";
       readonly name: string;
       readonly stream: "mesh" | undefined;
+      /** The device waits for the owner's approval. */
+      readonly wait?: true;
       readonly recordBatching?: true;
       readonly pq?: true;
     }
@@ -159,7 +164,8 @@ export function decodeHello(
   if (typeof name !== "string") throw new PayloadError('a pairing hello carries {"name": string}');
   if (rest.byteLength > 0) throw new PayloadError("a pairing hello carries nothing after its line");
   if (stream === "mesh") return { kind: "pairing", name: meshName(name), stream, ...recordBatching, ...pq };
-  return { kind: "pairing", name: deviceName(name), stream: undefined, ...recordBatching, ...pq };
+  const wait = fields["wait"] === 1 ? ({ wait: true } as const) : {};
+  return { kind: "pairing", name: deviceName(name), stream: undefined, ...wait, ...recordBatching, ...pq };
 }
 
 /** `ws://`, an IPv4 or bracketed IPv6 literal, an explicit port, `/v1/e2ee`, and nothing else. */

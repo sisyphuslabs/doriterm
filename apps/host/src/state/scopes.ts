@@ -1,6 +1,10 @@
-/** What an MCP session may do on this host: look at terminals and state, read files, change things, manage the mesh. */
-export const SCOPES = ["read", "files", "act", "mesh"] as const;
-export type Scope = (typeof SCOPES)[number];
+import { MCP_SCOPES, type McpScope } from "@doriface/protocol";
+
+export const SCOPES = MCP_SCOPES;
+export type Scope = McpScope;
+
+/** What `act` comes to: a command runs as this user, whom the host cannot hold to less than this user may do. */
+export const ACT_MEANS = "act runs commands as you: with it, an assistant can do whatever you can do on this computer";
 
 /** What a session holds when no pairing gave it more. */
 export const DEFAULT_SCOPES: readonly Scope[] = ["read"];

@@ -504,6 +504,10 @@ the pairing psk.
   session (below) continues the same pending join with the same code. The joiner sends one card per invite (§4.1). So
   an invite gives an attacker one try at 1 in 10^6, and a denial or a mismatch on either side spends it.
 - This is Bluetooth numeric comparison as specified: **both** devices require their person's confirmation.
+- **Since the owner types the digits**, the inviting side shows none: not in its terminal, its documents or its answers. The
+  approver types what the joining side shows, which the host compares, with three tries. The joining person confirms only
+  once the inviting side says approved. With a substituted link the real inviter has no such request, or refuses the digits,
+  so it never says approved: the joining side keeps the protection above.
 - **The comparison channel.** A short code is compared over a channel the attacker does not control: the other screen
   seen directly, the same room, or a voice call. If the link was substituted in a messenger, asking "the person who
   sent the invite" in that same messenger is answered by the substituter. So the joining screen and the approver's row

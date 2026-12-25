@@ -7,6 +7,7 @@ import {
   type RevokedEntry,
 } from "../mesh/authorize-index.ts";
 import { isRecord } from "./files.ts";
+import { type ToldJoin, toldJoinOf } from "./join-log.ts";
 
 export const MESH_FILE = "mesh.json";
 /**
@@ -22,7 +23,7 @@ const WRITE_VERSION = 2;
 
 /**
  * `mesh.json` (section 10.1). `records` is the only source of trust; `index` is what `authorize` reads, derived from
- * the records at this `generation` by the writer, and `local`, `notices` and `readOnlyUntil` are display state.
+ * the records at this `generation` by the writer, and `local` and `readOnlyUntil` are display state.
  */
 export interface MeshFile {
   /** The format this file is written in; a v2 reader only accepts 2. */
@@ -34,10 +35,24 @@ export interface MeshFile {
   readonly records: readonly Signed[];
   readonly dangling: readonly Signed[];
   readonly local: Readonly<Record<string, unknown>>;
-  readonly notices: Readonly<Record<string, unknown>>;
   readonly readOnlyUntil: string | null;
   readonly index: IndexData | undefined;
+  /** The joins this host told of that still stand, to notice one missing from mesh-joins.json. */
+  readonly joins: readonly ToldJoin[];
+  /** `joins` had another form when it was read, so some may be missing from it: kept until the owner confirms it. */
+  readonly joinsDamaged?: true | undefined;
+  /** Who last confirmed that joins are missing from the record. */
+  readonly joinsSeen?: JoinsSeen | undefined;
 }
+
+export interface JoinsSeen {
+  readonly at: string;
+  readonly user: string;
+  readonly terminal: string;
+}
+
+const isJoinsSeen = (value: unknown): value is JoinsSeen =>
+  isRecord(value) && [value["at"], value["user"], value["terminal"]].every((field) => typeof field === "string");
 
 const isSigned = (value: unknown): value is Signed =>
   isRecord(value) && typeof value["body"] === "string" && typeof value["sig"] === "string";
@@ -126,7 +141,8 @@ const objectOr = (value: unknown): Readonly<Record<string, unknown>> => (isRecor
 export function parseMeshFile(value: unknown): MeshFile {
   if (!isRecord(value) || !READ_VERSIONS.has(Number(value["version"])))
     throw new Error(`${MESH_FILE}: unsupported format`);
-  const { meshId, generation, self, readOnlyUntil } = value;
+  const { meshId, generation, self, readOnlyUntil, joins, joinsSeen, joinsDamaged } = value;
+  const told = Array.isArray(joins) ? joins.map(toldJoinOf).filter((join) => join !== undefined) : [];
   const selfN = isRecord(self) ? self["n"] : undefined;
   if (typeof meshId !== "string" || !Number.isSafeInteger(generation) || !Number.isSafeInteger(selfN)) {
     throw new Error(`${MESH_FILE}: malformed`);
@@ -139,9 +155,13 @@ export function parseMeshFile(value: unknown): MeshFile {
     records: signedList(value["records"], "records"),
     dangling: signedList(value["dangling"] ?? [], "dangling"),
     local: objectOr(value["local"]),
-    notices: objectOr(value["notices"]),
     readOnlyUntil: typeof readOnlyUntil === "string" ? readOnlyUntil : null,
     index: indexData(value["index"]),
+    ...(isJoinsSeen(joinsSeen) ? { joinsSeen } : {}),
+    joins: told,
+    ...(joinsDamaged === true || told.length !== (joins === undefined ? 0 : Array.isArray(joins) ? joins.length : -1)
+      ? { joinsDamaged: true }
+      : {}),
   };
 }
 
@@ -173,8 +193,8 @@ export const newMeshFile = (meshId: string, records: readonly Signed[], selfN: n
   selfN,
   records,
   dangling: [],
+  joins: [],
   local: {},
-  notices: {},
   readOnlyUntil: null,
   index: undefined,
 });
@@ -194,7 +214,9 @@ export const meshFileJson = (file: MeshFile) => ({
   records: file.records,
   dangling: file.dangling,
   local: file.local,
-  notices: file.notices,
   readOnlyUntil: file.readOnlyUntil,
   ...(file.index === undefined ? {} : { index: file.index }),
+  ...(file.joins.length === 0 ? {} : { joins: file.joins }),
+  ...(file.joinsDamaged === undefined ? {} : { joinsDamaged: file.joinsDamaged }),
+  ...(file.joinsSeen === undefined ? {} : { joinsSeen: file.joinsSeen }),
 });

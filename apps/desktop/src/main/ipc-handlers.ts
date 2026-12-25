@@ -58,6 +58,8 @@ export interface IpcDeps extends PasteInviteDeps {
   readonly startOwnHost: (hostIds: readonly string[]) => Promise<OwnHostEndpoint | undefined>;
   /** Ends the local host; the page's retry starts the next one. */
   readonly restartLocalHost: () => Promise<void>;
+  /** Answers the host that already runs here with the digits of this app's own pairing. */
+  readonly admitThisApp: (digits: string) => Promise<boolean>;
   /** This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. */
   readonly pairOffer: (request: PairOfferRequest) => Promise<PairOfferAnswer>;
   /** Every device this computer has stored, and revoking one of them from here. */
@@ -117,6 +119,7 @@ export interface IpcHandlers {
   startLocalHost(event: IpcSender): Promise<LocalHostEndpoint | LocalHostStartFailed>;
   startOwnHost(event: IpcSender, hostIds: unknown): Promise<OwnHostEndpoint | LocalHostStartFailed | null>;
   restartLocalHost(event: IpcSender): Promise<void>;
+  admitThisApp(event: IpcSender, digits: unknown): Promise<boolean>;
   /**
    * This computer's pairing offer; anything but the two known requests is refused rather than guessed at. `open`
    * replaces a pending offer and `state` reads it.
@@ -216,6 +219,10 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     async restartLocalHost(event) {
       assertAppFrame(event, deps.origin);
       await deps.restartLocalHost();
+    },
+    async admitThisApp(event, digits) {
+      assertAppFrame(event, deps.origin);
+      return typeof digits === "string" && (await deps.admitThisApp(digits));
     },
     async pairOffer(event, candidate) {
       assertAppFrame(event, deps.origin);

@@ -19,6 +19,8 @@ export const Channel = {
   startOwnHost: "doriface:start-own-host",
   /** Renderer to main: end this computer's doriface-host; the page's next retry starts a new one (#2378). */
   restartLocalHost: "doriface:restart-local-host",
+  /** Renderer to main: the digits of this app's own pairing with the host that already runs here. */
+  admitThisApp: "doriface:admit-this-app",
   setWindowBackground: "doriface:set-window-background",
   /** Renderer to main: the workspace's opacity over the window's material, from Settings > Appearance (#3459 U7). */
   setWindowOpacity: "doriface:set-window-opacity",
@@ -279,6 +281,8 @@ export interface PairOffer {
   readonly codeUsable: boolean;
   /** Set when the offer pairs a device for MCP only: the scopes its sessions hold. */
   readonly mcp?: readonly string[];
+  /** Every scope the host knows; absent from one that knows no `machines` scope. */
+  readonly mcpScopes?: readonly string[];
 }
 
 export interface PairedDevice {
@@ -524,6 +528,8 @@ export interface DorifaceBridge
    * and reattaches (#515), so a host the mesh cannot reach gets a fresh uplink (#2378).
    */
   restartLocalHost(): Promise<void>;
+  /** Answers the host that already runs here with the digits of this app's own pairing; whether it was let in. */
+  admitThisApp(digits: string): Promise<boolean>;
   /**
    * This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. Never throws; a host that
    * cannot answer is an `unavailable` answer.

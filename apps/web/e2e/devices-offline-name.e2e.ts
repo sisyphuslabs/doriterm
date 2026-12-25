@@ -18,10 +18,11 @@ const paired = (page: Page) =>
   page.locator("section").filter({ has: page.getByRole("heading", { name: "Host", exact: true }) });
 
 /**
- * The host row's title: the section's rows are "This browser" and then the host, each a title paragraph and a
- * description paragraph, so the host's title is the third (#496).
+ * The host's row, the second after "This browser": its title paragraph, then its description (#496). Notices may stand above
+ * the rows.
  */
-const hostName = (page: Page) => paired(page).getByRole("paragraph").nth(2);
+const hostRow = (page: Page) => paired(page).locator("[data-setting-row]").nth(1);
+const hostName = (page: Page) => hostRow(page).getByRole("paragraph").first();
 
 async function pair(page: Page, host: FakeRelayHost): Promise<void> {
   await host.route(page);
@@ -51,7 +52,7 @@ for (const width of [1440, 390]) {
       await page.goto("/settings");
       // A phone opens on the list of sections; the host's row is on This device (#2914).
       await openSettingsSection(page, "This device");
-      await expect(paired(page).getByRole("paragraph").nth(3)).toContainText(/^Connected/, { timeout: 30_000 });
+      await expect(hostRow(page).getByRole("paragraph").nth(1)).toContainText(/^Connected/, { timeout: 30_000 });
       const join = paired(page).getByRole("link", { name: "Join a mesh", exact: true });
       await expect(join).toHaveCount(0);
       const name = (await hostName(page).innerText()).trim();

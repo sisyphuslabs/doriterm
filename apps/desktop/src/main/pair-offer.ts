@@ -86,8 +86,16 @@ function pairOffer(value: unknown): Extract<PairOfferAnswer, { state: "pending" 
   if (phoneLink !== undefined && typeof phoneLink !== "string") return undefined;
   const mcp: unknown = Reflect.get(value, "mcp");
   if (mcp !== undefined && !(Array.isArray(mcp) && mcp.every((scope) => typeof scope === "string"))) return undefined;
+  const mcpScopes: unknown = Reflect.get(value, "mcpScopes");
+  if (mcpScopes !== undefined && !(Array.isArray(mcpScopes) && mcpScopes.every((scope) => typeof scope === "string")))
+    return undefined;
   const offer: PairOffer = { code, link, opens, hostId, fingerprint, expiresAt, slot, codeUsable };
-  return { ...offer, ...(phoneLink === undefined ? {} : { phoneLink }), ...(mcp === undefined ? {} : { mcp }) };
+  return {
+    ...offer,
+    ...(phoneLink === undefined ? {} : { phoneLink }),
+    ...(mcp === undefined ? {} : { mcp }),
+    ...(mcpScopes === undefined ? {} : { mcpScopes }),
+  };
 }
 
 /** `false` refuses the answer; `null` is a device the host did not name (a pairing it cannot attribute). */

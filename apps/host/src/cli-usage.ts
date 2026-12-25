@@ -3,7 +3,7 @@ import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 /** `doriface-host --help`: the serve options and every subcommand's one-line form. */
 export const USAGE = `usage: doriface-host [options]
        doriface-host pair [options]
-       doriface-host devices list|revoke <id>
+       doriface-host devices list|revoke <id>|seen
        doriface-host mcp on|off|status [--state-dir <dir>]
        doriface-host mcp join <paired-hostId> [--state-dir <dir>]
        doriface-host fingerprint

@@ -55,7 +55,7 @@ function rig() {
     identity: founder.identity,
     pairing: wired.pairing,
     devices: gateway.devices,
-    open: (agent, ttlMs) => wired.hostMesh.pairDevice(agent, ttlMs),
+    open: (agent, ttlMs, unasked) => wired.hostMesh.pairDevice({ agent, ttlMs, unasked }),
     relayUrl: DEFAULT_RELAY_URL,
   });
   const mcp = new McpSurface({

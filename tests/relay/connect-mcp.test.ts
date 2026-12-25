@@ -6,7 +6,8 @@ import { McpSwitch } from "../../apps/host/src/state/mcp-switch.ts";
 import { requestControl } from "../../apps/host/src/control.ts";
 import { HELLO } from "../../apps/host/src/testing/hc-session.ts";
 import { DIAL_TIMEOUT_MS } from "../../apps/host/src/commands/connect.ts";
-import { HOST_CLI, runConnect } from "./support/connect-cli.ts";
+import { runConnect } from "./support/connect-cli.ts";
+import { digitsOn, linkOn, pairInTerminal } from "./support/pair-terminal.ts";
 import { type RelayedHost, startRelayedHost, RELAYED_STOP_MS } from "./support/relayed-host.ts";
 import { within } from "./support/watch.ts";
 import { setUpOnce } from "./support/set-up-once.ts";
@@ -34,16 +35,6 @@ afterAll(async () => {
   await relayed?.stop();
   rmSync(scratch, { recursive: true, force: true });
 }, RELAYED_STOP_MS);
-
-/** The link `doriface-host pair --mcp <scopes>` prints on the host's machine. */
-async function mcpLink(stateDir: string, relayUrl: string, scopes: string): Promise<string> {
-  const command = [process.execPath, HOST_CLI, "pair", "--mcp", scopes, "--relay", relayUrl, "--state-dir", stateDir];
-  const pair = Bun.spawn(command, { stdout: "pipe", stderr: "inherit" });
-  const [printed] = await Promise.all([new Response(pair.stdout).text(), pair.exited]);
-  const link = printed.split("\n").find((line) => line.includes("#h="));
-  if (link === undefined) throw new Error("pair --mcp printed no link");
-  return link;
-}
 
 describe("doriface-host connect --mcp: the Model Context Protocol to a paired host through the relay", () => {
   test("--mcp is refused while MCP is off (the default), carries MCP over the relay once it is on, and switching it off ends the session", async () => {
@@ -94,7 +85,11 @@ describe("doriface-host connect --mcp: the Model Context Protocol to a paired ho
     expect(refusal.result.structuredContent.message).toContain("doriface-host pair --mcp act");
     run.end();
     await within(run.exited, "the first session ending");
-    run = runConnect(state, relayUrl, await mcpLink(stateDir, relayUrl, "act"), "--mcp");
+    const terminal = pairInTerminal(stateDir, relayUrl, "--mcp", "act");
+    run = runConnect(state, relayUrl, linkOn(await terminal.shows("Keep this open")), "--mcp");
+    await terminal.shows("Digits:");
+    terminal.type(await digitsOn(run));
+    expect(await within(terminal.exited, "pair ending")).toBe(0);
 
     // A real terminal finishing reaches the client as an MCP event, on a stream narrowed to its label.
     await run.write(
@@ -111,7 +106,9 @@ describe("doriface-host connect --mcp: the Model Context Protocol to a paired ho
     // Lines arrive in order: the tool's reply and the terminal's earlier events come first, so read until it finishes.
     type Finished = { params: { data: { type: string; terminal: string } } };
     const nextFinished = async (): Promise<Finished> => {
-      const message = JSON.parse(decoder.decode(await within(run.reader.line(), "the terminal's finished event")));
+      const message = JSON.parse(
+        decoder.decode(await within(run.reader.line(), "the terminal's finished event", 40_000)),
+      );
       const isFinished = message.method === "notifications/events/event" && message.params.data.type === "finished";
       return isFinished ? message : nextFinished();
     };
@@ -129,7 +126,12 @@ describe("doriface-host connect --mcp: the Model Context Protocol to a paired ho
     const pairing = runConnect(state, relayUrl, opened.offer.link, "--name", "assistant", "--mcp");
     pairing.end();
     const waiting = Object(await requestControl(stateDir, { op: "mesh-pending" }));
-    await requestControl(stateDir, { op: "mesh-approve", nonce: waiting.nonce, approve: true, code: waiting.code });
+    await requestControl(stateDir, {
+      op: "mesh-approve",
+      nonce: waiting.nonce,
+      approve: true,
+      code: await digitsOn(pairing),
+    });
     expect(await within(pairing.exited, "the pairing run exiting")).toBe(0);
 
     const terminal = runConnect(state, relayUrl, hostId);

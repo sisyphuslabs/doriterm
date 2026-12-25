@@ -1,3 +1,4 @@
+import { countdown } from "../pair/countdown.ts";
 import type { DesktopPairAnswer, DesktopPairOffer, DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import { formatCode } from "../pair/code.ts";
 
@@ -36,12 +37,6 @@ export function offerCode(offer: DesktopPairOffer): string {
 /** Milliseconds left on an offer; 0 once it is spent. */
 export function remainingMs(offer: DesktopPairOffer, now: number): number {
   return Math.max(0, offer.expiresAt - now);
-}
-
-/** `m:ss`, for a countdown that never shows a negative. */
-export function countdown(ms: number): string {
-  const seconds = Math.ceil(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 export function expiryLine(offer: DesktopPairOffer, now: number): string {

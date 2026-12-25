@@ -1,5 +1,12 @@
-import { HcConnection } from "@doriface/client";
-import { base64urlEncode, closeCodeOf, type PairingSecret, secureLink } from "@doriface/crypto";
+import { type HcConnection, openPairing, type PairingRefusal, PairingRefusedError } from "@doriface/client";
+import {
+  agentPairingCode,
+  base64urlEncode,
+  closeCodeOf,
+  PAIRING_TTL_MS,
+  type PairingSecret,
+  secureLink,
+} from "@doriface/crypto";
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
 import type { OpenConnection } from "../connection/connect.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
@@ -19,18 +26,27 @@ const REASONS: Readonly<Record<OfferSecret["mode"], Readonly<Record<number, stri
     // The relay's slot answer cannot say whether a code came from `mesh pair` (#727), and the host refuses a device
     // pairing on a mesh offer with the same 4401 as a spent code, so the sentence names both.
     [CloseCode.UnknownDevice]:
-      "The host refused this code: it was used already or replaced, or it is a mesh invite from doriface-host mesh pair, which adds a machine with doriface-host mesh join and cannot pair this device. Run doriface-host pair for a new device code.",
+      "This code was used already or has ended. If you did not use it, say no on the computer and open a new one. A mesh invite from doriface-host mesh pair cannot pair this device; run doriface-host pair for that.",
     [CloseCode.HostOffline]: "The host is not connected to the relay. Start doriface-host and try again.",
     [CloseCode.PairSlotUnknown]: "No host is pairing with this code. It may have expired.",
     [CloseCode.RateLimited]: `Too many attempts for this code. Use the QR code or ${AGAIN.toLowerCase()}`,
   },
   link: {
     [CloseCode.CryptoFailure]: `This pairing link doesn't match this host. ${AGAIN}`,
-    [CloseCode.UnknownDevice]: `The host refused this link: it was used already or replaced. ${AGAIN}`,
+    [CloseCode.UnknownDevice]:
+      "This invite was used already or has ended. If you did not use it, say no on the computer and open a new one.",
     [CloseCode.HostOffline]: "The host is not connected to the relay. Start doriface-host and try again.",
     [CloseCode.RateLimited]: "Too many attempts from this network. Wait a few minutes and try again.",
   },
 };
+
+/** Why a host that asked its owner did not let this device in. */
+const REFUSED: Readonly<Record<PairingRefusal, string>> = {
+  denied: "This device was not let in: the owner said no. Ask for a new invite if that was a mistake.",
+  expired: "Nobody answered in time, and the invite has ended. Open a new one on the computer.",
+  used: "This invite was used already or has ended. Open a new one on the computer.",
+};
+const LOST_WAITING = "The connection was lost while waiting, and the invite is spent. Open a new one on the computer.";
 
 const UNREACHABLE = "The relay cannot be reached. Check the network and try again.";
 
@@ -48,10 +64,10 @@ export function pairingFailureReason(
   return mode === "link" && closeCode === CloseCode.UnknownDevice ? reason + usedInSafariHint(installedOnIos) : reason;
 }
 
-function pairingOption(secret: OfferSecret, name: string): PairingSecret {
+function pairingOption(secret: OfferSecret, name: string, wait: boolean): PairingSecret {
   return secret.mode === "code"
-    ? { mode: "code", code: secret.code, name }
-    : { mode: "link", linkSecret: secret.linkSecret, name };
+    ? { mode: "code", code: secret.code, name, wait }
+    : { mode: "link", linkSecret: secret.linkSecret, name, wait };
 }
 
 /** The pairing session once the host answered on it: a full hc session, with what a later drop needs to carry it on. */
@@ -59,6 +75,19 @@ export interface PairedSession {
   readonly connection: HcConnection;
   /** The session under the connection and how to dial its host again (contract v1.11): an ordinary relay session. */
   readonly session: NonNullable<OpenConnection["session"]>;
+}
+
+/** What this device shows while the host asks its owner. */
+export interface PairingWait {
+  /** The six digits the owner types; only this device ever shows them. */
+  readonly digits: string;
+  readonly forMs: number;
+}
+
+export interface PairingWaitOptions {
+  readonly onWaiting: (wait: PairingWait) => void;
+  /** Ends the wait, and with it the request on the host. */
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -70,10 +99,12 @@ export async function pairWithHost(
   offer: PairingOffer,
   name: string,
   deps: RelayDeps = BROWSER_DEPS,
+  wait?: PairingWaitOptions,
 ): Promise<PairedSession> {
   const startedAt = Date.now();
+  let waiting = false;
   const { secret } = offer;
-  const pairing = pairingOption(secret, name);
+  const pairing = pairingOption(secret, name, wait !== undefined);
   const traffic = resolveRelayTraffic();
   const link = await connectRelayClient({
     relayUrl: offer.relayUrl,
@@ -98,7 +129,16 @@ export async function pairWithHost(
       suite: await deps.pins.quietSuite(offer.hostId),
     });
     await deps.pins.remember(offer.hostId, secure.suiteRecord);
-    const connection = await HcConnection.open(secure);
+    const leave = (): void => secure.close();
+    wait?.signal?.addEventListener("abort", leave, { once: true });
+    if (wait?.signal?.aborted === true) leave();
+    const connection = await openPairing(secure, {
+      waitMs: PAIRING_TTL_MS,
+      onWaiting: (forMs) => {
+        waiting = true;
+        wait?.onWaiting({ digits: agentPairingCode(secure.handshakeHash), forMs });
+      },
+    }).finally(() => wait?.signal?.removeEventListener("abort", leave));
     trackPairingAttempted(secret.mode, "success", "none", Date.now() - startedAt);
     // Carried on over an ordinary session: the pairing is done, and a slot is for a pairing handshake only.
     const redial = (signal: AbortSignal): ReturnType<typeof connectRelayClient> =>
@@ -112,7 +152,8 @@ export async function pairWithHost(
   } catch (error) {
     const code = error instanceof Error ? closeCodeOf(error) : undefined;
     trackPairingFailed(secret.mode, code, Date.now() - startedAt);
-    const reason = pairingFailureReason(secret.mode, code);
+    const refused = error instanceof PairingRefusedError ? REFUSED[error.reason] : undefined;
+    const reason = refused ?? (waiting ? LOST_WAITING : pairingFailureReason(secret.mode, code));
     throw reason === undefined ? error : new PairingFailedError(reason, { cause: error });
   }
 }
@@ -156,8 +197,9 @@ export async function pairAndOpen(
   name: string,
   connections: PairedConnections,
   deps: RelayDeps = BROWSER_DEPS,
+  wait?: PairingWaitOptions,
 ): Promise<void> {
-  const { connection, session } = await pairWithHost(offer, name, deps);
+  const { connection, session } = await pairWithHost(offer, name, deps, wait);
   connections.pair(
     { ...connections.settings, mode: "relay", ...rememberedOf(offer) },
     { connection, path: "relay", session },

@@ -14,6 +14,12 @@ test("a letter keeps four marks at most, so none spills over the lines around it
   expect(shownName("བསྒྲུབས")).toBe("བསྒྲུབས".normalize("NFC"));
 });
 
+test("nothing in a name is unseen or turns the text around it, and a long one is cut", () => {
+  expect(shownName("clau\u202Ede\u2066\u200B\u0007\n\u2028!")).toBe("claude!");
+  expect(shownName("x".repeat(64))).toBe("x".repeat(64));
+  expect(shownName("😀".repeat(500))).toBe(`${"😀".repeat(63)}…`);
+});
+
 /** The packages do not know each other, so their two rules are held together here. */
 test.each([
   "Minas-MacBook-Pro.local",

@@ -3,13 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MESH_STATUS_DOC, RELAY_USAGE_DOC } from "@doriface/protocol";
+import { requestControl } from "../control.ts";
 import { startHost, type Host } from "../host.ts";
 import { generateToken } from "../auth.ts";
 import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "../testing/hc-session.ts";
 import { openWsClient } from "../testing/ws-client.ts";
 
-const CLI = join(import.meta.dir, "..", "cli.ts");
 let relay: FakeRelay;
 let session: HcSession;
 let host: Host;
@@ -46,18 +46,10 @@ afterEach(async () => {
   rmSync(stateDir, { recursive: true, force: true });
 });
 
-async function pairOutput(): Promise<string> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  if ((await proc.exited) !== 0) throw new Error(`pair failed: ${stdout}`);
-  return stdout;
-}
-
 test("after the relay closes the uplink with final 4409, pair reports no relay slot", async () => {
   relay.dropUplink(4409);
   await stopped;
-  expect(await pairOutput()).toContain("(no relay slot: pair with the link or QR code)");
+  expect(await requestControl(stateDir, { op: "pair" })).toMatchObject({ slot: "unavailable" });
 }, 30_000);
 
 test("a replacement refused before its first loopback pipe reports the stopped uplink without a committed mesh", async () => {

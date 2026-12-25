@@ -77,6 +77,7 @@ function acksOver(size: number): { readonly stored: number; readonly acks: reado
     },
     merge: (incoming) => tx.merge(incoming),
     view: () => tx.view(),
+    unasked: (admission) => tx.unasked(admission),
     sign: (identity, build) => {
       const before = { evaluations, evaluated, rebuilds: rebuilds.mock.calls.length };
       covered.clear();

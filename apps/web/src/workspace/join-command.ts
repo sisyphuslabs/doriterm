@@ -39,19 +39,20 @@ export function joinCommand(link: string): string {
 /** The system of the computer to add: the install line runs on macOS and Linux; Windows joins in the app (#3416). */
 export type JoinSystem = "unix" | "windows";
 
+const KEEP = "Anyone who sees it can join your computers, so don't paste it where an assistant can read.";
+
 /** What the computer to add is handed: the install line, or on Windows the invite its Doriterm app opens. */
 export function joinShown(system: JoinSystem, offer: { readonly command: string; readonly link: string }) {
   return system === "windows"
     ? {
         label: "Join invite",
         text: offer.link,
-        where:
-          "On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
+        where: `On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer. ${KEEP}`,
       }
     : {
         label: "Join command",
         text: offer.command,
-        where: "On the machine to add, run this. It joins without asking:",
+        where: `Run this line in a terminal on the new computer itself. ${KEEP}`,
       };
 }
 

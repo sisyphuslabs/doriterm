@@ -11,7 +11,13 @@ import {
   onDesktopNavigate,
   setDesktopBackground,
 } from "./bridge.ts";
-import { bootConnection, type PairRunningHost, startFailure, startThisComputer } from "./local-host.ts";
+import {
+  bootConnection,
+  type PairRunningHost,
+  startFailure,
+  answerForThisApp,
+  startThisComputer,
+} from "./local-host.ts";
 
 const noop = (): void => undefined;
 
@@ -437,4 +443,23 @@ describe("a host already running as a service on this computer (#2805, LEAD ruli
       ["pairing refused"],
     ]);
   });
+});
+
+test("the app answers for itself with its own digits, and stops waiting when the host does not take them", async () => {
+  const sent: string[] = [];
+  const answers = (admitted: () => Promise<boolean>) => {
+    const wait = answerForThisApp((digits) => {
+      sent.push(digits);
+      return admitted();
+    });
+    wait.onWaiting({ digits: "482 913", forMs: 30_000 });
+    return wait.signal;
+  };
+  const taken = answers(() => Promise.resolve(true));
+  const refused = answers(() => Promise.resolve(false));
+  const failed = answers(() => Promise.reject(new Error("no shell")));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect([taken.aborted, refused.aborted, failed.aborted]).toEqual([false, true, true]);
+  expect(sent).toEqual(["482 913", "482 913", "482 913"]);
 });

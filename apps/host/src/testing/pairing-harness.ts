@@ -26,6 +26,8 @@ export function pairingHost(
     readonly meshOffer?: boolean;
     /** An agent offer (#2939): its pairing waits in `approvals` for an owner's answer. */
     readonly agentOffer?: boolean;
+    /** The offer states no reason not to ask, as a terminal's `pair` opens it: a device waits in `approvals`. */
+    readonly asks?: boolean;
     readonly dir?: string;
     /** The plan the host runs under; open when a test names none. */
     readonly policy?: PlanPolicy;
@@ -37,7 +39,16 @@ export function pairingHost(
   const logs: string[] = [];
   const log = (line: string): void => void logs.push(line);
   const pairing = new PairingStore(dir, log);
-  const offer = pairing.offer(Date.now(), options.meshOffer === true, options.agentOffer === true);
+  const unasked = options.asks === true ? undefined : "app";
+  const offer = pairing.offer(
+    Date.now(),
+    options.meshOffer === true,
+    options.agentOffer === true,
+    undefined,
+    undefined,
+    undefined,
+    unasked,
+  );
   const approvals = new PendingJoins();
   const deps: E2eeDeps = {
     identity: generateHostIdentity(),

@@ -97,6 +97,8 @@ function admit(
   card: CardBody,
   signed: Signed,
   candidate?: MeshCandidate,
+  /** The offer admits without asking, so the owner is told afterwards: this machine shows the member as new. */
+  unasked?: true,
 ): readonly Signed[] {
   const refusal = admissionRefusal(card.kind, deps.formatReady?.() ?? NOT_ASKED);
   if (refusal !== undefined) throw new JoinRefused(refusal);
@@ -118,7 +120,7 @@ function admit(
       const room = requireWithin(deps.policy, client ? "devices" : "machines", joining);
       if (!room.allowed) throw new JoinRefused(room.message);
       checkFloor(tx.records, inviter, deps.floor());
-      tx.sign(deps.identity, (n, prev) => ({
+      const admission = tx.sign(deps.identity, (n, prev) => ({
         v: 2,
         mesh: meshId,
         type: "admit",
@@ -127,6 +129,7 @@ function admit(
         prev,
         subject: { card: signed },
       }));
+      if (unasked) tx.unasked(admission);
       deps.log(
         `mesh: admitted "${card.name}" ${card.hostId}, fingerprint ${fingerprintOf(base64urlDecode(card.noisePub))}`,
       );
@@ -136,6 +139,7 @@ function admit(
     candidate,
   );
   if (card.kind === "client") announceChange(deps);
+  else deps.log(`mesh: New machine "${card.name}" joined your mesh`);
   return records;
 }
 
@@ -174,7 +178,7 @@ export async function serveJoin(lines: MeshLines, peerStatic: Uint8Array, deps: 
       new AuthorizeIndex(indexOf(prepared.file.records, viewOf(prepared.file.records), 0));
     isRejoin(index, card, prepared.file.records);
     if (commit === undefined) {
-      sendWelcome(lines, admit(deps, meshId, offer.inviter, card, reply, prepared.candidate), meshId);
+      sendWelcome(lines, admit(deps, meshId, offer.inviter, card, reply, prepared.candidate, true), meshId);
       deps.pending.admitted({ name: card.name, hostId: card.hostId, expiresAt: deps.expiresAt });
       lines.detach();
       return card;

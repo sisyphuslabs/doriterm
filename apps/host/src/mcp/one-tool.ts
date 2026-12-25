@@ -2,8 +2,9 @@ import type { JsonObject } from "@doriface/protocol";
 import { basename } from "node:path";
 import { FILE_TOOLS, type FileTool } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshTool } from "./mesh-tools.ts";
-import { absolute, isWithin, namesRemoteState, type Place } from "./private-paths.ts";
+import { isWithin, leadsTo, namesRemoteState, type Place } from "./private-paths.ts";
 import type { Scope } from "../state/scopes.ts";
+import { aboutElsewhere } from "./this-machine.ts";
 
 export const SKILL_URI = "doriterm://skill/SKILL.md";
 
@@ -108,6 +109,10 @@ export interface PlanContext {
   readonly platform?: NodeJS.Platform | undefined;
 }
 
+/** The scopes a planned command needs: its own, and `machines` when it is about another machine. */
+export const scopesFor = (args: readonly string[], plan: { readonly scope: Scope }): readonly Scope[] =>
+  aboutElsewhere(args) ? [plan.scope, "machines"] : [plan.scope];
+
 /** Decides what `args` runs and which scope it needs, refusing what an MCP session must never do. */
 export function planCall(args: readonly string[], context: PlanContext): Plan {
   const [verb = "", sub = "", ...rest] = args;
@@ -191,10 +196,11 @@ function planFile(sub: string, rest: readonly string[], args: readonly string[],
     const own = context.stateDirs.map((dir) => basename(dir)).filter((name) => name !== "doriface-host");
     // herdr-core's is left out only of a walk that may reach it: a checkout may well be called herdr-core.
     const core = context.coreStateDir;
+    const end = leadsTo(path, placeOf(context));
+    // The name after --on may be this machine's own.
     const above =
-      "on" in where
-        ? basename(path) !== "herdr-core"
-        : core !== undefined && isWithin(core, [absolute(path, placeOf(context))], placeOf(context));
+      ("on" in where && basename(path) !== "herdr-core") ||
+      (core !== undefined && (end === undefined || isWithin(core, [end], placeOf(context))));
     const exclude = [...own, ...(above ? ["herdr-core"] : [])];
     const grep = { path, pattern: positional[1] ?? "", ignoreCase: named["ignore-case"] === true, exclude, ...where };
     return { kind: "file", tool: fileTool("file_grep"), args: grep, scope: "files" };
@@ -230,8 +236,7 @@ function planMesh(verb: string, sub: string, rest: readonly string[]): Plan {
   if (sub === "invite")
     return { kind: "mesh", tool: meshTool("mesh_invite"), args: { kind: positional[0] ?? "" }, scope: "mesh" };
   if (sub === "join") {
-    const approve = positional[1] === "approve";
-    const answer = { join: positional[0] ?? "", approve, ...(approve ? { code: positional[2] ?? "" } : {}) };
+    const answer = { join: positional[0] ?? "", approve: positional[1] === "approve" };
     return { kind: "mesh", tool: meshTool("mesh_join_answer"), args: answer, scope: "mesh" };
   }
   if (sub === "revoke") {

@@ -1,10 +1,29 @@
-import type { MeshPendingJoin, MeshRemovedStatus, MeshStatus, MeshStuckReason } from "@doriface/protocol";
+import {
+  type MeshPendingJoin,
+  type MeshRemovedStatus,
+  type MeshStatus,
+  type MeshStuckReason,
+  standingNotices,
+} from "@doriface/protocol";
+import type { ReactNode } from "react";
 import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
 import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
-import { type Disagreement, approvalConsequence, pendingAnswer } from "./groups.ts";
+import {
+  type Disagreement,
+  actMeans,
+  approvalConsequence,
+  asksForDigits,
+  pendingAnswer,
+  typedQuestion,
+} from "./groups.ts";
+import { TypedRequest } from "./typed-request.tsx";
+import { OwnName } from "./own-name.tsx";
 import { refusalText, settledText } from "./join-answer-text.ts";
 import { shownName } from "./shown-name.ts";
+import { useOpenNotices } from "./dismissed-notices.ts";
+import { JoinedNotice } from "./joined-notice.tsx";
+import { MissingJoins } from "./missing-joins.tsx";
 import { logFullText } from "./log-capacity.ts";
 import { LogFillingBanner } from "./log-filling.tsx";
 import { Command, type NameOf } from "./mesh-rows.tsx";
@@ -25,7 +44,11 @@ export interface ExpiredJoinRowProps {
 export function ExpiredJoinRow({ join, holder, now }: ExpiredJoinRowProps) {
   return (
     <SettingRow
-      title={join.kind === "agent" ? `"${shownName(join.name)}" asked to join` : `${join.name} asked to join`}
+      title={
+        join.kind === "agent" || join.kind === "device"
+          ? `"${shownName(join.name)}" asked to join`
+          : `${join.name} asked to join`
+      }
       description={`through ${holder}; its offer ended ${formatAge(Date.parse(join.expiresAt), now)} ago`}
       control={
         <span data-row-value className={rowValueClass} data-mesh-answer="expired">
@@ -40,10 +63,12 @@ export interface PendingRowProps {
   readonly join: MeshPendingJoin;
   /** The machine that holds the join, whose approval document answers it. */
   readonly holder: string;
+  /** Whether this computer's own host holds it. */
+  readonly here: boolean;
   readonly now: number;
   /** The holder's answer document, when it names this join. */
   readonly answered: Answered | undefined;
-  readonly onAnswer: (verdict: Verdict) => Promise<void>;
+  readonly onAnswer: (verdict: Verdict, digits?: string) => Promise<void>;
 }
 
 /** What a join asks to be, as the row's title names it. */
@@ -51,39 +76,59 @@ const JOIN_KINDS: Readonly<Record<MeshPendingJoin["kind"], string>> = {
   client: "browser",
   machine: "machine",
   agent: "AI agent",
+  device: "device",
 };
 
-export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRowProps) {
-  const { busy, failure, send } = useJoinAnswer(onAnswer);
+export function PendingRow({ join, holder, here, now, answered, onAnswer }: PendingRowProps) {
+  const answer = useJoinAnswer(onAnswer);
+  const { busy, failure, send } = answer;
   const left = Date.parse(join.expiresAt) - now;
   const state = pendingAnswer(join, now, answered);
   const shownFailure = failure ?? refusalText(join, holder, answered);
-  const consequence = approvalConsequence(join.kind, join.name);
+  const consequence = approvalConsequence(join, holder);
+  const act = join.kind === "agent" ? actMeans(join, holder) : undefined;
   // The offer can end while the row is up, before the groups move it.
   if (state === "expired") return <ExpiredJoinRow join={join} holder={holder} now={now} />;
+  if (asksForDigits(join))
+    return (
+      <SettingRow
+        title={typedQuestion(join, holder).title}
+        description={
+          <div className="flex flex-col gap-3">
+            <span>{`through ${holder}, offer open for ${formatAge(0, left)} more`}</span>
+            <TypedRequest
+              join={join}
+              holder={holder}
+              here={here}
+              state={state}
+              answer={answer}
+              problem={shownFailure}
+            />
+          </div>
+        }
+        control={null}
+      />
+    );
   return (
     <SettingRow
-      title={`Approve "${shownName(join.name)}" (${JOIN_KINDS[join.kind]})?`}
+      title={
+        join.kind === "agent" ? "An assistant wants to connect" : `Approve "${join.name}" (${JOIN_KINDS[join.kind]})?`
+      }
       description={
         <>
+          {join.kind === "agent" ? <OwnName join={join} /> : null}
           <span className="block">{`through ${holder}, offer open for ${formatAge(0, left)} more`}</span>
-          {join.code === undefined ? (
-            <span className="block">Update the inviting machine to compare a join code.</span>
-          ) : (
-            <>
-              <span
-                aria-label="Join code"
-                data-selectable="all"
-                className="my-3 block font-mono text-2xl tracking-widest tabular-nums"
-              >
-                {join.code}
-              </span>
-              <span className="block">
-                Approve only if the joining screen shows the same code. Look at it, or ask by a call or in person, not
-                in the chat that carried the link.
-              </span>
-            </>
-          )}
+          <span
+            aria-label="Join code"
+            data-selectable="all"
+            className="my-3 block font-mono text-2xl tracking-widest tabular-nums"
+          >
+            {join.code}
+          </span>
+          <span className="block">
+            Approve only if the joining screen shows the same code. Look at it, or ask by a call or in person, not in
+            the chat that carried the link.
+          </span>
           <details className="mt-2">
             <summary>Details</summary>
             <Fingerprint
@@ -95,6 +140,7 @@ export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRow
             <span className="mt-1 block text-status-blocked-text">{shownFailure}</span>
           )}
           {consequence === undefined ? null : <span className="mt-1 block">{consequence}</span>}
+          {act === undefined ? null : <span className="mt-1 block">{act}</span>}
         </>
       }
       control={
@@ -112,7 +158,7 @@ export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRow
               variant="primary"
               data-mesh-verdict="approve"
               loading={busy === "approve"}
-              disabled={busy !== undefined || join.code === undefined}
+              disabled={busy !== undefined}
               onClick={() => send("approve")}
             >
               Approve
@@ -194,10 +240,17 @@ export interface BannersProps {
   readonly status: MeshStatus;
   readonly disagreement: Disagreement | undefined;
   readonly nameOf: NameOf;
+  readonly now?: number | undefined;
+  readonly onRemoved: () => void;
+  /** Leads to the list of connected devices. */
+  readonly devicesLink: ReactNode;
 }
 
 /** The status document is advisory: a disagreement with what this device sees comes first, then problems, then news. */
-export function MeshBanners({ status, disagreement, nameOf }: BannersProps) {
+export function MeshBanners({ status, disagreement, nameOf, now, onRemoved, devicesLink }: BannersProps) {
+  const standing = standingNotices(status.notices, now ?? Date.now());
+  const { open, dismiss } = useOpenNotices(standing.notices);
+  const more = standing.more + (status.noticesMore ?? 0);
   return (
     <>
       {disagreement === undefined ? null : (
@@ -221,6 +274,7 @@ export function MeshBanners({ status, disagreement, nameOf }: BannersProps) {
         </div>
       )}
       <LogFillingBanner status={status} />
+      <MissingJoins status={status} check={devicesLink} />
       {status.budget.halvedUntil === null ? null : (
         <div data-mesh-banner="rate-limit">
           <Notice tone="warning" title="The relay is limiting this address">
@@ -228,17 +282,23 @@ export function MeshBanners({ status, disagreement, nameOf }: BannersProps) {
           </Notice>
         </div>
       )}
-      {status.notices.map((notice) => (
-        <div key={notice.hostId} data-mesh-banner="notice" data-mesh-notice={notice.hostId}>
-          <Notice tone="info" title={`${notice.name} joined the mesh`}>
-            {`Admitted by ${nameOf(notice.admittedBy)} on ${dayOf(notice.seenAt)}. Its key is `}
-            <span data-selectable className="font-mono tabular-nums">
-              {notice.fingerprint}
-            </span>
-            .
+      {open.map((notice) => (
+        <JoinedNotice
+          key={notice.id}
+          notice={notice}
+          admittedBy={nameOf(notice.admittedBy)}
+          member={status.members.some(({ hostId }) => hostId === notice.hostId)}
+          onDismiss={() => dismiss(notice)}
+          onRemoved={onRemoved}
+        />
+      ))}
+      {more === 0 ? null : (
+        <div data-mesh-banner="more-notices">
+          <Notice tone="info" title={`+${more} more joined the mesh in the last 7 days`}>
+            The machines, browsers and phones that are members now are all in the lists here.
           </Notice>
         </div>
-      ))}
+      )}
     </>
   );
 }

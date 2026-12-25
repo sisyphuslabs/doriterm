@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import type { RevokeRequest } from "../mesh/commands.ts";
 import type { PushLink } from "../push/push-stream.ts";
-import { HOST_TOOLS, MESH_TOOLS, type MeshToolDeps, OWNER_ONLY_AGENT, OWNER_ONLY_DEVICE } from "./mesh-tools.ts";
+import { HOST_TOOLS, MESH_TOOLS, type MeshToolDeps, OWNER_ONLY_JOIN, OWNER_ONLY_DEVICE } from "./mesh-tools.ts";
 import { serveMcpLines } from "./serve.ts";
-import { SCOPES } from "../state/scopes.ts";
+import { type Scope, SCOPES } from "../state/scopes.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const JOIN = {
@@ -14,13 +14,13 @@ const JOIN = {
   noisePub: "pub",
   kind: "machine" as const,
   expiresAt: 9e15,
-  code: "123456",
   joinerConfirmed: true,
 };
+const DIGITS = "123456";
 const REF = { hostId: "h-laptop", name: "laptop" };
 
 /** A session on a host whose mesh records every call; a reply is there as soon as the tool's promise settles. */
-function session(over: Partial<MeshToolDeps> = {}, withMesh = true) {
+function session(over: Partial<MeshToolDeps> = {}, withMesh = true, scopes: readonly Scope[] = SCOPES) {
   const acts: unknown[] = [];
   const replies: { id: number; result: { isError: boolean; structuredContent: unknown } }[] = [];
   const waiters: (() => void)[] = [];
@@ -45,8 +45,8 @@ function session(over: Partial<MeshToolDeps> = {}, withMesh = true) {
       acts.push({ invite: "machine" });
       throw new Error("the relay holds no slot");
     },
-    decide: (nonce, approve, code) => {
-      acts.push({ decide: nonce, approve, code });
+    deny: (nonce) => {
+      acts.push({ deny: nonce });
       return true;
     },
     revokeDevice: async (id) => {
@@ -66,7 +66,7 @@ function session(over: Partial<MeshToolDeps> = {}, withMesh = true) {
     },
     ...over,
   };
-  serveMcpLines(link, { hostVersion: "0.0.0-test", scopes: () => SCOPES, mesh: withMesh ? mesh : undefined });
+  serveMcpLines(link, { hostVersion: "0.0.0-test", scopes: () => scopes, mesh: withMesh ? mesh : undefined });
   const call = async (name: string, args: object = {}) => {
     const tool = [...HOST_TOOLS, ...MESH_TOOLS].find((candidate) => candidate.name === name);
     if (tool === undefined) throw new Error(`no ${name}`);
@@ -112,7 +112,7 @@ test("host_status answers this host's version, id, relay and the devices paired 
   });
 });
 
-test("mesh_status answers the members, the paired devices and the joins that wait, with their digits", async () => {
+test("mesh_status answers the members, the paired devices and the joins that wait, without their digits", async () => {
   const s = session();
   const { isError, content } = await s.call("mesh_status");
   expect(isError).toBe(false);
@@ -123,36 +123,27 @@ test("mesh_status answers the members, the paired devices and the joins that wai
   });
 });
 
-test("a join is approved only with its digits: without them nothing reaches the host, and a deny needs none", async () => {
-  const s = session();
-  expect(await s.call("mesh_join_answer", { join: "n1", approve: true })).toEqual({
-    isError: true,
-    content: { kind: "refused", message: "code must be a non-empty string" },
+test("no join is approved over MCP, with its digits or without; a machine's may be denied", async () => {
+  const s = session({
+    pending: () => [
+      JOIN,
+      { ...JOIN, nonce: "a1", name: "claude", kind: "agent" },
+      { ...JOIN, nonce: "d1", name: "phone", kind: "device" },
+    ],
   });
-  expect(await s.call("mesh_join_answer", { join: "n1", approve: "yes", code: "123456" })).toMatchObject({
-    isError: true,
-  });
+  const refused = { isError: true, content: { kind: "refused", message: OWNER_ONLY_JOIN } };
+  for (const join of ["n1", "a1", "d1"])
+    // oxlint-disable-next-line no-await-in-loop -- one request after another on one session
+    expect(await s.call("mesh_join_answer", { join, approve: true, code: DIGITS })).toEqual(refused);
+  expect(await s.run(["mesh", "join", "n1", "approve", DIGITS])).toEqual(refused);
+  expect(await s.call("mesh_join_answer", { join: "n1", approve: "yes" })).toMatchObject({ isError: true });
+  // A device's or an AI agent's is the owner's to answer either way (#2993).
+  for (const join of ["a1", "d1"])
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    expect(await s.call("mesh_join_answer", { join, approve: false })).toEqual(refused);
   expect(s.acts).toEqual([]);
-  expect(await s.call("mesh_join_answer", { join: "n1", approve: true, code: "123456" })).toEqual({
-    isError: false,
-    content: { decided: true },
-  });
-  expect(await s.call("mesh_join_answer", { join: "n1", approve: false })).toMatchObject({ isError: false });
-  expect(s.acts).toEqual([
-    { decide: "n1", approve: true, code: "123456" },
-    { decide: "n1", approve: false, code: undefined },
-  ]);
-});
-
-test("an AI agent's join is never answered over MCP, either way: only the owner's own device settles it (#2993)", async () => {
-  const s = session({ pending: () => [JOIN, { ...JOIN, nonce: "a1", name: "claude", kind: "agent" }] });
-  const refused = { isError: true, content: { kind: "refused", message: OWNER_ONLY_AGENT } };
-  expect(await s.call("mesh_join_answer", { join: "a1", approve: true, code: "123456" })).toEqual(refused);
-  expect(await s.call("mesh_join_answer", { join: "a1", approve: false })).toEqual(refused);
-  expect(s.acts).toEqual([]);
-  expect(await s.call("mesh_join_answer", { join: "n1", approve: true, code: "123456" })).toMatchObject({
-    isError: false,
-  });
+  expect(await s.run(["mesh", "join", "n1", "deny"])).toEqual({ isError: false, content: { decided: true } });
+  expect(s.acts).toEqual([{ deny: "n1" }]);
 });
 
 test("an MCP session cannot open a device invite, which would admit without the owner (#2993)", async () => {
@@ -162,18 +153,6 @@ test("an MCP session cannot open a device invite, which would admit without the 
     content: { kind: "refused", message: OWNER_ONLY_DEVICE },
   });
   expect(s.acts).toEqual([]);
-});
-
-test("the host's own refusal of a join answer comes back in its words as a tool error", async () => {
-  const s = session({
-    decide: () => {
-      throw new Error("the approval code does not match this join");
-    },
-  });
-  expect(await s.call("mesh_join_answer", { join: "n1", approve: true, code: "000000" })).toEqual({
-    isError: true,
-    content: { kind: "refused", message: "the approval code does not match this join" },
-  });
 });
 
 test("a revoke writes nothing until yes names the subjects the preview showed", async () => {
@@ -223,7 +202,5 @@ test("the mesh, the devices and the host's status are reached through the one to
   expect(s.acts).toEqual([{ revokeDevice: "d1" }]);
   expect(await s.run(["mesh", "status"])).toMatchObject({ isError: false, content: { joins: [JOIN] } });
   expect(await s.run(["host", "status"])).toMatchObject({ isError: false, content: { hostId: "h-studio", mcp: "on" } });
-  expect(await s.run(["mesh", "join", "n1", "approve", "123456"])).toMatchObject({ isError: false });
-  expect(s.acts.at(-1)).toEqual({ decide: "n1", approve: true, code: "123456" });
   expect(MESH_TOOLS.every((tool) => tool.name.startsWith("mesh_"))).toBe(true);
 });

@@ -191,15 +191,51 @@ export type MeshRemovedStatus = {
   readonly revokedKey: { readonly hostId: string; readonly name: string };
 };
 
-/** Shown for 7 days on every member after an admission. */
+/**
+ * The most standing notices a host publishes and the app draws. The host's own join record keeps every entry for its
+ * 7 days; the document and the screen stay bounded when many members join at once.
+ */
+export const MAX_MESH_NOTICES = 32;
+
+/** Why a host cannot show its new-member notices, without a file path or its content. */
+export type MeshNoticesProblem = "damaged" | "unreadable";
+
+/**
+ * Shown for 7 days on every member after an admission, as it was at the join: a later rename, leave or removal changes
+ * no field and does not hide the notice before `until`. `id` is new for every join.
+ */
 export type MeshNotice = {
+  readonly id: string;
   readonly hostId: string;
   readonly name: string;
   readonly admittedBy: string;
   readonly fingerprint: string;
   readonly seenAt: string;
   readonly until: string;
+  /** The machine joined on an invite that admits without asking anybody. */
+  readonly unasked?: true;
 };
+
+/**
+ * The notices to show at `now`: the newest whose days are not over, and every one that nobody was asked about, which
+ * neither time nor many other joins at once push out. `more` says how many others stand, so none is left out unsaid.
+ */
+export function standingNotices(
+  notices: readonly MeshNotice[],
+  now: number,
+): { readonly notices: readonly MeshNotice[]; readonly more: number } {
+  const standing = notices.filter((notice) => notice.unasked === true || Date.parse(notice.until) > now);
+  const newest = new Set(standing.slice(-MAX_MESH_NOTICES));
+  const shown = standing.filter((notice) => notice.unasked === true || newest.has(notice));
+  return { notices: shown, more: standing.length - shown.length };
+}
+
+/**
+ * What an MCP session may do on this host: look at terminals and state, read files, change things, manage the mesh. Each
+ * is for this machine; with `machines` they hold for the machines connected to it too.
+ */
+export const MCP_SCOPES = ["read", "files", "act", "mesh", "machines"] as const;
+export type McpScope = (typeof MCP_SCOPES)[number];
 
 /** A joiner waiting for this host's approval (design section 4.3). */
 export type MeshPendingJoin = {
@@ -209,10 +245,14 @@ export type MeshPendingJoin = {
   readonly fingerprint: string;
   readonly expiresAt: string;
   /** What it joins as: approving a client grants control of every machine it can reach. */
-  readonly kind: "machine" | "client" | "agent";
+  readonly kind: "machine" | "client" | "agent" | "device";
+  /** How a device's request came; absent for a join and from hosts that predate it. */
+  readonly via?: "relay" | "lan";
   /** Absent only in documents from hosts predating committed joins. */
   readonly code?: string;
   readonly joinerConfirmed?: boolean;
+  /** What an approved agent may do; absent from a host that names nothing, where it may do what a paired device does. */
+  readonly mcp?: readonly McpScope[];
 };
 
 export type MeshBudget = {
@@ -268,7 +308,14 @@ export type MeshStatus = {
   readonly members: readonly MeshMemberStatus[];
   readonly revoked: readonly MeshRevokedStatus[];
   readonly removed: readonly MeshRemovedStatus[];
+  /** Standing new-member notices, oldest first, at most MAX_MESH_NOTICES. */
   readonly notices: readonly MeshNotice[];
+  /** How many other joins stand beside the ones listed; absent for none and from hosts that predate it. */
+  readonly noticesMore?: number;
+  /** Why this host's record of new members cannot be read now; absent when it reads and from hosts that predate it. */
+  readonly noticesProblem?: MeshNoticesProblem;
+  /** Names the joins missing from that record, until the owner confirms it; a client puts the warning away by it. */
+  readonly noticesLost?: string;
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;
   /** Absent from a host with no relay uplink (`--local-only`, no relay) and from hosts that predate it. */

@@ -619,12 +619,16 @@ fi
 if [ -n "$join" ]; then
   "$host_bin" mesh join --wait-host 60 --yes --state-dir "$state_dir" --from-file "$(join_file)"
   say "this machine joined the mesh; its terminals show in the app under its name"
+elif [ "$pair" -eq 1 ] && ! (: </dev/tty) 2>/dev/null; then
+  # pair asks its person before a device connects, so without a terminal there is nobody to ask.
+  say "pair a device with this, in a terminal: ${host_bin} pair --state-dir ${state_dir}"
 elif [ "$pair" -eq 1 ]; then
   echo
+  # Piped into sh, this script is stdin: the answer comes from the terminal itself.
   if [ -n "$web_origin" ]; then
-    "$host_bin" pair --wait-host 60 --state-dir "$state_dir" --web-origin "$web_origin"
+    "$host_bin" pair --wait-host 60 --state-dir "$state_dir" --web-origin "$web_origin" </dev/tty
   else
-    "$host_bin" pair --wait-host 60 --state-dir "$state_dir"
+    "$host_bin" pair --wait-host 60 --state-dir "$state_dir" </dev/tty
   fi
   echo
   say "pair another device later with: ${host_bin} pair --state-dir ${state_dir}"

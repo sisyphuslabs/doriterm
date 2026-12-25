@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { phoneContext, routeOnlyRelay, savedMembership } from "./browser-mesh-page.ts";
+import { phoneContext, routeOnlyRelay, savedMembership, shownDigits } from "./browser-mesh-page.ts";
 import { startFakeRelayHost } from "./relay-route.ts";
 
 const SEALED = "e2e.sealed-keys";
@@ -54,9 +54,10 @@ test("the app restores its mesh only once its key store is open, through a wake 
     await routeOnlyRelay(page, host);
     await page.goto((await host.meshOffer()).link);
     await page.getByRole("button", { name: "Join", exact: true }).click();
+    const digits = await shownDigits(page);
     const pending = await host.pendingJoin();
     await page.getByRole("button", { name: "The codes match", exact: true }).click();
-    await host.answerJoin(pending.nonce, pending.code, true);
+    await host.answerJoin(pending.nonce, digits, true);
     await expect(page).toHaveURL(/\/settings#machines$/);
     await page.goto("/");
     await expect(page.getByText("existing", { exact: true }).first()).toBeVisible({ timeout: 20_000 });

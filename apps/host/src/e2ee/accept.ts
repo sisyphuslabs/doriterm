@@ -13,7 +13,7 @@ import {
   type SecureSession,
   SessionKind,
 } from "@doriface/crypto";
-import { HELLO_REQUEST_LINE } from "@doriface/client";
+import { HELLO_REQUEST_LINE, PAIRING_OUTDATED_LINE, pairingRefusedLine, pairingWaitLine } from "@doriface/client";
 import type { SessionClass } from "@doriface/relay-client";
 import { type PlanPolicy, requireFeature, requireWithin } from "@doriface/policy";
 import type { AuthorizeIndex } from "../mesh/authorize-index.ts";
@@ -21,14 +21,21 @@ import { REMOVED_READING } from "../mesh/roster-removal.ts";
 import type { DeviceStore } from "../state/devices.ts";
 import type { McpSwitch } from "../state/mcp-switch.ts";
 import type { MeshStore } from "../state/mesh.ts";
-import { type ClaimRefusal, JOIN_ON_DEVICE_OFFER, type PairingClaim, type PairingStore } from "../state/pairing.ts";
+import {
+  type ClaimRefusal,
+  JOIN_ON_DEVICE_OFFER,
+  type PairingClaim,
+  type PairingStore,
+  type Unasked,
+} from "../state/pairing.ts";
 import type { HostEvents } from "../telemetry/host-events.ts";
-import { type Admission, type AgentApprovals, admitPairing, approveAgent } from "./admit.ts";
+import { type Admission, admitPairing, approveDevice, type PairingApprovals } from "./admit.ts";
 import { authorizationOf, handshakeRefusalLine, sessionPeer } from "./authorize.ts";
 import { logRetired, reportPairing } from "./pairing-report.ts";
 import { rememberClass, sessionClassOf } from "./session-class.ts";
 import { rememberSuite, suiteRefusal, type SuitePolicy } from "./suite-policy.ts";
 import type { SpeculativeHello } from "./speculative-hello.ts";
+import { anyPaired } from "../state/first-device.ts";
 
 /**
  * Where a session arrived: the direct listener, or a relay session (`openSlot` is the slot a `?pair` session named).
@@ -65,7 +72,7 @@ export interface E2eeDeps {
   /** Answers an early hello before key confirmation, within its own budget (#1271); absent, every hello waits. */
   readonly speculative?: Pick<SpeculativeHello, "answer"> | undefined;
   /** Where an agent offer's pairing waits for an owner's approval (#2939); absent, such a pairing is refused. */
-  readonly approvals?: AgentApprovals | undefined;
+  readonly approvals?: PairingApprovals | undefined;
   /**
    * The hybrid key exchange (contract v1.14): the host's suite (undefined while its key file is refused) and who may
    * still use X25519; absent, X25519 only.
@@ -102,6 +109,16 @@ export function spendMeshOffer(secure: SecureLink): boolean {
 }
 
 const HELLO_LINE = new TextEncoder().encode(HELLO_REQUEST_LINE);
+
+/** Every offer asks but the app's own, and a script's for the first device of a new host. */
+const mustAsk = (claim: PairingClaim, { devices, mesh }: Pick<E2eeDeps, "devices" | "mesh">): boolean =>
+  claim.unasked === undefined || (claim.unasked === "auto" && anyPaired(devices, mesh));
+
+/** Why no owner was asked, as the log says it beside the device. */
+const UNASKED_WORDS: Readonly<Record<Unasked, string>> = {
+  auto: " without asking: its offer was opened with pair --auto",
+  app: " from this computer's app",
+};
 
 /**
  * The one early payload this host may answer before the client confirms the keys: the exact framed hello every client
@@ -268,10 +285,15 @@ export async function acceptE2ee(
     const admitted =
       claim === undefined || "refused" in index
         ? REFUSED_CLAIM
-        : claim.agent
-          ? await approveAgent(
+        : claim.agent || mustAsk(claim, deps)
+          ? await approveDevice(
               {
                 claim,
+                via: transport.kind,
+                waits: asked?.wait === true,
+                waiting: (waitMs) => secure.send(pairingWaitLine(waitMs)),
+                outdated: () => secure.send(PAIRING_OUTDATED_LINE),
+                refused: (reason) => secure.send(pairingRefusedLine(reason)),
                 approvals: deps.approvals,
                 handshakeHash: secure.handshakeHash,
                 clientStatic: secure.remoteStatic,
@@ -290,7 +312,8 @@ export async function acceptE2ee(
       return undefined;
     }
     reportPairing(deps, secure, undefined);
-    deps.log(`paired device "${deviceName}"`);
+    const unasked = claim?.agent === false ? claim.unasked : undefined;
+    deps.log(`paired device "${deviceName}"${unasked === undefined ? "" : UNASKED_WORDS[unasked]}`);
   }
   rememberSuite(secure, deps.suite);
   rememberClass(secure, sessionClass);

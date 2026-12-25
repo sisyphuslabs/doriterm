@@ -25,7 +25,7 @@ const USAGE = `usage: bun apps/host/scripts/setup/cli.ts <command> [options]
 
   install            install or update the host as a user service and wait for the relay (safe to re-run)
   verify             service running, relay connected, mesh members (--min-members N fails below N)
-  invite --out <f>   write a single-use mesh join link (10 minutes) for another machine to <f>, mode 0600
+  invite             put a single-use mesh join link (10 minutes) for another machine in a private file, and say where
   join --from <f>    join the mesh of the machine that wrote <f>, then delete <f>
   pair               print the pairing QR code, link and code for a phone or browser (for the user's own screen)
   uninstall          stop and remove the service; keys, paired devices, mesh and checkout stay
@@ -62,7 +62,6 @@ async function main(argv: readonly string[]): Promise<number> {
       session: { type: "string" },
       profile: { type: "string" },
       timeout: { type: "string", default: "90" },
-      out: { type: "string" },
       from: { type: "string" },
       "min-members": { type: "string", default: "0" },
       help: { type: "boolean", short: "h", default: false },
@@ -116,8 +115,7 @@ async function main(argv: readonly string[]): Promise<number> {
       await verify(context, resolvePaths(context, await ensureHcQuiet(context)), Number(values["min-members"]));
       return 0;
     case "invite":
-      if (values.out === undefined) throw new SetupError("invite", "invite needs --out <file>");
-      await invite(context, resolvePaths(context, await ensureHcQuiet(context)), values.out);
+      await invite(context, resolvePaths(context, await ensureHcQuiet(context)));
       return 0;
     case "join":
       if (values.from === undefined) throw new SetupError("join", "join needs --from <file>");

@@ -1,7 +1,8 @@
 import { parseMeshStatus } from "@doriface/protocol";
 import { parseArgs } from "node:util";
 import { requestControl } from "../control.ts";
-import { confirmOnTerminal, leaveMesh, renameMember, revokeMember } from "./mesh-change.ts";
+import { leaveMesh, renameMember, revokeMember } from "./mesh-change.ts";
+import { confirmOnTerminal } from "./confirm.ts";
 import { formatMeshStatus } from "../mesh/status-text.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
 import { printable } from "./devices.ts";

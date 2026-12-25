@@ -40,6 +40,7 @@ import { firstOutput } from "./remote-ops-stream.ts";
 import { attachAhead, openingCallsOf, runWithAttach, takeOpeningAttach } from "../src/terminal/opening-attach.ts";
 import { docCalls } from "../src/workspace/use-layout-docs.ts";
 import { LAYOUT_DOC } from "@doriface/protocol/layout";
+import { appOffer } from "../../host/src/testing/app-offer.ts";
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
@@ -156,13 +157,7 @@ const note = (op: string, ms: number): void => {
 
 try {
   await relay.answers.next();
-  const CLI = join(import.meta.dir, "..", "..", "host", "src", "cli.ts");
-  const pair = Bun.spawn([process.execPath, CLI, "pair", "--no-qr", "--relay", relayUrl, "--state-dir", stateDir], {
-    stdout: "pipe",
-  });
-  const typed = /^code\s+(\S{4}) (\S{4})$/m.exec(await new Response(pair.stdout).text());
-  if ((await pair.exited) !== 0 || typed === null) throw new Error("doriface-host pair printed no code");
-  const parsed = await lookupCode(`${typed[1]}${typed[2]}`, relayUrl);
+  const parsed = await lookupCode((await appOffer(stateDir)).code, relayUrl);
   if (!parsed.ok) throw new Error(`lookup: ${parsed.reason}`);
   const device = rawStaticKey(generateX25519());
   const deps: RelayDeps = { loadDeviceKey: async () => device, pins: new SuitePins(memoryStore()) };

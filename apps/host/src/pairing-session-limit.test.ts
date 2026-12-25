@@ -8,20 +8,15 @@ import { generateToken } from "./auth.ts";
 import { type Host, startHost } from "./host.ts";
 import { openE2eeClient } from "./testing/e2ee-client.ts";
 import { createHcSession, HELLO, type HcSession } from "./testing/hc-session.ts";
+import { appOffer } from "./testing/app-offer.ts";
 
-const CLI = join(import.meta.dir, "cli.ts");
 setDefaultTimeout(30_000);
 const stateDir = mkdtempSync(join(tmpdir(), "dh-pair-limit-"));
 let session: HcSession;
 let host: Host;
 
 async function linkOffer(): Promise<ReturnType<typeof parsePairingUrl>> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-  const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  if (code !== 0 || url === undefined) throw new Error(`pair failed: ${stdout}`);
-  return parsePairingUrl(url);
+  return parsePairingUrl((await appOffer(stateDir)).url);
 }
 
 const endpoint = (): string => {

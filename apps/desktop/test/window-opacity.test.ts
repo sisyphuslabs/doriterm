@@ -25,6 +25,7 @@ function handlersKeeping(kept: number[]) {
     },
     startLocalHost: unused,
     startOwnHost: unused,
+    admitThisApp: unused,
     restartLocalHost: unused,
     pairOffer: unused,
     pairedDevices: unused,

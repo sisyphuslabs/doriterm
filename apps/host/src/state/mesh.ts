@@ -1,5 +1,7 @@
 import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
+import type { MeshNotice, MeshNoticesProblem } from "@doriface/protocol";
 import {
+  hashOf,
   meshIdOf,
   parseRecord,
   type RecordBody,
@@ -16,10 +18,11 @@ import { createPrivateJson, ensureStateDir, fileStamp, writePrivateJson } from "
 import { DEFAULT_LOCK_TIMEOUT_MS, withStateLock } from "./lock.ts";
 import { recordClientSession } from "./client-session-record.ts";
 import { cleanupAfterWrite, withIndex } from "./mesh-cleanup.ts";
-import { MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file.ts";
+import { type JoinsSeen, MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file.ts";
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";
+import { JoinLog, type ToldJoin, toldJoin } from "./join-log.ts";
 
 export { CounterBehindError, type MergeResult, type MeshTx } from "./mesh-tx.ts";
 export { cardBody } from "./mesh-records.ts";
@@ -34,6 +37,8 @@ export interface MeshStoreOptions {
    * time would otherwise follow the disk's flush latency (#91). Default true.
    */
   readonly durable?: boolean | undefined;
+  /** This host's signing key, so a join it stores about itself is never announced to it. */
+  readonly self?: string | undefined;
 }
 
 export type { OwnCard };
@@ -48,10 +53,21 @@ export interface MeshCandidate {
  * authorize index with the records at a new `generation`, and in the same lock hold removes every paired device and
  * saved host that now belongs to a member or a revoked member. `authorizeIndex` never evaluates the view.
  */
+/** What `joinsAt` answers. */
+export interface JoinsNow {
+  readonly notices: readonly MeshNotice[];
+  readonly problem: MeshNoticesProblem | undefined;
+  readonly lost?: string;
+}
+
 export class MeshStore {
   readonly #dir: string;
   readonly #path: string;
   readonly #options: MeshStoreOptions;
+  /** Who joined this host's mesh and when, kept beside mesh.json and never signed or synced. */
+  readonly joinLog: JoinLog;
+  /** The joins the running transaction recorded, for mesh.json. */
+  #told: readonly ToldJoin[] = [];
   #cache: { readonly stamp: string; readonly index: AuthorizeIndex } | undefined;
   #candidate: { file: MeshFile; users: number; committed: boolean } | undefined;
   /** The file stamp an unreadable mesh.json was last reported at. */
@@ -61,6 +77,11 @@ export class MeshStore {
     this.#dir = ensureStateDir(stateDir);
     this.#path = join(this.#dir, MESH_FILE);
     this.#options = options;
+    this.joinLog = new JoinLog(
+      this.#dir,
+      this.#options.log,
+      (hostId) => this.authorizeIndex()?.isMemberHost(hostId) ?? false,
+    );
   }
 
   /**
@@ -189,6 +210,11 @@ export class MeshStore {
         persistCounter: (file, selfN, view) =>
           founding ? { ...file, selfN } : this.#persistCounter(file, selfN, view),
         log: this.#options.log,
+        self: this.#options.self,
+        joined: (entries) => {
+          const recorded = this.joinLog.addAll(entries, this.#options.durable ?? true, stored?.joins);
+          this.#told = [...this.#told, ...recorded.map(toldJoin)];
+        },
       });
       try {
         const value = fn(tx);
@@ -202,6 +228,8 @@ export class MeshStore {
       } catch (error) {
         rollback?.();
         throw error;
+      } finally {
+        this.#told = [];
       }
     });
   }
@@ -240,7 +268,7 @@ export class MeshStore {
 
   #create(meshId: string, records: readonly Signed[], selfN: number): boolean {
     const file: MeshFile = newMeshFile(meshId, records, selfN);
-    const indexed = this.#indexed(file);
+    const indexed = this.#indexed(this.#withTold(file));
     if (!createPrivateJson(this.#path, meshFileJson(indexed), this.#options.durable ?? true)) return false;
     this.#observeCommitted(indexed);
     this.#cleanup(indexed);
@@ -249,9 +277,61 @@ export class MeshStore {
 
   /** Writes `file` at the next generation with its index, then cleans the device and known-host stores. */
   #write(file: MeshFile, view?: View): void {
-    const indexed = this.#indexed({ ...file, generation: file.generation + 1 }, view);
+    const indexed = this.#indexed(this.#withTold({ ...file, generation: file.generation + 1 }), view);
     writePrivateJson(this.#path, meshFileJson(indexed), this.#options.durable ?? true);
     this.#cleanup(indexed);
+  }
+
+  /**
+   * `file` with the joins this host told of, this transaction's too, for as long as each is to be told. One that is missing
+   * from the record stays until the owner confirms it (`confirmMissing`).
+   */
+  #withTold(file: MeshFile): MeshFile {
+    const now = new Date();
+    const told = new Map([...file.joins, ...this.#told].map((entry) => [entry.id, entry]));
+    const { problem, missing } = this.joinLog.snapshot(now, [...told.values()]);
+    // A record that cannot be read now does not say what it holds, so nothing is let go of.
+    const kept = (entry: ToldJoin): boolean => problem === "unreadable" || missing.includes(entry);
+    const joins = [...told.values()].filter((entry) => this.joinLog.stands(entry, now) || kept(entry));
+    return { ...file, joins };
+  }
+
+  /**
+   * The joins to tell at `now`, and why some may be missing. `lost` names a loss for as long as the owner has not confirmed
+   * it: a join this host told of (`admitted`: with its admission stored) that is not in the record, or a damaged list of them.
+   */
+  joinsAt(now: Date, file: MeshFile, admitted: ReadonlySet<string>): JoinsNow {
+    const told = file.joins.filter((entry) => admitted.has(entry.id));
+    const { notices, problem, missing } = this.joinLog.snapshot(now, told);
+    const damaged = file.joinsDamaged === true;
+    if (missing.length === 0 && !damaged) return { notices, problem };
+    const names = [...missing.map(({ id }) => id).toSorted(), ...(damaged ? ["damaged"] : [])];
+    const lost = new Bun.CryptoHasher("sha256").update(names.join("\n")).digest("base64url");
+    return { notices, problem: problem ?? "damaged", lost };
+  }
+
+  /** `joinsAt` now, for a command; nothing for a host in no mesh. */
+  lostJoins(): Omit<JoinsNow, "notices"> {
+    const file = this.read();
+    return file === undefined
+      ? { problem: undefined }
+      : this.joinsAt(new Date(), file, new Set(file.records.map(hashOf)));
+  }
+
+  /**
+   * The owner has seen, at this terminal, the loss `lost` names: its joins are told no more, and who confirmed it is kept.
+   * Refused when another loss came since, which nobody has seen.
+   */
+  confirmMissing(lost: string, by: JoinsSeen): void {
+    this.#locked(() => {
+      if (this.lostJoins().lost !== lost)
+        throw new Error("what is missing has changed since it was shown: run this again");
+      const file = this.#require();
+      const { missing } = this.joinLog.snapshot(new Date(), file.joins);
+      this.joinLog.mend(this.#options.durable ?? true);
+      const joins = file.joins.filter((entry) => !missing.includes(entry));
+      this.#write({ ...file, joins, joinsDamaged: undefined, joinsSeen: by });
+    });
   }
 
   /**
@@ -265,9 +345,10 @@ export class MeshStore {
     const counted = current
       ? { ...file, selfN, generation, index: file.index === undefined ? undefined : { ...file.index, generation } }
       : this.#indexed({ ...file, selfN, generation }, view);
-    writePrivateJson(this.#path, meshFileJson(counted), this.#options.durable ?? true);
-    if (!current) this.#cleanup(counted);
-    return counted;
+    const prepared = this.#withTold(counted);
+    writePrivateJson(this.#path, meshFileJson(prepared), this.#options.durable ?? true);
+    if (!current) this.#cleanup(prepared);
+    return prepared;
   }
 
   #indexed(file: MeshFile, view = this.#evaluate(file.records)): MeshFile {

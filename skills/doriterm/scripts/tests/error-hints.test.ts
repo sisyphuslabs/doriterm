@@ -60,16 +60,14 @@ describe("every error names its next step in hint (#39)", () => {
   });
 
   test("an unknown mesh member lists the members there are", async () => {
-    const mesh = meshApi(
-      () =>
-        Promise.resolve({
-          meshId: "m",
-          self: "h0",
-          members: [{ hostId: "h0", name: "mini" }],
-          revoked: [],
-          pending: [],
-        }),
-      () => "/absent",
+    const mesh = meshApi(() =>
+      Promise.resolve({
+        meshId: "m",
+        self: "h0",
+        members: [{ hostId: "h0", name: "mini" }],
+        revoked: [],
+        pending: [],
+      }),
     );
 
     expect(await hintOf(mesh.member("nope"))).toContain("mini");
@@ -92,19 +90,16 @@ describe("every error names its next step in hint (#39)", () => {
 
   test("previewRevoke of an unknown member is not_found like member, and asks the host nothing more", async () => {
     const sent: string[] = [];
-    const mesh = meshApi(
-      (request) => {
-        sent.push(String(request["op"]));
-        return Promise.resolve({
-          meshId: "m",
-          self: "h0",
-          members: [{ hostId: "h0", name: "mini" }],
-          revoked: [],
-          pending: [],
-        });
-      },
-      () => "/absent",
-    );
+    const mesh = meshApi((request) => {
+      sent.push(String(request["op"]));
+      return Promise.resolve({
+        meshId: "m",
+        self: "h0",
+        members: [{ hostId: "h0", name: "mini" }],
+        revoked: [],
+        pending: [],
+      });
+    });
 
     const thrown = await mesh.previewRevoke("nope").then(
       () => undefined,

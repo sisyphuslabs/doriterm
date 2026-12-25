@@ -161,7 +161,7 @@ test("--local-only is a supported option in --help, and a relay or LAN listener 
 });
 
 test("doriface-host pair against a local-only host exits 1 with the host's reason, not the usage", async () => {
-  const refused = await cli("pair", "--state-dir", stateDir);
+  const refused = await cli("pair", "--auto", "--state-dir", stateDir);
   expect(refused.code).toBe(1);
   expect(refused.stderr).toStartWith("doriface-host: the running host refused:");
   expect(refused.stderr).toContain(REFUSAL);

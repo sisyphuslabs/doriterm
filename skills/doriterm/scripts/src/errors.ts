@@ -61,7 +61,6 @@ export type SdkCode =
   | "config"
   // the mesh
   | "no_mesh"
-  | "no_host_keys" // the state dir holds no readable host-keys.json, so no link can be built
   | "not_written" // the host did not write the approved change
   | "unreachable" // the core could not log in to the enrollment target
   | "host_unreadable" // the host, here or on the enrollment target, did not tell its mesh state
@@ -111,7 +110,6 @@ const KIND_OF_CODE: Readonly<Record<string, Kind>> = {
   nothing_to_undo: "wrong_state",
   nothing_to_redo: "wrong_state",
   no_mesh: "wrong_state",
-  no_host_keys: "wrong_state",
   other_mesh: "wrong_state",
   ambiguous: "usage",
   config: "usage",

@@ -37,7 +37,7 @@ export const RELAYED_STOP_MS = HOST_STOP_MS + CORE_STOP_MS + RELAY_STOP_MS + 1_0
 import { rethrowAfter, settleAll } from "./settle.ts";
 import { within } from "./watch.ts";
 
-const CLI = join(import.meta.dir, "..", "..", "..", "apps", "host", "src", "cli.ts");
+const OFFER = join(import.meta.dir, "..", "..", "..", "apps", "host", "src", "testing", "app-offer.ts");
 
 /** A real doriface-host with its own hc core, keeping an uplink to a local relay (wrangler dev). */
 export interface RelayedHost {
@@ -203,7 +203,7 @@ export async function startRelayedHost(prefix: string, options: RelayedHostOptio
     const e2ee = host.e2ee;
     if (e2ee === undefined) throw new Error("the host has no E2EE endpoint");
     const pending = relayedHost({
-      cli: options.pairCli ?? CLI,
+      cli: options.pairCli ?? OFFER,
       signal: aborted.signal,
       relayUrl: relay.url,
       hostId: e2ee.hostId,
@@ -250,13 +250,10 @@ interface Started {
 async function relayedHost(started: Started): Promise<RelayedHost> {
   const { cli, signal, relayUrl, hostId, stateDir, scratch, createSocket } = started;
   const pairingOffer = async (): Promise<{ readonly url: string; readonly code: string }> => {
-    const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--relay", relayUrl];
-    const proc = Bun.spawn([process.execPath, cli, ...args, "--state-dir", stateDir], { stdout: "pipe", signal });
+    const proc = Bun.spawn([process.execPath, cli, stateDir, relayUrl], { stdout: "pipe", signal });
     const stdout = await new Response(proc.stdout).text();
-    const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-    const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
-    if ((await proc.exited) !== 0 || url === undefined || code === null) throw new Error(`pair failed: ${stdout}`);
-    return { url, code: `${code[1]}${code[2]}` };
+    if ((await proc.exited) !== 0) throw new Error(`the host opened no offer: ${stdout}`);
+    return JSON.parse(stdout);
   };
   const pairingLink = async (): Promise<string> => (await pairingOffer()).url;
   const hostKey = parsePairingUrl(await pairingLink()).noiseStaticPub;

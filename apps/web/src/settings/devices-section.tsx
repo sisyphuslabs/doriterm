@@ -15,6 +15,7 @@ import { desktopBridge } from "../desktop/bridge.ts";
 import { admissionText, useAdmission } from "../mesh/admission.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { MembershipDeviceSection } from "./membership-device.tsx";
+import { RecentPairings } from "../devices/recent-pairings.tsx";
 
 function describe(state: ConnectionState): ReactNode {
   switch (state.phase) {
@@ -140,6 +141,7 @@ function PairedDevicesSection() {
   const { view, note } = paired;
   return (
     <>
+      <RecentPairings onDisconnect={paired.canRevoke ? paired.ask : null} />
       <PairedHostRows />
       <PairDeviceOffer />
       {view.kind === "unsupported" ? null : (
@@ -173,5 +175,11 @@ function PairedDevicesSection() {
 
 export function DevicesSection() {
   const mesh = useBrowserMembership();
-  return mesh.phase !== "empty" && desktopBridge() === null ? <MembershipDeviceSection /> : <PairedDevicesSection />;
+  if (mesh.phase === "empty" || desktopBridge() !== null) return <PairedDevicesSection />;
+  return (
+    <>
+      <RecentPairings onDisconnect={null} />
+      <MembershipDeviceSection />
+    </>
+  );
 }

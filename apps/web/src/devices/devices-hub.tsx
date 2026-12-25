@@ -2,6 +2,7 @@ import { cn, SegmentedControl } from "@doriface/ui";
 import { use, useMemo, useState } from "react";
 import { HubHeader, Row, Section } from "./hub-rows.tsx";
 import { PairedSection } from "./paired-section.tsx";
+import { RecentPairings } from "./recent-pairings.tsx";
 import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
 import { guardedLocalStorage } from "../storage/guarded.ts";
 import { useNow } from "../workspace/use-now.ts";
@@ -110,6 +111,7 @@ export function DevicesHub({
             onAdd={() => machines.openConnect("computer")}
           />
         )}
+        <RecentPairings onDisconnect={paired.canRevoke ? paired.ask : null} />
         <HubViewSwitch phone={phone} view={view} setView={setView} />
         <SegmentView activeKey={view} order={phone ? PHONE_ORDER : HUB_ORDER} grow={phone}>
           {view === "map" ? (

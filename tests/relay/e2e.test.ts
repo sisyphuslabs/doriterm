@@ -55,7 +55,7 @@ afterAll(async () => {
 describe("web-style client -> relay -> doriface-host uplink -> hc, end to end encrypted", () => {
   test("the typed code's slot lookup names the host the pairing link names, and CPace paired the device", () => {
     expect(paired.noiseStaticPub).toEqual(paired.lookedUp);
-    expect(started().logs).toContain('paired device "relay e2e"');
+    expect(started().logs).toContain(`paired device "relay e2e" from this computer's app`);
   });
 
   test("hello and terminal.list replies are byte-identical to a direct hc connect", async () => {

@@ -1,4 +1,5 @@
 import { JoinRefused } from "@doriface/mesh/join";
+import type { Scope } from "../state/scopes.ts";
 
 /** A join whose committed comparison waits for both people (CLEAR section 9). */
 export interface PendingJoin {
@@ -8,12 +9,19 @@ export interface PendingJoin {
   readonly fingerprint: string;
   /** The joiner's Noise key, from its card. */
   readonly noisePub: string;
-  /** What it joins as: a card with no kind is a machine, which is all a version 1 card could mean. */
-  readonly kind: "machine" | "client" | "agent";
+  /**
+   * What it joins as: a card with no kind is a machine, which is all a version 1 card could mean. An `agent` and a
+   * `device` join no mesh; they are paired with this host, for MCP only or as a phone or browser is.
+   */
+  readonly kind: "machine" | "client" | "agent" | "device";
+  /** How a device's request came; its name is only what it calls itself. */
+  readonly via?: "relay" | "lan" | undefined;
   /** Milliseconds since the epoch: the offer's expiry, which the pending join shares. */
   readonly expiresAt: number;
   readonly code: string;
   readonly joinerConfirmed: boolean;
+  /** Set for a request that is paired for MCP only: what its sessions may do. */
+  readonly mcp?: readonly Scope[] | undefined;
 }
 
 export type JoinDecision = "approved" | "denied" | "expired";
@@ -21,9 +29,34 @@ export type JoinDecision = "approved" | "denied" | "expired";
 /** Offer completion also covers automatic machine joins, which have no pending comparison. */
 type AdmittedJoin = Pick<PendingJoin, "name" | "hostId" | "expiresAt">;
 
+/** What the terminal that opened an offer hears: a device to answer for, or one whose app cannot wait for an answer. */
+export type Asking = { readonly join: ShownJoin } | { readonly outdated: string };
+
+/** A request as this host shows it anywhere: its digits stay here, because the owner types what the joining side shows. */
+export type ShownJoin = Omit<PendingJoin, "code">;
+export function shownJoin(join: PendingJoin): ShownJoin {
+  const { code: _kept, ...shown } = join;
+  return shown;
+}
+
+/** The owner typed other digits than the joining side shows; with no try left the request has ended. */
+export class WrongDigits extends JoinRefused {
+  readonly triesLeft: number;
+
+  constructor(triesLeft: number) {
+    super(`the code does not match, ${triesLeft === 0 ? "and the request ended" : `${triesLeft} tries left`}`);
+    this.triesLeft = triesLeft;
+  }
+}
+
+/** How many times an owner may mistype the digits: the last wrong try ends the request. */
+const TRIES = 3;
+
 interface Waiting {
   join: PendingJoin;
   approved: boolean;
+  /** Wrong digits typed so far. */
+  wrong: number;
   readonly decided: PromiseWithResolvers<JoinDecision>;
   readonly timer: ReturnType<typeof setTimeout>;
 }
@@ -37,6 +70,7 @@ export class PendingJoins {
   readonly #waiting = new Map<string, Waiting>();
   readonly #watchers = new Set<(join: PendingJoin) => void>();
   readonly #admitted = new Set<(join: AdmittedJoin) => void>();
+  readonly #outdated = new Set<(name: string) => void>();
   readonly #changed = new Set<() => void>();
   #autoUntil = 0;
 
@@ -56,7 +90,13 @@ export class PendingJoins {
     if (now >= join.expiresAt) return Promise.resolve("expired");
     const decided = Promise.withResolvers<JoinDecision>();
     const timer = setTimeout(() => this.#settle(join.nonce, "expired"), join.expiresAt - now);
-    this.#waiting.set(join.nonce, { join, decided, timer, approved: join.kind === "machine" && this.isAuto(now) });
+    this.#waiting.set(join.nonce, {
+      join,
+      decided,
+      timer,
+      wrong: 0,
+      approved: join.kind === "machine" && this.isAuto(now),
+    });
     const watchers = [...this.#watchers];
     this.#watchers.clear();
     for (const watcher of watchers) watcher(join);
@@ -102,7 +142,11 @@ export class PendingJoins {
     }
     if (!approve) return this.#settle(nonce, "denied");
     if (code === undefined) throw new JoinRefused("update this client to approve");
-    if (code !== waiting.join.code) throw new JoinRefused("the approval code does not match this join");
+    if (code.replaceAll(/\D/g, "") !== waiting.join.code.replaceAll(" ", "")) {
+      const left = TRIES - ++waiting.wrong;
+      if (left === 0) this.#settle(nonce, "denied");
+      throw new WrongDigits(left);
+    }
     waiting.approved = true;
     if (waiting.join.joinerConfirmed) this.#settle(nonce, "approved");
     return true;
@@ -147,6 +191,27 @@ export class PendingJoins {
       signal?.addEventListener("abort", stop, { once: true });
     }
     return promise;
+  }
+
+  /** A device held the offer's secret, but its app cannot wait for the owner: it was sent away and the offer stays. */
+  outdated(name: string): void {
+    for (const listener of this.#outdated) listener(name);
+  }
+
+  /** As {@link next}, or the next device that was sent away because its app is too old. */
+  async nextAsking(signal: AbortSignal): Promise<Asking> {
+    const old = Promise.withResolvers<Asking>();
+    const listener = (name: string): void => old.resolve({ outdated: name });
+    const ended = new AbortController();
+    this.#outdated.add(listener);
+    try {
+      const joined = this.next(AbortSignal.any([signal, ended.signal])).then((join) => ({ join: shownJoin(join) }));
+      joined.catch(() => undefined);
+      return await Promise.race([joined, old.promise]);
+    } finally {
+      this.#outdated.delete(listener);
+      ended.abort();
+    }
   }
 
   /** How many `next` calls wait for a join. */

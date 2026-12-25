@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { PairOfferRequest } from "../desktop/pair-bridge.ts";
-import { McpConnectDialog } from "./mcp-connect-dialog.tsx";
+import { clientCan, McpConnectDialog } from "./mcp-connect-dialog.tsx";
 
 beforeAll(() => {
   GlobalRegistrator.register();
@@ -28,4 +28,17 @@ test("Connect an MCP client asks for an assistant's offer, never a phone's", asy
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+test("a host that keeps read on its own computer is said to, with the scope that adds the connected machines", () => {
+  const said = clientCan(["read", "files", "act", "mesh", "machines"]);
+  expect(said).toStartWith("It can list and read this computer's terminals.");
+  expect(said).toEndWith("To include connected machines, use --mcp act,machines.");
+});
+
+test("a host that does not say what read covers is said to reach the connected machines", () => {
+  for (const scopes of [undefined, ["read", "files", "act", "mesh"]])
+    expect(clientCan(scopes)).toStartWith(
+      "It can list and read the terminals of this computer and of the machines connected to it.",
+    );
 });

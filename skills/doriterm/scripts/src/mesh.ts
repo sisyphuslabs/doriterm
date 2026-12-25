@@ -4,22 +4,19 @@ import type { Control } from "./host.ts";
 import { list, rawOf, text, type Raw } from "./json.ts";
 import {
   joinFromFile,
-  openOffer,
-  writeInvite,
+  offerOf,
+  openInvite,
   type Invite,
   type Joined,
-  type OneLineInvite,
   holdsLink,
   joinFromToken,
   type Offer,
-  oneLineInvite,
 } from "./mesh-pairing.ts";
 
 import { parseMeshStatus, type Member, type MeshStatus } from "./mesh-status.ts";
 
-export { fingerprintOf, hostIdOf } from "./pairing.ts";
 export { parseMeshStatus } from "./mesh-status.ts";
-export type { Invite, Joined, OneLineInvite, Offer } from "./mesh-pairing.ts";
+export type { Invite, Joined, Offer } from "./mesh-pairing.ts";
 export type InviteOptions = { readonly ttl?: number; readonly scope?: string };
 
 export type { Member, MeshStatus, Revoked } from "./mesh-status.ts";
@@ -66,7 +63,7 @@ const inMesh = (reply: unknown): Raw => {
     throw new DoritermError(
       "no_mesh",
       "this host is in no mesh yet",
-      "start one with mesh.invite(file), or join one with mesh.join(file)",
+      "start one with mesh.invite(), or join one with mesh.join(file)",
     );
   }
   return rawOf(reply);
@@ -78,7 +75,7 @@ const refs = (value: unknown): readonly MemberRef[] =>
     name: text(rawOf(entry), "name") ?? "",
   }));
 
-export const meshApi = (control: Control, stateDir: () => string, relay = DEFAULT_RELAY) => {
+export const meshApi = (control: Control, relay = DEFAULT_RELAY) => {
   const status = async (): Promise<MeshStatus> => {
     return parseMeshStatus(inMesh(await control({ op: "mesh-status" })));
   };
@@ -101,23 +98,18 @@ export const meshApi = (control: Control, stateDir: () => string, relay = DEFAUL
   // The host holds one offer at a time and a new one voids it, so the next opens only after `use`
   // is done with the last.
   let turn: Promise<unknown> = Promise.resolve();
-  const offered = async <T>(
-    use: (offer: Offer) => T | Promise<T>,
-    options: InviteOptions = {},
-  ): Promise<T> => {
-    checkInvite(options);
-    const next = turn.then(async () =>
-      use(
-        await openOffer(control, stateDir(), relay, {
-          ...(options.ttl === undefined ? {} : { ttlMs: options.ttl }),
-          ...(options.scope === undefined ? {} : { scope: options.scope }),
-        }),
-      ),
-    );
+  const inTurn = <T>(step: () => Promise<T>): Promise<T> => {
+    const next = turn.then(step);
     turn = next.catch(() => undefined);
     return next;
   };
-  const offer = (options?: InviteOptions): Promise<Offer> => offered((opened) => opened, options);
+  const open = (options: InviteOptions): Promise<Invite> =>
+    openInvite(control, relay, {
+      ...(options.ttl === undefined ? {} : { ttlMs: options.ttl }),
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
+    });
+  const offered = <T>(use: (offer: Offer) => T | Promise<T>): Promise<T> =>
+    inTurn(async () => use(await offerOf(await open({}))));
   const revokeRequest = (member: string, options: { readonly compromised?: boolean }): Raw => ({
     op: "mesh-revoke",
     member,
@@ -156,16 +148,11 @@ export const meshApi = (control: Control, stateDir: () => string, relay = DEFAUL
       );
     return hit;
   };
-  function invite(file: string, options?: InviteOptions): Promise<Invite>;
-  function invite(options?: InviteOptions): Promise<OneLineInvite>;
-  async function invite(
-    given?: string | InviteOptions,
-    options: InviteOptions = {},
-  ): Promise<Invite | OneLineInvite> {
-    if (typeof given !== "string") return oneLineInvite(() => offer(given));
+  /** An invite in a file the host makes and deletes with the offer; the link is never returned. */
+  const invite = async (options: InviteOptions = {}): Promise<Invite> => {
     checkInvite(options);
-    return writeInvite(() => offer(options), given);
-  }
+    return inTurn(() => open(options));
+  };
   return {
     status,
     offered,

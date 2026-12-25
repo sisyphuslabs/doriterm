@@ -24,8 +24,8 @@ import { FakeRelay } from "../../../apps/host/src/testing/fake-relay.ts";
 import { approveOnInviter, browserInviteUrl } from "./compared-browser.ts";
 import { startMesh } from "./mesh/mesh.ts";
 import { type Member, meshIdOf, statusOf } from "./mesh/status.ts";
+import { appOffer } from "../../../apps/host/src/testing/app-offer.ts";
 
-const OFFER = /^https:\/\/web\.example\/pair#\S+$/m;
 const home = mkdtempSync(join(tmpdir(), "on-b-"));
 const fake = process.env["DORIFACE_RELAY_DIR"] === undefined ? new FakeRelay() : undefined;
 const mesh = await startMesh({
@@ -99,15 +99,7 @@ const own = token === undefined ? {} : await loopback(token);
 const relayUrl = a.tap?.url ?? fake?.url ?? "";
 process.stdout.write(`READY ${JSON.stringify({ relayUrl, machine, bHostId: b.hostId, ...own })}\n`);
 
-/** A fresh offer's `#` fragment, from the line the CLI printed for it. */
-const fragmentOf = (run: { readonly exit: number; readonly stdout: string; readonly stderr: string }, what: string) => {
-  const url = OFFER.exec(run.stdout)?.[0];
-  if (run.exit !== 0 || url === undefined) throw new Error(`${what} on a failed: ${run.stderr}${run.stdout}`);
-  return new URL(url).hash;
-};
-
-const pairingFragment = async (): Promise<string> =>
-  fragmentOf(await a.cli("pair", "--no-qr", "--web-origin", "https://web.example", "--relay", relayUrl), "pair");
+const pairingFragment = async (): Promise<string> => new URL((await appOffer(a.stateDir, { relayUrl })).url).hash;
 
 /** A mesh invite that asks for a code: a browser may join only on one (an --auto invite is for machines). */
 const meshFragment = async (): Promise<string> => new URL(await browserInviteUrl(a, relayUrl)).hash;

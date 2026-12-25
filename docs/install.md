@@ -60,15 +60,15 @@ A mesh lets each machine reach every other one through the relay: `hc` on any me
 On a machine that is already in the mesh (for the first join, the machine you start from):
 
 ```sh
-bun ~/.local/share/doriface-host/src/apps/host/scripts/setup/cli.ts invite --out ~/doriterm-invite
+bun ~/.local/share/doriface-host/src/apps/host/scripts/setup/cli.ts invite
 ```
 
-This writes a single-use join link, valid for 10 minutes, to `~/doriterm-invite` with mode 0600, and prints only the host's fingerprint. The link admits one machine without asking, so move it the way you would move a key, for example `scp ~/doriterm-invite other-machine:`.
+The host puts a single-use join link, valid for 10 minutes, in a new file with mode 0600 in its state dir, and the command prints the file's path and the host's fingerprint. No MCP session can read the file, and the host deletes it once the link is used or expires. The link admits one machine without asking, so move it the way you would move a key, for example `scp <that path> other-machine:.local/state/doriface-host-mesh/invite`.
 
 On the machine that joins:
 
 ```sh
-bun ~/.local/share/doriface-host/src/apps/host/scripts/setup/cli.ts join --from ~/doriterm-invite
+bun ~/.local/share/doriface-host/src/apps/host/scripts/setup/cli.ts join --from ~/.local/state/doriface-host-mesh/invite
 ```
 
 It joins, then deletes the spent link. Repeat with a fresh `invite` for each machine. Check with `verify --min-members <how many machines>` on any member: each other member should show `connected`.

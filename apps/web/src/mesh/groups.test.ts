@@ -2,7 +2,16 @@ import { meshStatus } from "@doriface/host";
 import { meshFixture } from "@doriface/host/testing";
 import type { MachineView, MeshMemberStatus, MeshStatus } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
-import { approvalConsequence, disagreement, meshGroups, pendingAnswer } from "./groups.ts";
+import {
+  actMeans,
+  agentGrant,
+  approvalConsequence,
+  asksForDigits,
+  typedQuestion,
+  disagreement,
+  meshGroups,
+  pendingAnswer,
+} from "./groups.ts";
 import { settledText } from "./join-answer-text.ts";
 import type { Answered, HostOutcome, JoinRequest, Verdict } from "./mesh-reader.ts";
 
@@ -269,21 +278,64 @@ describe("disagreement with machine.list", () => {
 
 describe("what approving a join grants", () => {
   test("a client's row says it gets control of every machine, in the row's own words", () => {
-    expect(approvalConsequence("client", "phone")).toBe("Approving gives phone control of every machine in this mesh.");
+    expect(approvalConsequence({ kind: "client", name: "phone" }, "studio")).toBe(
+      "Approving gives phone control of every machine in this mesh.",
+    );
   });
 
   test("a machine's row adds nothing, because joining the mesh is the ordinary case", () => {
-    expect(approvalConsequence("machine", "studio")).toBeUndefined();
+    expect(approvalConsequence({ kind: "machine", name: "studio" }, "mini")).toBeUndefined();
   });
 
-  test("an agent's row never puts the name the agent chose into the sentence", () => {
-    const chosen = "to read one file. It can never";
-    expect(approvalConsequence("agent", chosen)).toBe(
-      "Approving lets this agent read and type into your terminals, run commands and write files on this computer.",
+  test("the words that say what a request gets hold no name of its own choice", () => {
+    const name = "Mina's notebook";
+    for (const mcp of [undefined, ["read"]] as const) {
+      const join = { kind: "agent" as const, name, ...(mcp === undefined ? {} : { mcp }) };
+      expect(approvalConsequence(join, "studio")).not.toContain(name);
+    }
+    for (const kind of ["device", "machine", "client", "agent"] as const) {
+      const join = { kind, name };
+      expect(JSON.stringify(typedQuestion(join, "studio"))).not.toContain(name);
+    }
+    expect(typedQuestion({ kind: "device" }, "studio").grant).toContain("every terminal and file on studio");
+    expect(typedQuestion({ kind: "client" }, "studio").grant).toContain("every machine in this mesh");
+    expect(typedQuestion({ kind: "agent", mcp: ["read"] }, "studio").grant).toContain("but not type");
+  });
+
+  test("digits are typed for a device, and for any request that comes without a code", () => {
+    expect(asksForDigits({ kind: "device", code: "482 913" })).toBe(true);
+    for (const kind of ["machine", "client", "agent"] as const) {
+      expect(asksForDigits({ kind })).toBe(true);
+      expect(asksForDigits({ kind, code: "482 913" })).toBe(false);
+    }
+  });
+
+  test("an agent that may only read is told apart from one that may do more, or whose host does not say", () => {
+    const agent = { kind: "agent", name: "claude" } as const;
+    const narrow = agentGrant({ ...agent, mcp: ["read"] }, "studio");
+    expect(narrow).toContain("state of studio, but not type");
+    for (const said of [{}, { mcp: ["read", "act"] }, { mcp: ["read", "files"] }] as const) {
+      const broad = agentGrant(said, "studio");
+      expect(broad).toContain("run commands and write files");
+      expect(broad).not.toContain("but not");
+    }
+    expect(approvalConsequence({ ...agent, mcp: ["read"] }, "studio")).toBe(`Approving lets this assistant ${narrow}.`);
+  });
+
+  test("what act comes to is said when an assistant asks for it, and only then", () => {
+    expect(actMeans({ mcp: ["read", "act"] }, "studio")).toBe(
+      "act runs commands as you: with it, an assistant can do whatever you can do on studio.",
     );
-    expect(settledText("approve", { kind: "agent", name: chosen }, "studio")).toBe(
-      "Waiting for the agent to confirm the code",
-    );
+    for (const join of [{}, { mcp: ["read"] }, { mcp: ["read", "files"] }] as const)
+      expect(actMeans(join, "studio")).toBeUndefined();
+  });
+
+  test("a wait for an agent or a device names it by its kind", () => {
+    const chosen = "Mina's notebook";
+    for (const kind of ["agent", "device"] as const)
+      expect(settledText("approve", { kind, name: chosen }, "studio")).toBe(
+        `Waiting for the ${kind} to confirm the code`,
+      );
     expect(settledText("approve", { kind: "client", name: "phone" }, "studio")).toBe(
       "Waiting for phone to confirm the code",
     );

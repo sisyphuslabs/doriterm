@@ -14,7 +14,7 @@ import { parseTarget } from "../connect/target.ts";
 import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
-import type { PendingPairing } from "../state/pairing.ts";
+import type { PendingPairing, Unasked } from "../state/pairing.ts";
 import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
 import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
@@ -33,6 +33,14 @@ import { LocalOnlyError } from "./local-only.ts";
 import { spendMeshOffer } from "../e2ee/accept.ts";
 import type { RelayUsage } from "../relay/relay-usage.ts";
 import { type HostEvents, meshMemberCount, recordMeshAction } from "../telemetry/host-events.ts";
+
+/** What a device offer pairs, and why its owner is not asked first, when they are not. */
+export interface DeviceOffer {
+  readonly agent?: boolean | undefined;
+  readonly ttlMs?: number | undefined;
+  readonly mcp?: readonly Scope[] | undefined;
+  readonly unasked?: Unasked | undefined;
+}
 
 export interface HostMeshOptions {
   readonly stateDir: string;
@@ -200,7 +208,7 @@ export class HostMesh {
    * device waits for an owner's approval before it is stored (#2939), and opens MCP only. `mcp` says what a device paired for
    * MCP may do; an agent offer without it gives the default.
    */
-  pairDevice(agent = false, ttlMs?: number, mcp?: readonly Scope[]): Promise<PendingPairing> {
+  pairDevice({ agent = false, ttlMs, mcp, unasked }: DeviceOffer = {}): Promise<PendingPairing> {
     this.#refuseLocalOnly();
     this.pending.expireAll();
     // The device offer replaces the mesh offer, and an --auto window ends with the offer it was opened for (#2993).
@@ -213,6 +221,7 @@ export class HostMesh {
       undefined,
       undefined,
       mcp ?? (agent ? DEFAULT_SCOPES : undefined),
+      unasked,
     );
   }
 

@@ -44,6 +44,16 @@ describe("the offer a surface shows for this computer", () => {
     expect(parsed.relayUrl).toBe("wss://relay.example");
   });
 
+  test("names every scope this host knows, which tells an app how far each one reaches", () => {
+    expect(pairingOfferView({ identity, offer: offer() }).mcpScopes).toEqual([
+      "read",
+      "files",
+      "act",
+      "mesh",
+      "machines",
+    ]);
+  });
+
   test("without a hosted web app the link opens the desktop app, as the CLI now defaults (#594)", () => {
     const view = pairingOfferView({ identity, offer: offer() });
     expect(view.opens).toBe("desktop");

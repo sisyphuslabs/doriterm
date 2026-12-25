@@ -1,3 +1,4 @@
+import { hasOwnSocket } from "@doriface/host/own-socket";
 import { connect } from "node:net";
 import { join } from "node:path";
 import type { PairOffer } from "../shared/bridge.ts";
@@ -22,8 +23,14 @@ export function requestRunningHost(
   request: Readonly<Record<string, unknown>>,
   timeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
 ): Promise<RunningHostReply> {
+  const path = join(stateDir, "host.sock");
+  try {
+    if (!hasOwnSocket(stateDir, path)) return Promise.resolve({ kind: "no-host" });
+  } catch (error) {
+    return Promise.resolve({ kind: "unavailable", reason: error instanceof Error ? error.message : String(error) });
+  }
   return new Promise((resolve) => {
-    const socket = connect(join(stateDir, "host.sock"));
+    const socket = connect(path);
     let text = "";
     let connected = false;
     let settled = false;

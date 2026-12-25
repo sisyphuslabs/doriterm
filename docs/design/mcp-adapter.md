@@ -61,12 +61,23 @@ The assistant now lists my terminals and reads a screen. To let it do more, I pa
 
 The host decides for each call, by the scopes the pairing gave:
 
-| Scope   | Allows                                                                 |
-| ------- | ---------------------------------------------------------------------- |
-| `read`  | listing terminals, reading their screens, the state of host and mesh   |
-| `files` | reading files and documents, but the owner's own                       |
-| `act`   | typing, running commands, writing files, starting and ending terminals |
-| `mesh`  | inviting, admitting, renaming and removing members and devices         |
+| Scope      | Allows                                                                 |
+| ---------- | ---------------------------------------------------------------------- |
+| `read`     | listing terminals, reading their screens, the state of host and mesh   |
+| `files`    | reading files and documents, but the owner's own                       |
+| `act`      | typing, running commands, writing files, starting and ending terminals |
+| `mesh`     | inviting, renaming and removing members and devices; approving none    |
+| `machines` | each scope held, on the machines connected to this one too             |
+
+`act` runs commands as the user the host runs as, so with it an assistant can do whatever that user can do on this
+computer, and reach the connected machines as they do. The other scopes are kept by the host; past `act`, only what the
+system allows that user is.
+
+The owner's documents (`doriface-mesh`, `doriface-joins`, `doriface-mesh-offer`, `doriface-mesh-approve`, `doriface-devices`) are neither read
+nor written over MCP, whatever the scopes, and no file command reaches the state dirs of the host and of herdr-core. For a command to another member of the mesh (`--on`) that member's own host decides: it refuses a path in its active state dir, wherever `--state-dir` puts it, or in its core's.
+
+Without `machines` a session sees and reaches the terminals of this machine only, in every command, resource and event.
+Without `act` a terminal is shown with its program's name, not its arguments.
 
 `read` is always held, and alone for a device no pairing gave more to. A device paired with `--mcp` opens the MCP stream
 only. A mesh client (`mcp join`) may do what a member may. A refused call names the scope it needs and how to pair again,

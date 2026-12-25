@@ -12,12 +12,12 @@ import { installShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { SuitePins } from "./suite-pins.ts";
 import { memoryStore } from "../storage/idb.ts";
+import { appOffer } from "../../../host/src/testing/app-offer.ts";
 
 // #2070: the direct path is off. A saved direct address is a file an older build wrote (v0.1.0-v0.1.2 offered the
 // field, #458) or one edited by hand; it is kept, and never dialled, in a browser (#1381 §8) and in the desktop shell
 // alike. The shell's direct race stays behind the switch, and is proved here with the switch on for one test alone.
 
-const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const TOKEN = "web-relay-only-token-web-relay-only-token-web";
 const stateDir = mkdtempSync(join(tmpdir(), "dw-relay-only-"));
 const device = rawStaticKey(generateX25519());
@@ -30,14 +30,10 @@ let saved: RememberedHost;
 let lanUrl: string;
 
 async function newOffer(): Promise<{ readonly link: PairingOffer; readonly code: string }> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
-  const parsed = parsePairingFragment(new URL(url ?? "https://x").hash);
-  if ((await proc.exited) !== 0 || code === null || !parsed.ok) throw new Error(`pair failed: ${stdout}`);
-  return { link: { ...parsed.offer, relayUrl: bridge.url }, code: `${code[1]}${code[2]}` };
+  const { url, code } = await appOffer(stateDir);
+  const parsed = parsePairingFragment(new URL(url).hash);
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return { link: { ...parsed.offer, relayUrl: bridge.url }, code };
 }
 
 /** A listener that answers no WebSocket and counts every socket opened to it, so a direct dial is a fact, not an absence. */

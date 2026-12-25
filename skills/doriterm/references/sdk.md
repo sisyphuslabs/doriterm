@@ -235,7 +235,7 @@ Every error has a non-empty `hint` naming what to call or check next; a core err
 `scripts/cli.ts` is built from one definition (`scripts/surface/`): command line, MCP tools and SDK cannot drift apart. The SDK itself never listens or starts a process; only `cli.ts` does, when asked.
 
 - hc methods: every method in `schema/hc.openrpc.json` is a command (`hc terminal list`) and a tool (`hc_terminal_list`) taking the method's params. Left out: the streams (terminal.attach, events.subscribe), `server.stop`, `server.restart`, `hello`, `rpc.discover`.
-- SDK-logic calls: `machines list`, `machines exec`, `machines stats` (fan-outs shaped like `dt.machines.fanout`, each value under `value`, each error as its message); every `workspace` call with `dryRun` and undo, but not `workspace.open`; `panes`, `sessions` and per-kind pane calls; `host status`, `host devices`; `mesh status`, `mesh member`, `mesh invite` (hands out a join link), `mesh join` (also as `join`).
+- SDK-logic calls: `machines list`, `machines exec`, `machines stats` (fan-outs shaped like `dt.machines.fanout`, each value under `value`, each error as its message); every `workspace` call with `dryRun` and undo, but not `workspace.open`; `panes`, `sessions` and per-kind pane calls; `host status`, `host devices`; `mesh status`, `mesh member`, `mesh invite` (writes a join link to a private file and names it), `mesh join` (also as `join`).
 - **No approval step stands before the join-link tools.** To serve without them: `--exclude 'mesh_invite,mesh_join,join'`.
 - SDK-only: mesh calls that cannot be taken back (`revoke`, `leave`).
 - The guard runs under all of it: the person's terminals are `protected` here too.

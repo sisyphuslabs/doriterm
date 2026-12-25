@@ -16,6 +16,8 @@ export interface ConnectRun {
   readonly reader: ByteReader;
   readonly exited: Promise<number>;
   stderr(): Promise<string>;
+  /** Everything on stderr once a whole line of it holds `text`. */
+  says(text: string): Promise<string>;
   write(bytes: Uint8Array): Promise<void>;
   end(): void;
   kill(signal: NodeJS.Signals): void;
@@ -29,11 +31,32 @@ export function runConnect(stateDir: string, relayUrl: string, target: string, .
     for await (const chunk of proc.stdout) reader.push(chunk);
     reader.end();
   })();
-  const stderr = new Response(proc.stderr).text();
+  let said = "";
+  const heard = new Set<() => void>();
+  const stderr = (async () => {
+    const decoder = new TextDecoder();
+    for await (const chunk of proc.stderr) {
+      said += decoder.decode(chunk, { stream: true });
+      for (const listener of heard) listener();
+    }
+    return said;
+  })();
   return {
     reader,
     exited: proc.exited,
     stderr: () => stderr,
+    async says(text) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const listener = (): void => {
+        if (said.includes(text) && said.endsWith("\n")) resolve();
+      };
+      heard.add(listener);
+      listener();
+      // One that ends without saying it answers with what it did say.
+      await Promise.race([promise, stderr]);
+      heard.delete(listener);
+      return said;
+    },
     async write(bytes) {
       proc.stdin.write(bytes);
       await proc.stdin.flush();

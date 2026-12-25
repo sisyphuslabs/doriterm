@@ -42,7 +42,7 @@ console.log({ stats, exitCode: result.exitCode, timedOut: result.timedOut, stdou
 
 - Touch ONLY terminals and jobs you started or were given by name.
 - Events BEFORE state snapshots: `await events.next()` is what subscribes. `term.wait()`, never sleep loops.
-- Invite links and host keys stay in private files: `dt.mesh.invite(path)` writes a 0600 invite, returns metadata, never the link.
+- Invite links and host keys stay in private files: `dt.mesh.invite()` writes a 0600 invite in the host's state dir and returns its path, never the link.
 - Destructive mesh: preview, approval, then `dt.mesh.revoke(preview)` / `dt.mesh.leave(preview)`.
 
 ## Long jobs and agents

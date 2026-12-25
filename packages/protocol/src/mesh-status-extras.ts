@@ -2,6 +2,7 @@ import { isJsonObject } from "./json.ts";
 import {
   nullable,
   objectOf,
+  oneOf,
   oneOfOrUnknown,
   type Reader,
   readCount,
@@ -9,10 +10,13 @@ import {
   readTime,
   when,
 } from "./mesh-status-guards.ts";
-import type { MeshRecordsHead, MeshRelaySessions, MeshStatus, MeshUplink } from "./mesh-status.ts";
+import type { MeshNoticesProblem, MeshRecordsHead, MeshRelaySessions, MeshStatus, MeshUplink } from "./mesh-status.ts";
 
 /** The status fields newer hosts added: each may be absent, and a present one of another form refuses the document. */
-export type MeshStatusExtras = Pick<MeshStatus, "uplink" | "records" | "sessions">;
+export type MeshStatusExtras = Pick<
+  MeshStatus,
+  "uplink" | "records" | "sessions" | "noticesMore" | "noticesProblem" | "noticesLost"
+>;
 
 export const readUplink = objectOf<MeshUplink>({
   state: oneOfOrUnknown("up", "reconnecting", "stopped"),
@@ -25,6 +29,7 @@ const readRecordsHead = objectOf<MeshRecordsHead>({
 });
 
 const readSessions = objectOf<MeshRelaySessions>({ devices: readCount, peers: readCount, other: readCount });
+const readNoticesProblem = oneOf("damaged", "unreadable") satisfies Reader<MeshNoticesProblem>;
 
 const REFUSED = Symbol("refused");
 const optional = <T>(read: Reader<T>, raw: unknown): T | undefined | typeof REFUSED =>
@@ -35,10 +40,24 @@ export function readStatusExtras(value: unknown): MeshStatusExtras | undefined {
   const uplink = optional(readUplink, value["uplink"]);
   const records = optional(readRecordsHead, value["records"]);
   const sessions = optional(readSessions, value["sessions"]);
-  if (uplink === REFUSED || records === REFUSED || sessions === REFUSED) return undefined;
+  const noticesMore = optional(readCount, value["noticesMore"]);
+  const noticesProblem = optional(readNoticesProblem, value["noticesProblem"]);
+  const noticesLost = optional(readString, value["noticesLost"]);
+  if (
+    uplink === REFUSED ||
+    records === REFUSED ||
+    sessions === REFUSED ||
+    noticesMore === REFUSED ||
+    noticesProblem === REFUSED ||
+    noticesLost === REFUSED
+  )
+    return undefined;
   return {
     ...(uplink === undefined ? {} : { uplink }),
     ...(records === undefined ? {} : { records }),
     ...(sessions === undefined ? {} : { sessions }),
+    ...(noticesMore === undefined ? {} : { noticesMore }),
+    ...(noticesProblem === undefined ? {} : { noticesProblem }),
+    ...(noticesLost === undefined ? {} : { noticesLost }),
   };
 }

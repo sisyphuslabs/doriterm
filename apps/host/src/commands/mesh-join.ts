@@ -16,16 +16,19 @@ import { openReadOnlyRelayPasses } from "../relay/relay-passes.ts";
 import { resolveRelayTraffic } from "../relay/traffic.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
-import { pendingFromWire } from "../state/pairing.ts";
+import { pendingFromWire, type PendingPairing } from "../state/pairing.ts";
 import { waitForHost, waitSeconds } from "./wait-host.ts";
 import { pairingArtifact } from "../pair-link.ts";
+import { typed, typeDigits, typeWhat } from "./digits.ts";
+import { inviteFileFromWire, inviteFileText } from "../invite-file.ts";
 
 export const MESH_JOIN_USAGE = `usage: doriface-host mesh pair [--auto] [--no-qr] [--web-origin <url>] [--relay <url>]
        doriface-host mesh join <mesh link | code> [--fingerprint <fp>] [--name <mesh name>] [--yes] [--wait-host <secs>]
        doriface-host mesh join --from-file <file> [options as above]
 
   mesh pair opens a single-use offer (10 minutes) for another machine to join this host's mesh. The running host
-  serves the join and asks here before it admits the machine (--auto admits without asking, for scripts).
+  serves the join and asks here before it admits the machine (--auto admits without asking, for
+  scripts: the host puts the link in a file only you can read, and this prints the file's path).
   mesh join compares a short code with the inviting machine. --yes trusts a one-line machine invite; it never
   answers a code question. --fingerprint adds a pin from another channel on every kind of invite.
 
@@ -55,11 +58,10 @@ export function joinTargetOf(positional: string | undefined, fromFile: string | 
   return given;
 }
 
-async function ask(question: string, out: (text: string) => void): Promise<boolean> {
-  out(`${question} [y/N] `);
-  for await (const line of console) return /^y(es)?$/i.test(line.trim());
-  return false;
-}
+const NO_HOST = "doriface-host is not running on this state dir: it serves the join";
+
+const ask = async (question: string, out: (text: string) => void): Promise<boolean> =>
+  /^y(es)?$/i.test(await typed(`${question} [y/N]`, out));
 
 async function pair(args: readonly string[], out: (text: string) => void): Promise<void> {
   const { values } = parseArgs({
@@ -77,23 +79,33 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
   if (webOrigin !== undefined) pairingWebOrigin(webOrigin);
   relayWebSocketUrl(values.relay);
   const stateDir = values["state-dir"] ?? defaultStateDir();
+  if (values.auto) {
+    const link = { relay: values.relay, webOrigin };
+    const answer = await requestControl(stateDir, { op: "mesh-pair", auto: true, link });
+    if (answer === undefined) throw new Error(NO_HOST);
+    return out(inviteFileText(inviteFileFromWire(answer)));
+  }
   const identity = loadHostIdentity(stateDir);
-  const answer = await requestControl(stateDir, { op: "mesh-pair", auto: values.auto });
-  if (answer === undefined) throw new Error("doriface-host is not running on this state dir: it serves the join");
-  const offer = pendingFromWire(answer);
-  const artifact = pairingArtifact(
-    {
-      hostId: identity.hostId,
-      noiseStaticPub: identity.noise.publicKey,
-      signPub: identity.sign.publicKey,
-      linkSecret: offer.linkSecret,
-      relayUrl: values.relay,
-      mesh: true,
-    },
-    webOrigin,
-  );
-  out(
-    [
+  const opening = async (): Promise<{
+    readonly offer: PendingPairing;
+    readonly link: string;
+    readonly text: string;
+  }> => {
+    const answer = await requestControl(stateDir, { op: "mesh-pair", auto: false });
+    if (answer === undefined) throw new Error(NO_HOST);
+    const offer = pendingFromWire(answer);
+    const artifact = pairingArtifact(
+      {
+        hostId: identity.hostId,
+        noiseStaticPub: identity.noise.publicKey,
+        signPub: identity.sign.publicKey,
+        linkSecret: offer.linkSecret,
+        relayUrl: values.relay,
+        mesh: true,
+      },
+      webOrigin,
+    );
+    const text = [
       "On the machine that joins, run: doriface-host mesh join '<this link>' (or the code with --fingerprint).",
       "This link is a mesh join argument, not a page to open; it will reach every machine in the mesh, and so will every device paired to it.",
       "",
@@ -105,9 +117,11 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
       `host        ${identity.hostId}`,
       `expires     ${new Date(offer.expiresAt).toISOString()}`,
       "",
-    ].join("\n"),
-  );
-  if (values.auto) return;
+    ].join("\n");
+    return { offer, link: artifact.url, text };
+  };
+  const { offer, text } = await opening();
+  out(text);
   const expired = Promise.withResolvers<never>();
   const timer = setTimeout(
     () => expired.reject(new Error("the offer expired with no join")),
@@ -117,22 +131,15 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
     clearTimeout(timer),
   );
   if (!isRecord(pending) || typeof pending["nonce"] !== "string") throw new Error("the running host sent no join");
-  const { nonce, name, kind, code } = pending;
-  if (typeof code !== "string") throw new Error("update the inviting host to compare a join code");
-  out("Compare by a call or in person, not in the chat that carried the link.\n");
-  const approve = await ask(
-    `admit "${String(name)}" (${kind === "client" ? "browser" : "machine"}) code ${code}? Approve only if the joining screen shows the same code`,
-    out,
-  );
-  const decided = await requestControl(stateDir, { op: "mesh-approve", nonce, approve, code });
-  const done = isRecord(decided) && decided["decided"] === true;
+  const { nonce, name, kind } = pending;
+  const what = kind === "client" ? "browser" : "machine";
   out(
-    done
-      ? approve
-        ? "approved; waiting for the joiner to confirm the code\n"
-        : "denied\n"
-      : "the join expired or was decided elsewhere\n",
+    `\nA ${what} that calls itself "${String(name)}" wants to join your mesh.\n` +
+      "Learn its digits by a call or in person, not in the chat that carried the link.\n" +
+      typeWhat(`that ${what} shows`),
   );
+  const approved = await typeDigits(stateDir, nonce, out);
+  out(approved ? `approved; now confirm on that ${what}\n` : "refused: nothing joined\n");
 }
 
 async function join(args: readonly string[], out: (text: string) => void, log: (line: string) => void): Promise<void> {
@@ -162,10 +169,12 @@ async function join(args: readonly string[], out: (text: string) => void, log: (
   const canAsk = process.stdin.isTTY === true;
   const inviter = target.kind === "link" ? target.link.hostId : "the inviting machine";
   const confirm = async (code: string): Promise<boolean> => {
-    out("Compare by a call or in person, not in the chat that carried the link.\n");
-    const matched = await ask(`does ${inviter} show code ${code}?`, out);
-    if (matched) out(`waiting for approval on ${inviter}\n`);
-    return matched;
+    out(
+      `This machine shows ${code}. Have these digits typed on ${inviter}, told by a call or in person, not in the chat that carried the link.\n` +
+        "Say yes here only once it says approved: if it asks for no digits or refuses them, the link leads somewhere else.\n" +
+        "An older inviting machine shows a code instead: say yes only if it is the same.\n",
+    );
+    return ask("does the inviting machine say approved?", out);
   };
   const request = {
     target: given,

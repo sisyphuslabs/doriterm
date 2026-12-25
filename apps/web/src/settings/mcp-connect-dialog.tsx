@@ -3,6 +3,15 @@ import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge
 import { AgentInvite } from "./agent-invite.tsx";
 import { usePairOffer } from "./use-pair-offer.ts";
 
+/**
+ * What a client paired here can do. A host that knows the scope `machines` keeps `read` on its own computer; one that
+ * does not say, before v0.1.157, lets it reach the connected machines too.
+ */
+export const clientCan = (mcpScopes: readonly string[] | undefined): string =>
+  mcpScopes?.includes("machines") === true
+    ? "It can list and read this computer's terminals. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints. To include connected machines, use --mcp act,machines."
+    : "It can list and read the terminals of this computer and of the machines connected to it. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints.";
+
 export interface McpConnectDialogProps {
   readonly open: boolean;
   /** Called when the dialog closes, with whether a client paired while it was open. */
@@ -31,9 +40,7 @@ export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps)
       }}
       title={view.kind === "paired" ? "The client is paired" : "Connect an MCP client"}
       description={
-        view.kind === "paired"
-          ? undefined
-          : "It can list and read the terminals of this computer and of the machines connected to it. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints."
+        view.kind === "paired" ? undefined : clientCan(view.kind === "offer" ? view.offer.mcpScopes : undefined)
       }
       className="w-[min(30rem,calc(100%-2rem))]"
       actions={

@@ -29,7 +29,7 @@ export function e2eeDeps(
   const mcp = new McpSwitch(stateDir);
   const policy = options.policy ?? policyFromEnv(process.env);
   const pairing = new PairingStore(stateDir, options.log);
-  const mesh = new MeshStore(stateDir, { log: options.log });
+  const mesh = new MeshStore(stateDir, { log: options.log, self: base64urlEncode(identity.sign.publicKey) });
   mesh.ensureIndex();
   mcp.settleUnset(() => hasMcpPrincipals(devices, mesh), options.log);
   /** Filled in once the LAN listener has its port. */
