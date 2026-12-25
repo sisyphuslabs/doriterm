@@ -22,6 +22,7 @@ test("standing notices are read with the stable id and fields the host recorded"
     fingerprint: "3FA9 4C0E 7B21 D855 9E10 0A2B 44C1 9F3E 5D6A 7788",
     seenAt: "2026-11-02T12:00:00.000Z",
     until: "2026-11-09T12:00:00.000Z",
+    unasked: false,
   };
   expect(statusFrom("a", printed({ waiting: 0, halvedUntil: null }, [notice, { ...notice, id: 7 }])).notices).toEqual([
     notice,
