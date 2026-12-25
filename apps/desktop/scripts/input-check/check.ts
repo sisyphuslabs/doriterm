@@ -81,7 +81,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
   let failure = "";
   let tail = "";
   try {
-    const opened = await open(way, budget, programs, `${process.pid}-${at}`);
+    const opened = await open(way, budget, programs, `${process.pid}-${Date.now().toString(36)}-${at}`);
     try {
       const file = await (name === "program restarted in a break of 6 s" ? shell(opened) : record(opened));
       say("the terminal records");
