@@ -88,7 +88,15 @@ export const observe = (page: Page): Promise<void> =>
     Reflect.set(globalThis, "inputCheckSeen", seen);
     let last = "";
     let standing = new Set<string>();
+    let held = false;
     setInterval(() => {
+      // The terminal's own notice (#5287) stands until the person answers it: seen once, and when it is gone.
+      const hold = document.querySelector<HTMLElement>("[data-held-input]");
+      if ((hold !== null) !== held) {
+        held = hold !== null;
+        if (hold === null) seen.push({ at: Date.now(), what: "the terminal takes input again", unsent: false });
+        else seen.push({ at: Date.now(), what: hold.innerText.trim().split("\n")[0] ?? "", unsent: true });
+      }
       const note = document.querySelector<HTMLElement>("[data-unsent-input]");
       if (note !== null) {
         seen.push({
@@ -99,7 +107,7 @@ export const observe = (page: Page): Promise<void> =>
         [...note.querySelectorAll<HTMLElement>("button")].at(-1)?.click();
       }
       const words = /[^.\n]*(?:was not sent|may not have arrived|may not have been sent|were not sent)[^\n]*/gi;
-      const others = note === null ? (document.body.innerText.match(words) ?? []) : [];
+      const others = note === null && hold === null ? (document.body.innerText.match(words) ?? []) : [];
       for (const what of others) if (!standing.has(what)) seen.push({ at: Date.now(), what, unsent: true });
       if (note === null) standing = new Set(others);
       const waiting = [...document.querySelectorAll<HTMLElement>('[role="status"]')]
@@ -160,6 +168,53 @@ async function watch({ page, say }: Place): Promise<Notices> {
   };
 }
 
+const holds = (page: Page): Promise<boolean> =>
+  page.evaluate(() => document.querySelector("[data-held-input]") !== null).catch(() => false);
+/** Whether the terminal took no input at `time`, by the notice that stood there. */
+const heldAt = (seen: readonly Seen[], time: number): boolean => {
+  const last = seen.findLast(
+    ({ at, what, unsent }) =>
+      at <= time &&
+      (what === "the terminal takes input again" || (unsent && /^(?:Not sent:|Typed input may)/.test(what))),
+  );
+  return last?.unsent === true;
+};
+/** What a person does once the notice stands: a word typed into it goes nowhere, then "Type on" is pressed. */
+async function typeOn({ page, file, say }: Pick<Place, "page" | "file" | "say">): Promise<string> {
+  if (!(await holds(page))) return "";
+  await type(page, "HELD;").catch(() => undefined);
+  await Bun.sleep(2_000);
+  const went = received(file).includes("HELD;");
+  await page.getByRole("button", { name: "Type on", exact: true }).click({ timeout: 10_000 });
+  say(`the notice stood; a word typed into it ${went ? "WENT OUT" : "did not go out"}; Type on pressed`);
+  return went ? "A WORD TYPED INTO THE HOLD WENT OUT" : "";
+}
+
+/** When `word` first stood in the terminal. */
+function arrival(file: string, word: string): () => Promise<number | undefined> {
+  let at: number | undefined;
+  let on = true;
+  const following = (async () => {
+    // oxlint-disable-next-line no-unmodified-loop-condition -- the caller ends it
+    while (on && at === undefined) {
+      if (received(file).includes(word)) at = Date.now();
+      // oxlint-disable-next-line no-await-in-loop -- one look after the other
+      else await Bun.sleep(100);
+    }
+  })();
+  return async () => {
+    on = false;
+    await following;
+    return at;
+  };
+}
+/** A typed key arrives within 10 s of being pressed, or not at all (#5286); a second more for this check's own looks. */
+const LATE_MS = 11_000;
+const lateness = (typedAt: number, arrivedAt: number | undefined): string =>
+  arrivedAt === undefined || arrivedAt - typedAt <= LATE_MS
+    ? ""
+    : `ARRIVED ${((arrivedAt - typedAt) / 1000).toFixed(0)} s AFTER IT WAS TYPED`;
+
 /** Resolves once nothing has come into the terminal for `ms`. */
 async function quiet(file: string, ms: number): Promise<void> {
   let [size, grew] = [received(file).length, Date.now()];
@@ -180,7 +235,9 @@ async function settled(
   notices: Notices,
 ): Promise<{ readonly text: string; readonly note: string | undefined }> {
   const words: { word: string; at: number }[] = [];
+  let went = await typeOn({ page, file, say });
   const again = await came("a later key", 60_000, async () => {
+    went ||= await typeOn({ page, file, say });
     const word = `END${words.length + 1};`;
     words.push({ word, at: Date.now() });
     await type(page, word).catch(() => undefined);
@@ -199,6 +256,7 @@ async function settled(
     ({ word, at }) => !raw.includes(word) && !notices.all().some((notice) => notice.at >= at),
   );
   const note = [
+    went,
     again ? "" : "a later key did not arrive",
     silent.length === 0 ? "" : `LOST WITHOUT A NOTICE: ${silent.map(({ word }) => word).join(" ")}`,
     raw.endsWith(ending) ? "" : "the end words are IN PART, TWICE OR OUT OF ORDER",
@@ -211,7 +269,12 @@ async function settled(
   };
 }
 
-const verdict = (times: number, rest: string, notices: readonly string[], note?: string): Outcome => ({
+const verdict = (times: number, rest: string, notices: readonly string[], said?: string): Outcome => {
+  const told = times > 0 && notices.some((notice) => notice.startsWith("Not sent: your last typing"));
+  const note = [said, told ? "ARRIVED THOUGH TOLD AS NOT SENT" : ""].filter(Boolean).join("; ") || undefined;
+  return outcomeOf(times, rest, notices, note);
+};
+const outcomeOf = (times: number, rest: string, notices: readonly string[], note: string | undefined): Outcome => ({
   ok: times <= 1 && rest === "" && (times === 1 || notices.length > 0) && note === undefined,
   arrived: times === 1 ? "once" : times > 1 ? `${times} TIMES` : "no",
   notices,
@@ -237,6 +300,8 @@ export const typedAway =
     say("the line is away");
     await Bun.sleep(3_000);
     const typed = `typed-while-away-${seconds};`;
+    const typedAt = Date.now();
+    const arrivedAt = arrival(file, typed);
     await type(page, typed);
     say("typed");
     await Bun.sleep(from + seconds * 1000 - Date.now());
@@ -246,7 +311,8 @@ export const typedAway =
     await Bun.sleep(3_000);
     const { text, note } = await settled(place, notices);
     const { times, rest } = counted(text, typed);
-    return verdict(times, rest, notices.words(), note);
+    const late = lateness(typedAt, await arrivedAt());
+    return verdict(times, rest, notices.words(), [note, late].filter(Boolean).join("; ") || undefined);
   };
 
 export interface PasteCase {
@@ -428,6 +494,7 @@ export async function silentLine(place: Place): Promise<Outcome> {
   await Bun.sleep(1_000);
   const typed = "typed-into-silence;";
   const from = Date.now();
+  const arrivedAt = arrival(file, typed);
   await type(page, typed);
   await came("the text or a notice", 90_000, () => received(file).includes(typed) || notices.all().length > 0);
   const after = `${((Date.now() - from) / 1000).toFixed(1)} s after the first key`;
@@ -435,7 +502,8 @@ export async function silentLine(place: Place): Promise<Outcome> {
   await Bun.sleep(3_000);
   const { text, note } = await settled(place, notices);
   const { times, rest } = counted(text, typed);
-  const outcome = verdict(times, rest, notices.words(), note);
+  const late = lateness(from, await arrivedAt());
+  const outcome = verdict(times, rest, notices.words(), [note, late].filter(Boolean).join("; ") || undefined);
   return { ...outcome, arrived: `${outcome.arrived}, ${after}` };
 }
 
@@ -497,6 +565,7 @@ export const keysAtReturn =
     fault.back();
     const back = Date.now();
     const pressed: { key: string; at: number }[] = [];
+    let went = "";
     await terminalOf(page).getByRole("textbox").focus({ timeout: 5_000 });
     const press = async (key: string, pause: number): Promise<void> => {
       pressed.push({ key, at: Date.now() });
@@ -510,6 +579,7 @@ export const keysAtReturn =
         async () => received(file).includes(first) || (await seenBy(page)).some(({ unsent }) => unsent),
       );
       await Bun.sleep(3_000);
+      went = await typeOn({ page, file, say });
       for (const letter of "abcdefghijklmnopqrst") {
         // oxlint-disable-next-line no-await-in-loop -- one key after the other
         for (const key of [letter, letter.toUpperCase(), letter, ";"]) await press(key, 25);
@@ -530,7 +600,7 @@ export const keysAtReturn =
     });
     const seen = await seenBy(page);
     const raw = received(file);
-    const text = raw.replace(first, "");
+    const text = raw.replace(first, "").replace("HELD;", "");
     // In the order pressed: the next key that arrived, or one that is missing.
     let at = 0;
     const missing = pressed.filter(({ key }) => {
@@ -545,12 +615,15 @@ export const keysAtReturn =
     say(`given: ${JSON.stringify(raw)}`);
     say(`pressed: ${pressed.map((item) => `${item.key}@${after(item.at)}`).join(" ")}`);
     for (const { key, at: time } of missing) say(`missing: ${key}@${after(time)} while the page said ${state(time)}`);
-    const silent = missing.filter(({ at: time }) => !seen.some((item) => item.unsent && item.at >= time));
+    const silent = missing.filter(
+      ({ at: time }) => !heldAt(seen, time) && !seen.some((item) => item.unsent && item.at >= time),
+    );
+    const firstLate = kind === "tries" && raw.includes(first);
     const odd = at !== text.length;
     const firstLost = kind === "tries" && !raw.includes(first) && !seen.some(({ unsent }) => unsent);
     return {
-      ok: silent.length === 0 && !odd && !firstLost,
-      arrived: `${pressed.length - missing.length} of ${pressed.length} keys, ${missing.length} missing, ${silent.length} WITHOUT A LATER NOTICE${odd ? ", OUT OF ORDER OR TWICE" : ""}`,
+      ok: silent.length === 0 && !odd && !firstLost && !firstLate && went === "",
+      arrived: `${pressed.length - missing.length} of ${pressed.length} keys, ${missing.length} missing, ${silent.length} WITHOUT A LATER NOTICE${odd ? ", OUT OF ORDER OR TWICE" : ""}${firstLate ? `, THE WORD FROM THE BREAK ARRIVED AFTER ${seconds} s` : ""}${went === "" ? "" : `, ${went}`}`,
       notices: seen.filter(({ unsent }) => unsent).map(({ at: time, what }) => `${after(time)} ${what.slice(0, 40)}`),
     };
   };
