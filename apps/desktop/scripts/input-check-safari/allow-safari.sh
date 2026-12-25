@@ -13,7 +13,13 @@ asking=$!
 sleep 4
 screencapture -x shots/allow-question.png
 if kill -0 "$asking" 2> /dev/null; then
-  osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'
+  dialog='tell application "System Events" to tell process "UserNotificationCenter"'
+  question=$(osascript -e "$dialog to get value of every static text of window 1")
+  echo "macOS asks: $question"
+  case "$question" in
+    *"access to control"*Safari*) osascript -e "$dialog to click button \"Allow\" of window 1" ;;
+    *) echo "this is another question: not answered"; exit 1 ;;
+  esac
 fi
 wait "$asking" || { cat "$RUNNER_TEMP/asked.txt"; echo "Safari may not be read"; exit 1; }
 cat "$RUNNER_TEMP/asked.txt"
