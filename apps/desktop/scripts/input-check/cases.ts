@@ -55,6 +55,8 @@ export interface Outcome {
   readonly arrived: string;
   readonly notices: readonly string[];
   readonly note?: string;
+  /** How the terminal came into use again at the end, where that was tried. */
+  readonly use?: string;
 }
 
 const PASTE_BYTES = 4_000_000;
@@ -223,29 +225,82 @@ async function settled(
   };
 }
 
+/** What it took until the terminal was in use again; `no` says why it is not. */
+interface Use {
+  readonly words: string;
+  readonly no?: "takes no keys" | "not connected";
+}
+/** How often a person presses "Type on" before they give up. */
+const PRESSES = 3;
+/** One word for each try; none is a part of another, so it is known which one arrived. */
+const AFTER = ["AFTER;", "AFTERA;", "AFTERF;", "AFTERT;"] as const;
+
+/**
+ * Types until a word arrives, as a person does who reads the page: once it says Connected, with "Type on" pressed where the
+ * terminal is held, and pressed again where the word came too late and the terminal is held anew.
+ */
+async function usedAgain({ page, file, say }: Place): Promise<Use> {
+  const held = page.locator("[data-held-input]:visible");
+  const isHeld = async (): Promise<boolean> => (await held.count().catch(() => 0)) > 0;
+  const connected = async (): Promise<boolean> =>
+    (await seenBy(page).catch(() => [])).findLast(({ unsent }) => !unsent)?.what === "Connected";
+  let presses = 0;
+  let waited = 0;
+  const said = (): string =>
+    `after ${presses} ${presses === 1 ? "press" : "presses"}, waited ${(waited / 1_000).toFixed(1)} s for Connected`;
+  const attempt = async (nth: number): Promise<Use> => {
+    const from = Date.now();
+    const isBack = await came("Connected", 60_000, connected);
+    waited += Date.now() - from;
+    if (!isBack) return { words: `NOT CONNECTED within 60 s, ${said()}`, no: "not connected" };
+    if (await isHeld()) {
+      if (presses === PRESSES) return { words: `held again ${said()}`, no: "takes no keys" };
+      presses += 1;
+      await held
+        .getByRole("button", { name: "Type on", exact: true })
+        .click({ timeout: 10_000 })
+        .catch(() => say("Type on could not be pressed"));
+      await came("the terminal is free", 5_000, async () => !(await isHeld()));
+    }
+    const word = AFTER[nth] ?? "";
+    say(`typing ${word} ${said()}`);
+    await type(page, word).catch(() => undefined);
+    // Only the time with a connection counts: without one no key can arrive.
+    let [left, last] = [30_000, Date.now()];
+    let anew = false;
+    await came("a key after Type on", 120_000, async () => {
+      if (received(file).includes(word)) return true;
+      anew = await isHeld();
+      const now = Date.now();
+      if (await connected()) left -= now - last;
+      last = now;
+      return anew || left <= 0;
+    });
+    if (received(file).includes(word)) return { words: `in use ${said()}` };
+    if (anew && nth + 1 < AFTER.length) return attempt(nth + 1);
+    return left <= 0 || anew
+      ? { words: `no key arrives ${said()}`, no: "takes no keys" }
+      : { words: `NOT CONNECTED for long enough, ${said()}`, no: "not connected" };
+  };
+  return attempt(0);
+}
+
 /**
  * The end of a round of the gate (gate.ts): what arrived of `whole`, whether a key typed now goes in behind the gap, and
  * whether the terminal takes keys again after "Type on".
  */
-async function afterwards({ page, file, say }: Place, notices: Notices, whole: string): Promise<Outcome> {
+async function afterwards(place: Place, notices: Notices, whole: string): Promise<Outcome> {
+  const { page, file, say } = place;
   const before = received(file);
-  const held = page.locator("[data-held-input]:visible");
-  const isHeld = (await held.count()) > 0;
+  const isHeld = (await page.locator("[data-held-input]:visible").count()) > 0;
   await type(page, "BEHIND;").catch(() => undefined);
   const behind = await came("a key now", isHeld ? 5_000 : 30_000, () => received(file).includes("BEHIND;"));
-  let after = behind;
-  if (isHeld) {
-    await held
-      .getByRole("button", { name: "Type on", exact: true })
-      .click({ timeout: 10_000 })
-      .catch(() => undefined);
-    await type(page, "AFTER;").catch(() => undefined);
-    after = await came("a key after Type on", 30_000, () => received(file).includes("AFTER;"));
-  }
+  const use: Use = isHeld || !behind ? await usedAgain(place) : { words: "in use, never held" };
   await quiet(file, 3_000);
   await notices.stop();
   const raw = received(file);
-  const text = raw.replace(/(?:BEHIND;)?(?:AFTER;)?$/, "");
+  // The words of the end check, a part of one too where the line went as it was typed. No line of the paste has such letters.
+  const text = raw.replace(/(?:BEHIND;)?[AFTER;]*$/, "");
   const numbers = text.match(/\d{8}:/g) ?? [];
   const twice = numbers.length - new Set(numbers).size;
   const part = text === whole ? "whole" : `the first ${text.length} of ${whole.length} bytes`;
@@ -254,14 +309,17 @@ async function afterwards({ page, file, say }: Place, notices: Notices, whole: s
     !whole.startsWith(text) && "WITH A GAP or out of order",
     text !== before && text.length > before.length && "more came later",
     text !== whole && behind && "a key went in BEHIND THE GAP",
-    !after && "the terminal TAKES NO KEYS any more",
+    use.no === "takes no keys" && `the terminal TAKES NO KEYS any more: ${use.words}`,
   ].filter((each) => each !== false);
-  say(`held: ${isHeld}; a key now arrived: ${behind}; a key at the end arrived: ${after}`);
+  say(`held: ${isHeld}; a key now arrived: ${behind}; at the end: ${use.words}`);
+  // Nothing is known of its keys then. What was found wrong before that stays what it is.
+  if (use.no === "not connected" && wrong.length === 0) throw new Error(use.words);
   const told = notices.words();
   return {
     ok: wrong.length === 0 && (text === whole || told.length > 0),
     arrived: part,
     notices: told,
+    use: use.words,
     ...(wrong.length === 0 ? {} : { note: wrong.join("; ") }),
   };
 }

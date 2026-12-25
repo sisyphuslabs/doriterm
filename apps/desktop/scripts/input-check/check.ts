@@ -130,7 +130,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
   const words =
     outcome === undefined
       ? `NOT RUN: ${failure}`
-      : `${outcome.ok ? "ok" : "FAILED"}: arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
+      : `${outcome.ok ? "ok" : "FAILED"}: arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.use === undefined ? "" : `; ${outcome.use}`}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
   console.log(`${title} | ${words} | ${tail}`);
   if (outcome?.ok !== true || process.env["TRACE"] === "1") for (const line of trace) console.log(`    ${line}`);
 }

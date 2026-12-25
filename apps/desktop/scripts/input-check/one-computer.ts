@@ -260,7 +260,7 @@ try {
         const seen =
           outcome === undefined
             ? failure
-            : `arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
+            : `arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.use === undefined ? "" : `; ${outcome.use}`}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
         console.log(
           `round ${at} | ${title} | ${build} | ${verdict} | ${seen}; refused by the host: ${row.refusals ?? 0}${name === REFUSED && process.platform === "win32" && (row.refusals ?? 0) === 0 ? "; PROVES NOTHING ON WINDOWS" : ""}`,
         );
