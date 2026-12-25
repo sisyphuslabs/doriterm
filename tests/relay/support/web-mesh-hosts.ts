@@ -12,9 +12,11 @@
 // `MEMBERS {"meshId": ..., "a": [...], "b": [...]}`, the members each machine's `mesh status --json` lists. `STOP`
 // stops b's host process and answers `STOPPED` once a's core lists b as not connected; `START` starts it again on the
 // same state (its shell lives on in b's core), dials it from a at once instead of at hc's next redial, and answers
-// `STARTED` once a lists it connected. `JOIN`, under MESH_JOIN=skip, joins b to a's mesh then and answers `JOINED <machine>`
-// once a lists it connected (relay-two-devices.e2e.ts adds a machine while two devices are open). `PAUSE` makes the line
-// from a to b go silent and answers `PAUSED`; `GOON` ends that and answers `GOING` (mesh-late-input.e2e.ts). It stops every process it started on SIGTERM or SIGINT.
+// `STARTED` once a lists it connected; `BOOT` before it does the first half alone, holding a's dials to b, and answers
+// `BOOTED`, so that `START` takes no longer than the line. `JOIN`, under MESH_JOIN=skip, joins b to a's mesh then and
+// answers `JOINED <machine>` once a lists it connected (relay-two-devices.e2e.ts adds a machine while two devices are
+// open). `PAUSE` makes the line from a to b go silent and answers `PAUSED`; `GOON` ends that and answers `GOING`
+// (mesh-late-input.e2e.ts). It stops every process it started on SIGTERM or SIGINT.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -124,8 +126,17 @@ const stopB = async (): Promise<string> => {
   await mesh.until("b not connected on a's core", async () => (await stateOfB()) !== "connected", 60_000);
   return "STOPPED";
 };
-const startB = async (): Promise<string> => {
+/** Lets a's dials through again that BOOT holds. */
+let release: (() => void) | undefined;
+const bootB = async (): Promise<string> => {
+  release = a.tap?.hold(b.hostId);
   await b.start();
+  return "BOOTED";
+};
+const startB = async (): Promise<string> => {
+  if (release === undefined) await b.start();
+  release?.();
+  release = undefined;
   const aCore = await mesh.core("a");
   await mesh.until(
     "b connected again on a's core",
@@ -157,6 +168,7 @@ const answers: Readonly<Record<string, (arg: string) => Promise<string>>> = {
   APPROVE: approve,
   STATUS: async () => `MEMBERS ${JSON.stringify(await membersOfBoth())}`,
   STOP: stopB,
+  BOOT: bootB,
   START: startB,
   JOIN: joinB,
   PAUSE: () => {

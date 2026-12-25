@@ -31,9 +31,10 @@ async function nextLine(prefix: string): Promise<string> {
   return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
 }
 
-async function ask(line: "STOP" | "START"): Promise<void> {
+const ANSWERS = { STOP: "STOPPED", BOOT: "BOOTED", START: "STARTED" } as const;
+async function ask(line: keyof typeof ANSWERS): Promise<void> {
   helper?.stdin?.write(`${line}\n`);
-  await nextLine(`${line === "STOP" ? "STOPPED" : "STARTED"}`);
+  await nextLine(ANSWERS[line]);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -160,6 +161,10 @@ test("keys typed while the machine's line is down are held, said so, and reach i
   await ask("STOP");
   // Soft, so a page that never says it still types the keys below and shows where they went.
   await expect.soft(notice()).toBeVisible({ timeout: 15_000 });
+  // A restart can take longer than b's host lets a key be old (#5286): it is over before the first key, and from there on
+  // only the line is down.
+  await ask("BOOT");
+  await expect(notice()).toBeVisible();
   await pausePageClock();
   await page.keyboard.press("o");
   await page.keyboard.press("m");
