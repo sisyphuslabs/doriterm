@@ -8,6 +8,9 @@ on:
       run:
         description: The release run whose artifacts are walked
         default: "51703385285"
+      sentence:
+        description: Words the dialog of step 1 must say; empty only writes down what it says
+        default: ""
       mac:
         description: Walk macOS
         type: boolean
@@ -22,6 +25,7 @@ permissions:
   actions: read
 
 env:
+  SENTENCE: ${{ inputs.sentence }}
   OLD: https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.154
 
 jobs:

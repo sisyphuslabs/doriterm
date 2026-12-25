@@ -149,10 +149,12 @@ await step("1", "Connect an MCP client shows the command", [], async () => {
   if (!(await app.page.getByRole("button", { name: "Connect an MCP client" }).isVisible()))
     await mcpSwitch(app.page).click();
   const words = await invitation();
+  const says = (await invite(app.page).innerText()).split("OmO")[0]?.replaceAll(/\s+/g, " ").trim() ?? "";
   await shoot(app.page, "step-1");
   return {
-    seen: `the command reads: ${words}`,
+    seen: `the command reads: ${words} | the dialog says: ${says}`,
     wrong: [
+      !says.includes(process.env["SENTENCE"] ?? "") && "the dialog does not say the expected sentence",
       !/^doriface-host connect --mcp 'doriface:\/\/pair#[^'\s]+'$/.test(command) && "not the command",
       hostId === "" && "the config names no host",
     ],
@@ -339,9 +341,10 @@ await step("7c", "that host is quit, Retry: the new host runs and its invite pai
     if (!(await within(30_000, () => service.err().includes("listening on")))) throw new Error(service.err());
     again = await openApp(now);
     const { page } = again;
-    await mcpSettings(page);
+    // The button stands in the workspace; Settings lies over it.
+    await page.goto(new URL("/", page.url()).href);
     const retry = page.getByRole("button", { name: "Retry", exact: true }).first();
-    const stopped = await retry.waitFor({ timeout: 60_000 }).then(
+    const stopped = await retry.waitFor({ timeout: 30_000 }).then(
       () => true,
       () => false,
     );
@@ -380,7 +383,7 @@ await step("7c", "that host is quit, Retry: the new host runs and its invite pai
     await card.getByRole("button", { name: "Approve" }).click();
     const code = await pairing.ended(60_000);
     return {
-      seen: `${stopped ? "the app had stopped at the old host, Retry pressed" : "the app had used the old host, opened again"} | a command ran in a terminal | the same code: ${plain(here) === plain(there)} | the command ended with ${code}`,
+      seen: `${stopped ? "the app had stopped at the old host, Retry pressed" : "NO Retry was shown; the app was opened again"} | a command ran in a terminal | the same code: ${plain(here) === plain(there)} | the command ended with ${code}`,
       wrong: [plain(here) !== plain(there) && "the codes differ", code !== 0 && `not 0: ${pairing.err()}`],
     };
   } catch (error) {
