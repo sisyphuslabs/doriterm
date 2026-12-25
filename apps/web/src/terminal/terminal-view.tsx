@@ -37,6 +37,7 @@ import { useProgramWheel } from "./program-wheel.ts";
 import { useTouchWheel } from "./touch-wheel.ts";
 import { useWheelScroll } from "./use-wheel-scroll.ts";
 import { useSelectionCells } from "./use-selection-cells.ts";
+import { useMultiClickSelect } from "./use-multi-click-select.ts";
 import { useShiftDragSelect } from "./use-shift-drag-select.ts";
 import { Ended } from "./ended.tsx";
 import {
@@ -228,6 +229,7 @@ export function TerminalView(props: TerminalViewProps) {
   useWheelScroll(wt, options.scrollMultiplier, browsing);
   useProgramWheel(wt, options.scrollMultiplier, browsing);
   useShiftDragSelect(wt);
+  useMultiClickSelect(wt);
   useSelectionCells(wt);
   useBrowseMode(wt, browsing);
   const attachment = useTerminalAttach({
