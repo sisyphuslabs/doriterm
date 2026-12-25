@@ -86,38 +86,6 @@ test("a request too large to send is no upload", async () => {
   connection.close();
 });
 
-test("what was sent has arrived once the core is heard more than a round trip later: a sign before that was on its way already", async () => {
-  let heard = 0;
-  const { core, connection } = await opened(() => heard);
-  // No call has been answered, so the round trip is taken to be a second.
-  const at = connection.heardAt + 1_000;
-  heard = at + 1_000;
-  expect(connection.arrived(at)).toBe(false);
-  heard = at + 1_001;
-  expect(connection.arrived(at)).toBe(true);
-  const status = connection.call("server.status");
-  core.pushFrame(0, 0, withId(STATUS_REPLY, Number((await core.waitRequest("server.status")).id)));
-  await status;
-  // A line without delay still gets a tenth of one.
-  heard = at + 101;
-  expect(connection.arrived(at)).toBe(true);
-  heard = at + 100;
-  expect(connection.arrived(at)).toBe(false);
-  connection.close();
-});
-
-test("what was sent behind an upload that never finished may not have arrived, however lately the core was heard", async () => {
-  const heard = performance.now() + 60_000;
-  const { core, connection } = await opened(() => heard);
-  void upload(connection).catch(() => undefined);
-  await core.waitRequest("file.write");
-  const at = performance.now();
-  expect(connection.arrived(at)).toBe(false);
-  core.hangUp();
-  await new Promise((resolve) => connection.onClose(() => resolve(null)));
-  expect(connection.arrived(at)).toBe(false);
-});
-
 test("a link that reports credit is believed, during an upload too, so one that dies then is noticed", async () => {
   let credit = performance.now() + 1_000;
   const { core, connection } = await opened(() => credit);

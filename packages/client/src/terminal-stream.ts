@@ -69,7 +69,6 @@ export class TerminalStream implements ChannelHandler {
   readonly #closed = Promise.withResolvers<StreamClose>();
   #queue: Queued[] | undefined = [];
   #uncredited = 0;
-  #lastInputAt: number | null = null;
   #size: TerminalSize;
   #position: OutputPosition | null = null;
   #state: "open" | "closing" | "closed" = "open";
@@ -138,16 +137,12 @@ export class TerminalStream implements ChannelHandler {
     return () => {};
   }
 
-  /** Human input. False when the stream is no longer open. */
+  /**
+   * Human input. False when the stream is no longer open and nothing of it went out; the connection's end says what became
+   * of input that went out in part.
+   */
   write(data: string | Uint8Array): boolean {
-    const sent = this.#input(FrameKind.Data, data);
-    if (sent) this.#lastInputAt = performance.now();
-    return sent;
-  }
-
-  /** When (`performance.now()`) human input was last written, or null: HcConnection.arrived says whether it is there. */
-  get lastInputAt(): number | null {
-    return this.#lastInputAt;
+    return this.#input(FrameKind.Data, data);
   }
 
   /** Answers the viewer's terminal generated itself; sent as DATA when the path lacks kind 6. */
@@ -274,7 +269,8 @@ export class TerminalStream implements ChannelHandler {
     const bytes = typeof data === "string" ? utf8.encode(data) : data;
     for (let offset = 0; offset < bytes.byteLength; offset += INPUT_PIECE_BYTES) {
       const chunk = bytes.subarray(offset, offset + INPUT_PIECE_BYTES);
-      if (!this.#sent(() => this.#wire.send(this.channel, kind, chunk))) return false;
+      // What went out is not taken back: refused as a whole, the caller would send its beginning a second time.
+      if (!this.#sent(() => this.#wire.send(this.channel, kind, chunk))) return offset > 0;
     }
     return true;
   }

@@ -15,7 +15,6 @@ import { type Backfill, backfillBytes, catchUp, leftOffOf, viewHistoryLines } fr
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
 import { RepaintLines } from "./repaint-lines.ts";
 import { type EndHolder, fromEndOf, holdFromEnd, readerInputOn } from "./hold-view-from-end.ts";
-import { sessionInput } from "../connection/session-input.ts";
 import type { HeldEntry, HeldInput } from "./held-input.ts";
 import type { KittyPngTranscoder } from "./kitty-png.ts";
 import { nativeSurfacesStore } from "../dsp/native-surfaces.ts";
@@ -54,8 +53,10 @@ interface AttachSources {
   readonly setWt: (wt: WTerm | null) => void;
   readonly stream: RefObject<TerminalStream | null>;
   readonly pending: RefObject<HeldEntry[]>;
-  /** The connection ended and the last input may not have arrived (HeldInput.unconfirmed). */
-  readonly unconfirmed: () => void;
+  /** The connection ended: the last input may not have arrived (HeldInput.ended). */
+  readonly connectionEnded: () => void;
+  /** The program is lost, and its terminal may get another one (HeldInput.programLost). */
+  readonly programLost: () => void;
   /** Hands what waits to the stream that has just opened (HeldInput.drainTo). */
   readonly drainTo: (stream: TerminalStream) => void;
   /** What waited is gone unwritten (HeldInput.lost). */
@@ -118,8 +119,20 @@ export interface Attachment {
 /** What a pane does when a connection arrives: attach, replay, settle what the core says is left, and report unsent input. */
 export function useTerminalAttach(sources: AttachSources): Attachment {
   const { connection, address, pid, live, shown, wt, setWt, stream, pending, pacer, output } = sources;
-  const { isFocused, focusWhenFree, onEnd, onEnded, onStream, holdPaint, hostSize, dsp, unconfirmed, drainTo, lost } =
-    sources;
+  const {
+    isFocused,
+    focusWhenFree,
+    onEnd,
+    onEnded,
+    onStream,
+    holdPaint,
+    hostSize,
+    dsp,
+    connectionEnded,
+    programLost,
+    drainTo,
+    lost,
+  } = sources;
   const toasts = useToastManager();
   // Read when a reattach is answered: the core's version as it is then, not when the effect last ran.
   const repaintingCore = useCommittedRef(useRepaintingCore(connection, address));
@@ -502,11 +515,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             stream.current = null;
             // A core paint this stream was bringing will not close now: it is drawn as it stands (#2794).
             pacer.streamClosed();
-            const { lastInputAt } = attached;
-            const input = sessionInput.get(connection);
-            // A session that ended knowing what the host got has told every terminal concerned already.
-            const doubt = lastInputAt !== null && input?.settled !== true && input?.arrived(lastInputAt) !== true;
-            if (close.by === "connection" && doubt && !connection.arrived(lastInputAt)) unconfirmed();
+            if (close.by === "connection") connectionEnded();
             // A viewer detached while its pane is still mounted is being renewed for held input.
             // The next attach checks the program identity before releasing the queue (#4113).
             if (close.by === "viewer" && !unmounted.current && !connection.closed) {
@@ -515,6 +524,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             }
           }
           const end = terminalEnd(close);
+          if (end === "lost") programLost();
           onEndNow.current?.(address, end);
           if (end === "lost") settle(null);
         });

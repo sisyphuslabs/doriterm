@@ -41,13 +41,32 @@ export function wireResume(opened: OpenConnection, hooks: ResumeWiringHooks): Re
     sessionInput.set(connection, new SessionInput(() => 0, ask, uploading, true));
     return null;
   }
+  let breaks = 0;
+  /**
+   * What waited goes to the same streams, behind one answer of the core. A program that ended meanwhile is told before
+   * that answer, so what was typed for it still waits by then instead of going to a stream the core has closed (#5183).
+   */
+  const afterAnswer = async (): Promise<void> => {
+    const since = breaks;
+    const { inputs } = input;
+    const answered = await ask().then(
+      () => true,
+      () => false,
+    );
+    if (since !== breaks) return;
+    if (answered) input.breakOver(inputs);
+    hooks.links.settle(connection, answered);
+  };
   const resumer = new SessionResumer(session, {
     resuming: (on) => {
+      breaks += 1;
       if (on) hooks.links.start(connection);
       hooks.resuming(on);
-      // Carried on: what waited is written to the same stream. Given up: what waited goes to the next connection's stream.
-      // The session is detached still then, and closed only after this: written into it now, input would go with it.
-      if (!on) hooks.links.settle(connection, !session.secure.closed && !session.secure.detached);
+      if (on) return;
+      // Given up: what waited goes to the next connection's stream. The session is detached still then, and closed only
+      // after this: written into it now, input would go with it.
+      if (session.secure.closed || session.secure.detached) hooks.links.settle(connection, false);
+      else void afterAnswer();
     },
     carried: () => {
       connection.carriedOn();

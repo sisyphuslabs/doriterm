@@ -287,3 +287,33 @@ describe("TerminalStream", () => {
     expect(connection.closed).toBe(true);
   });
 });
+
+test("input whose first piece went out counts as written, though the link refused the rest: sent again it would arrive twice", async () => {
+  const core = new FakeCore();
+  const { client } = core;
+  let left = Number.POSITIVE_INFINITY;
+  const taken: number[] = [];
+  const opening = HcConnection.open({
+    send: (bytes) => {
+      if (left <= 0) throw new Error("socket write failed");
+      left -= 1;
+      taken.push(bytes.byteLength);
+      client.send(bytes);
+    },
+    onData: (listener) => client.onData(listener),
+    onClose: (listener) => client.onClose(listener),
+    close: () => client.close(),
+  });
+  await core.waitHello();
+  core.push(`${HELLO_REPLY_LINE}\n`);
+  const attaching = (await opening).attach({ terminal: "t1", cols: 100, rows: 30 });
+  const request = await core.waitRequest("terminal.attach");
+  core.push(concatBytes(frame(0, 0, withId(ATTACH_REPLY, Number(request.id))), frame(CHANNEL, 0, FIRST_PAINT)));
+  const stream = await attaching;
+  left = 1;
+  taken.length = 0;
+  expect(stream.write("x".repeat(40_000))).toBe(true);
+  // One piece of 16 KiB and its frame's head.
+  expect(taken).toEqual([16 * 1024 + 9]);
+  expect([stream.state, stream.write("y")]).toEqual(["closed", false]);
+});

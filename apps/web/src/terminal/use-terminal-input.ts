@@ -45,8 +45,10 @@ export interface TerminalInputPath {
   readonly typedLate: (data: TerminalInput) => void;
   /** Files sent to the terminal's machine, their paths pasted there. */
   readonly pasteFiles: (files: readonly File[]) => void;
-  /** The connection ended and the last input may not have arrived (HeldInput.unconfirmed). */
-  readonly unconfirmed: () => void;
+  /** The connection ended: the last input may not have arrived (HeldInput.ended). */
+  readonly connectionEnded: () => void;
+  /** The program is lost, and its terminal may get another one (HeldInput.programLost). */
+  readonly programLost: () => void;
   /** The person's answer to the notice of held input (HeldInput.typeOn). */
   readonly typeOn: () => void;
   readonly interruptAndTypeOn: () => void;
@@ -238,7 +240,8 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
     return () => wt.element.removeEventListener("input", onInput);
   }, [wt, typesComposition]);
   const answered = useCallback((data: string): void => send(data, "answer"), [send]);
-  const unconfirmed = useCallback((): void => held.unconfirmed(), [held]);
+  const connectionEnded = useCallback((): void => held.ended(), [held]);
+  const programLost = useCallback((): void => held.programLost(), [held]);
   const drainTo = useCallback(
     (opened: Pick<TerminalStream, "write" | "writeAutomatic">): void => held.drainTo(streamSink(opened)),
     [held],
@@ -264,7 +267,8 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
     typedLater,
     typedLate,
     pasteFiles,
-    unconfirmed,
+    connectionEnded,
+    programLost,
     drainTo,
     linkReady,
   };

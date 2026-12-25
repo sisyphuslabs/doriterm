@@ -345,7 +345,10 @@ test("a program that restarted while something waited: held for the new one, whi
   expect([holdOf("t-restarted")?.why, it.held.lineBegun]).toEqual(["left", true]);
   it.held.lost([], "restarted");
   expect([holdOf("t-restarted")?.why, it.held.lineBegun]).toEqual(["restarted", false]);
+  // The answer can come after the person has typed on: the half line they have begun by then is the new program's.
   it.held.typeOn();
+  it.reopened();
+  it.type("ls");
   it.held.lost([], "restarted");
-  expect(it.held.held).toBe(false);
+  expect([it.held.held, it.held.lineBegun]).toEqual([false, true]);
 });

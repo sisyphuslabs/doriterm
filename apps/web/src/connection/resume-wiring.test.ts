@@ -36,7 +36,7 @@ function droppable() {
   };
 }
 
-test("a call that was out during an outage does not keep what is typed after it in doubt", async () => {
+test("a call that was out during an outage does not count as a round trip", async () => {
   const core = new FakeCore();
   const opening = HcConnection.open(core.client);
   await core.waitHello();
@@ -57,13 +57,54 @@ test("a call that was out during an outage does not keep what is typed after it 
   core.pushFrame(0, 0, withId(STATUS_REPLY, Number(asked.id)));
   await status;
 
-  const typedAt = now;
-  now += 1_200;
-  const next = connection.call("server.status");
-  await core.waitFrame(() => core.requests().length === 2);
-  core.pushFrame(0, 0, withId(STATUS_REPLY, Number(core.requests()[1]?.id)));
-  await next;
-  expect(connection.arrived(typedAt)).toBe(true);
+  expect(connection.rtt).toBeUndefined();
   wiring?.stop();
   connection.close();
+});
+
+test("after a break what waited goes out behind an answer of the core, which says first what programs have ended", async () => {
+  const core = new FakeCore();
+  const opening = HcConnection.open(core.client);
+  await core.waitHello();
+  core.push(`${HELLO_REPLY_LINE}\n`);
+  const connection = await opening;
+  const { session, drop } = droppable();
+  const links = new UnprovenLinks();
+  const settled: boolean[] = [];
+  let next = Promise.withResolvers<void>();
+  links.subscribe((_, proven) => {
+    settled.push(proven);
+    next.resolve();
+  });
+  let back = Promise.withResolvers<void>();
+  const wiring = wireResume(
+    { connection, path: "relay", session },
+    { resuming: (on) => void (on || back.resolve()), links },
+  );
+  const answer = (nth: number): void => core.pushFrame(0, 0, withId(STATUS_REPLY, Number(core.requests()[nth]?.id)));
+
+  drop();
+  await back.promise;
+  await core.waitFrame(() => core.requests().length === 1);
+  expect([settled, links.has(connection)]).toEqual([[], true]);
+  // Dropped again before the answer: that answer says nothing about the second break.
+  back = Promise.withResolvers<void>();
+  drop();
+  await back.promise;
+  await core.waitFrame(() => core.requests().length === 2);
+  answer(0);
+  answer(1);
+  await next.promise;
+  expect([settled, links.has(connection)]).toEqual([[true], false]);
+
+  // The connection ends before the answer: what waits is for the next one.
+  next = Promise.withResolvers<void>();
+  back = Promise.withResolvers<void>();
+  drop();
+  await back.promise;
+  await core.waitFrame(() => core.requests().length === 3);
+  connection.close();
+  await next.promise;
+  expect(settled).toEqual([true, false]);
+  wiring?.stop();
 });

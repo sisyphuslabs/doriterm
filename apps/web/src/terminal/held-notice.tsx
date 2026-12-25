@@ -1,8 +1,9 @@
 import { Button, cn } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
-import { type RefObject, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useConnection } from "../connection/store.ts";
+import { unprovenLinks } from "../connection/wake.ts";
 import { answersHeld } from "./held-keys.ts";
 import { noticeTop } from "./held-notice-place.ts";
 import type { OutputPacer } from "./output-pacer.ts";
@@ -56,7 +57,9 @@ function Notice({
   usePlace(notice, wt, pacer, `${titleOf(hold)} ${hold.longer} ${lineBegun}`);
   const link = useConnection();
   const machineDown = useMachineLine(connection, address, true) !== null;
-  const connected = link.phase === "open" && link.resuming !== true && !machineDown;
+  // After a break nothing is written before the core has answered (resume-wiring.ts), Ctrl+C neither.
+  const unproven = useSyncExternalStore(unprovenLinks.watch, () => unprovenLinks.has(connection));
+  const connected = link.phase === "open" && link.resuming !== true && !machineDown && !unproven;
   const stillSent = useId();
   /** The press under way began on the live button. One that began while it was grey sends nothing. */
   const pressed = useRef(false);

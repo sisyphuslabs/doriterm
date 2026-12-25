@@ -171,12 +171,13 @@ test("a command typed too long ago in one terminal does not cut off the paste un
   await page.waitForTimeout(TOO_LONG_MS);
   wire.back();
   await arrivedWhole(pasted);
-  await expect(notice(page)).toContainText("Not sent: your last typing");
+  const shown = notice(page).filter({ visible: true });
+  await expect(shown).toContainText("Not sent: your last typing");
   await works(page);
   expect(existsSync(late)).toBe(false);
-  // The other terminal lost nothing, and nothing is said there.
+  // The other terminal lost nothing. Its session ended before the core had answered, so nobody can know that there (#5183).
   await tabs.nth(1).click();
-  await expect(notice(page)).toHaveCount(0);
+  await expect(shown).toContainText("Typed input may not have arrived");
 });
 
 test("a line that stalls and goes on by itself delivers late, and the person is told", async ({ page }) => {

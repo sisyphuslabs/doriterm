@@ -141,6 +141,13 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
     return mesh.until(`${seconds} s of silence`, () => uptime() - since >= seconds, (seconds + 5) * 1000);
   };
 
+  /** The ends of these streams the page has been told so far, by channel: a wait can look for the wrong one as well. */
+  const endsOf = (channels: readonly number[]): ReadonlyMap<number, string> => {
+    const ends = new Map<number, string>();
+    for (const channel of channels) void page.ended(channel).then((said) => ends.set(channel, said));
+    return ends;
+  };
+
   /** The line that goes silent: every terminal but `near` is on the last computer, and the page on the first. */
   const lines = [
     ["between the two computers", () => mesh.host("a").tap?.pause(mesh.host("b").hostId)],
@@ -149,7 +156,8 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
   for (const [where, pause] of lines) {
     describe(where, () => {
       let afterShort: readonly string[];
-      let ends: readonly string[];
+      let ends: readonly (string | undefined)[];
+      let refusedAgain: readonly string[];
       let afterLong: readonly string[];
       let firstLate: number;
 
@@ -182,15 +190,27 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
         // Two steps of that clock more than input may wait.
         await silence(INPUT_LATE_MS / 1000 + 2);
         goOnLate?.();
-        ends = await Promise.all([k, p, s].map((channel) => page.ended(channel)));
+        const late = endsOf([k, p, s]);
+        await mesh.until("the late input was refused, or ran", () => late.size === 3 || words().length > 4);
+        ends = [k, p, s].map((channel) => late.get(channel));
 
         near.type(a, `${line("near-again")}\r`);
-        const again = async (shell: typeof keys, word: string): Promise<void> => {
-          shell.type(await shell.attach(), `\u0003${line(word)}\r`);
-        };
-        await Promise.all([again(keys, "keys"), again(pasted, "pasted"), again(script, "script")]);
+        // Only the paste without its Enter stands there as half a line. Ctrl+U takes it away in the terminal itself; at a
+        // Ctrl+C a busy shell drops what is typed right behind it as well.
+        const anew = [
+          [keys, line("keys")],
+          [pasted, `\u0015${line("pasted")}`],
+          [script, line("script")],
+        ] as const;
+        const channels = await Promise.all(anew.map(([shell]) => shell.attach()));
+        const again = endsOf(channels);
+        for (const [at, [shell, text]] of anew.entries()) shell.type(channels[at] ?? 0, `${text}\r`);
         const typed = ["near-again", "keys", "pasted", "script"];
-        await mesh.until("what was typed after the silence ran", () => typed.every((word) => words().includes(word)));
+        await mesh.until(
+          "what was typed after the silence ran, or was refused",
+          () => again.size > 0 || typed.every((word) => words().includes(word)),
+        );
+        refusedAgain = [...again.values()];
         afterLong = words().slice(afterShort.length);
       }, 120_000);
 
@@ -201,6 +221,7 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
 
       test("after more than 10 s neither the keys, the Enter behind a paste nor the pasted line runs", () => {
         expect(ends).toEqual([firstLate, 1, 0].map((from) => `{"reason":"late_input","from":${from}}`));
+        expect(refusedAgain).toEqual([]);
         expect(afterLong.toSorted()).toEqual(["keys", "near-again", "pasted", "script"]);
       });
     });
@@ -229,8 +250,13 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
       goOn?.();
       // What has no mark still runs: the old line delivers what was sent into it, though a new one has replaced it.
       await mesh.until("the old line delivered", () => words().length > 0);
-      marked.type(await marked.attach(), `\u0003${line("anew")}`);
-      await mesh.until("what was typed on the new line ran", () => words().includes("anew"));
+      const next = await marked.attach();
+      const again = endsOf([next]);
+      marked.type(next, line("anew"));
+      await mesh.until(
+        "what was typed on the new line ran, or was refused",
+        () => again.size > 0 || words().includes("anew"),
+      );
       ran = words();
     }, 120_000);
 

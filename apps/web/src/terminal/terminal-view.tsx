@@ -195,7 +195,19 @@ export function TerminalView(props: TerminalViewProps) {
     predict,
     inputStarts,
   });
-  const { pending, answered, typedInto, typed, pasted, pasteFiles, unconfirmed, drainTo, linkReady, lost } = input;
+  const {
+    pending,
+    answered,
+    typedInto,
+    typed,
+    pasted,
+    pasteFiles,
+    connectionEnded,
+    programLost,
+    drainTo,
+    linkReady,
+    lost,
+  } = input;
   useRendererAnswers(wt, handle, answered);
   useTerminalPort(handle, typed, onPort, pasteFiles, softKeyboard);
   // A touch surface's field asks for no soft keyboard on its own: a press in the terminal leaves it down, and only the
@@ -245,7 +257,8 @@ export function TerminalView(props: TerminalViewProps) {
     setWt,
     stream,
     pending,
-    unconfirmed,
+    connectionEnded,
+    programLost,
     drainTo,
     lost,
     pacer,

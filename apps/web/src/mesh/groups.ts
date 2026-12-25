@@ -62,7 +62,7 @@ export function approvalConsequence(kind: "machine" | "client" | "agent", name: 
   if (kind === "client") return `Approving gives ${name} control of every machine in this mesh.`;
   // An agent pairs as a device of the inviting host (#2939): what a paired device gets there, it gets.
   if (kind === "agent")
-    return `Approving lets the agent ${name} read and type into your terminals, run commands and write files on this computer.`;
+    return `Approving lets this agent read and type into your terminals, run commands and write files on this computer.`;
   return undefined;
 }
 

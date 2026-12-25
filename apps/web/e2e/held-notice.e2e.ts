@@ -142,6 +142,22 @@ test("a press that began while the second button was grey sends nothing as the l
   await expect(terminal).toContainText("^C");
 });
 
+test("while a connection still has to prove itself, the second button is grey: Ctrl+C would not go out", async ({
+  page,
+}) => {
+  const { socket } = await heldWith(page, "printf %s ");
+  await back(page, socket);
+  const button = interrupts(page);
+  await expect(button).toBeEnabled();
+  const answer = socket.hold("terminal.list");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(button).toBeDisabled();
+  answer();
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(notice(page)).toHaveCount(0);
+});
+
 test("in bash the next line does not become part of the half line", async ({ page }) => {
   const { terminal, socket } = await heldWith(page, "printf %s ", "PS1='b> ' bash --norc --noprofile -i", "b>");
   // While the line is away it cannot be pressed: sent in one instant with the next line, bash can miss a Ctrl+C.

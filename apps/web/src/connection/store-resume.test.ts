@@ -21,6 +21,8 @@ function opened(outcome: "ok" | "revoked" | "offline-then-ok") {
     onClose: (listener: (error?: Error) => void) => (closes.push(listener), () => undefined),
     close: () => undefined,
     carriedOn: () => undefined,
+    // The core's answer after a break.
+    call: async () => undefined,
   } as unknown as HcConnection;
   let detached = false;
   let closed = false;
