@@ -3,10 +3,12 @@ import {
   agentPairingCode,
   CloseCode,
   closeCodeOf,
+  encodePairingHello,
   fingerprintOf,
   type KeyPair,
   PAIRING_TTL_MS,
   type PairingSecret,
+  PayloadError,
   rawStaticKey,
   type SecureLink,
   secureLink,
@@ -128,8 +130,13 @@ export const REFUSALS: Readonly<Record<number, (hostId: string) => string>> = {
 const MCP_REFUSED = (hostId: string): string =>
   `host ${hostId} refused the MCP session: run doriface-host mcp on there, or pair this machine again`;
 
-function refusal(hostId: string, error: unknown, stream?: "mcp"): Error {
+export function refusal(hostId: string, error: unknown, stream?: "mcp"): Error {
   const code = error instanceof Error ? closeCodeOf(error) : undefined;
+  // A payload one side cannot accept closes with 4400 as a wrong key does, but says what is wrong with it.
+  if (error instanceof Error && error.cause instanceof PayloadError)
+    return new SecureLinkError(code, `the handshake with host ${hostId} failed: ${error.cause.message} (${code})`, {
+      cause: error,
+    });
   const worded =
     stream === "mcp" && code === CloseCode.UnknownDevice
       ? MCP_REFUSED
@@ -284,6 +291,8 @@ async function pair(
   pairSlot?: string,
   agent = false,
 ): Promise<KnownHost> {
+  // A name no host accepts is refused here, in its own words, before anything is dialed.
+  encodePairingHello(options.deviceName);
   const checked = known.get(host.hostId);
   confirmReplacement(checked, host, options);
   const secure = await new SuitePins(options.stateDir).dial(

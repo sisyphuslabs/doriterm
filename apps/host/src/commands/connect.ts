@@ -1,4 +1,4 @@
-import { DEFAULT_RELAY_URL, PAIRING_TTL_MS } from "@doriface/crypto";
+import { DEFAULT_RELAY_URL, MAX_DEVICE_NAME, PAIRING_TTL_MS } from "@doriface/crypto";
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { mcpRouter } from "../connect/mcp-router.ts";
@@ -50,6 +50,10 @@ export const DIAL_TIMEOUT_MS = 15_000;
  */
 export const dialBoundOf = (target: ConnectTarget): number =>
   target.kind === "link" && target.link.agent === true ? PAIRING_TTL_MS : DIAL_TIMEOUT_MS;
+
+/** What the host lists this machine as: `--name` as given, else its hostname, which macOS lets grow past a device name. */
+export const deviceNameOf = (given: string | undefined, machine = hostname()): string =>
+  given ?? machine.slice(0, MAX_DEVICE_NAME);
 
 class DialTimeoutError extends Error {
   override readonly name = "DialTimeoutError";
@@ -128,7 +132,7 @@ export async function connectCommand(args: readonly string[], log: (line: string
     device: loadDeviceKey(stateDir),
     relayUrl: values.relay,
     defaultRelayUrl: DEFAULT_RELAY_URL,
-    deviceName: values.name ?? hostname(),
+    deviceName: deviceNameOf(values.name),
     fingerprint: values.fingerprint,
     replace: values.replace === true,
     stream: values.mcp === true ? ("mcp" as const) : undefined,

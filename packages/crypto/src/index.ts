@@ -97,6 +97,7 @@ export {
   encodeReply,
   encodeSessionHello,
   fitLanUrls,
+  MAX_DEVICE_NAME,
   MAX_EARLY_BYTES,
   PayloadError,
   RECORD_BATCH_VERSION,
