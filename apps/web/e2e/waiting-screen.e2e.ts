@@ -40,6 +40,42 @@ test("the digits it shows let it in, and its terminals open", async ({ page }) =
   await expect(page.getByRole("button", { name: "New terminal" }).first()).toBeVisible({ timeout: 30_000 });
 });
 
+for (const { name, width, height } of [
+  { name: "desktop", width: 1440, height: 900 },
+  { name: "phone", width: 390, height: 844 },
+])
+  test(`once let in, its pairing is told above the devices on ${name} until it is put away there`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height });
+    const digits = await waits(page);
+    await host.answerJoin((await host.pendingJoin()).nonce, digits, true);
+    await expect(page.getByRole("status").getByText("Paired")).toBeVisible({ timeout: 30_000 });
+    // Within the app: a load would connect the page to this suite's own host again.
+    const show = (path: string) =>
+      page.evaluate((to) => {
+        history.pushState({}, "", to);
+        dispatchEvent(new PopStateEvent("popstate"));
+      }, path);
+    const listed = page.getByText("These devices reach this computer's terminals.", { exact: false });
+    const notice = page.locator("[data-pairing-notice]");
+    await show("/settings#device");
+    // The host writes its documents every 10 s.
+    await expect(notice).toHaveCount(1, { timeout: 40_000 });
+    await expect(notice).toContainText(/A device that calls itself ".+" was paired/);
+    await expect(notice).toContainText("To disconnect, do it on this computer or in the desktop app.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`pairing-notice-${name}.png`) });
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    await expect(notice).toHaveCount(0);
+    await show("/");
+    await expect(listed).toHaveCount(0);
+    await show("/settings#device");
+    // The list of devices comes from the same document, so the notice would be here with it.
+    await expect(listed).toBeVisible({ timeout: 40_000 });
+    await expect(notice).toHaveCount(0);
+  });
+
 test("a no from the owner is told as a no, and the same invite is spent at once", async ({ page, context }) => {
   const link = await host.askingLink();
   await host.route(page);
