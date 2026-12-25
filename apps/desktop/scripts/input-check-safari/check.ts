@@ -10,6 +10,7 @@
  * Prints every run as it ends and a table at the end. Exits 1 when input was lost without a word or arrived twice, and stops
  * at the first refusal of the relay.
  */
+import { spawnSync } from "node:child_process";
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -144,6 +145,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
       const file = await record(opened);
       say("the terminal records");
       say(await timersOf(opened.page));
+      if (way === "safari") spawnSync("screencapture", ["-x", `shots/${at}-while-it-runs.png`], { timeout: 5_000 });
       const test = CASES[name];
       if (test === undefined) throw new Error("no such case");
       outcome = await test({ page: opened.page, file, fault: opened.fault, say });
