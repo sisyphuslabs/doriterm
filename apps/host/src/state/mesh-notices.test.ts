@@ -99,6 +99,62 @@ describe("a successful join is recorded in the host's own record", () => {
     expect(before[0]?.until).toBe(at(7 * DAY).toISOString());
   });
 
+  test("a join and a leave stored in the same batch still record every admission and show it", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const a = machine("a");
+    const x = machine("x");
+    const y = machine("y");
+    const mesh = new MeshFixture(dir, f);
+    mesh.admit(f, a);
+    const base = mesh.next(f, "admit");
+    const admitX = signRecord({ ...base, subject: { card: cardFor(x, mesh.meshId, f) } }, f.identity.sign.secretKey);
+    const admitY = signRecord(
+      {
+        ...base,
+        n: base.n + 1,
+        prev: [hashOf(admitX)],
+        subject: { card: cardFor(y, mesh.meshId, f) },
+      },
+      f.identity.sign.secretKey,
+    );
+    const leave = signRecord(
+      {
+        v: 2,
+        mesh: mesh.meshId,
+        type: "revoke",
+        by: signPubOf(f),
+        n: base.n + 2,
+        prev: [hashOf(admitY)],
+        subject: { signPubs: [signPubOf(x), signPubOf(y)], reason: "leave" },
+      },
+      f.identity.sign.secretKey,
+    );
+    expect(mesh.store.merge([admitX, admitY, leave]).added).toHaveLength(3);
+    expect(mesh.store.read()?.records.map(hashOf)).toContain(hashOf(admitX));
+    const entries = mesh.store.joinLog
+      .standing(T0)
+      .filter((entry) => [hashOf(admitX), hashOf(admitY)].includes(entry.id));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      id: hashOf(admitX),
+      hostId: x.identity.hostId,
+      name: "x",
+      admittedBy: f.identity.hostId,
+      fingerprint: fingerprintOf(x.identity.noise.publicKey),
+      seenAt: T0.toISOString(),
+      until: at(7 * DAY).toISOString(),
+    });
+    const status = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+    expect(status?.notices).toEqual(expect.arrayContaining(entries));
+    setSystemTime(at(DAY));
+    mesh.store.merge([admitX, admitY, leave]);
+    expect(
+      mesh.store.joinLog.standing(at(DAY)).filter((entry) => entries.some((seen) => seen.id === entry.id)),
+    ).toEqual(entries);
+  });
+
   test("a first welcome with older members adds no entries", () => {
     const dir = scratch();
     const a = machine("a");

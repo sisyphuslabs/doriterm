@@ -179,9 +179,9 @@ export class Transaction implements MeshTx {
   }
 
   /**
-   * The membership records this transaction added that now govern a member: each is a join this host is storing for the
-   * first time, recorded with the name, admitter and fingerprint it has at the join. Existing records never come here,
-   * so an update or a first welcome announces nobody.
+   * The admissions this transaction newly stores: each is a join this host is learning of for the first time, recorded
+   * with the name, admitter and fingerprint it has at the join, including one the same transaction also revokes.
+   * Existing records never come here, so an update or a first welcome announces nobody.
    */
   #recordJoined(): void {
     const pending = this.#pendingAdded;
@@ -197,7 +197,7 @@ export class Transaction implements MeshTx {
     const view = this.view();
     const entries: JoinEntry[] = [];
     for (const { hash, body, card } of admissions) {
-      if (card.signPub === this.#self || view.governing.get(card.signPub) !== hash) continue;
+      if (card.signPub === this.#self) continue;
       entries.push({
         id: hash,
         hostId: card.hostId,
