@@ -61,6 +61,8 @@ interface Pair {
   readonly far: Socket;
   silent: boolean;
   held: boolean;
+  /** What came while the line stands still, in order, each with the socket it is for. */
+  kept?: [Socket, Buffer][] | undefined;
 }
 
 const clock = (at: number): string => new Date(at).toISOString().slice(11, 23);
@@ -147,6 +149,7 @@ export class Line {
     far.once("connect", () => {
       near.write("HTTP/1.1 200 Connection established\r\n\r\n");
       near.on("data", (bytes) => {
+        if (pair.kept !== undefined) return void pair.kept.push([far, bytes]);
         if (pair.silent) {
           if (relay) this.lostOut.push(`${new Date().toISOString().slice(11, 23)} ${bytes.length}`);
           return;
@@ -168,6 +171,7 @@ export class Line {
       const cutting = relay ? this.#next : undefined;
       this.#next = relay ? undefined : this.#next;
       far.on("data", (bytes) => {
+        if (pair.kept !== undefined) return void pair.kept.push([near, bytes]);
         if (cutting !== undefined) {
           cutting.seen += 1;
           cutting.told(`piece ${cutting.seen}: ${bytes.length} bytes`);
@@ -247,8 +251,13 @@ export class Line {
   /** The host's answer to the resume has been cut at. */
   #answered = false;
 
+  /**
+   * Stands still both ways until `release`. The bytes are kept here and not in the sockets: when the page gives the
+   * connection up as the line goes on, Windows throws away what a socket has not been read of, other systems do not.
+   */
   pause(): void {
-    this.#hold();
+    this.#holding = true;
+    for (const pair of this.#pairs) pair.kept ??= [];
   }
 
   /** As a network that is gone without a word: what is open passes nothing, and what dials is refused, until `restore`. */
@@ -288,6 +297,9 @@ export class Line {
   release(): void {
     this.#holding = false;
     for (const pair of this.#pairs) {
+      const { kept } = pair;
+      pair.kept = undefined;
+      for (const [socket, bytes] of kept ?? []) socket.write(bytes);
       if (!pair.held) continue;
       pair.held = false;
       pair.near.resume();
