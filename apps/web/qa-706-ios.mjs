@@ -147,26 +147,40 @@ const focus = () =>
   );
 const measure = async (name) => {
   await sleep(2000);
-  await attempt(name, async () => say(name, { ...(await layout()), keyboard: await keyboard() }));
+  await attempt(name, async () => say(name, { ...(await layout()), keyboard: await keyboard(), focus: await focus() }));
   // What the picture shows, in words, so that it can be checked for anything private.
   await attempt(`${name} words`, async () =>
     say(`${name} words`, await js("return document.body.innerText.slice(0, 900);")),
   );
   simctl("io", UDID, "screenshot", `${OUT}/${name}.png`);
 };
-const pressed = async (name, press) => {
-  const before = (await text()).trim().slice(-60);
+const failed = [];
+/** Presses one key and waits for what it must print; the terminal shows a control key as `cat` echoes it. */
+const pressed = async (name, press, shows) => {
+  const before = (await text()).trimEnd();
   const sent = await attempt(name, press);
+  const after = async () => (await text()).trimEnd();
+  const seen = await until(name, 5000, async () => shows(before, await after())).then(
+    () => true,
+    () => false,
+  );
+  if (!seen) failed.push(name);
+  say(name, { sent, seen, before: before.slice(-40), after: (await after()).slice(-40), focus: await focus() });
+};
+const prints = (what) => (before, after) => after.length > before.length && after.endsWith(what);
+const back = prints("$");
+/** The soft keyboard's own keys on this device in portrait, in points. */
+const SOFT = { a: [42, 635], c: [170, 690], t: [176, 581], x: [118, 690], Return: [338, 744] };
+const soft = (key) => mobile("tap", { x: SOFT[key][0], y: SOFT[key][1] });
+/** Starts `cat` by touching the soft keyboard, so that every later key is echoed. */
+const startCat = async (name) => {
+  await inTurn(["c", "a", "t"], (key) => pressed(`${name} ${key}`, () => soft(key), prints(key)));
+  await soft("Return");
   await sleep(1000);
-  say(name, { sent, before, after: (await text()).trim().slice(-60), focus: await focus() });
 };
-/** Types through the soft keyboard's own keys. */
-const type = async (words) => {
-  const field = await wd("GET", "/element/active");
-  await wd("POST", `/element/${Object.values(field)[0]}/value`, { text: words });
-};
-/** A key of a hardware keyboard: the HID keyboard page, by usage. */
-const hid = (usage) => mobile("performIoHidEvent", { page: 0x07, usage, durationSeconds: 0.05 });
+const CONTROL = 1 << 2;
+/** A key of a hardware keyboard, with its modifiers. */
+const hard = (key, modifierFlags = 0) => mobile("keys", { keys: [{ key, modifierFlags }] });
 
 const settings = {
   mode: "loopback",
@@ -185,29 +199,33 @@ const keys = async () => {
       KEYS,
     ),
   );
-  await attempt("type", () => type("cat -vt\n"));
-  await sleep(1500);
-  const row = ["Escape", "Tab", "Arrow keys", "Up arrow", "Left arrow", "Right arrow", "Down arrow", "Control C"];
-  await inTurn(row, (name) => pressed(`row ${name}`, () => tap(name)));
-  await attempt("type again", () => type("cat -vt\n"));
-  await sleep(1500);
-  // Escape then Tab leaves the terminal on purpose, so Tab comes first; cat prints it as ^I once Return ends the line.
-  const hardware = [
-    ["Tab", 0x2b],
-    ["Return", 0x28],
-    ["Up", 0x52],
-    ["Down", 0x51],
-    ["Left", 0x50],
-    ["Right", 0x4f],
-    ["Escape", 0x29],
+  // Tab comes before Escape: Escape then Tab leaves the terminal on purpose. A tab shows by where the next letter lands.
+  const arrows = [
+    ["Up", "^[[A"],
+    ["Down", "^[[B"],
+    ["Right", "^[[C"],
+    ["Left", "^[[D"],
   ];
-  await inTurn(hardware, ([name, usage]) => pressed(`hardware ${name}`, () => hid(usage)));
-  // One HID event carries one key, so a chord needs Control held by one call while another presses C.
-  await pressed("hardware Control C", async () => {
-    const held = mobile("performIoHidEvent", { page: 0x07, usage: 0xe0, durationSeconds: 2 });
-    await sleep(600);
-    await Promise.all([held, hid(0x06)]);
-  });
+  await startCat("soft");
+  await attempt("row Tab", () => tap("Tab"));
+  await pressed("row Tab, then x", () => soft("x"), prints("       x"));
+  await attempt("row Arrow keys", () => tap("Arrow keys"));
+  await inTurn(arrows, ([name, echo]) => pressed(`row ${name}`, () => tap(`${name} arrow`), prints(echo)));
+  await pressed("row Escape", () => tap("Escape"), prints("^["));
+  await pressed("row Control C", () => tap("Control C"), back);
+  await measure("light-after-row-keys");
+  await startCat("soft again");
+  const HARD = {
+    Up: "XCUIKeyboardKeyUpArrow",
+    Down: "XCUIKeyboardKeyDownArrow",
+    Right: "XCUIKeyboardKeyRightArrow",
+    Left: "XCUIKeyboardKeyLeftArrow",
+  };
+  await attempt("hardware Tab", () => hard("XCUIKeyboardKeyTab"));
+  await pressed("hardware Tab, then x", () => hard("x"), prints("       x"));
+  await inTurn(arrows, ([name, echo]) => pressed(`hardware ${name}`, () => hard(HARD[name]), prints(echo)));
+  await pressed("hardware Escape", () => hard("XCUIKeyboardKeyEscape"), prints("^["));
+  await pressed("hardware Control C", () => hard("c", CONTROL), back);
 };
 
 await inTurn(["dark", "light"], async (theme) => {
@@ -242,17 +260,21 @@ await inTurn(["dark", "light"], async (theme) => {
   await measure(`${theme}-portrait-closed`);
   await attempt(`${theme} keyboard`, () => tap("Show keyboard"));
   await measure(`${theme}-portrait-open`);
-  await attempt(`${theme} landscape`, () => wd("POST", "/orientation", { orientation: "LANDSCAPE" }));
-  await measure(`${theme}-landscape-open`);
-  await attempt(`${theme} portrait`, () => wd("POST", "/orientation", { orientation: "PORTRAIT" }));
-  // Last, because a hardware key can put the soft keyboard away.
   if (theme === "light") {
-    await sleep(2000);
     await attempt("keys", keys);
     await measure("light-after-keys");
   }
+  await attempt(`${theme} landscape`, () => wd("POST", "/orientation", { orientation: "LANDSCAPE" }));
+  await measure(`${theme}-landscape-open`);
+  await attempt(`${theme} portrait`, () => wd("POST", "/orientation", { orientation: "PORTRAIT" }));
 });
 await attempt("end", () => wd("DELETE", ""));
 server.close();
 server.closeAllConnections();
-if (!results.some(({ name }) => name === "light-portrait-open")) process.exitCode = 1;
+say("failed keys", failed);
+if (
+  failed.length > 0 ||
+  !results.some(({ name }) => name === "light-after-keys") ||
+  results.some(({ name }) => name === "keys ERROR")
+)
+  process.exitCode = 1;
