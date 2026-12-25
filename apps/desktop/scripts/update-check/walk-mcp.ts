@@ -315,6 +315,7 @@ for (const [number, name] of [
     await mcpSettings(app.page);
     await invitation();
     const env = { ...withHost, DORIFACE_HOST_STATE_DIR: secondComputer() };
+    let sentence = "Approving lets this agent";
     const line = `${command} --name '${name}'`;
     const pairing = WINDOWS
       ? start("powershell.exe", ["-NoProfile", "-Command", `${line}; exit $LASTEXITCODE`], env, false)
@@ -329,6 +330,14 @@ for (const [number, name] of [
     const here = (await card.getByLabel("Join code").innerText()).trim();
     hide(here);
     const title = await card.getByRole("heading").innerText();
+    if (number === "8b") {
+      await app.page.goto(new URL("/settings#machines", app.page.url()).href);
+      const row = app.page.locator('[data-mesh-group="pending"]');
+      await row.getByText("Approving lets").waitFor({ timeout: 30_000 });
+      sentence = await row.getByText("Approving lets").first().innerText();
+      await app.page.goto(new URL("/", app.page.url()).href);
+      await card.waitFor({ timeout: 30_000 });
+    }
     await card.getByRole("button", { name: "Approve" }).click();
     const code = await pairing.ended(60_000);
     const listed =
@@ -336,8 +345,12 @@ for (const [number, name] of [
         .text.split("\n")
         .find((each) => each.endsWith(name)) ?? "";
     return {
-      seen: `the question: ${title} | the command ended with ${code} | in the list: ${listed.split("  ").slice(2).join("  ")}`,
+      seen: `the question: ${title} | the row: ${sentence} | the command ended with ${code} | in the list: ${listed.split("  ").slice(2).join("  ")}`,
       wrong: [
+        !sentence.startsWith("Approving lets this agent ") &&
+          sentence !== "Approving lets this agent" &&
+          "the row says it otherwise",
+        sentence.includes(name) && "the name stands in what approving gives",
         !title.includes(name) && "the question does not name the computer",
         plain(here) !== plain(there) && "the codes differ",
         code !== 0 && `not 0: ${pairing.err()}`,
