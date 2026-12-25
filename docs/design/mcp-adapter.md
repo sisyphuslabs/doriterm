@@ -48,8 +48,8 @@ The next input picks up the signed roster and drops removed or rekeyed connectio
 
 ## User scenarios
 
-**S1. An assistant on another computer.** I turn MCP on for my machine and open a pairing offer, as I would for a
-phone. On the assistant's computer I run `doriface-host connect <link or code>` once. Then I paste this into the
+**S1. An assistant on another computer.** I turn MCP on for my machine and open an offer with `doriface-host pair --mcp read` or
+**Connect an MCP client** in the app. On the assistant's computer I run `doriface-host connect --mcp <link or code>` once. Then I paste this into the
 assistant's MCP settings:
 
 ```json

@@ -188,6 +188,29 @@ describe("Settings owner surfaces against an already-running doriface-host servi
     }
   });
 
+  test("an older service host whose offer is not for MCP only shows no invite for an assistant, and still pairs a phone", async () => {
+    const stateDir = makeStateDir("dh-agent-old-");
+    const offer = {
+      code: "AB3K9XQZ",
+      link: "doriface://pair#h=1&k=x",
+      opens: "desktop",
+      hostId: "h",
+      fingerprint: "3FA9 4C0E",
+      expiresAt: 1_800_000_000_000,
+      slot: "registered",
+      codeUsable: true,
+    } as const;
+    await listenStubControl(stateDir, () => ({ ok: true, result: { state: "pending", offer } }));
+    const owner = createHostOwner({
+      startWithoutOffer: () => Promise.reject(new Error("should not start a second host")),
+      runningEndpoint: () => undefined,
+      stateDir: () => stateDir,
+    });
+    const refused = await owner.pairOffer("open-agent");
+    expect(refused).toMatchObject({ state: "unavailable", reason: expect.stringContaining("too old") });
+    expect(await owner.pairOffer("open")).toEqual({ state: "pending", offer });
+  });
+
   test("a stale host.sock falls through cleanly to starting the bundled host", async () => {
     const session = createHcSession("doriface-desktop-4668-stale");
     cleanups.push(() => session.dispose());

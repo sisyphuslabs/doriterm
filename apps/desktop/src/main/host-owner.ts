@@ -174,16 +174,21 @@ async function runOwnerOp<T>(
  */
 export function createHostOwner(target: HostOwnerTarget): HostOwner {
   return {
-    pairOffer: (request) =>
-      runOwnerOp(target, {
+    pairOffer: async (request) => {
+      const tooOldMessage =
+        "This computer's doriface-host service is too old to offer this computer; update and restart it.";
+      const answer = await runOwnerOp<PairOfferAnswer>(target, {
         control: request === "state" ? { op: "pair-state" } : { op: "pair-open", agent: request === "open-agent" },
         viaEndpoint: (endpoint) => requestPairOffer(endpoint, request),
         parseControl: (result) =>
           pairOfferAnswer(result) ?? unavailable("This computer's host sent an answer this app does not understand."),
         onUnavailable: unavailable,
-        tooOldMessage:
-          "This computer's doriface-host service is too old to offer this computer; update and restart it.",
-      }),
+        tooOldMessage,
+      });
+      // An assistant pairs for MCP only: an older host's offer, which does not say so, is not shown.
+      const ordinary = request === "open-agent" && answer.state === "pending" && answer.offer.mcp === undefined;
+      return ordinary ? unavailable(tooOldMessage) : answer;
+    },
     pairedDevices: () =>
       runOwnerOp(target, {
         control: { op: "devices-list" },

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { McpSwitch } from "../../apps/host/src/state/mcp-switch.ts";
+import { requestControl } from "../../apps/host/src/control.ts";
 import { HELLO } from "../../apps/host/src/testing/hc-session.ts";
 import { DIAL_TIMEOUT_MS } from "../../apps/host/src/commands/connect.ts";
 import { HOST_CLI, runConnect } from "./support/connect-cli.ts";
@@ -118,5 +119,31 @@ describe("doriface-host connect --mcp: the Model Context Protocol to a paired ho
 
     new McpSwitch(stateDir).setEnabled(false);
     expect(await within(run.exited, "the session ending once MCP is off")).toBe(1);
+  });
+
+  test("the command the app gives an assistant pairs it once an owner approves, for MCP only", async () => {
+    const { relayUrl, hostId, stateDir } = host();
+    const state = join(scratch, "app-assistant");
+    new McpSwitch(stateDir).setEnabled(true);
+    const opened = Object(await requestControl(stateDir, { op: "pair-open", agent: true }));
+    const pairing = runConnect(state, relayUrl, opened.offer.link, "--name", "assistant", "--mcp");
+    pairing.end();
+    const waiting = Object(await requestControl(stateDir, { op: "mesh-pending" }));
+    await requestControl(stateDir, { op: "mesh-approve", nonce: waiting.nonce, approve: true, code: waiting.code });
+    expect(await within(pairing.exited, "the pairing run exiting")).toBe(0);
+
+    const terminal = runConnect(state, relayUrl, hostId);
+    await terminal.write(HELLO).catch(() => undefined);
+    expect(await within(terminal.exited, "the terminal connection's refusal", REFUSAL_MS)).not.toBe(0);
+
+    const run = runConnect(state, relayUrl, hostId, "--mcp");
+    const answered = async (id: number, args: readonly string[]) => {
+      await run.write(mcpLine(id, "tools/call", { name: "doriterm", arguments: { args } }));
+      return JSON.parse(decoder.decode(await within(run.reader.line(), "the answer"))).result;
+    };
+    expect((await answered(1, ["ls"])).isError).toBe(false);
+    expect((await answered(2, ["exec", "true"])).structuredContent.message).toContain("needs the act scope");
+    run.end();
+    await within(run.exited, "the session ending");
   });
 });

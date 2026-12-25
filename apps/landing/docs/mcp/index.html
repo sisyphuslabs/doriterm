@@ -197,11 +197,11 @@
                 ><span data-copy-label>Copy</span>
               </button>
             </div>
-            <pre><code>doriface-host pair</code></pre>
+            <pre><code>doriface-host pair --mcp read</code></pre>
           </div>
           <p>
-            Or press <strong>Connect an MCP client</strong> in Settings &gt; MCP clients. You get a QR code, a link and
-            a short code. The offer lasts 10 minutes and works once.
+            Or press <strong>Connect an MCP client</strong> in Settings &gt; MCP clients. You get a link and a short
+            code. The offer lasts 10 minutes, works once, and opens MCP only.
           </p>
           <p>On the computer the assistant runs on, install the Doriterm host and pair with the link:</p>
           <div class="code">
@@ -224,7 +224,7 @@
                 ><span data-copy-label>Copy</span>
               </button>
             </div>
-            <pre><code>doriface-host connect '&lt;link&gt;'</code></pre>
+            <pre><code>doriface-host connect --mcp '&lt;link&gt;'</code></pre>
           </div>
           <p>
             The link carries the machine's key, so nothing else is asked. With the typed code, add the fingerprint the
@@ -250,7 +250,7 @@
                 ><span data-copy-label>Copy</span>
               </button>
             </div>
-            <pre><code>doriface-host connect &lt;code&gt; --fingerprint '3FA9 4C0E 7B21 D855'</code></pre>
+            <pre><code>doriface-host connect --mcp &lt;code&gt; --fingerprint '3FA9 4C0E 7B21 D855'</code></pre>
           </div>
           <p>
             Or copy one prompt into an agent that can run commands, with your <code>&lt;link&gt;</code> and
@@ -278,7 +278,7 @@
             </div>
             <pre><code>Connect yourself to my Doriterm. Run these in a terminal on this computer:
 1. If doriface-host is not installed: curl -fsSL https://get.doriterm.com | sh -s -- --no-service --no-pair
-2. Pair this computer once: doriface-host connect '&lt;link&gt;' &lt; /dev/null
+2. Pair this computer once: doriface-host connect --mcp '&lt;link&gt;' &lt; /dev/null
 3. Add an MCP server named doriterm to your own MCP settings that runs: doriface-host connect --mcp &lt;hostId&gt;
 Then tell me it is connected.</code></pre>
           </div>
