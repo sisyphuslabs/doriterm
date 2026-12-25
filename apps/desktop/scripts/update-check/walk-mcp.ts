@@ -25,6 +25,7 @@ import {
   run,
   secondComputer,
   shoot,
+  sleep,
   start,
   step,
   summary,
@@ -329,6 +330,65 @@ await step("7b", "with the host of v0.1.154 already running by itself: no invite
   } finally {
     service.child.kill();
     await service.ended(10_000);
+  }
+});
+await step("7c", "that host is quit, Retry: the new host runs and its invite pairs an assistant", [], async () => {
+  const service = start(oldHost, ["--listen", "127.0.0.1:0", "--hc", core()], {}, false);
+  let again: OpenApp | undefined;
+  try {
+    if (!(await within(30_000, () => service.err().includes("listening on")))) throw new Error(service.err());
+    again = await openApp(now);
+    const { page } = again;
+    await mcpSettings(page);
+    const retry = page.getByRole("button", { name: "Retry", exact: true }).first();
+    const stopped = await retry.waitFor({ timeout: 60_000 }).then(
+      () => true,
+      () => false,
+    );
+    service.child.kill();
+    await service.ended(10_000);
+    await sleep(3_000);
+    if (stopped) await retry.click();
+    // Without that stop the app uses the old host through its own door, and starts a new one when it is opened again.
+    else {
+      await again.quit();
+      again = await openApp(now);
+    }
+    const retried = again;
+    await terminal(retried.page, "again");
+    await mcpSettings(retried.page);
+    const connect = retried.page.getByRole("button", { name: "Connect an MCP client" });
+    await mcpSwitch(retried.page).waitFor({ timeout: 60_000 });
+    if (!(await within(10_000, () => connect.isVisible()))) await mcpSwitch(retried.page).click();
+    await connect.click({ timeout: 30_000 });
+    const dialog = invite(retried.page);
+    await dialog.locator("[data-pair-code]").waitFor({ timeout: 30_000 });
+    hide((await dialog.locator("[data-pair-code]").innerText()).trim());
+    const line = (await block(dialog, "Copy: Pairing command")).trim();
+    const link = /'([^']+)'/.exec(line)?.[1] ?? "";
+    hide(link, ...link.split(/[#&=]/));
+    const pairing = paste(line);
+    await within(60_000, () => /Compare this code there: \S/.test(pairing.err()) || pairing.child.exitCode !== null);
+    const there = /Compare this code there: (.+)/.exec(pairing.err())?.[1]?.trim() ?? "";
+    hide(there);
+    if (there === "") throw new Error(`no code: ${pairing.err()}`);
+    await retried.page.goto(new URL("/", retried.page.url()).href);
+    const card = retried.page.locator("[data-join-request]");
+    await card.waitFor({ timeout: 60_000 });
+    const here = (await card.getByLabel("Join code").innerText()).trim();
+    hide(here);
+    await card.getByRole("button", { name: "Approve" }).click();
+    const code = await pairing.ended(60_000);
+    return {
+      seen: `${stopped ? "the app had stopped at the old host, Retry pressed" : "the app had used the old host, opened again"} | a command ran in a terminal | the same code: ${plain(here) === plain(there)} | the command ended with ${code}`,
+      wrong: [plain(here) !== plain(there) && "the codes differ", code !== 0 && `not 0: ${pairing.err()}`],
+    };
+  } catch (error) {
+    if (again !== undefined) await shoot(again.page, "step-7c");
+    throw error;
+  } finally {
+    service.child.kill();
+    await again?.quit().catch(() => undefined);
   }
 });
 await chrome.close();
