@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## v0.1.155 - 2026-12-25
+
+This version is v0.1.154 with one change: what an AI assistant may do over MCP is decided when you pair it.
+
+### Before you update
+
+- What an AI assistant may do over MCP is now set when you pair it. An assistant that is already paired can list and read
+  your terminals. To let it type, run commands or change files, pair it again: run `doriface-host pair --mcp act` on your
+  machine, then `doriface-host connect --mcp <link>` on the assistant's computer. `files` lets it read files and `mesh`
+  lets it manage the mesh; give several with commas. A call it may not make says
+  what it needs. Phones, browsers and connections between your machines keep working as before, and so do assistants you added with `doriface-host mcp join`.
+- Any scope beyond `read` needs a new pairing with `--mcp`. **Connect an MCP client** in the app now pairs an assistant
+  for MCP only, with `read`.
+
+### Known issues
+
+- **The very first terminal after "Use this computer" can stay empty or close by itself.** This is rare and older than
+  this version. Quit Doriterm and open it again. (#5210)
+- If the connection drops for a long time while a paste is being sent, part of it can be lost without a notice, even for a 60 KB paste (#5183). After the connection comes back, check that the paste arrived in full before you press Enter.
+- If the connection drops while you type or paste, what you entered can still reach the terminal up to about a minute later, without a notice, even while the app still shows Connected. If you pressed Enter, or pasted several lines, they can then run as commands, even if the program you entered them for has ended. If your input does not show up, do not press Enter. After a break, check the terminal before you type on. (#5183, #5286)
+- If the connection is cut while a large paste is being sent and you keep typing, the paste can arrive shortened with
+  your keys right behind it, without a notice. Check a large paste before you press Enter. (#5183)
+- If the screen freezes and comes back while a large paste is being sent, part of the paste can be missing without a notice. Check the terminal before you type or press Enter. (#5183)
+- In the desktop app, if the connection is away for more than about a minute while a new or almost empty terminal prints, older output can be missing when you scroll back, without a notice. To bring it back, choose View > Reload. (#5290, #5293)
+- In the desktop app, after a break in the connection, older output can appear twice, or a few lines can be missing, when you scroll back in a terminal whose program is still running. To see it right, choose View > Reload. (#5296)
+- If the connection drops or stalls while part of a command is on the line, Ctrl+C may not clear it, and the next command you type can run joined to it. After a break, check that the line is empty before you type the next command. (#5328)
+- When the network changes without the connection being reported as lost, for example on a laptop that leaves its Wi-Fi,
+  it can still take up to 45 seconds until typing reaches the terminal again. (#5149)
+- If an update is interrupted, the app can be missing afterwards. Download it again from this page and install it. Your
+  settings and open terminals are kept when you install it again.
+
 ## v0.1.154 - 2026-12-24
 
 ### Workspace
