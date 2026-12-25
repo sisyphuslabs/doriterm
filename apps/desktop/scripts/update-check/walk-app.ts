@@ -283,6 +283,11 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(SHOTS, `${part}-${name}.png`) });
   await empty(false);
 }
+/** What a page shows instead of what was waited for, in words and as a picture. */
+async function missing(page: Page, error: unknown): Promise<never> {
+  await shoot(page, `missed-${(shots += 1)}`);
+  throw new Error(`${String(error).slice(0, 60)}; it shows: ${(await page.locator("body").innerText()).slice(0, 500)}`);
+}
 /** Ends the run if a host of it names another relay than this run's. */
 function onlyOurRelay(): void {
   const strange = processes().filter(
@@ -292,6 +297,7 @@ function onlyOurRelay(): void {
   if (strange.length > 0) throw new Error("a host names another relay");
 }
 let words = 0;
+let shots = 0;
 /** A command whose answer is not in it, in the shell of this system. */
 const sum = (word: number): string => (WINDOWS ? `echo word${word}-$(40+2)` : `echo word${word}-$((40+2))`);
 /** Types a command in a terminal of the page and waits for its answer. */
@@ -304,11 +310,7 @@ async function terminal(page: Page): Promise<string> {
     .or(fresh)
     .first()
     .waitFor({ timeout: 60_000 })
-    .catch(async (error: unknown) => {
-      throw new Error(
-        `${String(error).slice(0, 60)}; it shows: ${(await page.locator("body").innerText()).slice(0, 500)}`,
-      );
-    });
+    .catch((error: unknown) => missing(page, error));
   let first = "no first screen";
   if (await use.isVisible()) {
     first = "after Use this computer";
@@ -363,8 +365,7 @@ async function browser(link: string, phone = false): Promise<Page> {
 const PAIRED = "This device now reaches the host through the relay";
 const paired = async (page: Page): Promise<void> => {
   await page.getByText(PAIRED).or(page.getByText("Pairing did not finish")).first().waitFor({ timeout: 30_000 });
-  if (!(await page.getByText(PAIRED).isVisible()))
-    throw new Error(`not paired: ${await page.locator("main").innerText()}`);
+  if (!(await page.getByText(PAIRED).isVisible())) await missing(page, "not paired");
   await page.getByRole("link", { name: "Open terminals" }).click();
 };
 /** `doriface-host pair` in a terminal, as a person runs it. */
@@ -521,11 +522,7 @@ async function saysAnotherRuns(page: Page): Promise<string> {
     .getByText("Another Doriterm host is already running on this computer.")
     .first()
     .waitFor({ timeout: 60_000 })
-    .catch(async (error: unknown) => {
-      throw new Error(
-        `${String(error).slice(0, 60)}; it shows: ${(await page.locator("body").innerText()).slice(0, 500)}`,
-      );
-    });
+    .catch((error: unknown) => missing(page, error));
   return "it says that another host is already running, as on every release for Windows";
 }
 const beside = async (page: Page): Promise<string> => (WINDOWS ? saysAnotherRuns(page) : terminal(page));
