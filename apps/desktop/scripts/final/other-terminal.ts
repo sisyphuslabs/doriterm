@@ -27,6 +27,8 @@ export async function shellThere(opened: Opened, other: Other): Promise<void> {
   if (await expand.isVisible()) await expand.click();
   const row = page.getByRole("button", { name: new RegExp(`^${other.name}\\b`) });
   await row.filter({ hasText: "connected" }).waitFor({ timeout: 90_000 });
+  // The sidebar slides in over the strip: a press on what still moves goes beside it. This waits, and presses nothing.
+  await row.click({ trial: true, timeout: 30_000 });
   await page.getByRole("button", { name: `New space on ${other.name}` }).click({ force: true });
   const shown = page.locator(`[data-terminal^="${other.name}/"]:visible`).first();
   await shown.waitFor({ timeout: 60_000 });
