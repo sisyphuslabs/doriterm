@@ -39,6 +39,7 @@ export {
   parsePairedDevicesDoc,
   type PairedDeviceEntry,
   type PairedDevicesDoc,
+  type RecentPairing,
 } from "./paired-devices.ts";
 export { isTerminal } from "./event-guards.ts";
 export {

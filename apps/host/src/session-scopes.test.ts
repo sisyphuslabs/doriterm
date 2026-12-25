@@ -14,7 +14,13 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HcConnection } from "@doriface/client";
-import { MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
+import {
+  MESH_APPROVAL_DOC,
+  MESH_OFFER_DOC,
+  MESH_STATUS_DOC,
+  PAIRED_DEVICES_DOC,
+  SOLO_JOINS_DOC,
+} from "@doriface/protocol";
 import { spawnHcLink } from "./mesh/hc-machines.ts";
 import { generateToken } from "./auth.ts";
 import { type Host, startHost } from "./host.ts";
@@ -239,7 +245,7 @@ test("the owner's documents and the core's saved copy of them reach no assistant
   new DeviceStore(stateDir).add(key.publicKey, "assistant", undefined, SCOPES);
   const call = await calling(key);
   const refused = [
-    ...[MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC].flatMap((name) => [
+    ...[MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, PAIRED_DEVICES_DOC, SOLO_JOINS_DOC].flatMap((name) => [
       ["doc", "get", name],
       ["doc", "set", name, "null"],
     ]),

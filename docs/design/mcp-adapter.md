@@ -73,7 +73,7 @@ The host decides for each call, by the scopes the pairing gave:
 computer, and reach the connected machines as they do. The other scopes are kept by the host; past `act`, only what the
 system allows that user is.
 
-The owner's documents (`doriface-mesh`, `doriface-joins`, `doriface-mesh-offer`, `doriface-mesh-approve`) are neither read
+The owner's documents (`doriface-mesh`, `doriface-joins`, `doriface-mesh-offer`, `doriface-mesh-approve`, `doriface-devices`) are neither read
 nor written over MCP, whatever the scopes, and no file command reaches the state dirs of the host and of herdr-core.
 
 Without `machines` a session sees and reaches the terminals of this machine only, in every command, resource and event.

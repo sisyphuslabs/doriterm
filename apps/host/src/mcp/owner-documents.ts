@@ -4,6 +4,7 @@ import {
   MESH_APPROVAL_DOC,
   MESH_OFFER_DOC,
   MESH_STATUS_DOC,
+  PAIRED_DEVICES_DOC,
   SOLO_JOINS_DOC,
 } from "@doriface/protocol";
 
@@ -17,11 +18,12 @@ const OWNER_DOCUMENTS: ReadonlySet<unknown> = new Set([
   MESH_APPROVAL_DOC,
   MESH_OFFER_DOC,
   MESH_STATUS_DOC,
+  PAIRED_DEVICES_DOC,
   SOLO_JOINS_DOC,
 ]);
 
 export const OWNERS_DOCUMENT =
-  "the owner's approval, invite and join documents are not read or written over MCP; mesh status lists the members and the waiting joins";
+  "the owner's approval, invite, join and device documents are not read or written over MCP; mesh status lists the members and the waiting joins";
 
 /** Whether an hc call names one of the owner's documents, which an MCP session is refused. */
 export const ownersDocument = (method: HcMethod, args: unknown): boolean =>
