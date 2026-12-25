@@ -6,6 +6,7 @@
  */
 import { chromium, type Locator, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { defaultStateDir } from "@doriface/host/state-dir";
 import { WINDOWS } from "../perf/app-session.ts";
@@ -36,6 +37,8 @@ import {
 const [before, build] = process.argv.slice(2);
 if (before === undefined || build === undefined) throw new Error("two versions");
 const second = secondComputer();
+/** The second computer's name, with capitals, as most computers have it. */
+const ASSISTANT = process.env["ASSISTANT_NAME"] ?? "Minas-MacBook-Pro.local";
 const SHELL = /[>$%#]\s*$/;
 const answers = (word: string): readonly [string, string] => [
   WINDOWS ? ` cls; echo ${word}-$(40+2)` : ` clear; echo ${word}-$((40+2))`,
@@ -167,6 +170,9 @@ await step("1", "Connect an MCP client shows the command", [], async () => {
 
 /** Runs the command on the second computer and approves it, as its owner does. */
 async function pairSecond(shot: string) {
+  const named =
+    hostname() === ASSISTANT ? "the computer's own name" : `given by --name, this computer is called ${hostname()}`;
+  if (hostname() !== ASSISTANT) command += ` --name '${ASSISTANT}'`;
   const [offer, running] = [offerNow(), hosts()];
   tell(`before the command: ${running}; ${offer}`);
   const pairing = paste(command);
@@ -202,8 +208,9 @@ async function pairSecond(shot: string) {
   await card.getByRole("button", { name: "Approve" }).click();
   const code = await pairing.ended(60_000);
   return {
-    seen: `the dialog ${waits ? "says it waits" : "did not say it waits"} | the question: ${says} | the command ended with ${code}`,
+    seen: `the dialog ${waits ? "says it waits" : "did not say it waits"} | the question: ${says} | the command ended with ${code} | ${named}`,
     wrong: [
+      !says.includes(ASSISTANT) && "the question does not name the computer",
       !waits && "the dialog did not hear of it",
       (here === "" || plain(here) !== plain(there)) && "the codes differ",
       code !== 0 && `not 0: ${pairing.err()}`,
@@ -233,6 +240,7 @@ await step("3", "devices list names it with mcp:read", [PAIRED], async () => {
     wrong: [
       code !== 0 && `exit ${code}`,
       (mine.length !== 1 || !/  mcp:read  /.test(mine[0] ?? "")) && "not mcp:read alone",
+      !(mine[0] ?? "").includes(ASSISTANT) && "not under its name",
     ],
   };
 });
@@ -298,6 +306,45 @@ await step("6", "the browser paired before still opens its terminals", ["0"], as
   await terminal(web, "after").finally(() => web === undefined || shoot(web, "step-6"));
   return { seen: "a command ran in the browser's terminal", wrong: [] };
 });
+for (const [number, name] of [
+  ["8a", "Forty-Characters-Long-Computer-Name.home"],
+  ["8b", "minas-laptop"],
+] as const)
+  // oxlint-disable-next-line no-await-in-loop -- one assistant after the other
+  await step(number, `another assistant, on a computer called ${name}`, ["1"], async () => {
+    await mcpSettings(app.page);
+    await invitation();
+    const env = { ...withHost, DORIFACE_HOST_STATE_DIR: secondComputer() };
+    const line = `${command} --name '${name}'`;
+    const pairing = WINDOWS
+      ? start("powershell.exe", ["-NoProfile", "-Command", `${line}; exit $LASTEXITCODE`], env, false)
+      : start("/bin/bash", ["-c", line], env, false);
+    await within(60_000, () => /Compare this code there: \S/.test(pairing.err()) || pairing.child.exitCode !== null);
+    const there = /Compare this code there: (.+)/.exec(pairing.err())?.[1]?.trim() ?? "";
+    hide(there);
+    if (there === "") throw new Error(`no code: ${pairing.err()}`);
+    await app.page.goto(new URL("/", app.page.url()).href);
+    const card = app.page.locator("[data-join-request]");
+    await card.waitFor({ timeout: 60_000 });
+    const here = (await card.getByLabel("Join code").innerText()).trim();
+    hide(here);
+    const title = await card.getByRole("heading").innerText();
+    await card.getByRole("button", { name: "Approve" }).click();
+    const code = await pairing.ended(60_000);
+    const listed =
+      run(now.host, ["devices", "list"])
+        .text.split("\n")
+        .find((each) => each.endsWith(name)) ?? "";
+    return {
+      seen: `the question: ${title} | the command ended with ${code} | in the list: ${listed.split("  ").slice(2).join("  ")}`,
+      wrong: [
+        !title.includes(name) && "the question does not name the computer",
+        plain(here) !== plain(there) && "the codes differ",
+        code !== 0 && `not 0: ${pairing.err()}`,
+        !/  mcp:read  /.test(listed) && "not listed with mcp:read",
+      ],
+    };
+  });
 await app.quit();
 
 /** Presses the button in the new app while a host of v0.1.154 runs, and reads what the app offers. */
@@ -321,7 +368,7 @@ async function askOldHost({ page }: OpenApp, shot: string) {
       !told && "no word about the old host",
       // Windows: the app cannot ask a host that runs by itself, and says to quit it instead, which is right as well.
       !/update and restart it|update the host/i.test(says) &&
-        !(WINDOWS && /Another Doriterm host is already running on this computer\. Quit it/.test(says)) &&
+        !(WINDOWS && /Another Doriterm host is already running on this computer\.\s+Quit it/.test(says)) &&
         "it does not say to update the host",
     ],
   };
