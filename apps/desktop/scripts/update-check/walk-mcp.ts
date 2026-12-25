@@ -1,0 +1,293 @@
+#!/usr/bin/env bun
+/**
+ * "Connect an MCP client" in the packed app, step by step, on the files of a build: walk-mcp.ts <v0.1.154> <the build>. The
+ * release before is installed first, as a person who updates has it, and a browser is paired with it. The second computer is
+ * a second state folder.
+ */
+import { chromium, type Locator, type Page } from "@playwright/test";
+import { delimiter, dirname, join } from "node:path";
+import { WINDOWS } from "../perf/app-session.ts";
+import { runCommand } from "./terminal.ts";
+import {
+  browserPage,
+  clean,
+  core,
+  failed,
+  hide,
+  install,
+  keepHost,
+  openApp,
+  type OpenApp,
+  run,
+  shoot,
+  start,
+  step,
+  summary,
+  tell,
+  within,
+} from "./walk-kit.ts";
+
+const [before, build] = process.argv.slice(2);
+if (before === undefined || build === undefined) throw new Error("two versions");
+const second = join(process.env["RUNNER_TEMP"] ?? "", "second-computer");
+const SHELL = /[>$%#]\s*$/;
+const answers = (word: string): readonly [string, string] => [
+  WINDOWS ? ` cls; echo ${word}-$(40+2)` : ` clear; echo ${word}-$((40+2))`,
+  `${word}-42`,
+];
+
+/** Opens this computer's terminal from whatever the app or the browser shows, and runs a command in it. */
+async function terminal(page: Page, word: string): Promise<void> {
+  const pane = page.locator("[data-focused='true'] [data-terminal]").first();
+  const button = (name: string): Locator => page.getByRole("button", { name, includeHidden: true });
+  const [use, fresh] = [button("Use this computer"), button("New terminal").first()];
+  const refused = page.locator("[data-hc-install-error], [data-host-start-code]").first();
+  await pane.or(use).or(fresh).first().waitFor({ timeout: 90_000 });
+  if (await use.isVisible()) {
+    await use.click();
+    await pane.or(fresh).or(refused).first().waitFor({ timeout: 240_000 });
+    if (await refused.isVisible()) throw new Error(`no terminal: ${await page.getByRole("alert").first().innerText()}`);
+  }
+  if (!(await pane.isVisible())) await fresh.click({ timeout: 60_000 });
+  await runCommand(page, SHELL, ...answers(word));
+}
+/** Settings > This device, where MCP is. */
+async function mcpSettings(page: Page): Promise<void> {
+  await page.goto(new URL("/settings", page.url()).href);
+  await page
+    .getByRole("navigation", { name: "Settings", exact: true })
+    .getByRole("button", { name: "This device", exact: true })
+    .or(page.locator("[data-settings-list]").getByRole("button", { name: "This device", exact: true }))
+    .filter({ visible: true })
+    .click();
+}
+const plain = (text: string): string => text.replaceAll(/\W/g, "");
+const mcpSwitch = (page: Page): Locator => page.getByRole("switch", { name: "MCP clients on this computer" });
+const invite = (page: Page): Locator => page.getByRole("dialog", { name: "Connect an MCP client" });
+const block = (dialog: Locator, label: string): Promise<string> =>
+  dialog.locator(`div:has(> button[aria-label="${label}"]) > pre`).innerText();
+
+const old = install(before);
+tell(`installed: ${run(old.host, ["--version"]).text}`);
+const oldHost = keepHost(old);
+const chrome = await chromium.launch(
+  process.env["CHROME"] ? { executablePath: process.env["CHROME"] } : { channel: "chrome" },
+);
+let web: Page | undefined;
+await step("0", "a browser paired with v0.1.154 opens its terminals", [], async () => {
+  const app = await openApp(old);
+  try {
+    await terminal(app.page, "old");
+    const printed = run(oldHost, ["pair", "--web-origin", "https://app.doriterm.com", "--no-qr", "--wait-host", "60"]);
+    const link = printed.text.split("\n").find((line) => line.includes("#h="));
+    hide(
+      link?.trim() ?? "",
+      ...Array.from(printed.text.matchAll(/^(?:code|fingerprint|host) +(\S.*?)(?:  |$)/gm), (found) => found[1] ?? ""),
+    );
+    if (link === undefined) throw new Error(`no link (exit ${printed.code}): ${printed.text}`);
+    web = await browserPage(chrome, link.trim());
+    await web.getByRole("button", { name: "They match" }).click({ timeout: 90_000 });
+    await web.getByRole("link", { name: "Open terminals" }).click({ timeout: 90_000 });
+    await terminal(web, "before");
+    return { seen: "a command ran in the browser's terminal", wrong: [] };
+  } catch (error) {
+    await shoot(app.page, "step-0-app");
+    if (web !== undefined) await shoot(web, "step-0-browser");
+    throw error;
+  } finally {
+    await app.quit();
+  }
+});
+
+const now = install(build);
+tell(`installed: ${run(now.host, ["--version"]).text}`);
+const withHost = {
+  PATH: `${dirname(now.host)}${delimiter}${process.env["PATH"] ?? ""}`,
+  DORIFACE_HOST_STATE_DIR: second,
+};
+/** A command as the person at the second computer pastes it into a terminal. */
+const paste = (command: string) =>
+  WINDOWS
+    ? start("powershell.exe", ["-NoProfile", "-Command", `${command}; exit $LASTEXITCODE`], withHost, false)
+    : start("/bin/bash", ["-c", command], withHost, false);
+
+const app = await openApp(now);
+let command = "";
+let hostId = "";
+await step("1", "Connect an MCP client shows the command", [], async () => {
+  await terminal(app.page, "new");
+  await mcpSettings(app.page);
+  const connect = app.page.getByRole("button", { name: "Connect an MCP client" });
+  await mcpSwitch(app.page).waitFor({ timeout: 30_000 });
+  if (!(await connect.isVisible())) await mcpSwitch(app.page).click();
+  await connect.click({ timeout: 30_000 });
+  const dialog = invite(app.page);
+  await dialog.locator("[data-pair-code]").waitFor({ timeout: 30_000 });
+  hide((await dialog.locator("[data-pair-code]").innerText()).trim());
+  command = (await block(dialog, "Copy: Pairing command")).trim();
+  const link = /'([^']+)'/.exec(command)?.[1] ?? "";
+  const words = command.replace(link, "<link>");
+  hide(link, ...link.split(/[#&=]/));
+  hostId = /connect --mcp (\S+)$/.exec((await block(dialog, "Copy: Claude Code config")).trim())?.[1] ?? "";
+  hide(hostId);
+  await shoot(app.page, "step-1");
+  return {
+    seen: `the command reads: ${words}`,
+    wrong: [
+      !/^doriface-host connect --mcp 'doriface:\/\/pair#[^'\s]+'$/.test(command) && "not the command",
+      hostId === "" && "the config names no host",
+    ],
+  };
+});
+
+await step("2", "run on the second computer, the same code, approved, exit 0", ["1"], async () => {
+  const pairing = paste(command);
+  await within(60_000, () => /Compare this code there: \S/.test(pairing.err()));
+  const there = /Compare this code there: (.+)/.exec(pairing.err())?.[1]?.trim() ?? "";
+  if (there === "") throw new Error(`no code: ${pairing.err()}`);
+  hide(there);
+  const waits = await invite(app.page)
+    .getByText("waiting for your approval")
+    .waitFor({ timeout: 20_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  await shoot(app.page, "step-2-waiting");
+  await app.page.goto(new URL("/", app.page.url()).href);
+  const card = app.page.locator("[data-join-request]");
+  await card.waitFor({ timeout: 60_000 });
+  const here = (await card.getByLabel("Join code").innerText()).trim();
+  hide(here);
+  const says = (await card.innerText()).replace(here, "<code>");
+  await shoot(app.page, "step-2-question");
+  await card.getByRole("button", { name: "Approve" }).click();
+  const code = await pairing.ended(60_000);
+  return {
+    seen: `the dialog ${waits ? "says it waits" : "did not say it waits"} | the question: ${says} | the command ended with ${code}`,
+    wrong: [
+      !waits && "the dialog did not hear of it",
+      (here === "" || plain(here) !== plain(there)) && "the codes differ",
+      code !== 0 && `not 0: ${pairing.err()}`,
+    ],
+  };
+});
+
+await step("3", "devices list names it with mcp:read", ["2"], async () => {
+  const { code, text } = run(now.host, ["devices", "list"]);
+  const lines = text.trim().split("\n");
+  for (const line of lines) hide(line.split("  ")[0] ?? "");
+  const mine = lines.filter((line) => /\bmcp:/.test(line));
+  return {
+    seen: `${lines.length} devices: ${lines.map((line) => line.split("  ").slice(2).join("  ")).join(" | ")}`,
+    wrong: [
+      code !== 0 && `exit ${code}`,
+      (mine.length !== 1 || !/  mcp:read  /.test(mine[0] ?? "")) && "not mcp:read alone",
+    ],
+  };
+});
+
+interface Answer {
+  readonly isError: boolean;
+  readonly structuredContent: { readonly message?: string; readonly stdout?: string };
+}
+await step("4", "over MCP ls works, exec needs the act scope", ["2"], async () => {
+  const session = start(now.host, ["connect", "--mcp", hostId], withHost, true);
+  const call = async (id: number, args: readonly string[]): Promise<Answer> => {
+    const version = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
+    const params = { ["_meta"]: version, name: "doriterm", arguments: { args } };
+    session.child.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params })}\n`);
+    let found: Answer | undefined;
+    await within(40_000, () => {
+      const line = session
+        .out()
+        .split("\n")
+        .slice(0, -1)
+        .map((each) => JSON.parse(each) as { readonly id?: number; readonly result?: Answer })
+        .find((each) => each.id === id);
+      return (found = line?.result) !== undefined;
+    });
+    if (found === undefined) throw new Error(`no answer to ${args.join(" ")}: ${session.err()}`);
+    return found;
+  };
+  const listed = await call(1, ["ls"]);
+  const terminals: unknown = Object(JSON.parse(listed.structuredContent.stdout ?? "{}")).terminals;
+  const refused = await call(2, ["exec", "true"]);
+  const message = refused.structuredContent.message ?? "";
+  session.child.stdin?.end();
+  const code = await session.ended(20_000);
+  return {
+    seen: `ls: ${Array.isArray(terminals) ? terminals.length : "no"} terminals | exec true: ${message} | the session ended with ${code}`,
+    wrong: [
+      (listed.isError || !Array.isArray(terminals) || terminals.length === 0) && "ls listed nothing",
+      !refused.isError && "exec ran",
+      !message.includes("needs the act scope") && "it does not name the scope",
+      !message.includes("doriface-host pair --mcp act") && "it does not name the command",
+    ],
+  };
+});
+
+await step("5", "without --mcp the same key is refused", ["2"], async () => {
+  const session = start(now.host, ["connect", hostId], withHost, true);
+  session.child.stdin?.on("error", () => undefined);
+  const code = await session.ended(40_000);
+  if (code === undefined) session.child.kill();
+  return {
+    seen: `it ended with ${code}, ${session.out().length} bytes answered: ${session.err()}`,
+    wrong: [
+      (code === undefined || code === 0) && "it was not refused",
+      session.out() !== "" && "the host answered",
+      !/4401|does not know this machine|MCP only/.test(session.err()) && "another reason than the pairing",
+    ],
+  };
+});
+
+await step("6", "the browser paired before still opens its terminals", ["0"], async () => {
+  if (web === undefined) throw new Error("no browser");
+  await web.goto("https://app.doriterm.com/");
+  await terminal(web, "after").finally(() => web === undefined || shoot(web, "step-6"));
+  return { seen: "a command ran in the browser's terminal", wrong: [] };
+});
+await app.quit();
+
+/** Presses the button in the new app while a host of v0.1.154 runs, and reads what the app offers. */
+async function askOldHost({ page }: OpenApp, shot: string) {
+  await mcpSettings(page);
+  await mcpSwitch(page).waitFor({ timeout: 60_000 });
+  const connect = page.getByRole("button", { name: "Connect an MCP client" });
+  const offered = await within(20_000, () => connect.isVisible());
+  if (offered) await connect.click();
+  else if (await mcpSwitch(page).isEnabled()) await mcpSwitch(page).click();
+  if (!offered && (await within(10_000, () => connect.isVisible()))) await connect.click();
+  const place = (await invite(page).isVisible()) ? invite(page) : page.locator("main").last();
+  const told = await within(30_000, async () => /too old|already runn/i.test(await place.innerText()));
+  const says = await place.innerText();
+  await shoot(page, shot, place);
+  const shows = (await page.locator("[data-pair-code]").count()) > 0 || /doriface-host connect --mcp/.test(says);
+  return {
+    seen: clean(says).slice(0, 700),
+    wrong: [
+      shows && "the app shows an invite",
+      !told && "no word about the old host",
+      !/update and restart it|update the host/i.test(says) && "it does not say to update the host",
+    ],
+  };
+}
+await step("7a", "with the host of v0.1.154 started by the new app: no invite, a notice to update", [], async () => {
+  const opened = await openApp(now, { DORIFACE_HOST_BIN: oldHost });
+  return askOldHost(opened, "step-7a").finally(() => opened.quit());
+});
+await step("7b", "with the host of v0.1.154 already running by itself: no invite, a notice to update", [], async () => {
+  const service = start(oldHost, ["--listen", "127.0.0.1:0", "--hc", core()], {}, false);
+  try {
+    if (!(await within(30_000, () => service.err().includes("listening on")))) throw new Error(service.err());
+    const opened = await openApp(now);
+    return await askOldHost(opened, "step-7b").finally(() => opened.quit());
+  } finally {
+    service.child.kill();
+    await service.ended(10_000);
+  }
+});
+await chrome.close();
+summary();
+process.exit(failed() ? 1 : 0);

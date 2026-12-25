@@ -62,6 +62,8 @@ allow("update-check", "ubuntu-24.04-arm", "update");
 allow("update-check", "windows-2025", "connect");
 allow("update-check", "windows-11-arm", "connect");
 allow("update-check", "ubuntu-24.04", "other-computer");
+allow("update-check", "windows-2025", "windows");
+allow("update-check", "macos-15", "macos");
 // The same update from two builds of one checkout, on a stock Linux with FUSE (#5055).
 allow("update-rehearsal", "ubuntu-24.04", "update");
 allow("update-rehearsal", "ubuntu-24.04-arm", "update");
