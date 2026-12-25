@@ -105,3 +105,23 @@ jobs:
           second=$("$host" fingerprint --state-dir "$state")
           echo "$first"
           test -n "$first" && test "$first" = "$second"
+      # From other processes, as a person runs them. `audit status` and `pair` ask the running host over host.sock;
+      # `written:` stands only in the host's own answer.
+      - name: Local commands reach the running compiled host
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          DORIFACE_HC_AUTO_UPDATE: "0"
+          TARGET: ${{ matrix.target }}
+        run: |
+          host="apps/desktop/dist/host/$TARGET/doriface-host.exe"
+          state="$USERPROFILE/.doriterm-local-commands"
+          "$host" --listen 127.0.0.1:0 --no-relay --state-dir "$state" --hc "$HC_BIN" --session local-commands > host.log 2>&1 &
+          trap 'kill %1 || true; cat host.log' EXIT
+          for _ in $(seq 60); do grep -q ' listening on ' host.log && break; sleep 0.5; done
+          grep -q ' listening on ' host.log
+          "$host" devices list --state-dir "$state" | grep 'no paired devices'
+          "$host" audit status --state-dir "$state" | tee status.txt
+          grep '^written:' status.txt
+          "$host" pair --auto --out "$state/invite" --state-dir "$state"
+          grep -q 'pair#' "$state/invite"
