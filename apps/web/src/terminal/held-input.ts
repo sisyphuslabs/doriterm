@@ -72,7 +72,7 @@ export interface MachineHold {
   /** Where the terminal's typing stands, kept beyond its view; absent, this input keeps its own. */
   readonly typing?: TypingStore;
   /** The marks typed input goes out with; absent, it goes without, and any host types it however late. */
-  readonly marks?: Pick<MarkedInput, "ready" | "judged">;
+  readonly marks?: Pick<MarkedInput, "ready">;
   /** Typed input went out, but the line stalled and may have delivered it too late; nothing was dropped. */
   readonly cameLate?: () => void;
 }
@@ -304,6 +304,7 @@ export class HeldInput {
    * either: the program could get a command with a hole in it.
    */
   unconfirmed(): void {
+    this.#said(0);
     this.#stop("unknown");
     this.#drop("unconfirmed", undefined);
   }
@@ -316,6 +317,7 @@ export class HeldInput {
   refused(refused: Refused | null, why: "not sent" | "behind signal"): void {
     const told = this.#last === null;
     this.#last = null;
+    this.#said(refused?.nth ?? 0);
     if (refused?.pasteOpen === true) this.#typing.set({ pasteOpen: true });
     if (told && !this.held) return;
     if (refused === null) this.#stop(why);
@@ -391,10 +393,8 @@ export class HeldInput {
     const session = sessionInput.get(this.#connection());
     if (session === undefined) return false;
     const machine = this.#hold?.machine();
-    // A host that refuses what is late says so itself: an answer that took long means nothing.
-    const notices = this.#hold?.marks?.judged === true ? this.#judgedNotices : this.#notices;
     const input = { kind, at, lineBegun, ...(machine === undefined ? {} : { machine }) };
-    const written = session.write(write, input, notices);
+    const written = session.write(write, input, this.#notices);
     if (written && typed) {
       const nth = session.inputs;
       const before = this.#last?.session === session ? this.#last.waited : 0;
@@ -416,7 +416,11 @@ export class HeldInput {
     },
     late: () => this.#hold?.cameLate?.(),
   };
-  readonly #judgedNotices: InputNotices = { notSent: this.#notices.notSent, late: () => undefined };
+
+  /** Something is said of the input from `nth` on: it is not called late as well. */
+  #said(nth: number): void {
+    sessionInput.get(this.#connection())?.said(this.#notices.late, nth);
+  }
 
   /** Writes what waited once this view's link is proved or its machine is back; returns the cleanup for the view. */
   watch(): () => void {

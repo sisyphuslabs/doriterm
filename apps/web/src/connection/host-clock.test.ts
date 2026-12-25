@@ -274,3 +274,61 @@ test("after a short one the old time is good until the new one comes: a slow lin
   it.clock.recheck(true);
   expect(it.clock.time?.of(momentNow())).toBe(53_000);
 });
+
+/** The clock is read, `pausedMs` of 20 s pass on the page only, and it is read again: how long it can have stood still. */
+async function overAPause(pausedMs: number, [firstWayMs, secondWayMs]: readonly [number, number]): Promise<number> {
+  const it = rig();
+  await answered(it, firstWayMs, 50_000);
+  jest.advanceTimersByTime(1_000);
+  const key = momentNow();
+  jest.advanceTimersByTime(20_000);
+  const stood = it.clock.stoodFor(key);
+  jest.advanceTimersByTime(secondWayMs);
+  await it.answer(at(50_000 + 21_000 + secondWayMs - pausedMs));
+  return (await stood) ?? Number.NaN;
+}
+
+test("a clock can have stood still for what it lags behind, and for what the two readings can be wrong", async () => {
+  expect(await overAPause(0, [30, 30])).toBeCloseTo(112, -1);
+  expect(await overAPause(1_000, [30, 30])).toBeCloseTo(1_112, -1);
+  expect(await overAPause(20_000, [100, 100])).toBeCloseTo(20_252, -1);
+  // A slow reading says little, so much stays possible.
+  expect(await overAPause(0, [2_000, 100])).toBeGreaterThan(2_100);
+  expect(await overAPause(0, [100, 2_000])).toBeGreaterThan(2_100);
+});
+
+test("a clock that was not read before, or cannot be read any more, can have stood still for ever; a host without one is not asked", async () => {
+  const lost = rig();
+  await answered(lost, 100, 50_000);
+  const stood = lost.clock.stoodFor(momentNow());
+  lost.clock.end();
+  expect(await stood).toBe(Number.POSITIVE_INFINITY);
+
+  const young = rig();
+  const key = momentNow();
+  jest.advanceTimersByTime(1_000);
+  await answered(young, 100, 50_000);
+  const since = young.clock.stoodFor(key);
+  await young.answer(at(50_000));
+  expect(await since).toBe(Number.POSITIVE_INFINITY);
+
+  const none = rig();
+  none.clock.ask();
+  await none.answer(null);
+  expect([await none.clock.stoodFor(momentNow()), none.questions.length]).toEqual([undefined, 1]);
+});
+
+test("a question that stood on the line for 12 s says little, so the clock is asked anew: it has not stood still", async () => {
+  const it = rig();
+  await answered(it, 30, 50_000);
+  jest.advanceTimersByTime(1_000);
+  const key = momentNow();
+  it.clock.ask();
+  jest.advanceTimersByTime(9_000);
+  const stood = it.clock.stoodFor(key);
+  expect(it.questions).toHaveLength(3);
+  await it.answer(at(60_000), 1);
+  jest.advanceTimersByTime(30);
+  await it.answer(at(60_000), 2);
+  expect(await stood).toBeLessThan(200);
+});

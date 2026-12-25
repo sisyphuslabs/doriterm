@@ -83,14 +83,16 @@ test("a silence of 5 s: the session is carried on with every key", () => {
   expect([input.endsAt(0), notices]).toEqual([null, []]);
 });
 
-test("a key the host has is not told as not sent, however old it is", () => {
+test("a key the host has is not told as not sent, however old it is", async () => {
   const { input, terminal, other } = session();
   const { held, notices } = terminal();
   held.send("l");
   jest.advanceTimersByTime(5 * KEY_LATE_MS);
   other();
   // Late it may well be: the line kept its question for 50 s.
-  expect([input.endsAt(1), notices]).toEqual([null, ["late"]]);
+  const ends = input.endsAt(1);
+  await settle();
+  expect([ends, notices]).toEqual([null, ["late"]]);
 });
 
 test("what stands before the old key still goes, and every terminal with input from there on is told once", () => {
@@ -413,8 +415,8 @@ test("a key that waits behind a silent question is late, though its own is answe
   jest.advanceTimersByTime(1_000);
   answers[1]?.();
   await settle();
-  // One word for one silence, and the second key met the same one.
-  expect(notices).toEqual(["late", "late"]);
+  // Both stood in the same silence: it is said once.
+  expect(notices).toEqual(["late"]);
 });
 
 test("a visible page whose timers are held back asks with the next key: a line's Enter has its answer", async () => {

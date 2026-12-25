@@ -22,18 +22,34 @@ export const saysNoLine = (error: unknown): boolean => !(error instanceof HcRpcE
 /** A key or a paste that went out. */
 export interface AskedFor {
   readonly kind: "key" | "paste";
+  /** The keystroke, or when it was pasted. */
+  readonly at: Moment;
   /** Its last record in the session. */
   readonly last: number;
+  /** Told once for a silence. */
   readonly late: () => void;
 }
 
 /** A key without an answer yet. */
 interface Unanswered extends Pick<AskedFor, "last" | "late"> {
   readonly nth: number;
-  /** What the line's clock said when it was written. */
+  readonly written: Moment;
+  /** How long it had waited in the page by then, for the host's clock or a line. */
+  readonly waitedMs: number;
+  /** What the line's clock said then. */
   readonly from: number;
-  /** The line stood still for too long with this key on it. */
-  readonly tooLong: boolean;
+  /** How long the line stood still with this key on it. */
+  readonly stoodMs: number;
+  /** How old the key was then, but for time in which the page did not run. Its question goes out up to a second later. */
+  readonly onWayMs: number;
+}
+
+/** What the clock of the machine's host has to know, and knows, about the line. */
+export interface HostWatch {
+  /** The line stood still for a while, and has answered. */
+  readonly movesAgain: (long: boolean) => void;
+  /** How long the host's clock can have stood still at most since a moment; undefined without one (HostClock.stoodFor). */
+  readonly stoodFor: (since: Moment) => Promise<number | undefined>;
 }
 
 /**
@@ -83,11 +99,13 @@ export class InputAnswers {
   readonly #ask: (queued: boolean) => Promise<unknown>;
   /** Ask behind every key without waiting for the last answer. */
   readonly #everyKey: boolean;
-  readonly #movesAgain: (long: boolean) => void;
+  readonly #host: HostWatch;
   readonly #news: ((news: AnswerNews) => void) | undefined;
   /** Its line's: no other machine's answer says that this one moves. */
   readonly #clock: LineClock;
   #unanswered: Unanswered[] = [];
+  /** Keys that arrived and may have come late, until it is known whether their host has judged that. */
+  #suspects: Unanswered[] = [];
   /** A question is out, and no other goes before its answer. */
   #asking = false;
   /** A question is booked: asks when it is overdue. */
@@ -106,18 +124,18 @@ export class InputAnswers {
 
   /**
    * `ask`: a small call the core answers at once; `queued` when it goes out between the pieces of a large input. `news`:
-   * told of another machine's answers and silences. `movesAgain`: the line stood still for a while, and has answered.
+   * told of another machine's answers and silences.
    */
   constructor(
     ask: (queued: boolean) => Promise<unknown>,
     uploading: () => boolean,
     everyKey: boolean,
-    movesAgain: (long: boolean) => void,
+    host: HostWatch,
     news?: (news: AnswerNews) => void,
   ) {
     this.#ask = ask;
     this.#everyKey = everyKey;
-    this.#movesAgain = movesAgain;
+    this.#host = host;
     this.#news = news;
     this.#clock = new LineClock(uploading, news === undefined ? undefined : () => this.#listen());
   }
@@ -132,9 +150,10 @@ export class InputAnswers {
   }
 
   /** The session's input `nth` went to this machine. */
-  wrote(nth: number, { kind, last, late }: AskedFor): void {
+  wrote(nth: number, { kind, at, last, late }: AskedFor): void {
     this.#last = nth;
-    if (kind === "key") this.#unanswered.push({ nth, last, late, from: this.#clock.ms, tooLong: false });
+    const [written, waitedMs, from] = [momentNow(), ageMs(at), this.#clock.ms];
+    if (kind === "key") this.#unanswered.push({ nth, last, late, written, waitedMs, from, stoodMs: 0, onWayMs: 0 });
     if (this.#booked === undefined) this.#book();
     else this.#booked();
   }
@@ -156,6 +175,13 @@ export class InputAnswers {
   hostHas(received: number): void {
     this.#judge();
     this.#tellLate(({ last }) => last < received);
+  }
+
+  /** Something else was said of the terminal's input from `nth` on: that it came late is not said of that. */
+  said(late: AskedFor["late"], nth: number): void {
+    const open = (key: Unanswered): boolean => key.late !== late || key.nth < nth;
+    this.#unanswered = this.#unanswered.filter(open);
+    this.#suspects = this.#suspects.filter(open);
   }
 
   /** The session has ended, and that was told. */
@@ -222,7 +248,7 @@ export class InputAnswers {
     // Since it last moved: this may be the answer to a later question than the first one out.
     const stoodMs = this.#clock.stoodStill(0);
     this.#clock.answered();
-    if (stoodMs >= STOOD_MS) this.#movesAgain(stoodMs >= KEY_LATE_MS);
+    if (stoodMs >= STOOD_MS) this.#host.movesAgain(stoodMs >= KEY_LATE_MS);
     this.arrivedTo(last);
     this.#news?.("answered");
     this.#tellLate(({ nth }) => nth <= last);
@@ -237,18 +263,45 @@ export class InputAnswers {
     this.#news?.("silent");
   }
 
-  /** Marks the keys that were on the line while it stood still for too long. */
+  /** Notes how long the line kept the keys, now that it moves or is gone. */
   #judge(): void {
-    this.#unanswered = this.#unanswered.map((key) => ({
-      ...key,
-      tooLong: key.tooLong || this.#clock.stoodStill(key.from) >= KEY_LATE_MS,
-    }));
+    this.#unanswered = this.#unanswered.map((key) => {
+      const stoodMs = Math.max(key.stoodMs, this.#clock.stoodStill(key.from));
+      const onWayMs = key.waitedMs + Math.min(ageMs(key.written), stoodMs + ASK_EVERY_MS);
+      return { ...key, stoodMs, onWayMs: Math.max(key.onWayMs, onWayMs) };
+    });
   }
 
-  /** The keys `there` have reached the core: a terminal with one that was on its way too long is told, once. */
+  /**
+   * The keys `there` have reached the core. Those that were on their way for too long may have come late. A host with a
+   * clock has judged that, but for the time in which its clock can have stood still.
+   */
   #tellLate(there: (key: Unanswered) => boolean): void {
-    const arrived = this.#unanswered.filter(there);
+    const suspects = this.#unanswered.filter((key) => there(key) && key.onWayMs >= KEY_LATE_MS);
     this.#unanswered = this.#unanswered.filter((key) => !there(key));
-    for (const tell of new Set(arrived.filter(({ tooLong }) => tooLong).map(({ late }) => late))) tell();
+    const [first] = suspects;
+    if (first === undefined) return;
+    this.#suspects.push(...suspects);
+    void this.#host.stoodFor(first.written).then((stoodMs) => this.#settle(suspects, stoodMs));
+  }
+
+  /**
+   * `hostStoodMs`: how long the clock of their host can have stood still. A key that came with the end of a silence longer
+   * than that and KEY_LATE_MS together was refused: one that was taken had come before the silence.
+   */
+  #settle(suspects: readonly Unanswered[], hostStoodMs: number | undefined): void {
+    const late = suspects.filter(
+      (key) =>
+        // What was refused or said to be in doubt meanwhile is no longer among them.
+        this.#suspects.includes(key) &&
+        (hostStoodMs === undefined ? key.stoodMs >= KEY_LATE_MS : key.onWayMs <= KEY_LATE_MS + hostStoodMs),
+    );
+    this.#suspects = this.#suspects.filter((key) => !suspects.includes(key));
+    for (const tell of new Set(late.map((key) => key.late))) {
+      // Once for a silence: the other keys that stood in it have their answers one by one.
+      this.#unanswered = this.#unanswered.filter((key) => key.late !== tell || key.onWayMs < KEY_LATE_MS);
+      this.#suspects = this.#suspects.filter((key) => key.late !== tell);
+      tell();
+    }
   }
 }

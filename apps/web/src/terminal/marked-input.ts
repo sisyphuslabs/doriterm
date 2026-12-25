@@ -96,11 +96,6 @@ export class MarkedInput {
     return false;
   }
 
-  /** Whether a host judges the age of what is typed now, so that the page need not. */
-  get judged(): boolean {
-    return Boolean(this.#time());
-  }
-
   /** A stream has opened: its output tells of the machine's line. */
   opened(stream: Stream, { go, doubt }: MarkedInputEvents): void {
     const here: Opened = {

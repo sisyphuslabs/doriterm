@@ -217,6 +217,7 @@ for (const which of HOSTS)
     }
     await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 15_000 });
     await refused();
+    await expect(page.locator("[data-unsent-input]").filter({ hasText: "arrived late" })).toHaveCount(0);
     await works(page);
     expect(existsSync(file)).toBe(false);
   });
@@ -293,6 +294,8 @@ for (const which of HOSTS)
     // The paste may come late, the Enter may not run (#5183).
     await expect(notice(page)).toContainText("Not sent: your last typing", { timeout: 20_000 });
     await refused();
+    // One word for it: the core's late answer adds no other.
+    await expect(page.locator("[data-unsent-input]").filter({ hasText: "arrived late" })).toHaveCount(0);
     // The reader writes its last bytes with the one it still waits for: the first key after "Type on", not the Enter.
     await notice(page).getByRole("button", { name: "Type on", exact: true }).click();
     await page.keyboard.press("x");

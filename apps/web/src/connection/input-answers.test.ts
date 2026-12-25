@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 import { HcRpcError } from "@doriface/protocol";
 import { InputAnswers } from "./input-answers.ts";
+import { momentNow } from "./moment.ts";
 
 beforeEach(() => void jest.useFakeTimers());
 afterEach(() => {
@@ -25,7 +26,7 @@ function rig() {
     },
     () => false,
     false,
-    (long) => void moved.push(long ? "long" : "short"),
+    { movesAgain: (long) => void moved.push(long ? "long" : "short"), stoodFor: () => Promise.resolve(undefined) },
     (what) => news.push(what),
   );
   return {
@@ -33,7 +34,7 @@ function rig() {
     questions,
     news,
     moved,
-    key: (nth: number) => answers.wrote(nth, { kind: "key", last: nth, late: () => undefined }),
+    key: (nth: number) => answers.wrote(nth, { kind: "key", at: momentNow(), last: nth, late: () => undefined }),
     answer: async (nth = questions.length - 1) => {
       questions[nth]?.resolve(null);
       await settled();
