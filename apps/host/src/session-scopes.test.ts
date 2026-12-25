@@ -282,9 +282,10 @@ test("a mesh client's MCP session cannot remove or hide a join notice through th
     (JSON.parse(await call("mesh", "status")) as { readonly mesh?: { readonly notices?: readonly unknown[] } }).mesh;
   const before = await status();
   expect(before?.notices).toHaveLength(1);
-  const hidden = JSON.parse(
-    await call("doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self, notices: [] })),
-  ) as { readonly kind?: string; readonly message?: string };
+  const hidden = JSON.parse(await call("doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self, notices: [] }))) as {
+    readonly kind?: string;
+    readonly message?: string;
+  };
   expect(hidden).toMatchObject({ kind: "refused", message: expect.stringContaining("not read or written over MCP") });
   const read = JSON.parse(await call("doc", "get", MESH_STATUS_DOC)) as { readonly kind?: string };
   expect(read.kind).toBe("refused");
