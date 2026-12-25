@@ -64,7 +64,7 @@ The host decides for each call, by the scopes the pairing gave:
 | Scope   | Allows                                                                 |
 | ------- | ---------------------------------------------------------------------- |
 | `read`  | listing terminals, reading their screens, the state of host and mesh   |
-| `files` | reading files and documents                                            |
+| `files` | reading files and documents, but the owner's own                       |
 | `act`   | typing, running commands, writing files, starting and ending terminals |
 | `mesh`  | inviting, admitting, renaming and removing members and devices         |
 

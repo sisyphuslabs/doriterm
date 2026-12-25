@@ -46,11 +46,22 @@ test("keys typed as the machine's line breaks and comes back at once: no hole in
       process.kill(serving, "SIGKILL");
       await typing;
       await expect.poll(() => redialedSince(dialed), { timeout: 15_000 }).toBe(true);
-      await expect(notice(page)).toBeVisible({ timeout: 15_000 });
-      await notice(page).getByRole("button", { name: "Type on", exact: true }).click();
-      await terminal.getByRole("textbox").focus();
-      await page.keyboard.press("0");
-      await expect.poll(() => got().endsWith("0"), { timeout: 20_000 }).toBe(true);
+      // A line that breaks between two keys can lose none, and then there is nothing to tell.
+      const told = (): Promise<boolean> => notice(page).isVisible();
+      const whole = (): boolean => got().slice(start).startsWith(WORD);
+      await expect.poll(async () => whole() || (await told()), { timeout: 15_000 }).toBe(true);
+      const typeOn = async (): Promise<void> => {
+        if (await told()) await notice(page).getByRole("button", { name: "Type on", exact: true }).click();
+        await terminal.getByRole("textbox").focus();
+        await page.keyboard.press("0");
+      };
+      await typeOn();
+      // The word can be whole a moment before the person is told that it might not be: that key was held.
+      const goesOn = async (): Promise<boolean> => {
+        if (!got().endsWith("0") && (await told())) await typeOn();
+        return got().endsWith("0");
+      };
+      await expect.poll(goesOn, { timeout: 20_000 }).toBe(true);
       const arrived = got().slice(start, -1);
       expect(WORD.startsWith(arrived), `arrived: ${arrived}`).toBe(true);
       return round(left - 1);

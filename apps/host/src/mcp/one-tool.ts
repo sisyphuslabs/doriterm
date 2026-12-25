@@ -1,8 +1,8 @@
 import type { JsonObject } from "@doriface/protocol";
-import { realpathSync } from "node:fs";
-import { basename, isAbsolute, normalize, posix, resolve } from "node:path";
+import { basename } from "node:path";
 import { FILE_TOOLS, type FileTool } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshTool } from "./mesh-tools.ts";
+import { absolute, isWithin, namesRemoteState, type Place } from "./private-paths.ts";
 import type { Scope } from "../state/scopes.ts";
 
 export const SKILL_URI = "doriterm://skill/SKILL.md";
@@ -96,38 +96,16 @@ function flags(words: readonly string[]): {
   return { positional, named };
 }
 
-/**
- * A path a file verb names must not reach the host's private state (keys, paired devices, the mesh): those would let an
- * agent take the host's identity. `~` and relative paths are resolved the way hc resolves them on this machine.
- */
-/** Compatibility-folded lower case, so ſ, fullwidth and other look-alike spellings compare as plain letters. */
-const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
-
-export function touchesState(path: string, stateDirs: readonly string[], home: string, cwd: string): boolean {
-  const expanded = path === "~" || path.startsWith("~/") ? `${home}${path.slice(1)}` : path;
-  const full = normalize(isAbsolute(expanded) ? expanded : resolve(cwd, expanded));
-  // Compared without case: macOS file systems ignore it, so STATE/ opens state/.
-  const inside = (candidate: string): boolean => {
-    const lower = fold(candidate);
-    return stateDirs.some((dir) => {
-      const base = fold(normalize(dir));
-      return lower === base || lower.startsWith(`${base}/`);
-    });
-  };
-  if (inside(full)) return true;
-  try {
-    return inside(realpathSync.native(full));
-  } catch {
-    return false;
-  }
-}
-
 export interface PlanContext {
   /** This host's state dir and the default doriface-host state dir on this machine; a path given with --on is checked
    * against them too, as a local path (the remote machine's own host guards its own state). */
   readonly stateDirs: readonly string[];
+  /** Where herdr-core keeps its state: it saves every document there, the owner's included. */
+  readonly coreStateDir?: string | undefined;
   readonly home: string;
   readonly cwd: string;
+  /** This machine's system; the running one by default. */
+  readonly platform?: NodeJS.Platform | undefined;
 }
 
 /** Decides what `args` runs and which scope it needs, refusing what an MCP session must never do. */
@@ -157,8 +135,10 @@ export function planCall(args: readonly string[], context: PlanContext): Plan {
 
   if (verb === "doc") {
     const { positional, named } = flags(rest);
-    if (sub === "get")
-      return { kind: "rpc", method: "doc.get", args: { name: positional[0] ?? named["name"] ?? "" }, scope: "files" };
+    if (sub === "get") {
+      const name = positional[0] ?? named["name"] ?? "";
+      return { kind: "rpc", method: "doc.get", args: { name }, scope: "files" };
+    }
     if (sub === "set")
       return {
         kind: "rpc",
@@ -179,24 +159,21 @@ export function planCall(args: readonly string[], context: PlanContext): Plan {
   return refused(`unknown command ${verb}; read ${SKILL_URI}`);
 }
 
+const privateDirs = ({ stateDirs, coreStateDir }: PlanContext): readonly string[] =>
+  coreStateDir === undefined ? stateDirs : [...stateDirs, coreStateDir];
+
+const placeOf = ({ platform = process.platform, home, cwd }: PlanContext): Place => ({ platform, home, cwd });
+
 /** Whether any word of a command names a path in the host's state: positional, after --, or a flag's value. */
 const anyTouchesState = (words: readonly string[], context: PlanContext): boolean =>
-  words.some(
-    (word) => word !== "" && word !== "--" && touchesState(word, context.stateDirs, context.home, context.cwd),
-  );
-
-/** On another machine (--on) this host cannot resolve ~ or relative paths, so a path naming a doriface-host state dir is refused by its name. */
-const STATE_NAME = /(^|\/)\.local\/state\/doriface-host(-[^/]*)?(\/|$)/i;
+  words.some((word) => word !== "" && word !== "--" && isWithin(word, privateDirs(context), placeOf(context)));
 
 function planFile(sub: string, rest: readonly string[], args: readonly string[], context: PlanContext): Plan {
-  if (anyTouchesState(rest, context) || rest.some((word) => STATE_NAME.test(posix.normalize(fold(word))))) {
+  if (anyTouchesState(rest, context) || rest.some(namesRemoteState)) {
     return refused("that path is the host's private state");
   }
   const { positional, named } = flags(rest);
   const path = positional[0] ?? "";
-  if (path !== "" && touchesState(path, context.stateDirs, context.home, context.cwd)) {
-    return refused("that path is the host's private state");
-  }
   const where = typeof named["on"] === "string" ? { on: named["on"] } : {};
   if (sub === "read") return { kind: "hc", argv: args, scope: "files" };
   if (sub === "write" || sub === "edit") return { kind: "hc", argv: args, scope: "act" };
@@ -211,7 +188,14 @@ function planFile(sub: string, rest: readonly string[], args: readonly string[],
     };
   if (sub === "grep") {
     // Every state dir is left out of the walk by its own name, a custom --state-dir name included.
-    const exclude = context.stateDirs.map((dir) => basename(dir));
+    const own = context.stateDirs.map((dir) => basename(dir)).filter((name) => name !== "doriface-host");
+    // herdr-core's is left out only of a walk that may reach it: a checkout may well be called herdr-core.
+    const core = context.coreStateDir;
+    const above =
+      "on" in where
+        ? basename(path) !== "herdr-core"
+        : core !== undefined && isWithin(core, [absolute(path, placeOf(context))], placeOf(context));
+    const exclude = [...own, ...(above ? ["herdr-core"] : [])];
     const grep = { path, pattern: positional[1] ?? "", ignoreCase: named["ignore-case"] === true, exclude, ...where };
     return { kind: "file", tool: fileTool("file_grep"), args: grep, scope: "files" };
   }

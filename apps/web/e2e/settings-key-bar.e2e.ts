@@ -141,6 +141,7 @@ test.describe("the terminal's bar", () => {
   test("draws the mockup's row on a fresh phone, and a key added in Settings", async ({ page }) => {
     await openKeyBar(page);
     await addKeys(page).getByRole("button", { name: "Add Option", exact: true }).click();
+    await expect.poll(() => stored(page, [...MOCKUP_ROW, "alt"])).toContain("alt");
     await openPhoneTerminal(page);
     const names = await barNames(keysBar(page).getByRole("group", { name: "Keys" }));
     expect(names.slice(0, MOCKUP_NAMES.length)).toEqual(MOCKUP_NAMES);
