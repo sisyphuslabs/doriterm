@@ -42,8 +42,8 @@ function CrashIdQuestion() {
       onOpenChange={(open) => {
         if (!open) answer("declined");
       }}
-      title="Count crashes better?"
-      description="Your crash reports carry nothing that tells one failing app from many. With your yes, they carry a random id made for crash reports only. It is not linked to your usage analytics or to you. Without it, crash reports go on as before."
+      title="Count errors better?"
+      description="Crash reports don't show whether an error hits one computer or many. If you agree, they carry a random id made for crash reports only. It isn't linked to your usage analytics, your name or your account. If you don't, crash reports go on as before."
       actions={
         <>
           <Button variant="secondary" onClick={() => answer("declined")}>

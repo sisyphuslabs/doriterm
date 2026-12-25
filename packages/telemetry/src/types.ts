@@ -4,7 +4,7 @@ export type TelemetryPrimitive = string | number | boolean;
 export type TelemetryAttributes = Readonly<Record<string, TelemetryPrimitive>>;
 
 export type TelemetryConsentState = "unset" | "accepted" | "declined";
-/** Whether crash reports may carry their random id: absent until asked, \"declined\" once asked and told no. */
+/** Whether crash reports may carry their random id: absent until asked, "declined" once asked and told no. */
 export type CrashIdConsent = "agreed" | "declined";
 export type TelemetrySurface = DoritermSurface;
 export type TelemetryTrafficClass = DoritermTrafficClass;

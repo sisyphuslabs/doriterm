@@ -22,7 +22,7 @@ const OPTED_IN_CRASH_REPORTS = {
 
 test.use({ serviceWorkers: "block", storageState: OPTED_IN_CRASH_REPORTS });
 
-const questionOf = (page: Page) => page.getByRole("dialog", { name: "Count crashes better?" });
+const questionOf = (page: Page) => page.getByRole("dialog", { name: "Count errors better?" });
 
 const storedPreferences = (page: Page): Promise<Record<string, unknown>> =>
   page.evaluate(
@@ -41,7 +41,7 @@ test("an opted-in install is asked once; Escape declines and it does not come ba
   await expect(question.getByRole("button", { name: "No, keep it as it is" })).toBeVisible();
   await expect(
     question.getByText(
-      "Your crash reports carry nothing that tells one failing app from many. With your yes, they carry a random id made for crash reports only. It is not linked to your usage analytics or to you. Without it, crash reports go on as before.",
+      "Crash reports don't show whether an error hits one computer or many. If you agree, they carry a random id made for crash reports only. It isn't linked to your usage analytics, your name or your account. If you don't, crash reports go on as before.",
     ),
   ).toBeVisible();
 
