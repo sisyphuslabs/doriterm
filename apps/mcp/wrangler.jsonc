@@ -15,13 +15,15 @@
   "env": {
     "staging": {
       "name": "doriterm-mcp-staging",
-      "workers_dev": false,
+      // On its workers.dev address, which depends on the account and so is not written here: the Worker takes it from the request.
+      // The empty list stands on purpose: without it wrangler gives staging the routes above, production's host.
+      "workers_dev": true,
+      "routes": [],
       "preview_urls": false,
       "logpush": false,
       "observability": { "enabled": false },
-      "routes": [{ "pattern": "staging.mcp.doriterm.com", "custom_domain": true }],
       "analytics_engine_datasets": [{ "binding": "CALLS", "dataset": "doriterm_mcp_calls_staging" }],
-      "vars": { "ORIGIN": "https://staging.mcp.doriterm.com", "SIGN_IN": "https://staging.doriterm.com" },
+      "vars": { "ORIGIN": "", "SIGN_IN": "https://staging.doriterm.com" },
     },
   },
 }
