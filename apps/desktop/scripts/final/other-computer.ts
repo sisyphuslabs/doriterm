@@ -1,6 +1,6 @@
 /** Another computer for the packed app: a core and a released host of its own, added by hand or as a mesh member. */
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { corePids } from "../perf/core-rpc.ts";
 import { endProcesses } from "../perf/process-memory.ts";
@@ -13,6 +13,7 @@ import { blockDials, dialsTo, pauseDials, stallDials } from "./local-relay.ts";
 import { type OwnCore, ownCore, runFolder } from "./own-terminal.ts";
 import { type Opened } from "./places.ts";
 import { throwawayHost } from "./throwaway-host.ts";
+import { clean } from "./why-not.ts";
 
 /** `mesh`: only the lines between the two computers go. `mesh-net`: the other computer loses its whole network. */
 /** `mesh-dead`: the open lines between the two pass nothing any more, new ones are refused until `back`. */
@@ -89,6 +90,14 @@ const stateIn = async (core: OwnCore): Promise<string | undefined> => {
   return typeof state === "string" ? state : undefined;
 };
 
+/** The last lines of a host's log, each with whose it is. */
+const tail = (whose: string, text: string): readonly string[] => {
+  const all = text.trim().split("\n");
+  // Whether the core took the other computer, and when it is tried again, however much was said after it.
+  const adds = all.slice(0, -25).filter((entry) => /add(?:ing|ed) machine/.test(entry));
+  return [...adds, ...all.slice(-25)].map((entry) => `${whose} ${entry}`);
+};
+
 export async function otherComputer(
   way: Way,
   here: Opened,
@@ -101,8 +110,38 @@ export async function otherComputer(
   const [proxy, cliProxy] = await Promise.all([line.listen(), cliLine.listen()]);
   const core = ownCore(folder, `io-${at}`);
   const host = await throwawayHost(program, folder, proxy, core);
-  const connected = (): Promise<void> =>
-    until("the other computer", 90_000, async () => (await stateIn(here.core)) === "connected");
+  /** What this core said of the other computer, each change with its second, and what the two hosts say of it. */
+  const states: string[] = [];
+  let status: (() => Promise<readonly string[]>) | undefined;
+  const connected = async (): Promise<void> => {
+    const from = Date.now();
+    let last = "";
+    const arrives = until("the other computer", 90_000, async () => {
+      const now = (await stateIn(here.core)) ?? "not listed";
+      if (now !== last) states.push(`${((Date.now() - from) / 1000).toFixed(1)} s ${now}`);
+      last = now;
+      return now === "connected";
+    });
+    await arrives.catch(async (error: unknown) => {
+      const log = join(here.folder, "host.log");
+      for (const entry of [
+        `NEVER CAME: joined at try ${joinedAt}; this core: ${states.join(", ")}`,
+        ...((await status?.().catch((why: unknown) => [`mesh status: ${String(why)}`])) ?? []),
+        ...tail(
+          "HOST HERE",
+          existsSync(log)
+            ? readFileSync(log, "utf8")
+            : here
+                .appSaid()
+                .filter((heard) => heard.includes("doriface-host:"))
+                .join("\n"),
+        ),
+        ...tail("HOST THERE", host.log()),
+      ])
+        console.log(clean(entry).slice(0, 400));
+      throw error;
+    });
+  };
   let ending = nothing;
   let joinedAt = 1;
   let away: (how: Away, after?: number) => void;
@@ -158,6 +197,14 @@ export async function otherComputer(
     };
     const ids = [await idOf(own, mine), await idOf(["--state-dir", state], theirs)];
     if (ids[0] === ids[1]) throw new Error("both hosts have one id: they are one computer");
+    status = async () => {
+      const asks = [
+        said(program, ["mesh", "status", ...own], mine),
+        said(program, ["mesh", "status", "--state-dir", state], theirs),
+      ];
+      const [near, there] = await Promise.all(asks);
+      return [`MESH HERE ${near?.replaceAll(/\s+/g, " ")}`, `MESH THERE ${there?.replaceAll(/\s+/g, " ")}`];
+    };
     let heal = nothing;
     away = (how) => {
       if (way === "mesh-net") return line.cut();

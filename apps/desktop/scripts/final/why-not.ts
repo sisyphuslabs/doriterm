@@ -4,7 +4,7 @@ import type { Opened } from "./places.ts";
 /** A key as people compare it, in groups of four. */
 const FINGERPRINT = /(?:[0-9A-Fa-f]{4}[ -]?){4,}/g;
 const LONG_WORD = /[A-Za-z0-9_+/=-]{24,}/g;
-const clean = (text: string): string =>
+export const clean = (text: string): string =>
   text
     .replaceAll(/\S*(?:#|:\/\/)\S*/g, "<...>")
     .replaceAll(FINGERPRINT, "<...>")
