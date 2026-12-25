@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./hc-keep-current": "./src/hc-keep-current.ts",
     "./hc-install": "./src/hc-install.ts",
+    "./own-socket": "./src/own-socket.ts",
     "./state-dir": "./src/state/files.ts",
     "./push/deliver": "./src/push/deliver.ts",
     "./push/web-push": "./src/push/web-push.ts",
