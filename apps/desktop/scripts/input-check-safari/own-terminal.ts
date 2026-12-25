@@ -59,7 +59,7 @@ function mustBeOwn(core: OwnCore): void {
 /** Notes how much later than asked the page's own timers run: the page asks by timers whether a key is there (#5287). */
 const watchTimers = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    const worst = { short: 0, second: 0 };
+    const worst = { short: 0, second: 0, frame: 0 };
     Reflect.set(globalThis, "inputCheckTimers", worst);
     const watch = (kind: "short" | "second", ms: number): void => {
       const asked = performance.now();
@@ -70,6 +70,14 @@ const watchTimers = (page: Page): Promise<void> =>
     };
     watch("short", 8);
     watch("second", 1_000);
+    let drawn = performance.now();
+    const draw = (): void => {
+      const now = performance.now();
+      worst.frame = Math.max(worst.frame, Math.round(now - drawn));
+      drawn = now;
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
   });
 export const timersOf = (page: Page): Promise<string> =>
   page.evaluate(() => {
