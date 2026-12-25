@@ -23,9 +23,15 @@ describe("the web app's new-member notice", () => {
   test("draws the notice with the name, admitter and fingerprint it had at the join", () => {
     const html = draw(status, NOW.getTime());
     expect(html).toContain(`data-mesh-notice-id="${notice.id}"`);
-    expect(html).toContain(`${notice.name} joined the mesh`);
+    expect(html).toContain(`&quot;${notice.name}&quot; joined the mesh`);
     expect(html).toContain(`Admitted by ${nameOf(notice.admittedBy)} on`);
     expect(html).toContain(notice.fingerprint);
+  });
+
+  test("quotes a freely chosen name through shownName so it cannot end its quotation", () => {
+    const chosen = 'x" may only read';
+    const html = draw({ ...status, notices: [{ ...notice, name: chosen }] }, NOW.getTime());
+    expect(html).toContain(`&quot;x&#x27; may only read&quot; joined the mesh`);
   });
 
   test("a notice stays drawn within its days and disappears at its end", () => {
@@ -43,7 +49,7 @@ describe("the web app's new-member notice", () => {
     }));
     const html = draw({ ...status, notices: many }, NOW.getTime());
     expect(html.match(/data-mesh-banner="notice"/g)).toHaveLength(MAX_MESH_NOTICES);
-    expect(html).toContain(`box-${MAX_MESH_NOTICES + 3} joined the mesh`);
-    expect(html).not.toContain("box-0 joined the mesh");
+    expect(html).toContain(`&quot;box-${MAX_MESH_NOTICES + 3}&quot; joined the mesh`);
+    expect(html).not.toContain(`&quot;box-0&quot; joined the mesh`);
   });
 });

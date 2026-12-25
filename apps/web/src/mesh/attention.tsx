@@ -239,7 +239,7 @@ export function MeshBanners({ status, disagreement, nameOf, now }: BannersProps)
       )}
       {notices.map((notice) => (
         <div key={notice.id} data-mesh-banner="notice" data-mesh-notice={notice.hostId} data-mesh-notice-id={notice.id}>
-          <Notice tone="info" title={`${notice.name} joined the mesh`}>
+          <Notice tone="info" title={`"${shownName(notice.name)}" joined the mesh`}>
             {`Admitted by ${nameOf(notice.admittedBy)} on ${dayOf(notice.seenAt)}. Its key is `}
             <span data-selectable className="font-mono tabular-nums">
               {notice.fingerprint}
