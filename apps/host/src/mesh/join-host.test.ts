@@ -348,6 +348,20 @@ describe("J-1: a link join run by the joiner's running host", () => {
     expect([records(real.dir), records(joining.dir)]).toEqual([undefined, undefined]);
   });
 
+  test("a join the owner approved is stored nowhere without the joining person's yes", async () => {
+    const inviting = await start("inviting", true);
+    await relay.answers.next();
+    const joining = await start("undecided", false);
+    const outcome = await joinAsking(joining, await askingInvite(inviting), async (code) => {
+      const { nonce } = Object(await requestControl(inviting.dir, { op: "mesh-pending" }));
+      await requestControl(inviting.dir, { op: "mesh-approve", nonce, approve: true, code });
+      expect([records(inviting.dir), records(joining.dir)]).toEqual([undefined, undefined]);
+      return false;
+    });
+    expect(outcome).toContain("not joined");
+    expect([records(inviting.dir), records(joining.dir)]).toEqual([undefined, undefined]);
+  });
+
   test("a session with the mesh scope does not approve a join, even with its digits; the owner does", async () => {
     const a = await start("owner", true);
     await relay.answers.next();
