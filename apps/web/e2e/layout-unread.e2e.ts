@@ -138,7 +138,7 @@ test("phone at 390 px: the Spaces screen names a failed layout read and clears i
     const link = await failLayoutReads(page, MACHINE_NAME);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/?v=spaces");
-    await expect(page.getByRole("heading", { name: "Spaces" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Spaces", level: 1 })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("core-space").first()).toBeVisible({ timeout: 15_000 });
 
     const notice = page.getByRole("status").filter({ hasText: "Could not read the tabs on build-box" });

@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { lastKeyAnswered, noteAnswers } from "./answered-keys.ts";
 import { expect, pressNewTab, test } from "./fixtures.ts";
 import { type RelayLine, relayLine } from "./relay-line.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
@@ -42,39 +43,6 @@ async function openTerminal(page: Page): Promise<{ readonly terminal: Locator; r
   await terminal.getByRole("textbox").focus();
   return { terminal, wire };
 }
-/** Notes the page's keys, its questions to the core (session-input.ts) and their answers, in the order they come. */
-const noteAnswers = (page: Page): Promise<unknown> =>
-  page.addInitScript(() => {
-    const noted: string[] = [];
-    Object.assign(window, { notedAnswers: noted });
-    window.addEventListener("keydown", () => noted.push("key"), true);
-    const [write, read] = [JSON.stringify.bind(JSON), JSON.parse.bind(JSON)];
-    JSON.stringify = ((...args: Parameters<typeof write>) => {
-      const [message] = args as [{ readonly method?: string; readonly id?: number } | null];
-      if (message?.method === "server.status") noted.push(`asked ${message.id}`);
-      return write(...args);
-    }) as typeof JSON.stringify;
-    JSON.parse = ((...args: Parameters<typeof read>) => {
-      const message = read(...args) as { readonly id?: number } | null;
-      if (typeof message?.id === "number") noted.push(`answered ${message.id}`);
-      return message;
-    }) as typeof JSON.parse;
-  });
-
-/** Every question the page asked behind its last key has its answer. An echo says nothing of that. */
-const lastKeyAnswered = (page: Page): Promise<void> =>
-  expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const noted = Reflect.get(window, "notedAnswers") as readonly string[];
-          const since = noted.slice(noted.lastIndexOf("key") + 1);
-          const asked = since.filter((each) => each.startsWith("asked "));
-          return asked.length > 0 && asked.every((each) => since.includes(each.replace("asked", "answered")));
-        }),
-      { timeout: 15_000 },
-    )
-    .toBe(true);
 /** How many times the page says that input came late, once it has all it can know by and has drawn it. */
 async function lateWords(page: Page): Promise<number> {
   await lastKeyAnswered(page);

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { lastKeyAnswered, lastKeyAsked, loseAnswers, noteAnswers } from "./answered-keys.ts";
 import { PRIVATE_RELAY_SKIP } from "./private-relay.ts";
 import { routeRelaySockets } from "./relay-route.ts";
 
@@ -40,6 +41,7 @@ test.beforeAll(async ({ browser }) => {
   reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
   const { relayUrl, machine } = JSON.parse(await nextLine("READY ")) as { relayUrl: string; machine: string };
   page = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
+  await noteAnswers(page);
   await routeRelaySockets(page, relayUrl);
   helper.stdin?.write("PAIR\n");
   await page.goto(`/pair${await nextLine("LINK ")}`);
@@ -103,6 +105,7 @@ for (const [seconds, what] of [
   test(`a silence of ${seconds} s, ${what}: it never runs, the person is told, and types on`, async () => {
     await type(`ready-${seconds}`);
     await expect.poll(ran, { timeout: 15_000 }).toContain(`ready-${seconds}`);
+    await lastKeyAnswered(page);
     await ask("PAUSE");
     await type(`late-${seconds}`);
     await expect(notice()).toBeVisible({ timeout: 15_000 });
@@ -117,3 +120,32 @@ for (const [seconds, what] of [
     expect(ran().filter((word) => /late|held/u.test(word))).toEqual([]);
   });
 }
+
+test("the line stands still a moment after the terminal's last output: what is typed never runs, and the person is told", async () => {
+  await page.keyboard.type(`echo last >> ${folder}/ra`);
+  await lastKeyAnswered(page);
+  // A line that stops in those few ms has taken the question, not its answer, and let the last output through. The
+  // question is the last letter's: one behind an earlier letter would not be followed by another.
+  await loseAnswers(page, true);
+  await page.keyboard.press("n");
+  const askedAt = await lastKeyAsked(page);
+  await page.keyboard.press("Enter");
+  await expect.poll(ran, { timeout: 15_000 }).toContain("last");
+  await ask("PAUSE");
+  await type("behind");
+  await expect(notice()).toBeVisible({ timeout: 25_000 });
+  const toldAfterMs = (await page.evaluate(() => Date.now())) - askedAt;
+  await loseAnswers(page, false);
+  await ask("GOON");
+  await notice().getByRole("button", { name: "Type on", exact: true }).click();
+  await page.keyboard.press("Control+u");
+  await type("again");
+  await expect.poll(ran, { timeout: 45_000 }).toContain("again");
+  expect(ran()).not.toContain("behind");
+  // Only from here on: a missing notice, or a key that ran, is a failure like any other.
+  test.fail(
+    true,
+    "Known: up to 20 s instead of 10 behind the terminal's last output (#5286). The cure is planned for v0.1.158.",
+  );
+  expect(toldAfterMs).toBeLessThan(15_000);
+});
