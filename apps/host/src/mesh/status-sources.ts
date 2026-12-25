@@ -1,5 +1,11 @@
 import type { View } from "@doriface/mesh";
-import type { MeshLineState, MeshLineStuck, MeshNotice, MeshReplacedMachine } from "@doriface/protocol";
+import type {
+  MeshLineState,
+  MeshLineStuck,
+  MeshNotice,
+  MeshNoticesProblem,
+  MeshReplacedMachine,
+} from "@doriface/protocol";
 import type { Scope } from "../state/scopes.ts";
 
 // What `mesh status` reads, one snapshot per call. Every key is a signing public key (base64url).
@@ -100,6 +106,8 @@ export interface MeshSources {
   readonly local: LocalFacts;
   /** The joins this host learned of, as its own record holds them. */
   readonly notices: readonly MeshNotice[];
+  /** Why this host's join record cannot be read now; absent when it reads. */
+  readonly noticesProblem?: MeshNoticesProblem | undefined;
   readonly pending: readonly PendingJoinFact[];
   readonly peers: ReadonlyMap<string, PeerFacts>;
   readonly lines: ReadonlyMap<string, LineFacts>;

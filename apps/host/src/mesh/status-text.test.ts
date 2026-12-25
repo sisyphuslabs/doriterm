@@ -65,4 +65,16 @@ describe("mesh status text: a filling log", () => {
       `${notice.seenAt}\nand 5 more new members in the last 7 days`,
     );
   });
+
+  test.each([
+    [
+      "damaged",
+      "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing",
+    ],
+    ["unreadable", "new-member notices are unavailable: this host cannot read its record of new members"],
+  ] as const)("says in plain words when the join record is %s", (problem, line) => {
+    const text = formatMeshStatus({ ...withRecords(undefined), noticesProblem: problem });
+    expect(text).toContain(line);
+    expect(text).not.toContain("mesh-joins");
+  });
 });

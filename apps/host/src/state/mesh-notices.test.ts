@@ -4,7 +4,7 @@ import { hashOf, parseRecord, signCard, signReadmit, signRecord } from "@dorifac
 import { cardBodyFor } from "@doriface/mesh/join";
 import { MAX_MESH_NOTICES } from "@doriface/protocol";
 import * as fs from "node:fs";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDLE_MESH_HOOKS } from "../mesh/host-hooks.ts";
@@ -99,6 +99,101 @@ describe("a successful join is recorded in the host's own record", () => {
     expect(before[0]?.until).toBe(at(7 * DAY).toISOString());
   });
 
+  test("a join and a leave stored in the same batch still record every admission and show it", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const a = machine("a");
+    const x = machine("x");
+    const y = machine("y");
+    const mesh = new MeshFixture(dir, f);
+    mesh.admit(f, a);
+    const base = mesh.next(f, "admit");
+    const admitX = signRecord({ ...base, subject: { card: cardFor(x, mesh.meshId, f) } }, f.identity.sign.secretKey);
+    const admitY = signRecord(
+      {
+        ...base,
+        n: base.n + 1,
+        prev: [hashOf(admitX)],
+        subject: { card: cardFor(y, mesh.meshId, f) },
+      },
+      f.identity.sign.secretKey,
+    );
+    const leave = signRecord(
+      {
+        v: 2,
+        mesh: mesh.meshId,
+        type: "revoke",
+        by: signPubOf(f),
+        n: base.n + 2,
+        prev: [hashOf(admitY)],
+        subject: { signPubs: [signPubOf(x), signPubOf(y)], reason: "leave" },
+      },
+      f.identity.sign.secretKey,
+    );
+    expect(mesh.store.merge([admitX, admitY, leave]).added).toHaveLength(3);
+    expect(mesh.store.read()?.records.map(hashOf)).toContain(hashOf(admitX));
+    const entries = mesh.store.joinLog
+      .standing(T0)
+      .filter((entry) => [hashOf(admitX), hashOf(admitY)].includes(entry.id));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      id: hashOf(admitX),
+      hostId: x.identity.hostId,
+      name: "x",
+      admittedBy: f.identity.hostId,
+      fingerprint: fingerprintOf(x.identity.noise.publicKey),
+      seenAt: T0.toISOString(),
+      until: at(7 * DAY).toISOString(),
+    });
+    const status = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+    expect(status?.notices).toEqual(expect.arrayContaining(entries));
+    setSystemTime(at(DAY));
+    mesh.store.merge([admitX, admitY, leave]);
+    expect(
+      mesh.store.joinLog.standing(at(DAY)).filter((entry) => entries.some((seen) => seen.id === entry.id)),
+    ).toEqual(entries);
+  });
+
+  test("a member let in, one it let in, and the removal of both arrive at once: both joins are told", () => {
+    setSystemTime(T0);
+    const [dir, far] = [scratch(), scratch()];
+    const [f, b, x] = [machine("f"), machine("b"), machine("x")];
+    const there = new MeshFixture(far, f);
+    // Another member's host, as it was before the three arrive.
+    copyFileSync(join(far, "mesh.json"), join(dir, "mesh.json"));
+    const here = reopens(dir, "me");
+    there.admit(f, b);
+    there.admit(b, x);
+    there.revoke(f, b, x);
+    here.merge(there.store.read()?.records ?? []);
+    expect(here.authorizeIndex()?.isMemberHost(x.identity.hostId)).toBe(false);
+    expect(here.joinLog.standing(T0).map((entry) => entry.name)).toEqual(["b", "x"]);
+  });
+
+  test("an admission by a member that was removed before lets nobody in and is told as no join", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const a = machine("a");
+    const mesh = new MeshFixture(dir, f);
+    mesh.admit(f, a);
+    const base = mesh.next(f, "revoke");
+    const removal = signRecord(
+      { ...base, subject: { signPubs: [signPubOf(a)], reason: "revoke" } },
+      f.identity.sign.secretKey,
+    );
+    expect(mesh.store.merge([removal]).added).toHaveLength(1);
+    const x = machine("x");
+    const late = mesh.next(a, "admit");
+    const admitX = signRecord({ ...late, subject: { card: cardFor(x, mesh.meshId, a) } }, a.identity.sign.secretKey);
+    const merged = mesh.store.merge([admitX]);
+    // The record is kept, as every signed one; it only lets nobody in.
+    expect(merged.added).toHaveLength(1);
+    expect(mesh.store.authorizeIndex()?.isMemberHost(x.identity.hostId)).toBe(false);
+    expect(mesh.store.joinLog.standing(T0).map((entry) => entry.name)).toEqual(["a"]);
+  });
+
   test("a first welcome with older members adds no entries", () => {
     const dir = scratch();
     const a = machine("a");
@@ -159,11 +254,197 @@ describe("a successful join is recorded in the host's own record", () => {
     rmSync(join(dir, "mesh-joins.json"), { force: true });
     writeFileSync(join(dir, "mesh-joins.json"), "{not json");
     const store = reopens(dir, signPubOf(f));
-    expect(storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.notices).toEqual([]);
+    const broken = storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS);
+    expect(broken?.notices).toEqual([]);
+    expect(broken?.noticesProblem).toBe("damaged");
     setSystemTime(T0);
     const b = machine("b");
     store.merge([signRecord(mesh.next(f, "admit", { card: cardFor(b, mesh.meshId, f) }), f.identity.sign.secretKey)]);
     expect(store.joinLog.standing(T0).map((entry) => entry.hostId)).toEqual([b.identity.hostId]);
+    expect(storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "an unreadable join record is told in mesh status while the host keeps answering",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const f = machine("f");
+      const a = machine("a");
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, a);
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      try {
+        const status = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+        expect(status?.notices).toEqual([]);
+        expect(status?.noticesProblem).toBe("unreadable");
+      } finally {
+        chmodSync(path, 0o600);
+      }
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a join and a removal in one batch are stored while the join record is unreadable, and the join is told when it reads again",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const f = machine("f");
+      const a = machine("a");
+      const x = machine("x");
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, a);
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      try {
+        const base = mesh.next(f, "admit");
+        const admitX = signRecord(
+          { ...base, subject: { card: cardFor(x, mesh.meshId, f) } },
+          f.identity.sign.secretKey,
+        );
+        const revokeA = signRecord(
+          {
+            v: 2,
+            mesh: mesh.meshId,
+            type: "revoke",
+            by: signPubOf(f),
+            n: base.n + 1,
+            prev: [hashOf(admitX)],
+            subject: { signPubs: [signPubOf(a)], reason: "revoke" },
+          },
+          f.identity.sign.secretKey,
+        );
+        expect(mesh.store.merge([admitX, revokeA]).added).toHaveLength(2);
+        expect(mesh.store.authorizeIndex()?.isMemberHost(a.identity.hostId)).toBe(false);
+        expect(mesh.store.authorizeIndex()?.isMemberHost(x.identity.hostId)).toBe(true);
+        expect(storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("unreadable");
+        expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe(
+          "unreadable",
+        );
+      } finally {
+        chmodSync(path, 0o600);
+      }
+      const readable = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+      expect(readable?.noticesProblem).toBe("damaged");
+      expect(readable?.notices.some((notice) => notice.hostId === x.identity.hostId)).toBe(true);
+      expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
+      setSystemTime(at(NOTICE_MS));
+      expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBeUndefined();
+    },
+  );
+
+  test("a join and a removal in one batch are stored when writing the join record fails, and the warning stands through a restart", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const a = machine("a");
+    const x = machine("x");
+    const mesh = new MeshFixture(dir, f);
+    mesh.admit(f, a);
+    const base = mesh.next(f, "admit");
+    const admitX = signRecord({ ...base, subject: { card: cardFor(x, mesh.meshId, f) } }, f.identity.sign.secretKey);
+    const revokeA = signRecord(
+      {
+        v: 2,
+        mesh: mesh.meshId,
+        type: "revoke",
+        by: signPubOf(f),
+        n: base.n + 1,
+        prev: [hashOf(admitX)],
+        subject: { signPubs: [signPubOf(a)], reason: "revoke" },
+      },
+      f.identity.sign.secretKey,
+    );
+    const original = fs.renameSync;
+    const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (String(to) === join(dir, "mesh-joins.json")) throw new Error("disk full");
+      original(from, to);
+    });
+    try {
+      expect(mesh.store.merge([admitX, revokeA]).added).toHaveLength(2);
+      expect(mesh.store.authorizeIndex()?.isMemberHost(a.identity.hostId)).toBe(false);
+      expect(mesh.store.authorizeIndex()?.isMemberHost(x.identity.hostId)).toBe(true);
+      const status = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+      expect(status?.noticesProblem).toBe("damaged");
+      expect(status?.notices.some((notice) => notice.hostId === x.identity.hostId)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
+    setSystemTime(at(NOTICE_MS));
+    expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBeUndefined();
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "reading the status writes nothing, and a join that could not be recorded is recorded with the next one",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const [f, x, y] = [machine("f"), machine("x"), machine("y")];
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, machine("a"));
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      mesh.admit(f, x);
+      chmodSync(path, 0o600);
+      const files = () => ["mesh.json", "mesh-joins.json"].map((name) => readFileSync(join(dir, name), "utf8"));
+      const before = files();
+      const told = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+      expect(told?.notices.map(({ name }) => name)).toEqual(["a", "x"]);
+      expect(files()).toEqual(before);
+      setSystemTime(at(DAY));
+      mesh.admit(f, y);
+      const recorded = reopens(dir, signPubOf(f)).joinLog.standing(at(DAY));
+      expect(recorded.map(({ name, seenAt }) => [name, seenAt])).toEqual([
+        ["a", T0.toISOString()],
+        ["x", T0.toISOString()],
+        ["y", at(DAY).toISOString()],
+      ]);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a restart and another change while the join record is unreadable do not end the warning before its 7 days",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const [f, a] = [machine("f"), machine("a")];
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, a);
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      mesh.admit(f, machine("x"));
+      const restarted = reopens(dir, signPubOf(f));
+      const removal = signRecord(
+        { ...mesh.next(f, "revoke"), subject: { signPubs: [signPubOf(a)], reason: "revoke" } },
+        f.identity.sign.secretKey,
+      );
+      expect(restarted.merge([removal]).added).toHaveLength(1);
+      chmodSync(path, 0o600);
+      const problem = (store: MeshStore) => storedMeshStatus(store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem;
+      expect([problem(restarted), problem(reopens(dir, signPubOf(f)))]).toEqual(["damaged", "damaged"]);
+      setSystemTime(at(NOTICE_MS));
+      expect(problem(restarted)).toBeUndefined();
+    },
+  );
+
+  test.skipIf(process.platform === "win32")("a removal alone is stored while the join record is unreadable", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const a = machine("a");
+    const mesh = new MeshFixture(dir, f);
+    mesh.admit(f, a);
+    const path = join(dir, "mesh-joins.json");
+    chmodSync(path, 0o000);
+    try {
+      mesh.revoke(f, a);
+      expect(mesh.store.authorizeIndex()?.isMemberHost(a.identity.hostId)).toBe(false);
+      expect(storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("unreadable");
+    } finally {
+      chmodSync(path, 0o600);
+    }
   });
 
   test("a removed and readmitted member gets a new notice, a rename keeps the notice name, and a revoke keeps it standing", () => {

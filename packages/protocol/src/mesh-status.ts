@@ -197,6 +197,9 @@ export type MeshRemovedStatus = {
  */
 export const MAX_MESH_NOTICES = 32;
 
+/** Why a host cannot show its new-member notices, without a file path or its content. */
+export type MeshNoticesProblem = "damaged" | "unreadable";
+
 /**
  * Shown for 7 days on every member after an admission, as it was at the join: a later rename, leave or removal changes
  * no field and does not hide the notice before `until`. `id` is new for every join.
@@ -309,6 +312,8 @@ export type MeshStatus = {
   readonly notices: readonly MeshNotice[];
   /** How many other joins stand beside the ones listed; absent for none and from hosts that predate it. */
   readonly noticesMore?: number;
+  /** Why this host's record of new members cannot be read now; absent when it reads and from hosts that predate it. */
+  readonly noticesProblem?: MeshNoticesProblem;
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;
   /** Absent from a host with no relay uplink (`--local-only`, no relay) and from hosts that predate it. */

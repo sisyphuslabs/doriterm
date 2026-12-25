@@ -20,7 +20,7 @@ import { MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";
-import { JoinLog } from "./join-log.ts";
+import { JoinLog, recently } from "./join-log.ts";
 
 export { CounterBehindError, type MergeResult, type MeshTx } from "./mesh-tx.ts";
 export { cardBody } from "./mesh-records.ts";
@@ -70,6 +70,7 @@ export class MeshStore {
       this.#dir,
       this.#options.log,
       (hostId) => this.authorizeIndex()?.isMemberHost(hostId) ?? false,
+      () => this.read()?.joinLostAt,
     );
   }
 
@@ -201,8 +202,7 @@ export class MeshStore {
         log: this.#options.log,
         self: this.#options.self,
         joined: (entries) => {
-          if (!this.joinLog.addAll(entries, this.#options.durable ?? true))
-            throw new Error("mesh: cannot record a join while mesh-joins.json cannot be read");
+          this.joinLog.addAll(entries, this.#options.durable ?? true);
         },
       });
       try {
@@ -255,7 +255,7 @@ export class MeshStore {
 
   #create(meshId: string, records: readonly Signed[], selfN: number): boolean {
     const file: MeshFile = newMeshFile(meshId, records, selfN);
-    const indexed = this.#indexed(file);
+    const indexed = this.#indexed(this.#withJoinLost(file));
     if (!createPrivateJson(this.#path, meshFileJson(indexed), this.#options.durable ?? true)) return false;
     this.#observeCommitted(indexed);
     this.#cleanup(indexed);
@@ -264,9 +264,15 @@ export class MeshStore {
 
   /** Writes `file` at the next generation with its index, then cleans the device and known-host stores. */
   #write(file: MeshFile, view?: View): void {
-    const indexed = this.#indexed({ ...file, generation: file.generation + 1 }, view);
+    const indexed = this.#indexed(this.#withJoinLost({ ...file, generation: file.generation + 1 }), view);
     writePrivateJson(this.#path, meshFileJson(indexed), this.#options.durable ?? true);
     this.#cleanup(indexed);
+  }
+
+  /** Keeps when a join could not be written to its record, for as long as its notice would stand: a restart still tells of it. */
+  #withJoinLost(file: MeshFile): MeshFile {
+    const lostAt = this.joinLog.unwrittenLostAt() ?? file.joinLostAt;
+    return { ...file, joinLostAt: recently(lostAt, new Date()) ? lostAt : undefined };
   }
 
   /**
@@ -280,9 +286,10 @@ export class MeshStore {
     const counted = current
       ? { ...file, selfN, generation, index: file.index === undefined ? undefined : { ...file.index, generation } }
       : this.#indexed({ ...file, selfN, generation }, view);
-    writePrivateJson(this.#path, meshFileJson(counted), this.#options.durable ?? true);
-    if (!current) this.#cleanup(counted);
-    return counted;
+    const prepared = this.#withJoinLost(counted);
+    writePrivateJson(this.#path, meshFileJson(prepared), this.#options.durable ?? true);
+    if (!current) this.#cleanup(prepared);
+    return prepared;
   }
 
   #indexed(file: MeshFile, view = this.#evaluate(file.records)): MeshFile {

@@ -75,6 +75,13 @@ export function formatMeshStatus(status: MeshStatus): string {
   const out = [`mesh ${status.meshId}, ${status.members.length} members`];
   out.push(status.sync === "ok" ? "sync: ok" : "sync: STUCK");
   for (const reason of status.stuck) out.push(`  STUCK: ${stuckLine(reason, nameOf)}`);
+  if (status.noticesProblem !== undefined) {
+    out.push(
+      status.noticesProblem === "damaged"
+        ? "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing"
+        : "new-member notices are unavailable: this host cannot read its record of new members",
+    );
+  }
   const uplink = status.uplink;
   if (uplink !== undefined && uplink.state !== "up") {
     const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
