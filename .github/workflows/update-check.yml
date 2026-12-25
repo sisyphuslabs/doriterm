@@ -47,7 +47,15 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - run: bun install --frozen-lockfile
+      - name: Install, three tries
+        shell: bash
+        run: |
+          # One package comes from GitHub, which now and then answers 5xx.
+          for try in 1 2 3; do
+            bun install --frozen-lockfile && exit 0
+            if [ $try -lt 3 ]; then sleep $((try * 10)); fi
+          done
+          exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-mac-arm64
@@ -141,7 +149,15 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - run: bun install --frozen-lockfile
+      - name: Install, three tries
+        shell: bash
+        run: |
+          # One package comes from GitHub, which now and then answers 5xx.
+          for try in 1 2 3; do
+            bun install --frozen-lockfile && exit 0
+            if [ $try -lt 3 ]; then sleep $((try * 10)); fi
+          done
+          exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-mac-arm64
@@ -230,7 +246,15 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - run: bun install --frozen-lockfile
+      - name: Install, three tries
+        shell: bash
+        run: |
+          # One package comes from GitHub, which now and then answers 5xx.
+          for try in 1 2 3; do
+            bun install --frozen-lockfile && exit 0
+            if [ $try -lt 3 ]; then sleep $((try * 10)); fi
+          done
+          exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-win-x64
@@ -330,7 +354,15 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - run: bun install --frozen-lockfile
+      - name: Install, three tries
+        shell: bash
+        run: |
+          # One package comes from GitHub, which now and then answers 5xx.
+          for try in 1 2 3; do
+            bun install --frozen-lockfile && exit 0
+            if [ $try -lt 3 ]; then sleep $((try * 10)); fi
+          done
+          exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-win-x64
