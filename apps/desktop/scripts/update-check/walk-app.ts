@@ -340,9 +340,11 @@ async function terminal(page: Page): Promise<string> {
 let chrome: Browser | undefined;
 /** A browser of its own on `link`, up to the button that says the key is right. */
 async function browser(link: string, phone = false): Promise<Page> {
-  chrome ??= await chromium.launch(
-    process.env["CHROME"] ? { executablePath: process.env["CHROME"] } : { channel: "chrome" },
-  );
+  chrome ??= await chromium.launch({
+    ...(process.env["CHROME"] ? { executablePath: process.env["CHROME"] } : { channel: "chrome" }),
+    // As the app: an address this run does not route is not found, instead of reaching the hosted relay.
+    args: ["--host-resolver-rules=MAP *.omo.dev ~NOTFOUND"],
+  });
   const context = await chrome.newContext({
     serviceWorkers: "block",
     ...(phone
