@@ -456,7 +456,8 @@ describe("a successful join is recorded in the host's own record", () => {
       setSystemTime(at(8 * DAY));
       mesh.admit(f, machine("c"));
       expect(told()).toEqual(["damaged", ["c"], "string"]);
-      reopens(dir, signPubOf(f)).confirmMissing(SEEN);
+      const owner = reopens(dir, signPubOf(f));
+      owner.confirmMissing(owner.lostJoins().lost ?? "", SEEN);
       expect(told()).toEqual([undefined, ["c"], "undefined"]);
       expect(JSON.parse(readFileSync(join(dir, "mesh.json"), "utf8")).joinsSeen).toEqual(SEEN);
       // The running host does not bring it back, and the next loss is another one.
@@ -464,6 +465,43 @@ describe("a successful join is recorded in the host's own record", () => {
       expect(told()).toEqual([undefined, ["c", "d"], "undefined"]);
     },
   );
+
+  test.skipIf(process.platform === "win32")(
+    "a record that cannot be read while a join's days end keeps that join, so its loss is told after",
+    () => {
+      setSystemTime(T0);
+      const dir = scratch();
+      const f = machine("f");
+      const mesh = new MeshFixture(dir, f);
+      mesh.admit(f, machine("a"));
+      const path = join(dir, "mesh-joins.json");
+      chmodSync(path, 0o000);
+      setSystemTime(at(8 * DAY));
+      mesh.admit(f, machine("b"));
+      chmodSync(path, 0o600);
+      rmSync(path);
+      mesh.admit(f, machine("c"));
+      expect(storedMeshStatus(reopens(dir, signPubOf(f)), f.identity, IDLE_MESH_HOOKS)?.noticesProblem).toBe("damaged");
+      expect(JSON.parse(readFileSync(join(dir, "mesh.json"), "utf8")).joins).toHaveLength(3);
+    },
+  );
+
+  test("only the loss that was shown is confirmed, not one that came since", () => {
+    setSystemTime(T0);
+    const dir = scratch();
+    const f = machine("f");
+    const mesh = new MeshFixture(dir, f);
+    mesh.admit(f, machine("a"));
+    rmSync(join(dir, "mesh-joins.json"));
+    const shown = mesh.store.lostJoins().lost ?? "";
+    mesh.admit(f, machine("b"));
+    rmSync(join(dir, "mesh-joins.json"));
+    expect(() => mesh.store.confirmMissing(shown, SEEN)).toThrow("changed since");
+    const now = mesh.store.lostJoins().lost ?? "";
+    expect(now).not.toBe(shown);
+    mesh.store.confirmMissing(now, SEEN);
+    expect(mesh.store.lostJoins().lost).toBeUndefined();
+  });
 
   test("another loss has another name, so a warning put away on a device shows again", () => {
     setSystemTime(T0);
@@ -525,7 +563,8 @@ describe("a successful join is recorded in the host's own record", () => {
       expect(problem()).toBe("damaged");
       mesh.admit(f, machine("b"));
       expect(problem()).toBe("damaged");
-      reopens(dir, signPubOf(f)).confirmMissing(SEEN);
+      const owner = reopens(dir, signPubOf(f));
+      owner.confirmMissing(owner.lostJoins().lost ?? "", SEEN);
       expect(problem()).toBe("none");
     },
   );

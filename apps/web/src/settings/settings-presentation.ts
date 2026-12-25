@@ -1,4 +1,8 @@
 import { createContext, use, useSyncExternalStore } from "react";
+import type { SectionId } from "./settings-sections.tsx";
+
+/** Opens another section of Settings from inside one: the address is read only as Settings opens. */
+export const OpenSettingsSection = createContext<(section: SectionId) => void>(() => undefined);
 
 /** Settings is drawn in the dialog over the workspace (the desktop layout), not as the full-screen sheet of a phone. */
 export const SettingsInDialog = createContext(false);

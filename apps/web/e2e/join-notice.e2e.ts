@@ -13,6 +13,11 @@ function joined(id: string, { member = true } = {}): void {
   const next = { ...status, members, pending: [], notices: [{ ...notice, id, unasked: true }] };
   setCoreDoc(MESH_STATUS_DOC, JSON.parse(JSON.stringify(next)));
 }
+/** The host tells that joins are missing from its record. */
+function lose(noticesLost: string): void {
+  const status = parseMeshStatus(getCoreDoc(MESH_STATUS_DOC));
+  setCoreDoc(MESH_STATUS_DOC, JSON.parse(JSON.stringify({ ...status, noticesProblem: "damaged", noticesLost })));
+}
 test.beforeEach(() => {
   resetMeshDocs();
   joined("first");
@@ -59,24 +64,27 @@ for (const [name, width] of [
   test(`missing joins are told on ${name} until the person has seen it, and lead to the devices`, async ({
     page,
   }, info) => {
-    const lose = (noticesLost: string) => {
-      const status = parseMeshStatus(getCoreDoc(MESH_STATUS_DOC));
-      setCoreDoc(MESH_STATUS_DOC, JSON.parse(JSON.stringify({ ...status, noticesProblem: "damaged", noticesLost })));
-    };
     lose("loss-1");
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/settings#machines");
     const warning = page.locator('[data-mesh-banner="notices-problem"]');
     await expect(warning).toContainText("earlier joins may be missing", { timeout: 30_000 });
+    await warning.getByRole("button", { name: "Check your currently connected devices" }).click();
+    // It leads to the devices, which open with the same warning, in sight without scrolling.
+    await expect(warning).toContainText("Check your currently connected devices below.");
+    await expect(warning).toHaveCount(1);
+    await expect(warning.getByRole("button", { name: "I have seen this" })).toBeInViewport();
     await page.screenshot({ path: info.outputPath(`missing-joins-${name}.png`) });
-    await warning.getByRole("link", { name: "Check your currently connected devices" }).click();
-    await expect(page.getByRole("heading", { name: "This device" }).first()).toBeVisible();
-    await page.goto("/settings#machines");
-    await warning.getByRole("button", { name: "I have seen this" }).click({ timeout: 30_000 });
+    await warning.getByRole("button", { name: "I have seen this" }).click();
     await expect(warning).toHaveCount(0);
-    await page.reload();
-    await expect(page.locator('[data-mesh-group="online"]')).toBeVisible({ timeout: 30_000 });
-    await expect(warning).toHaveCount(0);
+    for (const section of ["machines", "device"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await page.goto(`/settings#${section}`);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await expect(page.locator("[data-setting-row]").first()).toBeVisible({ timeout: 30_000 });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await expect(warning).toHaveCount(0);
+    }
     lose("loss-2");
     await expect(warning).toBeVisible({ timeout: 30_000 });
   });

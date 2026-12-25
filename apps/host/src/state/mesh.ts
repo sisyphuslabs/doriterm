@@ -289,8 +289,10 @@ export class MeshStore {
   #withTold(file: MeshFile): MeshFile {
     const now = new Date();
     const told = new Map([...file.joins, ...this.#told].map((entry) => [entry.id, entry]));
-    const missing = new Set(this.joinLog.snapshot(now, [...told.values()]).missing);
-    const joins = [...told.values()].filter((entry) => this.joinLog.stands(entry, now) || missing.has(entry));
+    const { problem, missing } = this.joinLog.snapshot(now, [...told.values()]);
+    // A record that cannot be read now does not say what it holds, so nothing is let go of.
+    const kept = (entry: ToldJoin): boolean => problem === "unreadable" || missing.includes(entry);
+    const joins = [...told.values()].filter((entry) => this.joinLog.stands(entry, now) || kept(entry));
     return { ...file, joins };
   }
 
@@ -316,9 +318,14 @@ export class MeshStore {
       : this.joinsAt(new Date(), file, new Set(file.records.map(hashOf)));
   }
 
-  /** The owner has seen, at this terminal, that joins are missing: they are told no more, and who confirmed it is kept. */
-  confirmMissing(by: JoinsSeen): void {
+  /**
+   * The owner has seen, at this terminal, the loss `lost` names: its joins are told no more, and who confirmed it is kept.
+   * Refused when another loss came since, which nobody has seen.
+   */
+  confirmMissing(lost: string, by: JoinsSeen): void {
     this.#locked(() => {
+      if (this.lostJoins().lost !== lost)
+        throw new Error("what is missing has changed since it was shown: run this again");
       const file = this.#require();
       const { missing } = this.joinLog.snapshot(new Date(), file.joins);
       this.joinLog.mend(this.#options.durable ?? true);

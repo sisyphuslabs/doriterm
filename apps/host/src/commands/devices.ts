@@ -63,7 +63,8 @@ export async function devicesCommand(
   const mesh = new MeshStore(stateDir, { log: (message) => out(`${printable(message)}\n`) });
   if (confirming) {
     const notice = noticeOf(mesh);
-    if (mesh.lostJoins().lost === undefined) {
+    const { lost } = mesh.lostJoins();
+    if (lost === undefined) {
       out(`${notice}nothing to confirm\n`);
       return 0;
     }
@@ -71,7 +72,7 @@ export async function devicesCommand(
     if (!(await ask("Have you seen this? [y/N] ")))
       throw new Error("not confirmed: run this in a terminal and answer y yourself, not an assistant");
     const { HC_TERMINAL_ID, SSH_TTY, WT_SESSION } = process.env;
-    mesh.confirmMissing({
+    mesh.confirmMissing(lost, {
       at: new Date().toISOString(),
       user: userInfo().username,
       terminal: HC_TERMINAL_ID ?? SSH_TTY ?? WT_SESSION ?? "console",

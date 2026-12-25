@@ -5,7 +5,7 @@ import {
   type MeshStuckReason,
   standingNotices,
 } from "@doriface/protocol";
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
 import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
@@ -23,6 +23,7 @@ import { refusalText, settledText } from "./join-answer-text.ts";
 import { shownName } from "./shown-name.ts";
 import { useOpenNotices } from "./dismissed-notices.ts";
 import { JoinedNotice } from "./joined-notice.tsx";
+import { MissingJoins } from "./missing-joins.tsx";
 import { logFullText } from "./log-capacity.ts";
 import { LogFillingBanner } from "./log-filling.tsx";
 import { Command, type NameOf } from "./mesh-rows.tsx";
@@ -235,14 +236,6 @@ function stuckText(reason: MeshStuckReason, nameOf: NameOf): string {
   }
 }
 
-/** The warning about missing joins, put away on this device by the name of the loss, so the next one shows again. */
-function useLoss(id: string | undefined): { readonly dismissed: boolean; readonly dismiss: (() => void) | undefined } {
-  const losses = useMemo(() => (id === undefined ? [] : [{ id }]), [id]);
-  const { open, dismiss } = useOpenNotices(losses);
-  const [loss] = open;
-  return { dismissed: id !== undefined && loss === undefined, dismiss: loss && (() => dismiss(loss)) };
-}
-
 export interface BannersProps {
   readonly status: MeshStatus;
   readonly disagreement: Disagreement | undefined;
@@ -255,7 +248,6 @@ export interface BannersProps {
 
 /** The status document is advisory: a disagreement with what this device sees comes first, then problems, then news. */
 export function MeshBanners({ status, disagreement, nameOf, now, onRemoved, devicesLink }: BannersProps) {
-  const lost = useLoss(status.noticesLost);
   const standing = standingNotices(status.notices, now ?? Date.now());
   const { open, dismiss } = useOpenNotices(standing.notices);
   const more = standing.more + (status.noticesMore ?? 0);
@@ -282,28 +274,7 @@ export function MeshBanners({ status, disagreement, nameOf, now, onRemoved, devi
         </div>
       )}
       <LogFillingBanner status={status} />
-      {status.noticesProblem === undefined || lost.dismissed ? null : (
-        <div data-mesh-banner="notices-problem">
-          <Notice
-            tone="warning"
-            title={
-              status.noticesProblem === "damaged"
-                ? "New-member notices may be missing"
-                : "New-member notices are unavailable"
-            }
-          >
-            {status.noticesProblem === "damaged"
-              ? "The record of new members on this host was damaged, so earlier joins may be missing."
-              : "This host cannot read its record of new members, so recent joins are not shown here."}
-            <span className="block">{devicesLink}</span>
-            {lost.dismiss === undefined ? null : (
-              <Button className="mt-3" onClick={lost.dismiss}>
-                I have seen this
-              </Button>
-            )}
-          </Notice>
-        </div>
-      )}
+      <MissingJoins status={status} check={devicesLink} />
       {status.budget.halvedUntil === null ? null : (
         <div data-mesh-banner="rate-limit">
           <Notice tone="warning" title="The relay is limiting this address">

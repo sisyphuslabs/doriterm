@@ -7,7 +7,7 @@ import { desktopBridge } from "../desktop/bridge.ts";
 import { currentPlatform, triggerKeys } from "../keys/trigger.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { Group, SectionBody } from "../settings/settings-body.tsx";
-import { useSettingsInDialog } from "../settings/settings-presentation.ts";
+import { OpenSettingsSection, useSettingsInDialog } from "../settings/settings-presentation.ts";
 import { SettingHits, useLandOn } from "../settings/settings-hits.tsx";
 import { sectionStackClass } from "../settings/row-classes.ts";
 import { SearchRow } from "../settings/settings-layout.tsx";
@@ -59,6 +59,11 @@ export function SettingsRoute() {
   const openSection = (id: SectionId) => {
     setSection(id);
     setPaged(true);
+  };
+  /** From a link inside a section, wherever the person had scrolled it to: the other one shows from its top. */
+  const openFromInside = (id: SectionId) => {
+    body.current?.scrollIntoView({ block: "start" });
+    openSection(id);
   };
   const open = (hit: SettingHit) => {
     setQuery("");
@@ -182,7 +187,9 @@ export function SettingsRoute() {
               title="This section could not be drawn"
               detail="The other sections still open from the list."
             >
-              <SectionBody section={section} joinedBrowser={joinedBrowser} />
+              <OpenSettingsSection value={openFromInside}>
+                <SectionBody section={section} joinedBrowser={joinedBrowser} />
+              </OpenSettingsSection>
             </RegionBoundary>
           </div>
         </div>

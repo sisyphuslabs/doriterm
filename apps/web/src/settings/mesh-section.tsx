@@ -2,8 +2,7 @@ import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import type { MeshStatus } from "@doriface/protocol";
 import { Notice, SettingRow, Skeleton } from "@doriface/ui";
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, use, useSyncExternalStore } from "react";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { connectionStore, useConnection } from "../connection/store.ts";
 import { ExpiredJoinRow, MeshBanners, PendingRow, RemovedRows } from "../mesh/attention.tsx";
@@ -16,6 +15,7 @@ import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { MeshPicker } from "./mesh-picker.tsx";
 import { useNow } from "../workspace/use-now.ts";
 import { sectionStackClass } from "./row-classes.ts";
+import { OpenSettingsSection } from "./settings-presentation.ts";
 import { Subgroup } from "./settings-layout.tsx";
 
 interface MeshGroupProps {
@@ -79,6 +79,7 @@ export function MeshBody({
   // Above the early returns, so the hooks run in the same order whatever the mesh read's phase.
   const pairedHost = usePairedHost();
   const { read, answer, refresh } = useMesh(connection);
+  const openSection = use(OpenSettingsSection);
   const revoke = useMeshRevoke();
   const now = useNow();
   const host = useMachineName(connection);
@@ -138,9 +139,9 @@ export function MeshBody({
         disagreement={disagreement(status, machines, pairedHost)}
         onRemoved={refresh}
         devicesLink={
-          <Link to="/settings" hash="device" className="underline">
+          <button type="button" className="underline" onClick={() => openSection("device")}>
             Check your currently connected devices
-          </Link>
+          </button>
         }
       />
       {!attentionOnly ? (
