@@ -1,6 +1,7 @@
 name: App file commands
 
-# Ordinary file commands through the signed desktop app of a release run, on macOS and Windows: the installed app starts
+# Ordinary file commands through the desktop app a release run packed, on macOS (signed and notarized) and Windows (not
+# signed yet): the installed app starts
 # its own host, an assistant pairs with it, and over its MCP session reads a file, writes a new one and does both through a
 # link to a folder (.github/scripts/app-file-commands.ts). Run by hand with the number of a Release run whose packages are
 # still kept (a day), or push a file-commands/* branch to run it on the newest one.
@@ -10,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: Number of the Release run whose signed packages to use
+        description: Number of the Release run whose packages to use
         required: true
         type: string
 
@@ -120,13 +121,6 @@ jobs:
           echo "$HC_SHA256 *$RUNNER_TEMP/hc.zip" | sha256sum --check --strict
           "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$RUNNER_TEMP/hc.zip")" -C "$(cygpath -w "$RUNNER_TEMP/hc")"
           echo "HC_BIN=$(cygpath -m "$RUNNER_TEMP/hc/herdr-core.exe")" >> "$GITHUB_ENV"
-      - name: The installer is signed
-        shell: pwsh
-        run: |
-          $setup = Get-Item "$env:RUNNER_TEMP/dl/Doriterm-*-x64-setup.exe"
-          $signature = Get-AuthenticodeSignature $setup
-          "$($setup.Name): $($signature.Status) $($signature.SignerCertificate.Subject)"
-          if ($signature.Status -ne "Valid") { "::warning title=Installer signature::$($signature.Status)" }
       - name: Install the app for this user, silently
         env:
           # Git Bash would turn the installer's /S flag into a path.
