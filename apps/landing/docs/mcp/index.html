@@ -146,7 +146,10 @@
           </p>
           <p>Until now someone had to open a laptop and SSH in for that.</p>
           <h2 id="set-up">Set it up</h2>
-          <p>The assistant pairs like a phone and can then read your terminals. Setup has three steps.</p>
+          <p>
+            The assistant pairs like a phone and can then read the terminals of your machine and of the machines
+            connected to it. Setup has three steps.
+          </p>
           <h2 id="turn-on">1. Turn MCP on</h2>
           <p>
             MCP is off on a machine until you turn it on. A machine that already served paired devices before this
@@ -448,11 +451,11 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           <h2 id="tools">What the assistant can do</h2>
           <p>
             One tool, <code>doriterm</code>, runs one Doriterm command per call, written as the <code>hc</code> CLI
-            takes it. A paired assistant can list your terminals and read them. To let it do more, pair it on your
-            machine with <code>doriface-host pair --mcp act</code> (type, run commands, write files),
-            <code>files</code> (read files) or <code>mesh</code> (manage the mesh), several with commas. Then run
-            <code>doriface-host connect --mcp &lt;link&gt;</code> on the assistant's computer. A call it may not make
-            says which of these it needs.
+            takes it. A paired assistant can list and read the terminals of your machine and of the machines connected
+            to it. To let it do more, pair it on your machine with <code>doriface-host pair --mcp act</code> (type, run
+            commands, write files), <code>files</code> (read files) or <code>mesh</code> (manage the mesh), several with
+            commas. Then run <code>doriface-host connect --mcp &lt;link&gt;</code> on the assistant's computer. A call
+            it may not make says which of these it needs.
           </p>
           <div class="code">
             <div class="code__head">
