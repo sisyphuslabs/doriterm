@@ -155,10 +155,12 @@ describe("a path leads where the system takes it", () => {
   );
 
   test("macOS' names that begin a path anew are private", () => {
-    const mac: Place = { ...place, platform: "darwin" };
+    // Paths of a Mac, whichever system judges them here.
+    const mac: Place = { platform: "darwin", home: "/Users/me", cwd: "/Users/me" };
+    const judged = (path: string) => isWithin(path, ["/Users/me/own"], mac);
     for (const begin of ["/.nofollow", "/.resolve/1", "/.NoFollow"])
-      expect([begin, isWithin(`${begin}${join(own, "key")}`, [own], mac)]).toEqual([begin, true]);
-    expect(isWithin("/.nofollowed/notes.txt", [own], mac)).toBe(false);
+      expect([begin, judged(`${begin}/Users/me/own/key`)]).toEqual([begin, true]);
+    expect(judged("/.nofollowed/notes.txt")).toBe(false);
   });
 
   test.skipIf(process.platform !== "darwin")("macOS' names for open files and file numbers are private", () => {
@@ -226,8 +228,12 @@ describe("a path leads where the system takes it", () => {
       for (const look of looks) look.mockClear();
       expect(leadsTo("a/../".repeat(200_000), place)).toBeUndefined();
       expect(looks.map((look) => look.mock.calls.length)).toEqual([0, 0, 0]);
-      const folders = root.split(sep).length;
-      expect(count("missing/".repeat(500))).toBeLessThanOrEqual(least + 3 * folders + 3);
+      // Below the first folder that is not there nothing is looked at, however many follow.
+      const few = count("m/".repeat(200));
+      expect(count("m/".repeat(2_000))).toBe(few);
+      // Windows is asked for its own way to the plain path as well, folder by folder.
+      const walks = process.platform === "win32" ? 4 : 3;
+      expect(few).toBeLessThanOrEqual(least + walks * root.split(sep).length + 3);
     } finally {
       for (const look of looks) look.mockRestore();
     }
