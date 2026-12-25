@@ -130,7 +130,12 @@ test("Settings, Machines asks the same question", async ({ page }) => {
 });
 
 test.describe("on a phone", () => {
-  test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  // Playwright's Firefox has no phone mode: resizing even an empty page never ends there.
+  test.use({
+    hasTouch: true,
+    isMobile: async ({ browserName }, use) => use(browserName !== "firefox"),
+    serviceWorkers: "block",
+  });
   for (const [width, height, keyboard] of [
     [390, 844, 336],
     [320, 568, 260],
