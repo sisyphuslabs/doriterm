@@ -51,6 +51,7 @@ export class MeshDriver {
     if (reason === "presence") return this.#reconciler.presence(member);
     if (reason === "added") return this.#reconciler.releaseAdd(member.hostId);
     if (reason === "budget") return this.#reconciler.budgetAvailable(member.hostId);
+    if (reason === "settle") return this.#reconciler.settled(member.hostId);
     return this.#reconciler.reconcile(this.#view);
   }
 }

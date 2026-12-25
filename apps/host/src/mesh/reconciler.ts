@@ -5,11 +5,11 @@ import { fallbacks } from "@doriface/mesh";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
 import { machinesOf } from "./mesh-view.ts";
-import { type AddReservation, BUDGET_REFUSAL, reservedAdd } from "./line-grants.ts";
+import { type AddReservation, BUDGET_REFUSAL, reservedAdd, SETTLING } from "./line-grants.ts";
 import { meshHostOf, meshVia } from "./via.ts";
 import { renameToMeshName } from "./line-names.ts";
 import { replacedOf } from "./replaced.ts";
-import { ProbeBackoff } from "./probe-backoff.ts";
+import { type AddWait, ProbeBackoff } from "./probe-backoff.ts";
 import { migrate } from "./migration.ts";
 import { addRefusalOf, messageOf, reachedRefusalOf } from "./add-refusal.ts";
 import { ListedLines, type MeshEntry } from "./listed-lines.ts";
@@ -55,6 +55,9 @@ interface Stuck {
 
 const DIFFERENT_CORE = "a different core answers there";
 
+const waitOf = (refusal: string): AddWait =>
+  refusal.includes(BUDGET_REFUSAL) ? "budget" : refusal.includes(SETTLING) ? "settle" : "reach";
+
 /**
  * Keeps `machine.list` equal to the view (section 8.1): removes, then renames, then adds, concurrently. Every action
  * is derived from view minus list, so a second run with nothing changed calls nothing, and a crash re-derives it.
@@ -64,8 +67,8 @@ export class Reconciler {
   readonly #options: ReconcilerOptions;
   readonly #stuck = new Map<string, Stuck>();
   /**
-   * A refused add waits: an unreachable member for its backoff or its presence, a budget refusal for the budget's event.
-   * Another view or another member's retry never releases either.
+   * A refused add waits: an unreachable member for its backoff or its presence, a budget refusal for the budget's event,
+   * one refused while this host settles for the settle's end. Another view or member's retry releases none of them.
    */
   readonly #retries: ProbeBackoff;
   /** Newly admitted members whose add waits for the 0-5 s jitter (section 8.2). */
@@ -121,6 +124,12 @@ export class Reconciler {
   /** The policy's budget wake: the tokens a budget-refused add needs are free, so that add is due now. */
   budgetAvailable(hostId: string): Promise<void> {
     this.#retries.budgetAvailable(hostId);
+    return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
+  }
+
+  /** This host's settle after its own return ended: an add it held back is due now. */
+  settled(hostId: string): Promise<void> {
+    this.#retries.settled(hostId);
     return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
   }
 
@@ -248,7 +257,7 @@ export class Reconciler {
       const { refused, message } = refusal;
       this.status.set(member.hostId, { state: "retrying", reason: `${refused}: ${message}` });
       this.#options.log(`mesh: adding machine ${name} failed (${refused}): ${message}; retrying`);
-      this.#retries.later(member.hostId, !message.includes(BUDGET_REFUSAL));
+      this.#retries.later(member.hostId, waitOf(message));
     }
   }
 
@@ -289,7 +298,7 @@ export class Reconciler {
     if (done.kind === "copied") return this.#stick(member, attempt.key, copied);
     this.status.set(member.hostId, { state: "retrying", reason: done.reason });
     log(`mesh: replacing machine ${old.name} with ${tried}'s mesh line is retried: ${done.reason}`);
-    this.#retries.later(member.hostId, !done.reason.includes(BUDGET_REFUSAL));
+    this.#retries.later(member.hostId, waitOf(done.reason));
   }
 
   #stick(member: MemberEntry, key: string, reason: string): void {
