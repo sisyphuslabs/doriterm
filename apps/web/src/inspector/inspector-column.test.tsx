@@ -19,6 +19,8 @@ const inspector: Inspector = {
   tabs: [files, changes],
   tab: changes,
   readOnly: null,
+  waiting: null,
+  refused: () => false,
   toggle: () => undefined,
   close: () => undefined,
   show: () => undefined,

@@ -1,7 +1,7 @@
 import { type JsonObject, type JsonValue } from "../json.ts";
 import { isConflict } from "../jsonrpc.ts";
 import { readDocument, type ReadDocument } from "./document.ts";
-import { fateOf, type SentWrite, UnansweredWriteError } from "./sent-write.ts";
+import { fateOf, sameJson, type SentWrite, UnansweredWriteError } from "./sent-write.ts";
 
 export interface DocCalls {
   readonly get: (on: string | null) => Promise<{ readonly value: JsonValue; readonly version: number }>;
@@ -14,8 +14,19 @@ export type DocState =
   | { readonly phase: "unreadable"; readonly reason: string; readonly version: number }
   | { readonly phase: "unavailable"; readonly reason: string };
 
-/** An edit of the whole document: null when it no longer applies (its target went away), and nothing is written. */
-export type DocEdit = (doc: JsonObject | null) => JsonObject | null;
+/**
+ * An edit of the whole document: null when it no longer applies (its target went away), and nothing is written. It may
+ * run more than once: again on a fresh document after a conflict, and as a `trial` whenever a hidden page writes down
+ * what waits (`unsaved`). A trial may be the only run there is, when the link then dies: it must leave nothing outside
+ * itself. A real run sets anything it reports outside every time, since the last one is the one that counts.
+ */
+export type DocEdit = (doc: JsonObject | null, trial?: boolean) => JsonObject | null;
+
+/** Documents one page made in turn, the first at `version` and each later one at the version after. */
+export interface UnsavedEdits {
+  readonly version: number;
+  readonly docs: readonly (JsonObject | null)[];
+}
 
 /**
  * When an edit reaches the screen: `at once` as it is written (what a person does shows without a round trip), or
@@ -60,11 +71,16 @@ export class LayoutDoc {
   readonly #on: string | null;
   readonly #changed: (state: DocState) => void;
   readonly #read: (value: JsonValue) => ReadDocument;
+  readonly #queued: () => void;
   #state: DocState = { phase: "loading" };
   #reads = 0;
   /** The latest read of the document, settled or not. */
   #newest: Promise<void> = Promise.resolve();
   #queue: Promise<unknown> = Promise.resolve();
+  /** The edits not yet settled, in order; the first is the one being written. */
+  readonly #waiting: { readonly change: DocEdit; readonly sent: SentWrite | undefined }[] = [];
+  /** The write whose answer is owed: the core holds either of its documents. */
+  #out: UnsavedEdits | null = null;
   #writing = 0;
   /** The newest version a doc event named while our writes were in flight: read once they are done. */
   #missed = -1;
@@ -74,11 +90,14 @@ export class LayoutDoc {
     on: string | null,
     changed: (state: DocState) => void,
     read: (value: JsonValue) => ReadDocument = readDocument,
+    /** Told each time an edit joins the queue, is sent or is settled: `unsaved` answers something else then. */
+    queued: () => void = () => undefined,
   ) {
     this.#calls = calls;
     this.#on = on;
     this.#changed = changed;
     this.#read = read;
+    this.#queued = queued;
   }
 
   get state(): DocState {
@@ -140,9 +159,45 @@ export class LayoutDoc {
    * with nothing written when the first write turns out to have landed.
    */
   edit(change: DocEdit, shown: EditShown = "at once", sent?: SentWrite): Promise<boolean> {
+    this.#waiting.push({ change, sent });
+    this.#queued();
     const run = this.#queue.then(() => this.#write(change, shown, sent));
     this.#queue = run.catch(() => undefined);
     return run;
+  }
+
+  /**
+   * What the core can hold until every waiting edit is saved; null when none waits. Writes go one at a time, so a page
+   * that goes away takes the later ones with it: the next page hands this to `resume`. The waiting edits run here as a
+   * trial and again when they are written, with other ids where they make some: `queued` says when to ask anew.
+   */
+  unsaved(): UnsavedEdits | null {
+    if (this.#state.phase !== "ready") return null;
+    const { version, docs } = this.#out ?? { version: this.#state.version, docs: [this.#state.doc] };
+    const states = [...docs];
+    for (const { change, sent } of this.#waiting.slice(docs.length - 1)) {
+      const doc = states.at(-1) ?? null;
+      const fate = sent === undefined ? "open" : fateOf(sent, { doc, version: version + states.length - 1 });
+      // Saved already, or nothing can say whether it was: the write itself would not make it again either.
+      if (fate === "landed" || fate === "unknown") continue;
+
+      const next = change(doc, true);
+      if (next !== null) states.push(next);
+    }
+    return states.length > 1 ? { version, docs: states } : null;
+  }
+
+  /**
+   * Saves what an earlier page left `unsaved`, only over a document that page left: each of its writes made one version,
+   * so the same content at another version is another device's, which may have undone them.
+   */
+  resume({ version, docs }: UnsavedEdits): Promise<boolean> {
+    const last = docs.length - 1;
+    return this.edit((doc) => {
+      const at = this.#known() - version;
+      const left = at >= 0 && at < last && sameJson(doc, docs[at] ?? null);
+      return left ? (docs[last] ?? null) : null;
+    }, "once saved");
   }
 
   async #write(change: DocEdit, shown: EditShown, sent: SentWrite | undefined): Promise<boolean> {
@@ -151,6 +206,8 @@ export class LayoutDoc {
       return await this.#attempt(change, shown, CONFLICT_RETRIES, sent);
     } finally {
       this.#writing -= 1;
+      this.#waiting.shift();
+      this.#queued();
       const missed = this.#missed;
       if (this.#writing === 0 && missed !== -1) {
         this.#missed = -1;
@@ -197,6 +254,8 @@ export class LayoutDoc {
     const open = sent?.version === state.version ? sent : undefined;
     this.#reads += 1;
     if (shown === "at once") this.#publish({ phase: "ready", doc: next, version: state.version });
+    this.#out = { version: state.version, docs: [state.doc, next] };
+    this.#queued();
     try {
       const { version } = await this.#calls.set(this.#on, next, state.version);
       this.#publish({ phase: "ready", doc: next, version });
@@ -212,6 +271,8 @@ export class LayoutDoc {
       }
       const { value, version } = await this.#calls.get(this.#on);
       this.#show(value, version);
+    } finally {
+      this.#out = null;
     }
     return this.#attempt(change, shown, left - 1, open);
   }

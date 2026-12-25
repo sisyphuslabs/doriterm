@@ -77,15 +77,13 @@ export function useTabClose(
       const closed = new Set(tab.panes.map((pane) => pane.address));
       setLoose((prev) => prev.filter((address) => !closed.has(address)));
       if (tab.transient) return;
-      // Whether the edit found the tab already out of the document: nothing is written, and it stays gone.
+      // Whether the edit last found the tab already out of the document: nothing is written, and it stays gone.
       let gone = false;
       void layoutOf(tab.machine)
-        ?.edit((doc) => {
-          if (doc === null || !tabsOf(doc).some((each) => each.id === tab.id)) {
-            gone = true;
-            return null;
-          }
-          return removeTab(doc, tab.id);
+        ?.edit((doc, trial) => {
+          const out = doc === null || !tabsOf(doc).some((each) => each.id === tab.id);
+          if (trial !== true) gone = out;
+          return doc === null || out ? null : removeTab(doc, tab.id);
         })
         .then((written) => {
           if (!written && !gone) undo();

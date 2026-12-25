@@ -1,5 +1,6 @@
-import { IconButton, Menu, MenuItem, type Space } from "@doriface/ui";
+import { IconButton, Menu, MenuItem, MenuReason, type Space } from "@doriface/ui";
 import { ArrowDown, ArrowUp, Ellipsis, Pencil, X } from "lucide-react";
+import { useId } from "react";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { useSpaceRenaming } from "./space-rename-context.ts";
 import type { SpaceReorder } from "./space-list.tsx";
@@ -35,9 +36,19 @@ export function SpaceMenuItems({
 }) {
   const renaming = useSpaceRenaming();
   const closing = useSpaceClosing();
+  const reason = useId();
+  // Both write the same layout, so one reason stands for both.
+  const waiting = closing.waiting(space.id);
+  const why = waiting === null ? {} : { "aria-describedby": reason };
   return (
     <>
-      <MenuItem icon={<Pencil />} disabled={renaming.refusal(space.id) !== null} onClick={() => renaming.ask(space.id)}>
+      {waiting === null ? null : <MenuReason id={reason}>{waiting}</MenuReason>}
+      <MenuItem
+        {...why}
+        icon={<Pencil />}
+        disabled={renaming.refusal(space.id) !== null}
+        onClick={() => renaming.ask(space.id)}
+      >
         Rename space…
       </MenuItem>
       {reorder === undefined ? null : (
@@ -61,6 +72,7 @@ export function SpaceMenuItems({
         </>
       )}
       <MenuItem
+        {...why}
         icon={<X />}
         destructive
         disabled={closing.refusal(space.id) !== null}

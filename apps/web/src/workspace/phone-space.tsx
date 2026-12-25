@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, ScrollArea } from "@doriface/ui";
 import { ChevronLeft, SquareTerminal } from "lucide-react";
@@ -75,9 +76,11 @@ export function PhoneSpace(props: PhoneSpaceProps) {
     connection,
     maps.flatMap(({ shape }) => shapePanes(shape).flatMap((address) => live.get(address) ?? [])),
   );
-  // A space whose layout takes no edits (its machine is offline) can take no new tab and no close: both wait, disabled,
-  // with why, and come back by themselves (#2455).
-  const waiting = closing.refusal(space.id);
+  // A space whose layout takes no edits can take no new tab and no close: both wait, with why, and come back by
+  // themselves (#2455). While the line is down New tab says the line's reason, and nothing is written of a short drop.
+  const refused = closing.refusal(space.id);
+  const line = useLines().of(space.machine ?? null);
+  const waiting = line === null ? refused : line.looksOff ? line.why : null;
   // Back from a terminal opened here mounts this screen anew: its tabs come back where they were (#1553).
   const tabsViewport = useKeptScroll(`space:${space.id}`, maps.length > 0);
   return (
@@ -97,10 +100,10 @@ export function PhoneSpace(props: PhoneSpaceProps) {
           }
           actions={
             <>
-              <Button variant="primary" disabled={waiting !== null} onClick={onNew}>
+              <Button variant="primary" disabled={line === null && refused !== null} waiting={line} onClick={onNew}>
                 New tab here
               </Button>
-              <Button disabled={waiting !== null} onClick={() => closing.ask(space.id)}>
+              <Button disabled={refused !== null} onClick={() => closing.ask(space.id)}>
                 Close space
               </Button>
             </>

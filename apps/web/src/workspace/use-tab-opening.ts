@@ -125,11 +125,11 @@ export function useTabOpening({
       // second tab for it is never written; the view asked to show the new tab shows that one instead.
       let adopted: PaneAt | null = null;
       const saving = layout
-        .edit((doc) => {
+        .edit((doc, trial) => {
           // A placed tab's space is decided on the document this write lands on, as adoption decides it (#2467).
           const where = placed === undefined ? space : placed(doc, freshId);
           const write = newTabWrite(doc, localOf(address), tab, where, kept);
-          adopted = write.instead;
+          if (trial !== true) adopted = write.instead;
           return write.doc;
         })
         .then((saved) => {

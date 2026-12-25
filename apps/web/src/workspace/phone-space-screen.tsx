@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { IconButton } from "@doriface/ui";
@@ -120,8 +121,9 @@ function SpaceScreenNav(props: {
   readonly onNew: () => void;
 }) {
   const { space, terminals } = props;
-  // A space whose layout takes no edits (its machine is offline) takes no new tab: + waits, disabled (#2455).
-  const waiting = useSpaceClosing().refusal(space.id) !== null;
+  // A space whose layout takes no edits takes no new tab either: + is disabled (#2455), or waits for the line (#5085).
+  const refused = useSpaceClosing().refusal(space.id) !== null;
+  const waiting = useLines().of(space.machine ?? null);
   const line = useSpaceLine(space, terminals, props.host);
   const inSpace = new Set(space.tabPanes.flat());
   return (
@@ -141,7 +143,7 @@ function SpaceScreenNav(props: {
               onClick={props.onSearch}
             />
           ) : null}
-          <SpaceNewTab space={space.name} disabled={waiting} onNew={props.onNew} />
+          <SpaceNewTab space={space.name} disabled={refused} waiting={waiting} onNew={props.onNew} />
           <SpaceMore space={space} />
         </>
       }

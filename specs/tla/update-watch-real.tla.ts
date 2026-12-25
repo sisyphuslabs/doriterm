@@ -35,7 +35,7 @@ const releaseOf = (version: string): Release => (version === VERSIONS.first ? "f
 const OLDER_FLOOR = "1.4.0";
 const NEWER_FLOOR = "1.6.0";
 const FLOORS: Record<Floor, string | undefined> = { none: undefined, older: OLDER_FLOOR, newer: NEWER_FLOOR };
-const MAX_CHECKS = 2;
+const MAX_CHECKS = 3;
 
 let heard: Heard = {
   available: undefined,
@@ -45,7 +45,8 @@ let heard: Heard = {
   error: undefined,
 };
 let check: InFlight | undefined;
-let transfer: (InFlight & { readonly release: Release }) | undefined;
+// `stopped`: told to stop. It still ends in a step of its own, with an error or, too late to stop it, with its file.
+let transfer: (InFlight & { readonly release: Release; readonly from: string; readonly stopped: boolean }) | undefined;
 let checksAsked = 0;
 let offered: Floor | undefined = undefined;
 let offeredRelease: Release = "first";
@@ -59,6 +60,9 @@ let downloadedBelowFloor = false;
 let askedChannel = "stable";
 let answeredChannel = "stable";
 let downloadedOtherChannel = false;
+// The channel that offered the file quitAndInstall installs, and whether a release of a channel left since was offered.
+let installerFrom = "stable";
+let stagedOtherChannel = false;
 // The update cache: the files on disk, those that passed their check, and the one quitAndInstall installs.
 let onDisk: readonly Release[] = [];
 let passed: readonly Release[] = [];
@@ -102,7 +106,7 @@ let updater: Updater = {
     if (answeredChannel !== watch.channel) downloadedOtherChannel = true;
     if (transfer === undefined) {
       const release = offeredRelease;
-      transfer = { ...inFlight(), release };
+      transfer = { ...inFlight(), release, from: answeredChannel, stopped: false };
       onDisk = onDisk.filter((held) => held === release);
       passed = passed.filter((held) => held === release);
     }
@@ -123,9 +127,16 @@ let updater: Updater = {
 let watch = new UpdateWatch(updater, {
   currentVersion: CURRENT,
   channel: "stable",
-  onReady: () => undefined,
+  onReady: () => {
+    if (installerFrom !== watch.channel) stagedOtherChannel = true;
+  },
   onStatus: () => undefined,
   log: () => undefined,
+  cancellation: () => ({
+    cancel: () => {
+      if (transfer !== undefined) transfer = { ...transfer, stopped: true };
+    },
+  }),
   timer: (run, ms) => {
     const timer = { run };
     if (RETRY_MS.includes(ms)) {
@@ -165,6 +176,9 @@ export const available = (floor: Floor, release: Release) =>
     offered = floor;
     offeredRelease = release;
     heard.available?.({ version: VERSIONS[release], minimumVersion: FLOORS[floor] });
+    // Read only by the downloadUpdate the offer led to: remembering it longer would tell equal states apart.
+    offered = undefined;
+    offeredRelease = "first";
   }, false);
 export const checkFails = () => answered(() => heard.error?.(new Error("check")), true);
 // A check that settles with no answer event: no feed configured.
@@ -178,6 +192,7 @@ export const downloaded = (file: "named" | "missing") => {
   if (file === "named") {
     if (!onDisk.includes(done.release)) onDisk = [...onDisk, done.release];
     installer = done.release;
+    installerFrom = done.from;
   }
   heard.downloaded?.({
     version: VERSIONS[done.release],
@@ -268,15 +283,20 @@ export const stagedReleaseStaysOffered = () => !staged || state() === "ready";
 export const quitInstallsOnlyStaged = () => !updater.autoInstallOnAppQuit || staged;
 export const anOfferedReleaseCanAlwaysBeAskedFor = () => !deadButton;
 export const anAnswerCountsForItsOwnChannel = () => !downloadedOtherChannel;
+export const aDownloadCountsForItsOwnChannel = () => !stagedOtherChannel;
+export const upToDateSpeaksOfTheChosenChannel = () => state() !== "current" || answeredChannel === watch.channel;
+export const checkingMeansACheckIsOut = () => state() !== "checking" || check !== undefined;
 export const neverDownloadsBelowFloor = () => !downloadedBelowFloor;
 export const stallTimerOnlyWhileDownloading = () =>
-  stallTimers.length === 0 || (stallTimers.length === 1 && state() === "downloading");
+  stallTimers.length === 0 || (stallTimers.length === 1 && (state() === "downloading" || transfer?.stopped === true));
 export const retryTimerOnlyAfterAFailure = () =>
   retryTimers.length === 0 || (retryTimers.length === 1 && state() === "failed");
-// While a finished download is verified no check may start: that download answers instead.
+// While a finished download is verified no check may start: that download answers instead. Nor while one that was told to
+// stop still runs: the check is made once it has ended.
 export const aFailedCheckIsMadeAgain = () =>
   watch.status.state !== "failed" ||
   watch.status.reason !== "check" ||
   retryTimers.length === 1 ||
-  verifications.length > 0;
+  verifications.length > 0 ||
+  transfer?.stopped === true;
 export const floorsBracketTheRunningVersion = () => isBelow(CURRENT, NEWER_FLOOR) && !isBelow(CURRENT, OLDER_FLOOR);

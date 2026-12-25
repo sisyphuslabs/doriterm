@@ -67,8 +67,15 @@ describe("window opacity over the material (#3459 U7)", () => {
     expect(tints.toSorted()).toEqual(["--chrome 37%", "--sidebar 37%", "--term-bg 37%"]);
   });
 
-  test("the content column and the terminals add no tint of their own, and the GPU frame leaves the material visible", () => {
+  test("only the shell turns see-through: the sidebar takes its own colour, the content column and the terminals add no tint, and the GPU frame leaves the material visible", () => {
     const css = materialCss(37);
+    expect(css).toContain("html:has([data-window-backdrop]) { background: transparent; }");
+    expect(css).toContain("[data-window-backdrop] { background-color: transparent; }");
+    expect(css).toContain(
+      "[data-window-material] { background-color: color-mix(in srgb, var(--sidebar) 37%, transparent); }",
+    );
+    // A bare html or body rule would clear every page (Settings, sign-in), leaving them on the raw material.
+    expect(css).not.toMatch(/(^|[\s,}])(html|body)\s*[{,]/);
     expect(css).toContain("[data-window-content] { background-color: transparent; }");
     expect(css).toMatch(/\[data-terminal-pane\][^{]*\{ background-color: transparent; \}/);
     expect(css).toContain("[data-window-backdrop] { --term-bg-alpha: 0; }");

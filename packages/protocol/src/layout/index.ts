@@ -69,4 +69,4 @@ export type { OrderRank } from "./order.ts";
 export type { SentWrite } from "./sent-write.ts";
 export { UnansweredWriteError } from "./sent-write.ts";
 export { DocWriteError, LayoutDoc } from "./sync.ts";
-export type { DocCalls, DocEdit, DocState, EditShown } from "./sync.ts";
+export type { DocCalls, DocEdit, DocState, EditShown, UnsavedEdits } from "./sync.ts";

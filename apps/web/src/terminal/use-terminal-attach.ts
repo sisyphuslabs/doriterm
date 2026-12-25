@@ -331,7 +331,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         let repaint: RepaintLines | null = null;
         if (attachedBefore.current && keepsHistory && leftOff !== null && !exact) {
           repaint = new RepaintLines(attached.terminal);
-          catchingUp = catchUp(connection, address, leftOff, repaint.lines, attached);
+          catchingUp = catchUp(connection, address, leftOff, repaint.lines);
         }
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the stream's
         // SIZE_CONTROL notices where the attach negotiated them (#4098), else from the core's size events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach

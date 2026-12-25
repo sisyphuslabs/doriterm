@@ -4,12 +4,15 @@ import { fileRootOf } from "./palette-files.ts";
 import { closePalette, usePaletteMode } from "./palette-store.ts";
 import { Palette, type PaletteProps } from "./palette.tsx";
 import { availableActions } from "./shell-actions.ts";
+import type { Waiting } from "@doriface/ui";
 import type { MachineEntry } from "../roster/machine-entries.ts";
 import type { ListedSpace, Session } from "./model.ts";
 import type { WorkspaceState } from "./use-workspace-state.ts";
 
 export interface WorkspacePaletteProps extends Pick<PaletteProps, "onOpenFile" | "onOpenDiff" | "onOpenTerminal"> {
   readonly workspace: WorkspaceState;
+  /** What New tab waits for, or null; a row gives the reason once the button looks off. */
+  readonly newWaiting: Waiting | null;
   readonly sessions: readonly Session[];
   readonly spaces: readonly ListedSpace[];
   readonly machines: readonly MachineEntry[];
@@ -21,8 +24,8 @@ export interface WorkspacePaletteProps extends Pick<PaletteProps, "onOpenFile" |
 export function WorkspacePalette(props: WorkspacePaletteProps) {
   const mode = usePaletteMode();
   if (mode === null) return null;
-  const { workspace, sessions, spaces, machines, inView, onOpenFile, onOpenDiff, onOpenTerminal } = props;
-  const { attachedName, connection, layout, narrow, newWait } = workspace;
+  const { workspace, newWaiting, sessions, spaces, machines, inView, onOpenFile, onOpenDiff, onOpenTerminal } = props;
+  const { attachedName, connection, layout, narrow } = workspace;
   return (
     <Palette
       key={mode}
@@ -45,7 +48,7 @@ export function WorkspacePalette(props: WorkspacePaletteProps) {
         },
         someoneElseNeedsYou(sessions, inView),
         desktopBrowser() !== null,
-        newWait,
+        newWaiting?.looksOff === true ? newWaiting.why : null,
       )}
       onOpenTerminal={onOpenTerminal}
       onClose={closePalette}

@@ -1,4 +1,5 @@
 import type { TerminalStream } from "@doriface/client";
+import { machineOf } from "@doriface/protocol";
 import { cn, useCommittedRef } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
@@ -369,6 +370,7 @@ export function TerminalView(props: TerminalViewProps) {
           }}
         />
         <TerminalMenus
+          machine={machineOf(address) ?? null}
           wt={wt}
           handle={handle}
           trimCopy={options.trimCopy}

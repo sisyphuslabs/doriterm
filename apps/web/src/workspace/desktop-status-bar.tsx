@@ -18,6 +18,7 @@ import { awaitingReplacementStatus, useMeshRecovery } from "./mesh-recovery.ts";
 import { useFocusedPanel } from "./focused-panel.ts";
 import { useMachinesContext } from "../roster/use-machines.ts";
 import { reachableMachines } from "../devices/devices-model.ts";
+import { useCutOff } from "../roster/line-wait.ts";
 
 import {
   ConnectedStatus,
@@ -116,7 +117,8 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
 function WorkspacePlace({ focusedAddress, focusedTerminal, focusedMachine, tablet }: DesktopStatusBarProps) {
   const { entries } = useMachinesContext();
   // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).
-  const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries).spoken : null;
+  const cutOff = useCutOff();
+  const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries, cutOff).spoken : null;
   const remoteAddress = focusedAddress !== null && machineOf(focusedAddress) !== undefined ? focusedAddress : null;
   return (
     <>

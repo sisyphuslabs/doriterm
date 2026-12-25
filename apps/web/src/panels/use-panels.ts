@@ -85,9 +85,9 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
         const space = { id: freshId("spc"), folder: "" };
         const source = localOf(active.panes[0]?.address ?? "");
         let there: string | null = null;
-        const saving = layout.edit((doc) => {
+        const saving = layout.edit((doc, trial) => {
           const write = transientSplitWrite(doc, source, "", copy, split, space);
-          there = write.instead?.tab ?? null;
+          if (trial !== true) there = write.instead?.tab ?? null;
           return write.doc;
         });
         return saving.then((placed) => {

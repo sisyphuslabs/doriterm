@@ -4,6 +4,7 @@ import type { VariantProps } from "class-variance-authority";
 import { type ComponentProps, isValidElement, type ReactElement, type ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 import { buttonVariants } from "./control-styles.ts";
+import { type Waiting, waitingProps } from "../lib/waiting.ts";
 import { useDelayedTrue } from "../lib/spinner-delay.ts";
 import { Spinner } from "./spinner.tsx";
 
@@ -13,6 +14,8 @@ export interface ButtonProps
   readonly children?: ReactNode;
   /** Blocks input at once; after one second a spinner replaces the label without changing its box. */
   readonly loading?: boolean;
+  /** Cannot run now and says why; a press still reaches `onClick`, which tells the person instead of acting. */
+  readonly waiting?: Waiting | null | undefined;
 }
 
 /**
@@ -37,6 +40,7 @@ function LinkButton({
   render,
   ref,
   loading: _loading,
+  waiting: _waiting,
   disabled: _disabled,
   nativeButton: _nativeButton,
   focusableWhenDisabled: _focusableWhenDisabled,
@@ -53,15 +57,29 @@ function LinkButton({
   });
 }
 
-function ActionButton({ className, variant, size, loading = false, disabled, children, ...props }: ButtonProps) {
+function ActionButton({
+  className,
+  variant,
+  size,
+  loading = false,
+  waiting,
+  disabled,
+  children,
+  ...props
+}: ButtonProps) {
   const spinning = useDelayedTrue(loading);
   return (
     <BaseButton
       {...props}
+      {...waitingProps(waiting)}
       disabled={disabled === true || loading}
       focusableWhenDisabled={loading}
       aria-busy={loading || undefined}
-      className={cn(buttonVariants({ variant, size }), className)}
+      className={cn(
+        buttonVariants({ variant, size }),
+        waiting != null && "data-disabled:pointer-events-auto",
+        className,
+      )}
     >
       {spinning ? (
         <span className="absolute inset-0 flex items-center justify-center">

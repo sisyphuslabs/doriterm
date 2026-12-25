@@ -92,3 +92,37 @@ test("a failed second restore offers only unstarted sessions for retry", async (
   expect(runs()).toBe(before + 4);
   expect(livePrograms()).not.toContain("sleep");
 });
+
+// Read from the code before: over a relay the request was carried on once the line was back, long after the press (#5294).
+test("Restore says why while the line is down, starts nothing then or later, and once when pressed again (#5294)", async ({
+  page,
+}) => {
+  const link = await routeHcSocket(page);
+  const sessions = await stoppedSessions(page);
+  const each = sessions.getByRole("button", { name: "Restore", exact: true });
+  const all = sessions.getByRole("button", { name: /^Restore all/ });
+  await expect(each).toHaveCount(3);
+  const runs = () => link.sent().filter((frame) => frame.includes('"method":"terminal.run"')).length;
+  const before = runs();
+  const reason = page.getByRole("heading", { name: /^Not connected to \S+$/ });
+
+  await link.drop(true);
+  // Marked unavailable, so Playwright would wait for them; a person can press them.
+  await each.first().click({ force: true });
+  await expect(reason).toBeVisible();
+  await expect(all).toHaveAttribute("data-disabled", "");
+  await all.click({ force: true });
+  await expect(each).toHaveCount(3);
+
+  link.restore();
+  await expect(all).not.toHaveAttribute("aria-disabled", "true", { timeout: REDIAL_BOUND_MS });
+  await expect(reason).toHaveCount(0);
+  await expect(machineRow(page)).toContainText("connected", { timeout: REDIAL_BOUND_MS });
+  expect(runs()).toBe(before);
+  expect(livePrograms()).toEqual([]);
+
+  await each.first().click();
+  await expect(each).toHaveCount(2);
+  await expect.poll(() => livePrograms().length).toBe(1);
+  expect(runs()).toBe(before + 1);
+});

@@ -20,6 +20,12 @@
       "description": "A layout edit whose answer was lost is never applied twice, also with another device writing"
     },
     {
+      "id": "layout-reload",
+      "spec": "specs/tla/layout-reload.tla.ts",
+      "watch": ["packages/protocol/src/layout/sync.ts", "apps/web/src/roster/docs.ts"],
+      "description": "Layout edits waiting when a page goes away are saved by the next page, never over another device's"
+    },
+    {
       "id": "usage-day",
       "spec": "specs/tla/usage-day.tla.ts",
       "watch": ["apps/web/src/telemetry/usage-day.ts"],
@@ -184,19 +190,29 @@
       "id": "desktop-update",
       "spec": "specs/tla/desktop-update.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "A verified release is staged once and installs at most once; one verification runs at a time, and no check or download starts while it is pending"
+      "description": "A verified release is staged once and stays offered; one install runs at a time, and a refused one can be asked for again; one verification runs at a time, and no check or download starts while it is pending; a check or a download of a channel left since counts for nothing"
+    },
+    {
+      "id": "mac-app-keeper",
+      "spec": "specs/tla/mac-app-keeper.tla.ts",
+      "watch": [
+        "apps/desktop/src/main/mac-app-keeper.ts",
+        "apps/desktop/src/main/mac-installer-job.ts",
+        "apps/desktop/src/main/mac-previous-app.ts"
+      ],
+      "description": "However a Mac update is stopped after an orderly end of the app, a version that has started before is on the disk; the kept version never replaces a newer one, goes once another has started, and no installer comes back to take the app it put there while that runs"
     },
     {
       "id": "update-watch-real",
       "spec": "specs/tla/update-watch-real.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, verifies one file at a time, arms the stall timer only while downloading, and downloads nothing below the feed's floor"
+      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, offers nothing of a channel left since, verifies one file at a time, arms the stall timer only while downloading, and downloads nothing below the feed's floor"
     },
     {
       "id": "auto-install",
       "spec": "specs/tla/auto-install.tla.ts",
       "watch": ["apps/desktop/src/main/auto-install.ts", "apps/desktop/src/main/main.ts"],
-      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed before"
+      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed or was refused before, even when that happens while it waits"
     },
     {
       "id": "push-presence",

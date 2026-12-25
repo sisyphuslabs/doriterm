@@ -83,6 +83,7 @@ export function Pane(props: PaneProps) {
   return (
     <PaneFrame
       kind="terminal"
+      machine={machine}
       title={title}
       icon={<SquareTerminal aria-hidden className="size-3.5 shrink-0" />}
       label={`${title} terminal`}

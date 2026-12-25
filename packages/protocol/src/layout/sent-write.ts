@@ -35,7 +35,7 @@ export function fateOf(
 }
 
 /** Whether two JSON values are equal whatever order their keys are in: the core stores a document with its keys sorted. */
-function sameJson(a: JsonValue, b: JsonValue): boolean {
+export function sameJson(a: JsonValue, b: JsonValue): boolean {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b))
     return a.length === b.length && a.every((each: JsonValue, index) => sameJson(each, b[index] ?? null));

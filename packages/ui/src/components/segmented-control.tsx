@@ -1,6 +1,6 @@
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { useSegmentHighlight } from "./segment-highlight.tsx";
 
@@ -13,7 +13,10 @@ export interface SegmentedControlProps<T extends string> {
   readonly options: readonly SegmentOption<T>[];
   readonly value: T;
   readonly onValueChange?: (value: T) => void;
-  /** Runs after a choice made by mouse or touch, leaving keyboard navigation on the selected button. */
+  /**
+   * Runs after a choice made with a mouse, leaving keyboard navigation on the selected button. A tap or a pen does not
+   * run it, so a caller that moves focus to a text field does not raise a phone's keyboard over the row (#1810).
+   */
   readonly onPointerPick?: () => void;
   readonly label: string;
   readonly disabled?: boolean;
@@ -28,6 +31,15 @@ export interface SegmentedControlProps<T extends string> {
   readonly className?: string;
 }
 
+/** Pointers whose pick must not move focus to a text field, which would raise an on-screen keyboard (#1810). */
+const BY_HAND = new Set(["touch", "pen"]);
+
+/** The pointer a click came from: its own `pointerType` where the browser gives one, else the last press's. */
+const pickedWith = (event: MouseEvent, pressed: string): string =>
+  typeof PointerEvent !== "undefined" && event instanceof PointerEvent && event.pointerType !== ""
+    ? event.pointerType
+    : pressed;
+
 /** One choice among two to four peers. The selected segment is a raised tone, not an accent fill. */
 export function SegmentedControl<T extends string>({
   options,
@@ -41,6 +53,8 @@ export function SegmentedControl<T extends string>({
   className,
 }: SegmentedControlProps<T>) {
   const highlight = useSegmentHighlight(value);
+  // The pointer that pressed last: a tap's click can arrive as a plain MouseEvent, which does not say it was a touch.
+  const pressedWith = useRef("");
   const at = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -50,10 +64,15 @@ export function SegmentedControl<T extends string>({
       aria-label={label}
       disabled={disabled}
       value={[value]}
+      onPointerDown={(event) => {
+        pressedWith.current = event.pointerType;
+      }}
       onValueChange={(next, { event }) => {
         // A choice cannot be unpicked: pressing the picked one picks it again, which a caller may treat as a choice.
         onValueChange?.(next[0] ?? value);
-        if (event instanceof MouseEvent && event.detail > 0) onPointerPick?.();
+        if (event instanceof MouseEvent && event.detail > 0 && !BY_HAND.has(pickedWith(event, pressedWith.current))) {
+          onPointerPick?.();
+        }
       }}
       // Never wider than where it sits: choices that cannot share one line take a second (a narrow Settings card, #2914).
       className={cn(

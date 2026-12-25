@@ -20,15 +20,15 @@ export type UpdateStatus =
 /**
  * A step of a staged update the page shows as a toast: it is ready (and installs on its own after time away, or on the
  * next quit), the app restarts into it in `seconds` unless someone comes back, someone came back first, the last
- * launch's automatic install did or did not take, the installer refused it just now, with its reason, or it did not fit on
- * the disk since the last launch.
+ * launch's install did or did not take (`asked`: the one Restart to update began), the installer refused it just now,
+ * with its reason, or it did not fit on the disk since the last launch.
  */
 export type UpdateNotice =
   | { readonly kind: "ready"; readonly version: string; readonly automatic: boolean }
   | { readonly kind: "restarting"; readonly version: string; readonly seconds: number }
   | { readonly kind: "postponed"; readonly version: string }
   | { readonly kind: "installed"; readonly version: string }
-  | { readonly kind: "not-installed"; readonly version: string }
+  | { readonly kind: "not-installed"; readonly version: string; readonly asked?: true }
   | { readonly kind: "refused"; readonly version: string; readonly message: string }
   | {
       readonly kind: "no-space";

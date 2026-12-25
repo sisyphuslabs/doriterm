@@ -49,6 +49,34 @@ test("with mouse tracking off, a plain drag and a Shift drag each select and cop
   await expect.poll(() => clipboard(page)).toContain("elta epsilon");
 });
 
+test("a Shift drag copies the same characters as a plain drag over the same path (#5110)", async ({ page }) => {
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type("printf 'xx %s\\n' yy\r");
+  const row = terminal.locator(".term-row").filter({ hasText: /^xx yy\s*$/ });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await enableCopyOnSelection(page);
+  const box = await row.boundingBox();
+  if (box === null) throw new Error("the printed row has no box");
+  const cell = await terminal.evaluate((el) =>
+    parseFloat(getComputedStyle(el.closest(".wterm") ?? el).getPropertyValue("--term-cell-width")),
+  );
+  const y = box.y + box.height / 2;
+  // From the left part of the first x to the right part of the second.
+  const span = { from: [box.x + cell * 0.2, y], to: [box.x + cell * 1.8, y] } satisfies Parameters<typeof drag>[1];
+
+  await page.evaluate(() => navigator.clipboard.writeText("nothing"));
+  await drag(page, span);
+  await expect.poll(() => clipboard(page)).toBe("xx");
+
+  await page.evaluate(() => navigator.clipboard.writeText("nothing"));
+  await page.keyboard.down("Shift");
+  await drag(page, span);
+  await page.keyboard.up("Shift");
+  await expect.poll(() => clipboard(page)).toBe("xx");
+});
+
 test("under a program that tracks the mouse, a plain drag is reported to it and selects nothing", async ({ page }) => {
   await page.goto("/");
   const terminal = await openNewTerminal(page);

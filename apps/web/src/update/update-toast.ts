@@ -67,6 +67,14 @@ export function updateToast(notice: DesktopUpdateNotice): UpdateToast | null {
         restart: false,
       };
     case "not-installed":
+      if (notice.asked)
+        return {
+          type: "warning",
+          title: `Doriterm ${version} was not installed`,
+          description: `You still have the version from before. Restart to update again, or download ${version} from get.doriterm.com.`,
+          timeout: 60_000,
+          restart: false,
+        };
       return {
         type: "warning",
         title: `Doriterm ${version} did not install on its own`,

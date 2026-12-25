@@ -47,6 +47,8 @@ export function useMachineRuns(
   refresh: () => void,
   typeAhead: TypeAhead,
   terminals: readonly Terminal[],
+  /** Whether the line to the machine a run is for is down, having said why (`Lines`). */
+  refused: (machine: string | null) => boolean,
 ): MachineRuns {
   const toasts = useToastManager();
   // Read when a run answers, not when it was asked: the feed may list its terminal in between.
@@ -88,6 +90,7 @@ export function useMachineRuns(
   const openedNow = useCommittedRef(opened);
   const start = useCallback(
     (params: TerminalRunParams, place: Place = openedNow.current, failed?: () => void): void => {
+      if (refused(params.on ?? null)) return failed?.();
       const core = machineName(connection);
       const hold = typeAhead.hold();
       const display = readDisplay(document.documentElement);
@@ -124,7 +127,7 @@ export function useMachineRuns(
         return refresh();
       });
     },
-    [connection, fed, live, openedNow, refresh, settle, toasts, typeAhead],
+    [connection, fed, live, openedNow, refresh, refused, settle, toasts, typeAhead],
   );
   const newTerminalOn = useCallback((machine: string): void => start({ on: machine }), [start]);
   const opening = useCallback(

@@ -11,7 +11,7 @@ import { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import { HcPipe, readHcVersion } from "./hc-pipe.ts";
 import { openHostControl } from "./host-control.ts";
 import { e2eeDeps } from "./host-e2ee.ts";
-import { coreWriters } from "./host-writers.ts";
+import { coreWriters, stopWriter } from "./host-writers.ts";
 import { retireLock } from "./host-lock.ts";
 import { type Host, HOST_VERSION, type HostOptions } from "./host-types.ts";
 import { listenError, StartupError } from "./startup-error.ts";
@@ -302,7 +302,7 @@ async function serve(
       stopRevocations?.();
       stopTelemetry?.();
       usage?.stop();
-      const pushStopped = push?.stop();
+      const pushStopped = stopWriter(push);
       e2ee?.slots.stop();
       control?.stop();
       stopping ??= Promise.resolve(writers.stopMeshDoc())

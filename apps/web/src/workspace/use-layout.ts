@@ -342,11 +342,13 @@ export function useLayout(
       if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
       else {
         pending.tries += 1;
-        // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
-        // the next read, a few times, before it is said to have failed.
+        // The session can be back a moment before its documents are read anew: an edit refused then is tried again a few
+        // times, each once the document has been read again (LayoutDoc), before it is said to have failed.
         void layout.edit(change, "at once", pending.sent).catch((cause: unknown) => {
-          if (noteRefusal(pending, cause) && pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
-          else failed(cause instanceof Error ? cause.message : String(cause));
+          if (noteRefusal(pending, cause) && pending.tries < REPLAY_TRIES) {
+            afterReconnect.current.push(pending);
+            setRefusals((count) => count + 1);
+          } else failed(cause instanceof Error ? cause.message : String(cause));
         });
       }
     }
@@ -465,9 +467,9 @@ export function useLayout(
         const source = localOf(tab.panes[0]?.address ?? "");
         const asked = tabKey(layout.machineId, copy.id);
         void layout
-          .edit((doc) => {
+          .edit((doc, trial) => {
             const write = transientSplitWrite(doc, source, localOf(address), copy, { axis, block, container }, space);
-            adopted = write.instead;
+            if (trial !== true) adopted = write.instead;
             return write.doc;
           })
           .then((placed) => {
@@ -483,10 +485,9 @@ export function useLayout(
       // Whether the edit last found the pane gone; a write that failed instead was already reported by `edit`.
       let gone = false;
       void layout
-        .edit((doc) => {
+        .edit((doc, trial) => {
           const write = splitWrite(doc, tab.id, from.id, localOf(address), { axis, block, container }, away);
-          gone = write.gone;
-          adopted = write.instead;
+          if (trial !== true) ({ gone, instead: adopted } = write);
           return write.doc;
         })
         .then((placed) => {
