@@ -22,6 +22,9 @@ export const told = ({ page }: Opened): Promise<string> =>
 /** Opens a terminal there and waits for its shell. */
 export async function shellThere(opened: Opened, other: Other): Promise<void> {
   const { page } = opened;
+  // A window under 1,024 pixels, as on GitHub's Windows, shows the sidebar as a strip of icons without the computers.
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  if (await expand.isVisible()) await expand.click();
   const row = page.getByRole("button", { name: new RegExp(`^${other.name}\\b`) });
   await row.filter({ hasText: "connected" }).waitFor({ timeout: 90_000 });
   await page.getByRole("button", { name: `New space on ${other.name}` }).click({ force: true });
