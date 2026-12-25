@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { ensureStateDir, isRecord, readJson, removeFile, stringField, writePrivateJson } from "./files.ts";
 import { DEFAULT_LOCK_TIMEOUT_MS, withStateLock } from "./lock.ts";
+import { type Scope, scopesOf } from "./scopes.ts";
 
 const FILE = "pairing.json";
 const VERSION = 3;
@@ -29,7 +30,12 @@ export interface PendingPairing extends PairingOffer {
   readonly agent: boolean;
   /** Optional capability label shown to callers; it never grants access by itself. */
   readonly scope?: string | undefined;
+  /** Pairs a device for MCP only, and what its sessions may do. */
+  readonly mcp?: readonly Scope[] | undefined;
 }
+
+const mcpIn = (value: Readonly<Record<string, unknown>>) =>
+  value["mcp"] === undefined ? {} : { mcp: scopesOf(value["mcp"]) };
 
 export const codeRetired = (pending: PendingPairing): boolean => pending.codeAttempts >= PAIRING_CODE_ATTEMPTS;
 
@@ -43,6 +49,7 @@ export const pendingToWire = (pending: PendingPairing) => ({
   mesh: pending.mesh,
   agent: pending.agent,
   ...(pending.scope === undefined ? {} : { scope: pending.scope }),
+  ...(pending.mcp === undefined ? {} : { mcp: pending.mcp }),
 });
 
 export function pendingFromWire(value: unknown): PendingPairing {
@@ -69,6 +76,7 @@ export function pendingFromWire(value: unknown): PendingPairing {
     mesh: mesh === true,
     agent: agent === true,
     ...(typeof value["scope"] === "string" ? { scope: value["scope"] } : {}),
+    ...mcpIn(value),
   };
 }
 
@@ -79,6 +87,8 @@ export interface PairingClaim {
   readonly retiredCode: boolean;
   /** The offer was an agent offer: the device waits for an owner's approval, until `expiresAt`. */
   readonly agent: boolean;
+  /** What the offer lets an MCP device do; undefined pairs an ordinary device. */
+  readonly mcp?: readonly Scope[] | undefined;
   readonly expiresAt: number;
   /**
    * The handshake completed: burns the whole offer (code and link secret) and returns whether this was its first
@@ -127,7 +137,14 @@ export class PairingStore {
   }
 
   /** `ttlMs` shortens the offer's life below the default (`PAIRING_TTL_MS`), never lengthens it. */
-  offer(now = Date.now(), mesh = false, agent = false, ttlMs?: number, scope?: string): PendingPairing {
+  offer(
+    now = Date.now(),
+    mesh = false,
+    agent = false,
+    ttlMs?: number,
+    scope?: string,
+    mcp?: readonly Scope[],
+  ): PendingPairing {
     const created = createPairingOffer(now);
     const pending = {
       ...created,
@@ -137,6 +154,7 @@ export class PairingStore {
       mesh,
       agent: agent && !mesh,
       ...(scope === undefined ? {} : { scope }),
+      ...(mcp === undefined ? {} : { mcp }),
     };
     this.#locked(() => this.#write(pending));
     return pending;
@@ -227,7 +245,8 @@ export class PairingStore {
     if (linkSecret.byteLength !== 32) throw new Error(`${FILE}: bad link secret`);
     const mesh = value["mesh"] === true;
     const agent = value["agent"] === true;
-    return { code: stringField(value, "code", FILE), linkSecret, expiresAt, slot, codeAttempts, mesh, agent };
+    const code = stringField(value, "code", FILE);
+    return { code, linkSecret, expiresAt, slot, codeAttempts, mesh, agent, ...mcpIn(value) };
   }
 
   /** Reports every change this store makes (a pairing used up or burned, a code redrawn, an attempt reserved). */
@@ -254,6 +273,7 @@ export class PairingStore {
       secret,
       retiredCode,
       agent: pending.agent,
+      mcp: pending.mcp,
       expiresAt: pending.expiresAt,
       complete: (at = Date.now()) =>
         this.#locked(() => {
@@ -275,6 +295,7 @@ export class PairingStore {
       codeAttempts: pending.codeAttempts,
       ...(pending.mesh ? { mesh: true } : {}),
       ...(pending.agent ? { agent: true } : {}),
+      ...(pending.mcp === undefined ? {} : { mcp: pending.mcp }),
     });
     this.#changed();
   }

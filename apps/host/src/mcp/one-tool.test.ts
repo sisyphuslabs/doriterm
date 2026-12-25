@@ -89,7 +89,7 @@ test("what an MCP session must never do is refused, the methods left out by ruli
   expect(MCP_EXCLUDED_METHODS).toEqual(expect.arrayContaining(["server.stop", "server.restart", "machine.rm"]));
 });
 
-test("each verb needs its scope: looking is read, changing is act, the mesh is mesh", () => {
+test("each verb needs its scope: looking is read, a file's content is files, changing is act, the mesh is mesh", () => {
   expect(["ls", "read", "wait", "templates"].map((verb) => scope([verb, "t1"]))).toEqual([
     "read",
     "read",
@@ -97,10 +97,15 @@ test("each verb needs its scope: looking is read, changing is act, the mesh is m
     "read",
   ]);
   expect(
-    [["file", "read", "/tmp/a"], ["file", "list", "/tmp"], ["host", "status"], ["mesh", "status"], ["skill"]].map(
-      scope,
-    ),
+    [["host", "status"], ["mesh", "status"], ["devices", "list"], ["server", "status"], ["skill"]].map(scope),
   ).toEqual(["read", "read", "read", "read", "read"]);
+  expect(
+    [
+      ["file", "read", "/tmp/a"],
+      ["file", "list", "/tmp"],
+      ["doc", "get", "layout"],
+    ].map(scope),
+  ).toEqual(["files", "files", "files"]);
   expect(
     [
       ["run", "ls"],

@@ -15,6 +15,7 @@ import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
 import type { PendingPairing } from "../state/pairing.ts";
+import type { Scope } from "../state/scopes.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
 import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import { serveJoin } from "./invite.ts";
@@ -196,15 +197,15 @@ export class HostMesh {
 
   /**
    * Opens a device offer, which replaces any mesh offer: that offer's pending joins expire with it. An agent offer's
-   * device waits for an owner's approval before it is stored (#2939).
+   * device waits for an owner's approval before it is stored (#2939). With `mcp` it pairs a device for MCP only.
    */
-  pairDevice(agent = false, ttlMs?: number): Promise<PendingPairing> {
+  pairDevice(agent = false, ttlMs?: number, mcp?: readonly Scope[]): Promise<PendingPairing> {
     this.#refuseLocalOnly();
     this.pending.expireAll();
     // The device offer replaces the mesh offer, and an --auto window ends with the offer it was opened for (#2993).
     this.pending.setAuto(0);
     this.resumes.clear();
-    return this.#options.slots.open(false, agent, ttlMs);
+    return this.#options.slots.open(false, agent, ttlMs, undefined, undefined, mcp);
   }
 
   /** A `mesh join` withdrew this host's mesh offer: its pending joins expire with it and its relay slot is released. */

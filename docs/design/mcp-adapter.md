@@ -56,8 +56,21 @@ assistant's MCP settings:
 { "mcpServers": { "doriterm": { "command": "doriface-host", "args": ["connect", "--mcp", "<hostId>"] } } }
 ```
 
-The assistant now lists my terminals, reads a screen, sends a message to an agent, or runs a command, with my rights
-on that machine.
+The assistant now lists my terminals and reads a screen. To let it do more, I pair it with
+`doriface-host pair --mcp act` on my machine, and run `doriface-host connect --mcp <link>` on the assistant's computer.
+
+The host decides for each call, by the scopes the pairing gave:
+
+| Scope   | Allows                                                                 |
+| ------- | ---------------------------------------------------------------------- |
+| `read`  | listing terminals, reading their screens, the state of host and mesh   |
+| `files` | reading files and documents                                            |
+| `act`   | typing, running commands, writing files, starting and ending terminals |
+| `mesh`  | inviting, admitting, renaming and removing members and devices         |
+
+`read` is always held, and alone for a device no pairing gave more to. A device paired with `--mcp` opens the MCP stream
+only. A mesh client (`mcp join`) may do what a member may. A refused call names the scope it needs and how to pair again,
+and the host logs it.
 
 **S2. I want it gone.** Settings > MCP clients lists what is connected. **Disconnect** revokes that device: its
 session closes at once and its key is refused from then on. `doriface-host devices revoke <id>` does the same.

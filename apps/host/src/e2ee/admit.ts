@@ -17,6 +17,7 @@ function storeDevice(
   name: string,
   mesh: AuthorizeIndex | undefined,
   policy: PlanPolicy,
+  mcp: PairingClaim["mcp"],
 ): Admission {
   if (mesh?.claimsKey(base64urlEncode(clientStatic)) === true) {
     return { ok: false, code: CloseCode.UnknownDevice, reason: "this key belongs to a mesh member" };
@@ -27,7 +28,7 @@ function storeDevice(
       const room = requireWithin(policy, "devices", paired.length);
       if (!room.allowed) return { ok: false, code: CloseCode.UnknownDevice, reason: room.message };
     }
-    devices.add(clientStatic, name);
+    devices.add(clientStatic, name, new Date(), mcp);
   } catch (error) {
     return { ok: false, code: 1011, reason: `cannot store the paired device: ${String(error)}` };
   }
@@ -49,7 +50,7 @@ export function admitPairing(
   policy: PlanPolicy = OPEN_POLICY,
 ): Admission {
   if (!claim.complete()) return USED;
-  return storeDevice(devices, clientStatic, name, mesh, policy);
+  return storeDevice(devices, clientStatic, name, mesh, policy, claim.mcp);
 }
 
 /** What the agent's pairing session ends with when an owner did not approve it in time. */
@@ -100,5 +101,5 @@ export async function approveAgent(
   void pairing.closed.then(() => approvals.expire(join.nonce));
   const decision = await approvals.ask(join);
   if (decision !== "approved") return { ok: false, code: CloseCode.UnknownDevice, reason: AGENT_REFUSALS[decision] };
-  return storeDevice(devices, clientStatic, name, mesh, policy);
+  return storeDevice(devices, clientStatic, name, mesh, policy, claim.mcp);
 }

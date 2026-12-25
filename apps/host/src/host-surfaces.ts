@@ -1,4 +1,4 @@
-import { base64urlDecode, DEFAULT_RELAY_URL } from "@doriface/crypto";
+import { base64urlDecode, DEFAULT_RELAY_URL, fingerprintOf } from "@doriface/crypto";
 import type { MeshStatus } from "@doriface/protocol";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,6 +18,7 @@ import { PairOffers } from "./pair-surface.ts";
 import type { HostPush } from "./push/host-push.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { SkillFile } from "./skill/bundle-macro.ts";
+import { DEFAULT_SCOPES, type Scope, SCOPES } from "./state/scopes.ts";
 import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 import { NO_USAGE } from "./telemetry/usage-counts.ts";
 
@@ -67,7 +68,11 @@ export function ownerSurfaces({
     audit,
     mcp: (link: PushLink, key: string) => {
       usage.count("agent_tool_sessions");
+      const id = fingerprintOf(base64urlDecode(key)).replaceAll(" ", "").slice(0, 8);
       serveMcpLines(link, {
+        scopes: () => sessionScopes(e2ee, key),
+        refused: (needs) =>
+          options.log(`mcp: refused a call from ${id}: ${needs === undefined ? "not offered" : `needs ${needs}`}`),
         hostVersion: HOST_VERSION,
         called: () => usage.count("agent_tool_calls"),
         audit: audit === undefined ? undefined : mcpAudit({ caller: mcpCaller(e2ee, key), via: "mcp", sink: audit }),
@@ -165,6 +170,13 @@ export function ownerSurfaces({
           }),
     telemetrySurface: telemetry,
   };
+}
+
+/** What an MCP session may do now: what its pairing gave it; a mesh client may do all a member may; else the default. */
+function sessionScopes(e2ee: SurfaceParts["e2ee"], key: string): readonly Scope[] {
+  const paired = e2ee?.devices.scopes(key);
+  if (paired !== undefined) return paired;
+  return e2ee?.mesh.authorizeIndex()?.client(key) === undefined ? DEFAULT_SCOPES : SCOPES;
 }
 
 /** An MCP session's caller: a mesh client by its card, else the paired device its key is; unreadable mesh state reads as a device. */

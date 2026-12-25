@@ -3,8 +3,7 @@ import { realpathSync } from "node:fs";
 import { basename, isAbsolute, normalize, posix, resolve } from "node:path";
 import { FILE_TOOLS, type FileTool } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshTool } from "./mesh-tools.ts";
-
-export type Scope = "read" | "act" | "mesh";
+import type { Scope } from "../state/scopes.ts";
 
 export const SKILL_URI = "doriterm://skill/SKILL.md";
 
@@ -159,7 +158,7 @@ export function planCall(args: readonly string[], context: PlanContext): Plan {
   if (verb === "doc") {
     const { positional, named } = flags(rest);
     if (sub === "get")
-      return { kind: "rpc", method: "doc.get", args: { name: positional[0] ?? named["name"] ?? "" }, scope: "read" };
+      return { kind: "rpc", method: "doc.get", args: { name: positional[0] ?? named["name"] ?? "" }, scope: "files" };
     if (sub === "set")
       return {
         kind: "rpc",
@@ -199,22 +198,22 @@ function planFile(sub: string, rest: readonly string[], args: readonly string[],
     return refused("that path is the host's private state");
   }
   const where = typeof named["on"] === "string" ? { on: named["on"] } : {};
-  if (sub === "read") return { kind: "hc", argv: args, scope: "read" };
+  if (sub === "read") return { kind: "hc", argv: args, scope: "files" };
   if (sub === "write" || sub === "edit") return { kind: "hc", argv: args, scope: "act" };
-  if (sub === "list") return { kind: "file", tool: fileTool("file_list"), args: { path, ...where }, scope: "read" };
-  if (sub === "stat") return { kind: "file", tool: fileTool("file_stat"), args: { path, ...where }, scope: "read" };
+  if (sub === "list") return { kind: "file", tool: fileTool("file_list"), args: { path, ...where }, scope: "files" };
+  if (sub === "stat") return { kind: "file", tool: fileTool("file_stat"), args: { path, ...where }, scope: "files" };
   if (sub === "glob")
     return {
       kind: "file",
       tool: fileTool("file_glob"),
       args: { path, pattern: positional[1] ?? "", ...where },
-      scope: "read",
+      scope: "files",
     };
   if (sub === "grep") {
     // Every state dir is left out of the walk by its own name, a custom --state-dir name included.
     const exclude = context.stateDirs.map((dir) => basename(dir));
     const grep = { path, pattern: positional[1] ?? "", ignoreCase: named["ignore-case"] === true, exclude, ...where };
-    return { kind: "file", tool: fileTool("file_grep"), args: grep, scope: "read" };
+    return { kind: "file", tool: fileTool("file_grep"), args: grep, scope: "files" };
   }
   if (sub === "bytes") {
     const bytes = {
@@ -223,7 +222,7 @@ function planFile(sub: string, rest: readonly string[], args: readonly string[],
       ...(typeof named["offset"] === "string" ? { offset: Number(named["offset"]) } : {}),
       ...(typeof named["length"] === "string" ? { length: Number(named["length"]) } : {}),
     };
-    return { kind: "file", tool: fileTool("file_read_bytes"), args: bytes, scope: "read" };
+    return { kind: "file", tool: fileTool("file_read_bytes"), args: bytes, scope: "files" };
   }
   return refused("file takes read, write, edit, list, stat, glob, grep or bytes");
 }

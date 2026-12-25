@@ -33,7 +33,7 @@ export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps)
       description={
         view.kind === "paired"
           ? undefined
-          : "It pairs like a phone and gets what a paired device gets on this computer: it can read and type into your terminals, run commands and write files."
+          : "It can list and read this computer's terminals. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints."
       }
       className="w-[min(30rem,calc(100%-2rem))]"
       actions={

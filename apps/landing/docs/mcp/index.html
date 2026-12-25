@@ -146,9 +146,7 @@
           </p>
           <p>Until now someone had to open a laptop and SSH in for that.</p>
           <h2 id="set-up">Set it up</h2>
-          <p>
-            The assistant pairs like a phone and gets what a paired device gets on that machine. Setup has three steps.
-          </p>
+          <p>The assistant pairs like a phone and can then read your terminals. Setup has three steps.</p>
           <h2 id="turn-on">1. Turn MCP on</h2>
           <p>
             MCP is off on a machine until you turn it on. A machine that already served paired devices before this
@@ -449,9 +447,12 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           </p>
           <h2 id="tools">What the assistant can do</h2>
           <p>
-            One tool, <code>doriterm</code>, gives a paired assistant what a paired phone or browser has on that
-            machine: it can read and type into your terminals, run commands and write files. Each call runs one Doriterm
-            command, written as the <code>hc</code> CLI takes it.
+            One tool, <code>doriterm</code>, runs one Doriterm command per call, written as the <code>hc</code> CLI
+            takes it. A paired assistant can list your terminals and read them. To let it do more, pair it on your
+            machine with <code>doriface-host pair --mcp act</code> (type, run commands, write files),
+            <code>files</code> (read files) or <code>mesh</code> (manage the mesh), several with commas. Then run
+            <code>doriface-host connect --mcp &lt;link&gt;</code> on the assistant's computer. A call it may not make
+            says which of these it needs.
           </p>
           <div class="code">
             <div class="code__head">
@@ -498,8 +499,8 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           </p>
           <p>Add <code>--on</code> and a machine's name to run a command or reach a file on another machine.</p>
           <p>
-            It can also do what a paired phone does with the mesh: read its members, devices and waiting joins
-            (<code>["mesh","status"]</code>), open an invite for another machine
+            With <code>mesh</code> it can also do what a paired phone does with the mesh: read its members, devices and
+            waiting joins (<code>["mesh","status"]</code>), open an invite for another machine
             (<code>["mesh","invite","machine"]</code>), answer a machine's or a browser's join
             (<code>["mesh","join","&lt;join&gt;","approve","&lt;code&gt;"]</code>), rename or revoke a member, unpair a
             device (<code>["devices","revoke","&lt;id&gt;"]</code>), and leave.
