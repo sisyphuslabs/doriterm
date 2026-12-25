@@ -77,6 +77,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
     void trace.push(`${new Date().toISOString().slice(11, 23)} ${((Date.now() - from) / 1000).toFixed(1)} s ${line}`);
   const title = `${way} | ${name} | run ${run}`;
   let outcome: Outcome | undefined;
+  let refusals = 0;
   let failure = "";
   let tail = "";
   try {
@@ -107,6 +108,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
       );
       for (const words of opened.appSaid().slice(-60)) say(`APP ${words}`);
     }
+    refusals = opened.refusals();
     const hostLog = join(opened.folder, "host.log");
     const said = existsSync(hostLog) ? readFileSync(hostLog, "utf8") : "";
     say(
@@ -123,7 +125,7 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
   if (process.env["RESULTS"] !== undefined)
     appendFileSync(
       process.env["RESULTS"],
-      `${JSON.stringify({ build: process.env["BUILD"], outcome, failure, trace })}\n`,
+      `${JSON.stringify({ build: process.env["BUILD"], outcome, failure, refusals, trace })}\n`,
     );
   const words =
     outcome === undefined

@@ -148,6 +148,8 @@ interface Row {
   readonly build: string;
   readonly outcome?: Outcome;
   readonly failure: string;
+  /** How often the host said that it refused input for its age. */
+  readonly refusals?: number;
   readonly trace?: readonly string[];
 }
 const RESULTS = resolve("shots", "gate.jsonl");
@@ -182,12 +184,33 @@ async function round(build: "old" | "new", app: string, edge: number, way: strin
   return JSON.parse(written) as Row;
 }
 
-const KINDS = ["whole", "told", "told, but WRONG", "SILENT LOSS", "whole, but WRONG", "NOT RUN"] as const;
+const KINDS = [
+  "whole",
+  "told",
+  "told, but WRONG",
+  "SILENT LOSS",
+  "whole, but WRONG",
+  "NOT REFUSED BY THE HOST",
+  "NOT RUN",
+] as const;
 type Verdict = (typeof KINDS)[number];
 /** The kinds that fail a build: nothing may be missing without a word, twice, out of order, or lock the terminal. */
-const BAD: ReadonlySet<Verdict> = new Set(["told, but WRONG", "SILENT LOSS", "whole, but WRONG"]);
-export function verdictOf({ outcome }: Pick<Row, "outcome">): Verdict {
+const BAD: ReadonlySet<Verdict> = new Set([
+  "told, but WRONG",
+  "SILENT LOSS",
+  "whole, but WRONG",
+  "NOT REFUSED BY THE HOST",
+]);
+/**
+ * A line that stands still for 45 s and goes on hands the old command to the host: only its refusal stops it, and that the
+ * host says itself. Not on Windows: the command is lost there on another way, with a build that cannot refuse as well, so
+ * that row proves nothing there; the line that stands still for 85 s and the one closed for 45 s do.
+ */
+const REFUSED = "command with the line standing still 45 s";
+export function verdictOf({ outcome, refusals = 0 }: Pick<Row, "outcome" | "refusals">, name: string): Verdict {
   if (outcome === undefined) return "NOT RUN";
+  if (process.platform !== "win32" && name === REFUSED && refusals === 0 && outcome.note === undefined)
+    return "NOT REFUSED BY THE HOST";
   if (/^(?:whole|once)/.test(outcome.arrived)) return outcome.note === undefined ? "whole" : "whole, but WRONG";
   if (outcome.notices.length === 0) return "SILENT LOSS";
   return outcome.note === undefined ? "told" : "told, but WRONG";
@@ -231,14 +254,16 @@ try {
         // oxlint-disable-next-line no-await-in-loop -- one app at a time
         const row = await round(build, app, edge, way, name);
         const { outcome, failure } = row;
-        const verdict = verdictOf(row);
+        const verdict = verdictOf(row, name);
         const title = `${name === "grid" ? "60 KB, line away 85 s" : name} (${way})`;
         all.push({ build, title, verdict });
         const seen =
           outcome === undefined
             ? failure
             : `arrived ${outcome.arrived}; notice ${outcome.notices.join(" / ") || "none"}${outcome.note === undefined ? "" : `; ${outcome.note}`}`;
-        console.log(`round ${at} | ${title} | ${build} | ${verdict} | ${seen}`);
+        console.log(
+          `round ${at} | ${title} | ${build} | ${verdict} | ${seen}; refused by the host: ${row.refusals ?? 0}`,
+        );
         if (outcome === undefined) for (const step of row.trace ?? []) console.log(`    ${step}`);
       }
   console.log(`\n| Row | Build | ${KINDS.join(" | ")} |\n| --- | --- |${" ---: |".repeat(KINDS.length)}`);

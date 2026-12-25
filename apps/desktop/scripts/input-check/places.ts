@@ -54,6 +54,8 @@ export interface Opened {
   readonly refusal: () => Promise<string | undefined>;
   /** What the app and its own host said, without links, keys and ids. */
   readonly appSaid: () => readonly string[];
+  /** How often this run's host said that it refused input for its age: only v0.1.157 and later can. */
+  readonly refusals: () => number;
   /** Ends everything this run started and removes its host; answers what is left of it. */
   readonly end: () => Promise<string>;
 }
@@ -374,6 +376,7 @@ export async function open(
         ].join("\n"),
       ),
     appSaid: () => appLog.map((words) => withoutSecrets(words)),
+    refusals: () => [host?.log() ?? "", ...appLog].join("\n").split("terminal input refused").length - 1,
     end,
   };
 }

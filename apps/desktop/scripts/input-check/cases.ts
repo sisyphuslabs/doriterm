@@ -104,19 +104,16 @@ const observe = (page: Page): Promise<void> =>
     let standing = new Set<string>();
     setInterval(() => {
       const note = document.querySelector<HTMLElement>("[data-unsent-input]");
-      if (note !== null) {
-        seen.push({
-          at: Date.now(),
-          what: `${note.innerText.trim().split("\n")[0]} | ${note.title}`,
-          unsent: true,
-        });
-        [...note.querySelectorAll<HTMLElement>("button")].at(-1)?.click();
-      }
+      const late = note?.innerText.trim().split("\n")[0] ?? "";
+      if (note !== null && !standing.has(late))
+        seen.push({ at: Date.now(), what: `${late} | ${note.title}`, unsent: true });
+      // Closed at once; a notice that stays all the same counts once.
+      if (note !== null) [...note.querySelectorAll<HTMLElement>("button")].at(-1)?.click();
       const words =
         /[^.\n]*(?:was not sent|may not have arrived|may not have been sent|were not sent|Not sent: )[^\n]*/gi;
-      const others = note === null ? (document.body.innerText.match(words) ?? []) : [];
+      const others = (document.body.innerText.match(words) ?? []).filter((what) => what !== late);
       for (const what of others) if (!standing.has(what)) seen.push({ at: Date.now(), what, unsent: true });
-      if (note === null) standing = new Set(others);
+      standing = new Set(note === null ? others : [...others, late]);
       const waiting = [...document.querySelectorAll<HTMLElement>('[role="status"]')]
         .map((item) => item.innerText.trim())
         .find((text) => /^(?:Reconnecting|Offline|Connecting)/.test(text));
