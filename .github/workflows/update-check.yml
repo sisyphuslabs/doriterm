@@ -105,6 +105,7 @@ jobs:
     runs-on: macos-15
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         part: [gate, commands, page, rest]
         core: [0.1.22, 0.1.23]
@@ -269,6 +270,7 @@ jobs:
     runs-on: windows-2025
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         part: [gate, commands, page, rest]
         core: [0.1.22, 0.1.23]
