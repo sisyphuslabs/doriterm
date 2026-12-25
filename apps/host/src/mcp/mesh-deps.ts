@@ -3,6 +3,7 @@ import type { DeviceSurface } from "../device-surface.ts";
 import type { e2eeDeps } from "../host-e2ee.ts";
 import { pairingOfferView } from "../pair-offer.ts";
 import { type MeshToolDeps, MeshToolRefused } from "./mesh-tools.ts";
+import { shownJoin } from "../mesh/pending-joins.ts";
 
 export interface MeshToolParts {
   readonly e2ee: ReturnType<typeof e2eeDeps>;
@@ -25,14 +26,25 @@ export function meshToolDeps({ e2ee, devices, status, relayUrl, version }: MeshT
       if (unreadable !== undefined) throw new MeshToolRefused(unreadable);
       return current;
     },
-    pending: () => hostMesh.pending.list(),
+    pending: () => hostMesh.pending.list().map(shownJoin),
     devices: () => devices.list(),
     invite: async () => pairingOfferView({ identity, offer: await hostMesh.pair(false), relayUrl }),
-    decide: (nonce, approve, code) => hostMesh.pending.decide(nonce, approve, code),
+    deny: (nonce) => hostMesh.pending.decide(nonce, false),
     revokeDevice: (id) => devices.revoke(id),
     revoke: (request) => meshCommands.revoke(request),
     rename: (request) => meshCommands.rename(request),
     leavePreview: () => meshCommands.leavePreview(),
-    leave: (expect) => meshCommands.leave(expect),
+    leave: async (expect) => {
+      // A host in no mesh shows no notices, and the owner is to see this one.
+      const now = new Date();
+      const recent = e2ee.mesh.joins
+        .standing(now)
+        .find((join) => join.unasked === true && now.getTime() < Date.parse(join.until));
+      if (recent !== undefined)
+        throw new MeshToolRefused(
+          `"${recent.name}" joined this mesh in the last 7 days without a question: leave it in a terminal on this machine`,
+        );
+      return meshCommands.leave(expect);
+    },
   };
 }

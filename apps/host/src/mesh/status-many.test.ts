@@ -75,7 +75,6 @@ const sources: MeshSources = {
     meshId: found === undefined ? "" : meshIdOf(found),
     self: keyOf(founder),
     localNames: new Map(),
-    noticed: new Map(),
   },
   pending: [],
   peers: new Map(),

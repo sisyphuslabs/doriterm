@@ -12,6 +12,7 @@ import { MeshCommands } from "./commands.ts";
 import type { MeshHooks } from "./host-hooks.ts";
 import type { PendingJoinFact } from "./status-sources.ts";
 import { HostMesh } from "./host-mesh.ts";
+import { shownJoin } from "./pending-joins.ts";
 import { HostSync } from "./host-sync.ts";
 import type { HcTarget } from "./hc-machines.ts";
 import { meshProgram } from "./program.ts";
@@ -72,16 +73,21 @@ export function meshDeps(options: MeshDepsOptions) {
     log,
   });
   const pending = (): readonly PendingJoinFact[] =>
-    hostMesh.pending.list().map(({ nonce, name, hostId, noisePub, expiresAt, kind, code, joinerConfirmed }) => ({
-      nonce,
-      name,
-      hostId,
-      noisePub,
-      expiresAt: new Date(expiresAt),
-      kind,
-      code,
-      joinerConfirmed,
-    }));
+    hostMesh.pending
+      .list()
+      .map(shownJoin)
+      .map(({ nonce, name, hostId, noisePub, expiresAt, kind, via, code, joinerConfirmed, mcp }) => ({
+        nonce,
+        name,
+        hostId,
+        noisePub,
+        expiresAt: new Date(expiresAt),
+        kind,
+        via,
+        code,
+        joinerConfirmed,
+        mcp,
+      }));
   const hooks = options.hooks ?? syncHooks(sync, monotonicClock, pending);
   hostMesh.sweepRoster();
   const restore = new RestoreService({ stateDir, identity, mesh, sessions, sync });

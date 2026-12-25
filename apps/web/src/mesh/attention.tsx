@@ -51,6 +51,7 @@ const JOIN_KINDS: Readonly<Record<MeshPendingJoin["kind"], string>> = {
   client: "browser",
   machine: "machine",
   agent: "AI agent",
+  device: "device",
 };
 
 export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRowProps) {

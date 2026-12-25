@@ -191,15 +191,26 @@ export type MeshRemovedStatus = {
   readonly revokedKey: { readonly hostId: string; readonly name: string };
 };
 
-/** Shown for 7 days on every member after an admission. */
+/** Shown for 7 days on every member after an admission; an `unasked` one until the person dismisses it. */
 export type MeshNotice = {
+  /** Names this one join: a device that dismissed it still shows the next one, of the same machine too. */
+  readonly id: string;
   readonly hostId: string;
   readonly name: string;
   readonly admittedBy: string;
   readonly fingerprint: string;
   readonly seenAt: string;
   readonly until: string;
+  /** The machine joined on an invite that admits without asking anybody. */
+  readonly unasked?: true;
 };
+
+/**
+ * What an MCP session may do on this host: look at terminals and state, read files, change things, manage the mesh. Each
+ * is for this machine; with `machines` they hold for the machines connected to it too.
+ */
+export const MCP_SCOPES = ["read", "files", "act", "mesh", "machines"] as const;
+export type McpScope = (typeof MCP_SCOPES)[number];
 
 /** A joiner waiting for this host's approval (design section 4.3). */
 export type MeshPendingJoin = {
@@ -209,10 +220,14 @@ export type MeshPendingJoin = {
   readonly fingerprint: string;
   readonly expiresAt: string;
   /** What it joins as: approving a client grants control of every machine it can reach. */
-  readonly kind: "machine" | "client" | "agent";
+  readonly kind: "machine" | "client" | "agent" | "device";
+  /** How a device's request came; absent for a join and from hosts that predate it. */
+  readonly via?: "relay" | "lan";
   /** Absent only in documents from hosts predating committed joins. */
   readonly code?: string;
   readonly joinerConfirmed?: boolean;
+  /** What an approved agent may do; absent from a host that names nothing, where it may do what a paired device does. */
+  readonly mcp?: readonly McpScope[];
 };
 
 export type MeshBudget = {

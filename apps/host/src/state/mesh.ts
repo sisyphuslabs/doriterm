@@ -20,6 +20,7 @@ import { MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";
+import { JoinLog } from "./join-log.ts";
 
 export { CounterBehindError, type MergeResult, type MeshTx } from "./mesh-tx.ts";
 export { cardBody } from "./mesh-records.ts";
@@ -50,6 +51,7 @@ export interface MeshCandidate {
  */
 export class MeshStore {
   readonly #dir: string;
+  readonly joins: JoinLog;
   readonly #path: string;
   readonly #options: MeshStoreOptions;
   #cache: { readonly stamp: string; readonly index: AuthorizeIndex } | undefined;
@@ -61,6 +63,7 @@ export class MeshStore {
     this.#dir = ensureStateDir(stateDir);
     this.#path = join(this.#dir, MESH_FILE);
     this.#options = options;
+    this.joins = new JoinLog(this.#dir, (hostId) => this.authorizeIndex()?.isMemberHost(hostId) ?? false);
   }
 
   /**
@@ -193,6 +196,8 @@ export class MeshStore {
       try {
         const value = fn(tx);
         const next = tx.commit();
+        // Written first: a join is never in the mesh without its entry.
+        for (const entry of tx.joins) this.joins.add(entry, this.#options.durable ?? true);
         if (founding) {
           if (next === undefined) throw new JoinRefused("a first join must admit a member before founding its mesh");
           if (!this.#create(next.file.meshId, next.file.records, next.file.selfN))

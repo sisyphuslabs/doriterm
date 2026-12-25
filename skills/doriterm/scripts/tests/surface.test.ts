@@ -8,7 +8,7 @@ import { parseFlags } from "../vendor/surface/flags.ts";
 import { mcpHandler, type Connection } from "../vendor/surface/mcp.ts";
 import { problems } from "../vendor/surface/schema.ts";
 import { rawOf } from "../src/json.ts";
-import type { OneLineInvite } from "../src/mesh-pairing.ts";
+import type { Invite } from "../src/mesh-pairing.ts";
 import { fakeCore, space, tab } from "./support/fake-core.ts";
 import { scratchDir } from "./support/scratch.ts";
 
@@ -105,14 +105,11 @@ describe("the SDK as MCP tools", () => {
 
   test("an invite with a scope is what mesh_invite's output schema says it is", () => {
     const { ops } = setup().surface;
-    const invite: Required<OneLineInvite> = {
-      link: "l",
+    const invite: Required<Invite> = {
+      file: "/state/invite",
       fingerprint: "f",
       expires: "2026-01-01T00:00:00Z",
       scope: "ci",
-      token: "l",
-      command: "doriterm join l",
-      expiresAt: 1,
     };
 
     expect(problems(ops.mesh.invite.output?.json ?? {}, invite)).toEqual([]);

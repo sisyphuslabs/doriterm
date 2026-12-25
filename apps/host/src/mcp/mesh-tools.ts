@@ -2,7 +2,7 @@ import type { JsonObject, MeshStatus } from "@doriface/protocol";
 import type { DeviceView } from "../device-surface.ts";
 import type { LeaveReply, MemberRef, RenameReply, RevokeReply } from "../mesh/command-replies.ts";
 import type { RenameRequest, RevokeRequest } from "../mesh/commands.ts";
-import type { PendingJoin } from "../mesh/pending-joins.ts";
+import type { UncodedJoin } from "../mesh/pending-joins.ts";
 import type { PairingOfferView } from "../pair-offer.ts";
 
 /**
@@ -13,11 +13,12 @@ export interface MeshToolDeps {
   /** Who this host is: what host_status answers before its devices. */
   readonly host: { readonly version: string; readonly hostId: string; readonly relay: string };
   readonly status: () => Promise<MeshStatus | undefined>;
-  readonly pending: () => readonly PendingJoin[];
+  readonly pending: () => readonly UncodedJoin[];
   readonly devices: () => readonly DeviceView[];
   /** Opens a fresh mesh offer for a machine, replacing any pending one; its join waits for an answer. */
   readonly invite: () => Promise<PairingOfferView>;
-  readonly decide: (nonce: string, approve: boolean, code?: string) => boolean;
+  /** Ends a waiting join. Nothing over MCP approves one. */
+  readonly deny: (nonce: string) => boolean;
   readonly revokeDevice: (id: string) => Promise<readonly DeviceView[]>;
   readonly revoke: (request: RevokeRequest) => Promise<RevokeReply | null>;
   readonly rename: (request: RenameRequest) => Promise<RenameReply | null>;
@@ -38,7 +39,7 @@ export class MeshToolRefused extends Error {}
 const uncoded = (joins: unknown): unknown =>
   Array.isArray(joins) ? joins.map((join: unknown) => ({ ...Object(join), code: undefined })) : joins;
 
-/** An answer without the six digits of a waiting join: only a session that may answer it compares them. */
+/** An answer without the six digits of a waiting join: the person reads them off the joining screen, never off this session. */
 export function withoutCodes(told: unknown): unknown {
   const { joins, mesh, ...facts } = Object(told);
   if (joins === undefined) return told;
@@ -46,9 +47,9 @@ export function withoutCodes(told: unknown): unknown {
 }
 
 const NO_MESH = "this host is in no mesh";
-/** Only the owner's own devices let a new agent or device in (#2993): an MCP session may be such an agent itself. */
-export const OWNER_ONLY_AGENT =
-  "an AI agent's first connection is answered by the owner on their own device (the approval card or Settings > Machines), not over MCP";
+/** Only the owner lets anything new in (#2993): an MCP session may be an agent itself. */
+export const OWNER_ONLY_JOIN =
+  "a join is approved only on the owner's own device or in a terminal on this machine, not over MCP";
 export const OWNER_ONLY_DEVICE =
   "a phone, browser or agent is invited from this computer's own app (Connect a device) or doriface-host pair, not over MCP";
 const object = (properties: JsonObject, required: readonly string[] = []): JsonObject => ({
@@ -107,7 +108,7 @@ export const MESH_TOOLS: readonly MeshTool[] = [
     name: "mesh_status",
     description:
       "This machine's mesh: its members and how each is reached, the devices paired with this machine, " +
-      "and the joins waiting for an answer (each with the six digits to compare).",
+      "and the joins waiting for an answer. The six digits stand on the joining screen, not here.",
     inputSchema: object({}),
     run: async (_args, deps) => ({
       mesh: (await deps.status()) ?? null,
@@ -119,7 +120,8 @@ export const MESH_TOOLS: readonly MeshTool[] = [
     name: "mesh_invite",
     description:
       "Open an invite for another machine to join the mesh (kind machine). Answers a link and a code to hand to " +
-      "the person; it replaces any open invite. The machine's join then waits in mesh_status for mesh_join_answer. " +
+      "the person; it replaces any open invite. The machine's join then waits for the owner's approval, on their device or " +
+      "in a terminal on this machine. " +
       "A phone, browser or agent is invited from this computer's own app, not here.",
     inputSchema: object({ kind: { type: "string", enum: ["machine"] } }, ["kind"]),
     run: (args, deps) => {
@@ -132,14 +134,12 @@ export const MESH_TOOLS: readonly MeshTool[] = [
   {
     name: "mesh_join_answer",
     description:
-      "Approve or deny a machine's or browser's join waiting in mesh_status. Approving needs code: the six digits, " +
-      "which the person must have compared with what the joining machine shows. Never approve on your own reading of " +
-      "the digits. An AI agent's join is answered only on the owner's own device.",
+      "Deny a machine's or browser's join waiting in mesh_status. A join is approved only on the owner's own device or in " +
+      "a terminal on this machine, and a device's or an AI agent's is answered only there.",
     inputSchema: object(
       {
         join: { type: "string", description: "The join's nonce from mesh_status." },
-        approve: { type: "boolean" },
-        code: { type: "string", description: "The six digits of that join; needed to approve." },
+        approve: { type: "boolean", description: "false: only a denial is taken." },
       },
       ["join", "approve"],
     ),
@@ -147,11 +147,11 @@ export const MESH_TOOLS: readonly MeshTool[] = [
       const approve = args["approve"];
       if (typeof approve !== "boolean") throw new MeshToolRefused("approve must be true or false");
       const nonce = text(args, "join");
-      if (deps.pending().some((join) => join.nonce === nonce && join.kind === "agent")) {
-        throw new MeshToolRefused(OWNER_ONLY_AGENT);
-      }
-      const code = approve ? text(args, "code") : undefined;
-      return { decided: deps.decide(nonce, approve, code) };
+      const paired = deps
+        .pending()
+        .some(({ kind, ...join }) => join.nonce === nonce && (kind === "agent" || kind === "device"));
+      if (approve || paired) throw new MeshToolRefused(OWNER_ONLY_JOIN);
+      return { decided: deps.deny(nonce) };
     },
   },
   {

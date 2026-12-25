@@ -48,7 +48,7 @@ describe("the one offer a host holds", () => {
     const invited = mesh.invite();
 
     expect(await failed.catch(String)).toContain("the remote step failed");
-    expect((await invited).token).toStartWith("doriface://pair#");
+    expect(await Bun.file((await invited).file).text()).toStartWith("doriface://pair#");
   });
 
   test("is in use until the remote step has ended", async () => {

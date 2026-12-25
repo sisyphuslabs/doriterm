@@ -72,7 +72,7 @@ describe("doriface-host connect on an agent invite (#2939)", () => {
     expect(host.deps.devices.list()).toEqual([]);
   });
 
-  test("an agent invite may wait the offer's whole life; anything else keeps the dial bound", () => {
+  test("an invite may wait the offer's whole life, as its owner may be asked; a paired host keeps the dial bound", () => {
     const identity = generateHostIdentity();
     const link = (agent: boolean) =>
       buildPairingDeepLink({
@@ -84,7 +84,7 @@ describe("doriface-host connect on an agent invite (#2939)", () => {
         agent,
       });
     expect(dialBoundOf(parseTarget(link(true)))).toBe(PAIRING_TTL_MS);
-    expect(dialBoundOf(parseTarget(link(false)))).toBe(DIAL_TIMEOUT_MS);
+    expect(dialBoundOf(parseTarget(link(false)))).toBe(PAIRING_TTL_MS);
     expect(dialBoundOf(parseTarget(identity.hostId))).toBe(DIAL_TIMEOUT_MS);
   });
 });

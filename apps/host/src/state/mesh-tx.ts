@@ -18,6 +18,9 @@ import {
 } from "@doriface/mesh";
 import { AckCover } from "./ack-cover.ts";
 import type { MeshFile } from "./mesh-file.ts";
+import type { MeshNotice } from "@doriface/protocol";
+
+export type JoinEntry = Omit<MeshNotice, "id" | "seenAt" | "until">;
 
 /** This host's own records are ahead of the counter it persisted: a restore from an older backup (section 10.1). */
 export class CounterBehindError extends Error {
@@ -43,6 +46,8 @@ export interface MeshTx {
   view(): View;
   /** Signs this host's next record on the current heads; the counter is persisted before the signature exists. */
   sign(identity: HostIdentity, build: (n: number, prev: readonly string[]) => RecordBody): Signed;
+  /** Enters a join in this host's join log, in the same write as what this transaction signed. */
+  joined(entry: JoinEntry): void;
 }
 
 export interface TxDeps {
@@ -66,6 +71,7 @@ export class Transaction implements MeshTx {
   #dangling: readonly Signed[];
   #view: { readonly records: readonly Signed[]; readonly view: View } | undefined;
   #changed = false;
+  readonly joins: JoinEntry[] = [];
   /** Records this transaction added that the file does not hold yet: the index on disk does not cover them. */
   #unwritten = false;
   /** This host's record signed since the last write, when it is all that the index on disk does not cover. */
@@ -155,6 +161,10 @@ export class Transaction implements MeshTx {
     this.#unwritten = true;
     this.#ownSince = record;
     return record;
+  }
+
+  joined(entry: JoinEntry): void {
+    this.joins.push(entry);
   }
 
   /**

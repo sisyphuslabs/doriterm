@@ -1,6 +1,12 @@
-import { base64urlEncode, buildPairingUrl, DEFAULT_RELAY_URL, formatPairingCode } from "@doriface/crypto";
+import {
+  base64urlEncode,
+  buildPairingUrl,
+  DEFAULT_RELAY_URL,
+  fingerprintOf,
+  formatPairingCode,
+} from "@doriface/crypto";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderUnicodeCompact } from "uqr";
@@ -27,6 +33,13 @@ const withStateDir = async (name: string, run: (dir: string) => Promise<void>): 
   }
 };
 
+/** Runs `pair --auto` and reads back what it wrote: its file holds the words a terminal would show. */
+async function written(args: readonly string[], out: (text: string) => void = () => undefined): Promise<string> {
+  const file = join(args[args.indexOf("--state-dir") + 1] ?? "", "link.txt");
+  await pairCommand(["--auto", "--out", file, ...args], out);
+  return readFileSync(file, "utf8");
+}
+
 describe("doriface-host pair", () => {
   const identityDir = mkdtempSync(join(tmpdir(), "dh-pair-"));
   let hostId: string;
@@ -36,8 +49,8 @@ describe("doriface-host pair", () => {
   afterAll(() => rmSync(identityDir, { recursive: true, force: true }));
 
   test("prints the desktop app's deep link by default, never the web app's origin", async () => {
-    let text = "";
-    await pairCommand(["--no-qr", "--state-dir", identityDir], (chunk) => void (text += chunk));
+    const text = await written(["--no-qr", "--state-dir", identityDir]);
+    expect(text).toContain(`fingerprint ${fingerprintOf(loadHostIdentity(identityDir).noise.publicKey)}`);
     expect(text).not.toContain("https://app.doriterm.com");
     expect(text.split("\n").filter((line) => line.startsWith("http"))).toEqual([]);
     expect(text).toContain("Doriterm desktop app");
@@ -52,8 +65,7 @@ describe("doriface-host pair", () => {
 
   test("the QR code is the hosted web app's /pair page for a phone, while the printed link stays the deep link", async () => {
     await withStateDir("dh-pair-qr-", async (dir) => {
-      let text = "";
-      await pairCommand(["--state-dir", dir], (chunk) => void (text += chunk));
+      const text = await written(["--state-dir", dir]);
       const identity = loadHostIdentity(dir);
       const offer = new PairingStore(dir).read();
       if (offer === undefined) throw new Error("pair printed a QR code but stored no offer");
@@ -72,10 +84,7 @@ describe("doriface-host pair", () => {
 
   test("--web-origin still prints that origin's pairing page, and says it opens in a browser", async () => {
     await withStateDir("dh-pair-web-", async (dir) => {
-      let text = "";
-      await pairCommand(["--no-qr", "--web-origin", "https://web.example", "--state-dir", dir], (chunk) => {
-        text += chunk;
-      });
+      const text = await written(["--no-qr", "--web-origin", "https://web.example", "--state-dir", dir]);
       const link = linkOf(text, "https://web.example/pair#");
       expect([...fragmentOf(link).keys()]).toEqual(["h", "k", "s", "p", "r"]);
       expect(text).not.toContain("doriface://pair#");
@@ -83,6 +92,27 @@ describe("doriface-host pair", () => {
       expect(text).toContain("browser");
     });
   });
+});
+
+test("a running host too old to ask gets no link shown", async () => {
+  const terminal = process.stdin.isTTY;
+  process.stdin.isTTY = true;
+  try {
+    await withStateDir("dh-pair-older-", async (dir) => {
+      const offer = new PairingStore(dir).offer(Date.now());
+      const control = listenControl(dir, () => Promise.resolve(pendingToWire(offer)));
+      let text = "";
+      try {
+        const run = pairCommand(["--no-qr", "--state-dir", dir], (chunk) => void (text += chunk));
+        await expect(run).rejects.toThrow("the running host is older than this command");
+      } finally {
+        control.stop();
+      }
+      expect(text).not.toContain("pair#");
+    });
+  } finally {
+    process.stdin.isTTY = terminal;
+  }
 });
 
 describe("doriface-host mesh pair", () => {
@@ -93,10 +123,11 @@ describe("doriface-host mesh pair", () => {
       let text = "";
       try {
         await meshJoinCommand(
-          ["pair", "--auto", "--no-qr", "--state-dir", dir],
-          (chunk) => void (text += chunk),
+          ["pair", "--auto", "--out", join(dir, "link"), "--no-qr", "--state-dir", dir],
+          () => {},
           () => {},
         );
+        text = readFileSync(join(dir, "link"), "utf8");
       } finally {
         control.stop();
       }
@@ -106,7 +137,6 @@ describe("doriface-host mesh pair", () => {
       expect([...fragment.keys()]).toEqual(["h", "k", "s", "p", "r", "m"]);
       expect(fragment.get("p")).toBe(base64urlEncode(offer.linkSecret));
       expect(fragment.get("m")).toBe("1");
-      expect(text).toContain("mesh join");
     });
   });
 
@@ -117,10 +147,11 @@ describe("doriface-host mesh pair", () => {
       let text = "";
       try {
         await meshJoinCommand(
-          ["pair", "--auto", "--no-qr", "--web-origin", "https://web.example", "--state-dir", dir],
-          (chunk) => void (text += chunk),
+          ["pair", "--auto", "--out", join(dir, "link"), "--web-origin", "https://web.example", "--state-dir", dir],
+          () => {},
           () => {},
         );
+        text = readFileSync(join(dir, "link"), "utf8");
       } finally {
         control.stop();
       }
@@ -132,19 +163,10 @@ describe("doriface-host mesh pair", () => {
   });
 });
 
-async function withOfferElsewhere(): Promise<ReturnType<PairingStore["offer"]>> {
-  let offer: ReturnType<PairingStore["offer"]> | undefined;
-  await withStateDir("dh-pair-offer-", async (dir) => {
-    offer = new PairingStore(dir).offer(Date.now());
-  });
-  if (offer === undefined) throw new Error("no offer");
-  return offer;
-}
-
 describe("doriface-host pair --wait-host", () => {
   test("refuses, and opens no offer, when no running host answers in time", async () => {
     await withStateDir("dh-pair-wait-none-", async (dir) => {
-      await expect(pairCommand(["--no-qr", "--state-dir", dir, "--wait-host", "0.5"], () => {})).rejects.toThrow(
+      await expect(written(["--no-qr", "--state-dir", dir, "--wait-host", "0.5"])).rejects.toThrow(
         /no running doriface-host answered/,
       );
       expect(new PairingStore(dir).read()).toBeUndefined();
@@ -153,23 +175,25 @@ describe("doriface-host pair --wait-host", () => {
 
   test("waits for a host that starts after it, then prints that host's offer", async () => {
     await withStateDir("dh-pair-wait-late-", async (dir) => {
-      // The offer the late host answers with; made elsewhere, so this state dir holds none pair could print instead.
-      const offer = await withOfferElsewhere();
+      let offer: ReturnType<PairingStore["offer"]> | undefined;
       let control: ReturnType<typeof listenControl> | undefined;
       let text = "";
+      let file = "";
       try {
-        await pairCommand(["--no-qr", "--state-dir", dir, "--wait-host", "10"], (chunk) => {
+        file = await written(["--no-qr", "--state-dir", dir, "--wait-host", "10"], (chunk) => {
           text += chunk;
-          // The host starts only once pair says it is waiting, so the offer can only come from the waited-for host.
-          if (control === undefined && text.includes("Waiting for doriface-host"))
-            control = listenControl(dir, () => Promise.resolve(pendingToWire(offer)));
+          // The host starts, and has an offer, only once pair says it is waiting.
+          if (control === undefined && text.includes("Waiting for doriface-host")) {
+            const made = (offer = new PairingStore(dir).offer(Date.now()));
+            control = listenControl(dir, () => Promise.resolve(pendingToWire(made)));
+          }
         });
       } finally {
         control?.stop();
       }
-      expect(control).toBeDefined();
-      const link = linkOf(text, "doriface://pair#");
-      expect(fragmentOf(link).get("p")).toBe(base64urlEncode(offer.linkSecret));
+      expect(offer).toBeDefined();
+      const link = linkOf(file, "doriface://pair#");
+      expect(fragmentOf(link).get("p")).toBe(base64urlEncode(offer?.linkSecret ?? new Uint8Array()));
     });
   });
 
@@ -178,9 +202,10 @@ describe("doriface-host pair --wait-host", () => {
       const offer = new PairingStore(dir).offer(Date.now());
       const control = listenControl(dir, () => Promise.resolve(pendingToWire(offer)));
       let text = "";
+      let file = "";
       let registered = false;
       try {
-        await pairCommand(["--no-qr", "--state-dir", dir, "--wait-host", "10"], (chunk) => {
+        file = await written(["--no-qr", "--state-dir", dir, "--wait-host", "10"], (chunk) => {
           text += chunk;
           if (!registered && text.includes("Waiting for the relay")) {
             registered = true;
@@ -191,14 +216,14 @@ describe("doriface-host pair --wait-host", () => {
         control.stop();
       }
       expect(registered).toBe(true);
-      const codeLine = text.split("\n").find((line) => line.startsWith("code "));
+      const codeLine = file.split("\n").find((line) => line.startsWith("code "));
       expect(codeLine).toBe(`code        ${formatPairingCode(offer.code)}`);
     });
   });
 
   test("rejects a wait that is not a positive number of seconds", async () => {
     await withStateDir("dh-pair-wait-bad-", async (dir) => {
-      await expect(pairCommand(["--no-qr", "--state-dir", dir, "--wait-host", "soon"], () => {})).rejects.toThrow(
+      await expect(written(["--no-qr", "--state-dir", dir, "--wait-host", "soon"])).rejects.toThrow(
         /--wait-host wants a positive number of seconds/,
       );
     });

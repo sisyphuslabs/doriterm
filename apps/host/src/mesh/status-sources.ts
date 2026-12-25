@@ -1,5 +1,6 @@
 import type { View } from "@doriface/mesh";
-import type { MeshLineState, MeshLineStuck, MeshReplacedMachine } from "@doriface/protocol";
+import type { MeshLineState, MeshLineStuck, MeshNotice, MeshReplacedMachine } from "@doriface/protocol";
+import type { Scope } from "../state/scopes.ts";
 
 // What `mesh status` reads, one snapshot per call. Every key is a signing public key (base64url).
 // Each part is owned by another module of the mesh (design section 11): the view by `packages/mesh`, the stored state
@@ -37,8 +38,6 @@ export interface LocalFacts {
   readonly counter: { readonly file: number; readonly mesh: number };
   /** The name each member has on this core (mesh.json `local`, which state/mesh.ts keys by hostId). */
   readonly localNames: ReadonlyMap<string, string>;
-  /** When this host first saw each admission (mesh.json `notices`). */
-  readonly noticed: ReadonlyMap<string, Date>;
   readonly readOnlyUntil: Date | null;
   readonly possiblyRevoked: boolean;
 }
@@ -70,9 +69,11 @@ export interface PendingJoinFact {
   readonly noisePub: string;
   readonly expiresAt: Date;
   /** What it joins as; the approval copy says what that grants. */
-  readonly kind: "machine" | "client" | "agent";
-  readonly code?: string;
+  readonly kind: "machine" | "client" | "agent" | "device";
+  readonly via?: "relay" | "lan" | undefined;
+  readonly code?: string | undefined;
   readonly joinerConfirmed?: boolean;
+  readonly mcp?: readonly Scope[] | undefined;
 }
 
 export interface BudgetFacts {
@@ -97,6 +98,8 @@ export interface MeshSources {
   readonly revocations: ReadonlyMap<string, RevocationFact>;
   /** The fail-closed removals the view evaluation found (section 3.7); PR 2 exports these beside View too. */
   readonly failClosed: readonly FailClosedFact[];
+  /** This host's join log. */
+  readonly joins: readonly MeshNotice[];
   readonly local: LocalFacts;
   readonly pending: readonly PendingJoinFact[];
   readonly peers: ReadonlyMap<string, PeerFacts>;

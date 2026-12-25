@@ -33,6 +33,23 @@ test("pending join readers retain the compared code and the joining person's con
   expect(parseMeshStatus({ ...status, pending: [pending] })?.pending).toEqual([pending]);
 });
 
+test("a device's request is read without digits, and an assistant's with the scopes it asks for", () => {
+  const [join] = status.pending;
+  if (join === undefined) throw new Error("the status fixture has a pending join");
+  const { code: _code, ...uncoded } = join;
+  const device = { ...uncoded, kind: "device" as const, via: "relay" as const };
+  const agent = { ...join, kind: "agent" as const, via: "lan" as const, mcp: ["read", "act"] };
+  expect(parseMeshStatus({ ...status, pending: [device, agent] })?.pending).toEqual([device, agent] as never);
+});
+
+test("what a waiting agent may do is read only when every word of it is known; else the request stands without it", () => {
+  const agent = { ...status.pending[0], kind: "agent", code: "123 456" };
+  const read = (mcp: unknown) => parseMeshStatus({ ...status, pending: [{ ...agent, mcp }] })?.pending;
+  expect(read(["read", "act"])).toEqual([{ ...agent, mcp: ["read", "act"] }] as never);
+  for (const damaged of [[], "read", ["read", "fly"], ["act"], [1], null])
+    expect(read(damaged)).toEqual([agent] as never);
+});
+
 import { member, self, status } from "./testing/mesh-status.ts";
 
 const without = (key: string): Record<string, unknown> =>

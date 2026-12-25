@@ -1,4 +1,5 @@
 import {
+  agentPairingCode,
   base64urlEncode,
   CloseCode,
   generateX25519,
@@ -20,14 +21,17 @@ import { type Host, startHost } from "./host.ts";
 import { DeviceStore } from "./state/devices.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { McpSwitch } from "./state/mcp-switch.ts";
-import { type Scope, SCOPES } from "./state/scopes.ts";
+import { pairCommand } from "./commands/pair.ts";
+import { requestControl } from "./control.ts";
+import { pendingFromWire } from "./state/pairing.ts";
+import { type Scope, SCOPES, scopesOf } from "./state/scopes.ts";
+import { appOffer } from "./testing/app-offer.ts";
 import { type E2eeClient, openE2eeClient } from "./testing/e2ee-client.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "./testing/hc-session.ts";
 import { signCard } from "@doriface/mesh";
 import { cardBody, MeshStore } from "./state/mesh.ts";
 import { machine, noiseOf, signPubOf } from "./testing/mesh-history.ts";
 
-const CLI = join(import.meta.dir, "cli.ts");
 let stateDir: string;
 let session: HcSession;
 let host: Host;
@@ -58,27 +62,10 @@ afterEach(async () => {
   rmSync(stateDir, { recursive: true, force: true });
 });
 
-/** Runs `doriface-host pair` with `args` and reads back the link it printed. */
-async function offer(...args: string[]) {
-  const command = [
-    process.execPath,
-    CLI,
-    "pair",
-    "--no-qr",
-    "--web-origin",
-    "https://web.example",
-    "--state-dir",
-    stateDir,
-  ];
-  const run = Bun.spawn([...command, ...args], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr] = await Promise.all([
-    new Response(run.stdout).text(),
-    new Response(run.stderr).text(),
-    run.exited,
-  ]);
-  const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  if (url === undefined) throw new Error(`pair printed no link: ${stderr}`);
-  return parsePairingUrl(url);
+/** An ordinary offer as the app shows it, or one for `--mcp <scopes>` as the terminal's `pair` opens it. */
+async function offer(scopes?: string): Promise<{ readonly linkSecret: Uint8Array }> {
+  if (scopes === undefined) return parsePairingUrl((await appOffer(stateDir)).url);
+  return pendingFromWire(await requestControl(stateDir, { op: "pair", mcp: scopesOf(scopes.split(",")) }));
 }
 
 async function dial(
@@ -98,8 +85,16 @@ async function dial(
   return client;
 }
 
-const pairOn = async (link: Awaited<ReturnType<typeof offer>>, key: KeyPair): Promise<E2eeClient> =>
-  dial(key, { pairing: { mode: "link", linkSecret: link.linkSecret, name: "assistant" } });
+/** Pairs `key` on an offer; an assistant's waits for its owner, who types the digits it shows. */
+async function pairOn(link: Awaited<ReturnType<typeof offer>>, key: KeyPair): Promise<E2eeClient> {
+  const client = await dial(key, { pairing: { mode: "link", linkSecret: link.linkSecret, name: "assistant" } });
+  if ("agent" in link && link.agent === true) {
+    const { nonce } = Object(await requestControl(stateDir, { op: "mesh-pending" }));
+    const code = agentPairingCode(client.link.handshakeHash);
+    await requestControl(stateDir, { op: "mesh-approve", nonce, approve: true, code });
+  }
+  return client;
+}
 
 /** One MCP session's calls, and what each is answered. */
 async function calling(key: KeyPair) {
@@ -161,7 +156,7 @@ test.each([
   ["mesh", { read: "ran", ...REFUSED, mesh: "ran" }],
 ])("a device paired with --mcp %s does that and no more", async (scopes, expected) => {
   const key = generateX25519();
-  await pairOn(await offer("--mcp", scopes), key);
+  await pairOn(await offer(scopes), key);
   expect(await allowed(key)).toEqual(expected);
 });
 
@@ -169,7 +164,7 @@ test.each(["hc", "push", "roster", undefined] as const)(
   "a device paired for MCP opens no %s stream",
   async (stream) => {
     const key = generateX25519();
-    await pairOn(await offer("--mcp", "act,files,mesh"), key);
+    await pairOn(await offer("act,files,mesh"), key);
     await expect(dial(key, stream === undefined ? {} : { stream })).rejects.toMatchObject({
       code: CloseCode.UnknownDevice,
     });
@@ -178,20 +173,20 @@ test.each(["hc", "push", "roster", undefined] as const)(
 
 test("pairing for MCP answers the hello and serves nothing sent with it", async () => {
   const key = generateX25519();
-  const client = await pairOn(await offer("--mcp", "act"), key);
+  const client = await pairOn(await offer("act"), key);
   client.link.send(Buffer.concat([HELLO, rpcFrame(2, "terminal.list", {})]));
   expect(JSON.parse(new TextDecoder().decode(await client.reader.line()))).toHaveProperty("result");
   expect(await client.closed).toBe(1000);
   await expect(client.reader.line()).rejects.toThrow();
 
-  const other = await pairOn(await offer("--mcp", "act"), generateX25519());
+  const other = await pairOn(await offer("act"), generateX25519());
   other.link.send(rpcFrame(1, "terminal.list", {}));
   expect(await other.closed).toBe(CloseCode.UnknownDevice);
 });
 
 test("a change of scopes holds for the session that is open", async () => {
   const key = generateX25519();
-  await pairOn(await offer("--mcp", "act"), key);
+  await pairOn(await offer("act"), key);
   const ask = await asking(key);
   expect(await ask("exec", "true")).toBe("ran");
   new DeviceStore(stateDir).add(key.publicKey, "assistant", undefined, ["read"]);
@@ -246,7 +241,9 @@ test("the owner's documents and the core's saved copy of them reach no assistant
 });
 
 test("pair refuses a scope it does not know and opens no offer", async () => {
-  await expect(offer("--mcp", "root")).rejects.toThrow("unknown MCP scope: root");
+  await expect(pairCommand(["--mcp", "root", "--state-dir", stateDir], () => undefined)).rejects.toThrow(
+    "unknown MCP scope: root",
+  );
 });
 
 test("a phone keeps its terminal, push and roster connections", async () => {

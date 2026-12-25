@@ -17,12 +17,12 @@ import { joinedStore, meshFixture, withDevice } from "../mesh/mesh-fixture.test-
 import type { KeyValueStore } from "../storage/idb.ts";
 import { loadPushRoute, openPushLink, type PushRoute, routeOf, savePushRoute } from "./push-route.ts";
 import { SuitePins } from "../connection/suite-pins.ts";
+import { appOffer } from "../../../host/src/testing/app-offer.ts";
 
 // #2070: the direct path is off, so the push stream is the relay's everywhere. #1381 §8: a browser's was already;
 // only the desktop shell could dial a saved direct address for it, and a service worker has no shell bridge at all. A
 // route an older build stored keeps its address, which nothing dials; the shell's race stays behind the switch.
 
-const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const DIRECT = "ws://192.0.2.10:7767/v1/e2ee";
 const stateDir = mkdtempSync(join(tmpdir(), "dw-push-route-"));
 const devicePair = generateX25519();
@@ -36,14 +36,10 @@ let saved: RememberedHost;
 let lanUrl: string;
 
 async function newOffer(): Promise<{ readonly link: PairingOffer; readonly code: string }> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
-  const parsed = parsePairingFragment(new URL(url ?? "https://x").hash);
-  if ((await proc.exited) !== 0 || code === null || !parsed.ok) throw new Error(`pair failed: ${stdout}`);
-  return { link: { ...parsed.offer, relayUrl: bridge.url }, code: `${code[1]}${code[2]}` };
+  const { url, code } = await appOffer(stateDir);
+  const parsed = parsePairingFragment(new URL(url).hash);
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return { link: { ...parsed.offer, relayUrl: bridge.url }, code };
 }
 
 /** A listener that answers no WebSocket and counts every socket opened to it, so a direct dial is a fact, not an absence. */

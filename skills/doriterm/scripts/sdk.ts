@@ -78,7 +78,7 @@ export type {
 } from "./src/machine.ts";
 export type { Fetched, FileRef } from "./src/file-ref.ts";
 export type { HostStats } from "./src/host-stats.ts";
-export type { InviteOptions, Member, MeshStatus, OneLineInvite } from "./src/mesh.ts";
+export type { InviteOptions, Member, MeshStatus } from "./src/mesh.ts";
 export type { Op } from "./src/ops.ts";
 export type { AgentRow, AgentStatus } from "./src/agents.ts";
 export type { AgentKind } from "./src/agent-kind.ts";

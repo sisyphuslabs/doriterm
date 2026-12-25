@@ -460,6 +460,7 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           </p>
           <p>
             <code>act</code> runs commands as you: with it, an assistant can do whatever you can do on this computer.
+            Its commands can also reach your connected machines.
           </p>
           <div class="code">
             <div class="code__head">
@@ -511,13 +512,13 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           <p>
             With <code>mesh</code> it can also do what a paired phone does with the mesh: read its members, devices and
             waiting joins (<code>["mesh","status"]</code>), open an invite for another machine
-            (<code>["mesh","invite","machine"]</code>), answer a machine's or a browser's join
-            (<code>["mesh","join","&lt;join&gt;","approve","&lt;code&gt;"]</code>), rename or revoke a member, unpair a
-            device (<code>["devices","revoke","&lt;id&gt;"]</code>), and leave.
+            (<code>["mesh","invite","machine"]</code>), turn down a machine's or a browser's join
+            (<code>["mesh","join","&lt;join&gt;","deny"]</code>), rename or revoke a member, unpair a device
+            (<code>["devices","revoke","&lt;id&gt;"]</code>), and leave.
           </p>
           <p>
-            Approving a join needs its six digits, and you compare them yourself, as on the phone. An AI agent's own
-            join is answered only on your own device.
+            Nothing is approved over MCP. You approve a machine's join in the app or in a terminal, and a browser's, a
+            phone's or an assistant's as well.
           </p>
           <p>
             A revoke or a leave shows a preview first and is written only when the assistant asks again with

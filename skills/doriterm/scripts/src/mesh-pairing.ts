@@ -1,5 +1,5 @@
 import { open, realpath, rm, stat, type FileHandle } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { DoritermError } from "./errors.ts";
 import type { Control } from "./host.ts";
 import { count, parseJson, rawOf, text } from "./json.ts";
@@ -14,12 +14,6 @@ export type Offer = {
   readonly scope?: string;
 };
 export type Invite = Omit<Offer, "link"> & { readonly file: string };
-/** A secret that can be pasted once as a complete `doriterm join …` command. */
-export type OneLineInvite = Offer & {
-  readonly token: string;
-  readonly command: string;
-  readonly expiresAt: number;
-};
 export type Joined = { readonly meshId: string; readonly hostId: string };
 
 const JOIN_TIMEOUT_MS = 120_000;
@@ -63,7 +57,7 @@ export const openOffer = async (
   control: Control,
   stateDir: string,
   relay: string,
-  options: { readonly ttlMs?: number; readonly scope?: string } = {},
+  options: { readonly ttlMs?: number; readonly scope?: string; readonly file?: string } = {},
 ) => {
   const { noise, sign } = await keyPair(stateDir);
   const pending = rawOf(
@@ -72,6 +66,7 @@ export const openOffer = async (
       auto: true,
       ...(options.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }),
       ...(options.scope === undefined ? {} : { scope: options.scope }),
+      ...(options.file === undefined ? {} : { file: options.file }),
     }),
   );
   const linkSecret = text(pending, "linkSecret");
@@ -115,12 +110,35 @@ const createPrivate = async (file: string): Promise<FileHandle> => {
   }
 };
 
-/** Writes a fresh link to a new 0600 file; the offer is opened only once the file exists. */
-export const writeInvite = async (offer: () => Promise<Offer>, file: string): Promise<Invite> => {
+/**
+ * The path in the host's state dir, which no MCP session reads: a link that lets a machine in without asking is written
+ * nowhere else.
+ */
+const inStateDir = async (stateDir: string, file: string): Promise<string> => {
+  const [state, folder] = await Promise.all([
+    realpath(stateDir),
+    realpath(dirname(resolve(file))).catch(() => undefined),
+  ]);
+  if (folder !== state && folder?.startsWith(`${state}${sep}`) !== true)
+    throw new DoritermError(
+      "usage",
+      `cannot write an invite to ${file}: it goes into the host's state dir only`,
+      `pass a new path in ${stateDir}, or none`,
+    );
+  return join(folder, basename(file));
+};
+
+/** Writes a fresh link to a new 0600 file; the offer is opened only once the file exists, and the host deletes it with the offer. */
+export const writeInvite = async (
+  offer: (file: string) => Promise<Offer>,
+  stateDir: string,
+  given: string,
+): Promise<Invite> => {
+  const file = await inStateDir(stateDir, given);
   const handle = await createPrivate(file);
   let opened: Offer | undefined;
   try {
-    opened = await offer();
+    opened = await offer(file);
     await handle.writeFile(`${opened.link}\n`);
     await handle.close();
   } catch (error) {
@@ -133,23 +151,8 @@ export const writeInvite = async (offer: () => Promise<Offer>, file: string): Pr
       `the auto-admit offer stays open until ${opened.expires}: the host has no request that withdraws it`,
     );
   }
-  return { fingerprint: opened.fingerprint, expires: opened.expires, file };
-};
-
-const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
-
-/** Turns the existing single-use mesh offer into the agent-native one-line form. */
-export const oneLineInvite = async (offer: () => Promise<Offer>): Promise<OneLineInvite> => {
-  const opened = await offer();
-  const expiresAt = Date.parse(opened.expires);
-  if (!Number.isSafeInteger(expiresAt))
-    throw new DoritermError("bad_reply", "mesh-pair returned an invalid expiry", "retry");
-  return {
-    ...opened,
-    token: opened.link,
-    command: `doriterm join ${shellQuote(opened.link)}`,
-    expiresAt,
-  };
+  const { link: _kept, ...said } = opened;
+  return { ...said, file };
 };
 
 // What the host accepts to join: a mesh link, or a pairing code as the product normalises one

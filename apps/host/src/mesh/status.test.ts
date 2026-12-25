@@ -1,8 +1,9 @@
 import { fingerprintOf } from "@doriface/crypto";
+import { parseMeshStatus } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import { meshFixture } from "../testing/mesh-fixture.ts";
 import type { LocalFacts, MeshSources } from "./status-sources.ts";
-import { meshStatus, NOTICE_MS, UNREACHABLE_REVOKE_MS } from "./status.ts";
+import { meshStatus, UNREACHABLE_REVOKE_MS } from "./status.ts";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
 const fixture = meshFixture(NOW);
@@ -168,20 +169,11 @@ describe("mesh status", () => {
     ]);
   });
 
-  test("a new-member notice lasts 7 days from when this host saw the admission", () => {
-    expect(status.notices).toEqual([
-      {
-        hostId: ids.tablet.hostId,
-        name: "tablet",
-        admittedBy: ids["build-box"].hostId,
-        fingerprint: fingerprintOf(ids.tablet.noise.publicKey),
-        seenAt: "2026-11-02T12:00:00.000Z",
-        until: "2026-11-09T12:00:00.000Z",
-      },
-    ]);
-    const seen = Date.parse("2026-11-02T12:00:00.000Z");
-    expect(meshStatus(fixture.sources, new Date(seen + NOTICE_MS - 1)).notices).toHaveLength(1);
-    expect(meshStatus(fixture.sources, new Date(seen + NOTICE_MS)).notices).toEqual([]);
+  test("lists the joins of the log, as clients read them", () => {
+    expect(status.notices).toEqual(fixture.sources.joins);
+    const joins = fixture.sources.joins.map((join) => Object.assign(structuredClone(join), { unasked: true as const }));
+    const shown = meshStatus({ ...fixture.sources, joins }, new Date());
+    expect(parseMeshStatus(JSON.parse(JSON.stringify(shown)))?.notices).toEqual(joins);
   });
 
   test("lists pending joins with the joiner's fingerprint", () => {

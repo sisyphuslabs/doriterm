@@ -1,0 +1,320 @@
+import { openPairing } from "@doriface/client";
+import {
+  agentPairingCode,
+  base64urlEncode,
+  CloseCode,
+  generateX25519,
+  type KeyPair,
+  type ParsedPairingLink,
+  parsePairingLink,
+  rawStaticKey,
+} from "@doriface/crypto";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateToken } from "./auth.ts";
+import { requestControl } from "./control.ts";
+import { type Host, startHost } from "./host.ts";
+import { DeviceStore } from "./state/devices.ts";
+import { loadHostIdentity } from "./state/host-keys.ts";
+import { McpSwitch } from "./state/mcp-switch.ts";
+import { type E2eeClient, openE2eeClient } from "./testing/e2ee-client.ts";
+import { createHcSession, HELLO, type HcSession } from "./testing/hc-session.ts";
+
+// `doriface-host pair` in a terminal of this very host, the way an owner runs it, and devices that use what it prints.
+const CLI = join(import.meta.dir, "cli.ts");
+let stateDir: string;
+let session: HcSession;
+let host: Host;
+let logs: string[];
+const clients: E2eeClient[] = [];
+
+beforeEach(async () => {
+  stateDir = mkdtempSync(join(tmpdir(), "dh-pair-approval-"));
+  logs = [];
+  new McpSwitch(stateDir).setEnabled(true);
+  session = createHcSession("doriface-pair-approval");
+  host = await startHost({
+    listen: { hostname: "127.0.0.1", port: 0 },
+    lanListen: { hostname: "127.0.0.1", port: 0 },
+    token: generateToken(),
+    hc: session.hc,
+    session: session.name,
+    env: session.env,
+    stateDir,
+    log: (line) => void logs.push(line),
+  });
+});
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) client.link.close();
+  await host.stop();
+  await session.dispose();
+  rmSync(stateDir, { recursive: true, force: true });
+});
+
+async function hc(...args: readonly string[]): Promise<string> {
+  const run = Bun.spawn([session.hc, ...args], { env: session.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [printed] = await Promise.all([new Response(run.stdout).text(), run.exited]);
+  return printed;
+}
+
+async function dial(options: Partial<Parameters<typeof openE2eeClient>[1]>, key: KeyPair): Promise<E2eeClient> {
+  if (host.e2ee === undefined) throw new Error("the host has no e2ee endpoint");
+  const identity = loadHostIdentity(stateDir);
+  const client = await openE2eeClient(host.e2ee.url, {
+    hostId: identity.hostId,
+    staticKey: rawStaticKey(key),
+    remoteStatic: identity.noise.publicKey,
+    ...options,
+  });
+  clients.push(client);
+  return client;
+}
+
+/** A device paired for read, and what it sees of a terminal. */
+async function reader() {
+  const key = generateX25519();
+  new DeviceStore(stateDir).add(key.publicKey, "assistant", undefined, ["read"]);
+  const { link, reader: lines } = await dial({ stream: "mcp" }, key);
+  let id = 0;
+  return async (...args: readonly string[]) => {
+    const params = {
+      name: "doriterm",
+      arguments: { args },
+      _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" },
+    };
+    const request = { jsonrpc: "2.0", id: ++id, method: "tools/call", params };
+    link.send(new TextEncoder().encode(`${JSON.stringify(request)}\n`));
+    return JSON.parse(new TextDecoder().decode(await lines.line())).result.structuredContent;
+  };
+}
+
+/** Runs `pair` in a Doriterm terminal and waits, with hc, until it shows `text`; `screen` reads what stands there. */
+async function pairInTerminal(...args: readonly string[]) {
+  await hc(
+    "run",
+    "--bg",
+    "--name",
+    "owner",
+    process.execPath,
+    CLI,
+    "pair",
+    "--no-qr",
+    "--state-dir",
+    stateDir,
+    ...args,
+  );
+  const shows = async (text: string): Promise<string> => {
+    // The wait hears only what comes after it starts, so the screen is read once it has.
+    const later = hc("wait", "owner", "--output", text, "--timeout", "15");
+    const now = await hc("read", "owner", "--lines", "200");
+    if (now.includes(text)) return now;
+    await later;
+    return hc("read", "owner", "--lines", "200");
+  };
+  return { shows, answer: (text: string) => hc("send", "owner", text) };
+}
+const linkOn = (screen: string): ParsedPairingLink => {
+  const url = /doriface:\/\/pair#\S+/.exec(screen)?.[0];
+  if (url === undefined) throw new Error(`no link on the screen:\n${screen}`);
+  return parsePairingLink(url);
+};
+
+/** A device that uses the link: `digits` is what it shows, `connected` whether the host let it in. */
+async function device(link: ParsedPairingLink, name: string, wait: boolean) {
+  const key = generateX25519();
+  const pairing = { mode: "link", linkSecret: link.linkSecret, name, wait } as const;
+  const { link: secure, closed } = await dial({ pairing }, key);
+  const asked = Promise.withResolvers<string>();
+  const opened = openPairing(secure, {
+    waitMs: 60_000,
+    onWaiting: () => asked.resolve(agentPairingCode(secure.handshakeHash)),
+  });
+  const connected = opened.then(
+    () => true,
+    () => false,
+  );
+  /** What the app shows when it cannot connect. */
+  const said = opened.then(
+    () => "",
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  const stored = (): boolean =>
+    new DeviceStore(stateDir).list().some((each) => each.clientStaticPub === base64urlEncode(key.publicKey));
+  return { key, digits: asked.promise, connected, said, closed, stored };
+}
+
+test("a device that opens the link from the terminal connects only once the owner typed its digits", async () => {
+  const terminal = await pairInTerminal();
+  await terminal.shows("Keep this open");
+  const read = await reader();
+  const shownLink = linkOn((await read("read", "owner", "--lines", "200")).stdout);
+  const other = await device(shownLink, "iPhone", true);
+  const first = await Promise.race([other.digits.then(() => "asked"), other.connected.then(() => "connected")]);
+  expect(first).toBe("asked");
+  const digits = await other.digits;
+  const screen = await terminal.shows("Digits:");
+  expect(screen).toContain('calls itself "iPhone"');
+  // The digits are on the device alone: not on the terminal, and not in what a session may ask the host.
+  const told = JSON.stringify([
+    screen,
+    await read("mesh", "status"),
+    await requestControl(stateDir, { op: "mesh-pending" }),
+  ]);
+  expect(told.replaceAll(/\D/g, "")).not.toContain(digits.replaceAll(/\D/g, ""));
+  expect(other.stored()).toBe(false);
+  await terminal.answer("");
+  await terminal.shows("nothing was connected");
+  expect([await other.connected, await other.closed, other.stored()]).toEqual([false, CloseCode.UnknownDevice, false]);
+});
+
+test("the owner's own device connects once its digits are typed", async () => {
+  const terminal = await pairInTerminal();
+  const phone = await device(linkOn(await terminal.shows("Keep this open")), "phone", true);
+  const digits = await phone.digits;
+  await terminal.shows("Digits:");
+  await terminal.answer(digits);
+  expect(await phone.connected).toBe(true);
+  expect(phone.stored()).toBe(true);
+  const workspace = await dial({}, phone.key);
+  workspace.link.send(HELLO);
+  expect(JSON.parse(new TextDecoder().decode(await workspace.reader.line()))).toHaveProperty("result");
+});
+
+test("three wrong codes end the request, and the link is spent", async () => {
+  const terminal = await pairInTerminal();
+  const link = linkOn(await terminal.shows("Keep this open"));
+  const phone = await device(link, "phone", true);
+  const wrong = (await phone.digits) === "000 000" ? "111111" : "000000";
+  await terminal.shows("Digits:");
+  await terminal.answer(wrong);
+  await terminal.shows("2 tries left");
+  await terminal.answer(wrong);
+  await terminal.shows("1 tries left");
+  await terminal.answer(wrong);
+  await terminal.shows("nothing was connected");
+  expect([await phone.connected, phone.stored()]).toEqual([false, false]);
+  await expect(
+    dial({ pairing: { mode: "link", linkSecret: link.linkSecret, name: "again", wait: true } }, generateX25519()),
+  ).rejects.toMatchObject({ code: CloseCode.UnknownDevice });
+});
+
+test("a second device neither replaces the one that waits nor waits behind it", async () => {
+  const terminal = await pairInTerminal();
+  const link = linkOn(await terminal.shows("Keep this open"));
+  const first = await device(link, "first", true);
+  const digits = await first.digits;
+  await expect(
+    dial({ pairing: { mode: "link", linkSecret: link.linkSecret, name: "second", wait: true } }, generateX25519()),
+  ).rejects.toMatchObject({ code: CloseCode.UnknownDevice });
+  expect(Object(await requestControl(stateDir, { op: "mesh-pending" })).name).toBe("first");
+  await terminal.shows("Digits:");
+  await terminal.answer(digits);
+  expect(await first.connected).toBe(true);
+});
+
+test("an app that cannot wait is sent away with the link unspent, and the terminal says to update it", async () => {
+  const terminal = await pairInTerminal();
+  const link = linkOn(await terminal.shows("Keep this open"));
+  const old = await device(link, "old phone", false);
+  expect(await old.said).toBe("Update Doriterm on this device, then use this invite again.");
+  expect([await old.connected, await old.closed, old.stored()]).toEqual([false, CloseCode.UnknownDevice, false]);
+  expect(await terminal.shows("update the app on it")).toContain('"old phone" cannot connect yet');
+  const updated = await device(link, "phone", true);
+  await terminal.shows("Digits:");
+  await terminal.answer(await updated.digits);
+  expect(await updated.connected).toBe(true);
+});
+
+test("an assistant's request says what it may do, a device's says nothing of the kind", async () => {
+  const terminal = await pairInTerminal("--mcp", "act");
+  const assistant = await device(linkOn(await terminal.shows("Keep this open")), "claude", true);
+  const digits = await assistant.digits;
+  const asked = Object(await requestControl(stateDir, { op: "mesh-pending" }));
+  expect([asked.kind, asked.mcp, asked.via]).toEqual(["agent", ["read", "act"], "lan"]);
+  await terminal.shows("Digits:");
+  await terminal.answer(digits);
+  expect(await assistant.connected).toBe(true);
+  expect(new DeviceStore(stateDir).scopes(base64urlEncode(assistant.key.publicKey))).toEqual(["read", "act"]);
+});
+
+async function pairScripted(...args: readonly string[]) {
+  const command = [process.execPath, CLI, "pair", "--no-qr", "--state-dir", stateDir, ...args];
+  const run = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [printed, said, code] = await Promise.all([
+    new Response(run.stdout).text(),
+    new Response(run.stderr).text(),
+    run.exited,
+  ]);
+  return { printed, said, code };
+}
+
+test("without a terminal pair opens no offer, and says where to run it", async () => {
+  const refused = await pairScripted();
+  expect(refused.code).not.toBe(0);
+  expect(refused.said).toContain("run it in a terminal");
+  expect(refused.said.split("usage:")[0]).not.toContain("--auto");
+  expect(refused.printed).not.toContain("doriface://");
+});
+
+test("a script connects a new host's first device with --auto, from a file only its user can read", async () => {
+  const out = join(stateDir, "link.txt");
+  const opened = await pairScripted("--auto", "--out", out);
+  expect([opened.code, statSync(out).mode & 0o777]).toEqual([0, 0o600]);
+  const phone = await device(linkOn(readFileSync(out, "utf8")), "phone", false);
+  expect(await phone.connected).toBe(true);
+  expect(logs).toContain('paired device "phone" without asking: its offer was opened with pair --auto');
+  expect(existsSync(out)).toBe(false);
+  // --auto alone writes and opens nothing.
+  expect((await pairScripted("--auto")).said).toContain("--auto and --out <file> go together");
+});
+
+test("pair --auto shows no link in its terminal, and its link asks once a device is paired", async () => {
+  const out = join(stateDir, "link.txt");
+  const terminal = await pairInTerminal("--auto", "--out", out);
+  await terminal.shows("the link is in the file");
+  const read = await reader();
+  const { stdout } = await read("read", "owner", "--lines", "200");
+  const text = readFileSync(out, "utf8");
+  const code = /^code +(\S{4} \S{4})/m.exec(text)?.[1] ?? "none";
+  expect(stdout).toContain("the link is in the file");
+  expect([stdout.includes("pair#"), stdout.includes(code)]).toEqual([false, false]);
+  const other = await device(linkOn(text), "iPhone", true);
+  expect(await Promise.race([other.digits.then(() => "asked"), other.connected.then(() => "connected")])).toBe("asked");
+  expect(other.stored()).toBe(false);
+});
+
+test("pair --auto is refused once a device is paired, by the running host and without one", async () => {
+  new DeviceStore(stateDir).add(generateX25519().publicKey, "phone");
+  const out = join(stateDir, "link.txt");
+  const refused = await pairScripted("--auto", "--out", out);
+  expect([refused.code === 0, existsSync(out)]).toEqual([false, false]);
+  expect(refused.said).toContain("a device is paired with this host already: run doriface-host pair in a terminal");
+  await host.stop();
+  expect((await pairScripted("--auto", "--out", out)).said).toContain("a device is paired with this host already");
+  expect(existsSync(out)).toBe(false);
+});
+
+/** The link the desktop app gets over host.sock, and its answer there with the digits it shows. */
+async function appLink(): Promise<ParsedPairingLink> {
+  return parsePairingLink(Object(await requestControl(stateDir, { op: "pair-offer" })).offer.link);
+}
+async function answerApp(code: string): Promise<unknown> {
+  const { nonce } = Object(await requestControl(stateDir, { op: "mesh-pending" }));
+  return requestControl(stateDir, { op: "mesh-approve", nonce, approve: true, code });
+}
+
+test("this computer's desktop app answers for itself: with the digits of its own handshake, over host.sock", async () => {
+  const app = await device(await appLink(), "Doriterm", true);
+  expect(await answerApp(await app.digits)).toEqual({ decided: true });
+  expect([await app.connected, app.stored()]).toEqual([true, true]);
+  expect(logs).toContain('control: approved "Doriterm" over host.sock');
+
+  // Another device on the app's link: the app's own digits are not that device's.
+  const other = await device(await appLink(), "Doriterm", true);
+  const digits = (await other.digits) === "000 000" ? "111 111" : "000 000";
+  await expect(answerApp(digits)).rejects.toThrow("the code does not match, 2 tries left");
+  expect(other.stored()).toBe(false);
+});

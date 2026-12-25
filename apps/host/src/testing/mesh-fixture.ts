@@ -1,6 +1,6 @@
 // A mesh with one member in every state the status shows, keyed by real host identities derived from fixed seeds so
 // hostIds and fingerprints are the same on every run (tests and screenshot captures depend on that).
-import { base64urlEncode, type HostIdentity, hostIdentityFromSecrets } from "@doriface/crypto";
+import { fingerprintOf, base64urlEncode, type HostIdentity, hostIdentityFromSecrets } from "@doriface/crypto";
 import type { LineFacts, MeshSources, PeerFacts } from "../mesh/status-sources.ts";
 
 const MINUTE = 60_000;
@@ -66,6 +66,17 @@ export function meshFixture(now: Date): MeshFixture {
       [key("spare"), { name: "spare", noisePub: noise("spare"), by: [key("kiosk")], reason: "revoke", at: null }],
     ]),
     failClosed: [{ removed: [key("spare")], revokedKey: key("kiosk") }],
+    joins: [
+      {
+        id: "0b9b6f0e-6f0f-4f0e-9d55-1f6c9b1d2a77",
+        hostId: ids.tablet.hostId,
+        name: "tablet",
+        admittedBy: ids["build-box"].hostId,
+        fingerprint: fingerprintOf(ids.tablet.noise.publicKey),
+        seenAt: ago(DAY).toISOString(),
+        until: new Date(ago(DAY).getTime() + 7 * DAY).toISOString(),
+      },
+    ],
     local: {
       meshId: "q7m2k4xw2d3b5n6r6t7v3c2z4a",
       self: key("studio"),
@@ -73,7 +84,6 @@ export function meshFixture(now: Date): MeshFixture {
       records: 23,
       counter: { file: 7, mesh: 7 },
       localNames: new Map(),
-      noticed: new Map([[key("tablet"), ago(DAY)]]),
       readOnlyUntil: null,
       possiblyRevoked: false,
     },

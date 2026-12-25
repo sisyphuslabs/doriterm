@@ -235,8 +235,7 @@ function planMesh(verb: string, sub: string, rest: readonly string[]): Plan {
   if (sub === "invite")
     return { kind: "mesh", tool: meshTool("mesh_invite"), args: { kind: positional[0] ?? "" }, scope: "mesh" };
   if (sub === "join") {
-    const approve = positional[1] === "approve";
-    const answer = { join: positional[0] ?? "", approve, ...(approve ? { code: positional[2] ?? "" } : {}) };
+    const answer = { join: positional[0] ?? "", approve: positional[1] === "approve" };
     return { kind: "mesh", tool: meshTool("mesh_join_answer"), args: answer, scope: "mesh" };
   }
   if (sub === "revoke") {

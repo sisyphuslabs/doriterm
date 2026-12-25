@@ -19,6 +19,8 @@ import {
   when,
 } from "./mesh-status-guards.ts";
 import {
+  MCP_SCOPES,
+  type McpScope,
   MESH_LINE_STATES_WITH_REASON,
   MESH_STATUS_VERSION,
   type MeshBudget,
@@ -144,7 +146,8 @@ const readRevoked = objectOf<MeshRevokedStatus>({
 });
 const readEntry = objectOf<{ readonly hostId: string; readonly name: string }>({ hostId: readId, name: readName });
 const readRemoved = objectOf<MeshRemovedStatus>({ members: listOf(readEntry), revokedKey: readEntry });
-const readNotice = objectOf<MeshNotice>({
+const readNoticeBase = objectOf<Omit<MeshNotice, "unasked">>({
+  id: readString,
   hostId: readId,
   name: readName,
   admittedBy: readId,
@@ -152,27 +155,41 @@ const readNotice = objectOf<MeshNotice>({
   seenAt: readTime,
   until: readTime,
 });
-const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed">>({
+const readNotice: Reader<MeshNotice> = (value) => {
+  const base = readNoticeBase(value);
+  return base !== undefined && isJsonObject(value) && value["unasked"] === true ? { ...base, unasked: true } : base;
+};
+const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed" | "via" | "mcp">>({
   nonce: readString,
   name: readDeviceName,
   hostId: readId,
   fingerprint: readFingerprint,
   expiresAt: readTime,
-  kind: oneOf("machine", "client", "agent"),
+  kind: oneOf("machine", "client", "agent", "device"),
 });
+/** Whole and known, or nothing: what cannot be read must not make an approval look smaller than it may be. */
+const readScopes = (value: unknown): readonly McpScope[] | undefined => {
+  const listed: readonly unknown[] = Array.isArray(value) ? value : [];
+  const known = MCP_SCOPES.filter((scope) => listed.includes(scope));
+  return known.length === listed.length && known.includes("read") ? known : undefined;
+};
 const readPending: Reader<MeshPendingJoin> = (value) => {
   const base = readPendingBase(value);
   if (base === undefined || !isJsonObject(value)) return undefined;
-  // An assistant calls itself what its computer is called; a machine or a browser joins under a mesh name.
-  if (base.kind !== "agent" && readName(base.name) === undefined) return undefined;
+  // An assistant or a device calls itself what it is called; a machine or a browser joins under a mesh name.
+  if (base.kind !== "agent" && base.kind !== "device" && readName(base.name) === undefined) return undefined;
   const code = value["code"];
   const joinerConfirmed = value["joinerConfirmed"];
+  const via = value["via"];
   if (code !== undefined && (typeof code !== "string" || !/^\d{3} \d{3}$/.test(code))) return undefined;
   if (joinerConfirmed !== undefined && typeof joinerConfirmed !== "boolean") return undefined;
+  const mcp = readScopes(value["mcp"]);
   return {
     ...base,
+    ...(via === "relay" || via === "lan" ? { via } : {}),
     ...(code === undefined ? {} : { code }),
     ...(joinerConfirmed === undefined ? {} : { joinerConfirmed }),
+    ...(mcp === undefined ? {} : { mcp }),
   };
 };
 /**

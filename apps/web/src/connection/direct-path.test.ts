@@ -12,12 +12,12 @@ import { installShellForwarder, type ShellForwarder } from "./direct-forward.tes
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { SuitePins } from "./suite-pins.ts";
 import { memoryStore } from "../storage/idb.ts";
+import { appOffer } from "../../../host/src/testing/app-offer.ts";
 
 // The direct path is off (#2070): these are the mechanism's tests, run with the switch on for the test alone, so the
 // path a later decision may turn back on stays proven. relay-only.test.ts proves the default.
 const ON: OpenOptions = { directPath: true };
 
-const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const stateDir = mkdtempSync(join(tmpdir(), "dw-direct-path-"));
 const otherStateDir = mkdtempSync(join(tmpdir(), "dw-direct-path-other-"));
 const device = rawStaticKey(generateX25519());
@@ -33,14 +33,10 @@ let lanUrl: string;
 let otherLanUrl: string;
 
 async function newOffer(): Promise<{ readonly link: PairingOffer; readonly code: string }> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
-  const parsed = parsePairingFragment(new URL(url ?? "https://x").hash);
-  if ((await proc.exited) !== 0 || code === null || !parsed.ok) throw new Error(`pair failed: ${stdout}`);
-  return { link: { ...parsed.offer, relayUrl: bridge.url }, code: `${code[1]}${code[2]}` };
+  const { url, code } = await appOffer(stateDir);
+  const parsed = parsePairingFragment(new URL(url).hash);
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return { link: { ...parsed.offer, relayUrl: bridge.url }, code };
 }
 
 /** A port nothing listens on: bound once and released, so connecting to it is refused at once. */

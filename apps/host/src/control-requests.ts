@@ -4,7 +4,9 @@ import { type Scope, scopesOf } from "./state/scopes.ts";
 /** One request line on `host.sock` (section 10.1 lists the mesh operations). */
 export type ControlRequest =
   /** One offer for `doriface-host pair`; with `mcp`, for a device that opens MCP only and may do what it lists. */
-  | { readonly op: "pair"; readonly mcp?: readonly Scope[] | undefined }
+  | { readonly op: "pair"; readonly mcp?: readonly Scope[] | undefined; readonly auto?: boolean | undefined }
+  /** What `doriface-host pair` waits on: the device that asks to connect, or one whose app is too old to wait. */
+  | { readonly op: "pair-next" }
   /** The desktop app on a machine whose host runs as a service (#2805): one device offer, as the app's own `/v1/pair`. */
   | { readonly op: "pair-offer" }
   | { readonly op: "pair-state" }
@@ -51,6 +53,8 @@ export type ControlRequest =
       readonly ttlMs?: number | undefined;
       /** A human-readable capability label carried with the pending offer. */
       readonly scope?: string | undefined;
+      /** The file in the state dir the caller writes the link to; the host deletes it with the offer. */
+      readonly file?: string | undefined;
     }
   | { readonly op: "mesh-pending" }
   | {
@@ -95,7 +99,8 @@ export function parseRequest(line: string): ControlRequest {
   const op = value["op"];
   switch (op) {
     case "pair":
-      return { op, ...(get("mcp") === undefined ? {} : { mcp: scopesOf(get("mcp")) }) };
+      return { op, auto: get("auto") === true, ...(get("mcp") === undefined ? {} : { mcp: scopesOf(get("mcp")) }) };
+    case "pair-next":
     case "pair-offer":
     case "pair-state":
     case "audit-status":
@@ -149,6 +154,7 @@ export function parseRequest(line: string): ControlRequest {
           ? {}
           : { ttlMs: field(get("ttlMs"), (v): v is number => Number.isSafeInteger(v)) }),
         ...(get("scope") === undefined ? {} : { scope: field(get("scope"), isString) }),
+        file: optionalString(get("file")),
       };
     case "mesh-approve":
       return {

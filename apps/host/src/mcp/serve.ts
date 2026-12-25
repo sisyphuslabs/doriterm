@@ -144,8 +144,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
       }
       if (plan.kind === "mesh") {
         if (deps.mesh === undefined) throw new Error("this host keeps no state, so it has no mesh or devices");
-        const told = await plan.tool.run(plan.args, deps.mesh);
-        return answer(held.includes("mesh") ? told : withoutCodes(told), false);
+        return answer(withoutCodes(await plan.tool.run(plan.args, deps.mesh)), false);
       }
       if (plan.kind === "hc") {
         if (deps.runHc === undefined) throw new Error("this host runs no hc commands");

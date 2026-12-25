@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MESH_STATUS_DOC, RELAY_USAGE_DOC } from "@doriface/protocol";
@@ -47,11 +47,12 @@ afterEach(async () => {
 });
 
 async function pairOutput(): Promise<string> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
+  const file = join(stateDir, "link.txt");
+  const args = ["pair", "--auto", "--out", file, "--no-qr", "--state-dir", stateDir];
   const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
   const stdout = await new Response(proc.stdout).text();
   if ((await proc.exited) !== 0) throw new Error(`pair failed: ${stdout}`);
-  return stdout;
+  return readFileSync(file, "utf8");
 }
 
 test("after the relay closes the uplink with final 4409, pair reports no relay slot", async () => {

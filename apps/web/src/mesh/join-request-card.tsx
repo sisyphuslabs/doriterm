@@ -20,14 +20,16 @@ const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], string>> = {
   machine: "Approve only if it shows the same code. It joins this mesh as a machine.",
   agent:
     "Approve only if the agent shows the same code. It can read and type into your terminals, run commands and write files on this computer.",
+  device: "Approve only if your device shows the same code now. It gets every terminal and file on this computer.",
 };
 const TITLES: Readonly<Record<JoinRequest["join"]["kind"], (name: string) => string>> = {
   client: (name) => `${name} wants to join`,
   machine: (name) => `${name} wants to join`,
   // Its own free words, unlike a mesh name: quoted, so they cannot pass for ours.
   agent: (name) => `The agent "${shownName(name)}" wants to connect`,
+  device: (name) => `A device named "${shownName(name)}" wants to connect`,
 };
-const ICONS = { client: Smartphone, machine: Monitor, agent: Bot } as const;
+const ICONS = { client: Smartphone, machine: Monitor, agent: Bot, device: Smartphone } as const;
 
 /**
  * The card never takes focus from a terminal, but a person may tab or click into it; when it leaves (answered, Not now)

@@ -495,22 +495,14 @@ export async function verify(context: SetupContext, paths: SetupPaths, minMember
   return { running, relay, mesh };
 }
 
-/** Opens a single-use mesh offer (10 minutes, admitted without asking) and writes its link to `out` (0600) only. */
+/**
+ * Opens a single-use mesh offer (10 minutes, admitted without asking). The host writes its link to `out` (0600) only, a new
+ * file in its state dir, which no MCP session reads, and deletes it once the offer is used or expired.
+ */
 export async function invite(context: SetupContext, paths: SetupPaths, out: string): Promise<void> {
-  const ran = await must(context, "invite", [
-    paths.bun,
-    cliOf(paths.src),
-    "mesh",
-    "pair",
-    "--auto",
-    "--no-qr",
-    "--state-dir",
-    paths.stateDir,
-  ]);
+  const command = ["mesh", "pair", "--auto", "--out", out, "--no-qr", "--state-dir", paths.stateDir];
+  const ran = await must(context, "invite", [paths.bun, cliOf(paths.src), ...command]);
   const offer = readMeshPair(ran.stdout);
-  mkdirSync(dirname(out), { recursive: true, mode: 0o700 });
-  rmSync(out, { force: true });
-  writeFileSync(out, `${offer.link}\n`, { mode: 0o600, flag: "wx" });
   context.report(
     "invite",
     "ok",

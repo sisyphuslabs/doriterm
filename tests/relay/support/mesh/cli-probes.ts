@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 /** Each mesh command the scenarios run, and the control operation it must send to the running host (section 10.1). */
 const COMMANDS = [
-  { command: "join", args: ["mesh", "pair", "--auto", "--no-qr"], op: "mesh-pair" },
+  { command: "join", args: ["mesh", "pair", "--auto", "--out", "<state>/link", "--no-qr"], op: "mesh-pair" },
   { command: "join", args: ["mesh", "join", "ABCD2345", "--fingerprint", "ABCD", "--yes"], op: "mesh-join" },
   { command: "status", args: ["mesh", "status", "--json"], op: "mesh-status" },
   { command: "revoke", args: ["mesh", "revoke", "probe", "--yes"], op: "mesh-revoke" },
@@ -30,11 +30,14 @@ const opOf = (line: string): string | undefined => {
 };
 
 async function runCli(cli: string, args: readonly string[], stateDir: string): Promise<void> {
-  const proc = Bun.spawn([process.execPath, cli, ...args, "--state-dir", stateDir], {
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "ignore",
-  });
+  const proc = Bun.spawn(
+    [process.execPath, cli, ...args.map((arg) => arg.replace("<state>", stateDir)), "--state-dir", stateDir],
+    {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    },
+  );
   await proc.exited;
 }
 

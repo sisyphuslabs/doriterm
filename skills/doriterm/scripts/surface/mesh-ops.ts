@@ -22,7 +22,7 @@ export const meshOps = (dt: Doriterm) => ({
   }),
   invite: op({
     description:
-      "Mint a single-use mesh invite and return the complete one-line `doriterm join …` command. It expires after ten minutes.",
+      "Write a single-use mesh invite to a new private file in the host's state dir and return its path, never the link. The host deletes the file once it is used or after ten minutes.",
     input: s.object({
       ttl: s.optional(
         s.integer({ description: "Optional lifetime in milliseconds, at most 600000." }),
@@ -32,15 +32,12 @@ export const meshOps = (dt: Doriterm) => ({
     output: s.json({
       type: "object",
       properties: {
-        token: { type: "string", writeOnly: true },
-        command: { type: "string", writeOnly: true },
+        file: { type: "string" },
         fingerprint: { type: "string" },
         expires: { type: "string" },
-        expiresAt: { type: "integer" },
-        link: { type: "string", writeOnly: true },
         scope: { type: "string" },
       },
-      required: ["token", "command", "fingerprint", "expires", "expiresAt", "link"],
+      required: ["file", "fingerprint", "expires"],
       additionalProperties: false,
     }),
     annotations: { openWorld: true, destructive: true },
@@ -52,9 +49,12 @@ export const meshOps = (dt: Doriterm) => ({
   }),
   join: op({
     description:
-      "Join this host to a mesh from a one-line invite token; the token is spent by the first successful join.",
+      "Join this host to a mesh with an invite file or its link; it is spent by the first successful join.",
     input: s.object({
-      token: s.string({ description: "The complete token from mesh_invite.", secret: false }),
+      token: s.string({
+        description: "The path of the invite file on this machine, or the link in it.",
+        secret: false,
+      }),
     }),
     annotations: { openWorld: true, destructive: true },
     run: ({ token }) => dt.mesh.join(token),

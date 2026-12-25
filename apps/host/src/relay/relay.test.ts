@@ -18,13 +18,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "../auth.ts";
-import { pairCommand } from "../commands/pair.ts";
 import { type Host, startHost } from "../host.ts";
 import { DeviceStore } from "../state/devices.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { ByteReader } from "../testing/byte-reader.ts";
 import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "../testing/hc-session.ts";
+import { appOffer } from "../testing/app-offer.ts";
 
 let stateDir: string;
 let identity: ReturnType<typeof loadHostIdentity>;
@@ -88,20 +88,9 @@ async function slotRegistered(slot: string): Promise<void> {
   if (seen === "clear" || seen.slot !== slot) return slotRegistered(slot);
 }
 
-/**
- * A pairing offer made by the `pair` command itself, run in this process: a spawned CLI pays a cold start on every
- * test, which on a loaded runner ate the whole test's time budget (#3134).
- */
 async function pairOffer(): Promise<{ readonly code: string; readonly linkSecret: Uint8Array }> {
-  let stdout = "";
-  await pairCommand(["--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir], (text) => {
-    stdout += text;
-  });
-  const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  if (url === undefined) throw new Error(`pair failed: ${stdout}`);
-  const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
-  if (code === null) throw new Error(`pair printed no code: ${stdout}`);
-  return { code: `${code[1]}${code[2]}`, linkSecret: parsePairingUrl(url).linkSecret };
+  const { url, code } = await appOffer(stateDir);
+  return { code, linkSecret: parsePairingUrl(url).linkSecret };
 }
 
 beforeEach(async () => {

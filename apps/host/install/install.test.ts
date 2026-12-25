@@ -10,6 +10,7 @@ import {
   enabledLinger,
   rig,
   install,
+  installInTerminal,
   LINK,
   expectJoinedFromFile,
 } from "./install-rig.ts";
@@ -21,10 +22,9 @@ setDefaultTimeout(15_000);
 afterEach(removeRigs);
 
 describe("install.sh on Linux", () => {
-  test("installs the checked binary and herdr-core, registers the user service, then waits for it and pairs", () => {
+  test("installs the checked binary and herdr-core, registers the user service, then waits for it and pairs", async () => {
     const r = rig("Linux");
-    const run = install(r, ["--web-origin", "https://app.example"]);
-    expect(run.err).toBe("");
+    const run = await installInTerminal(r, ["--web-origin", "https://app.example"]);
     expect(run.code).toBe(0);
     const bin = join(r.home, ".local", "bin");
     const hc = join(bin, "hc");
@@ -49,6 +49,16 @@ describe("install.sh on Linux", () => {
     expect(unit).not.toMatch(/^Nice=/m);
     expect(unit).toContain("WantedBy=default.target");
     expect(run.out).toContain("doriface://pair#h=fake");
+  });
+
+  test("without a terminal nobody could answer pair, so the install says how to run it instead", () => {
+    const r = rig("Linux");
+    const run = install(r);
+    expect([run.code, run.err]).toEqual([0, ""]);
+    expect(run.calls.some((call) => call.startsWith("doriface-host pair"))).toBe(false);
+    expect(run.out).toContain(
+      `pair a device with this, in a terminal: ${join(r.home, ".local", "bin", "doriface-host")} pair`,
+    );
   });
 
   test("--join joins the mesh of the host that made the link once the service answers, instead of printing a pairing", () => {
@@ -80,10 +90,10 @@ describe("install.sh on Linux", () => {
     expectJoinedFromFile(run.calls, `doriface-host mesh join --wait-host 60 --yes --state-dir ${state} --from-file `);
   });
 
-  test("the service and the pairing use one state dir, the one this shell names, even with XDG_STATE_HOME set", () => {
+  test("the service and the pairing use one state dir, the one this shell names, even with XDG_STATE_HOME set", async () => {
     const r = rig("Linux");
     const state = join(r.root, "xdg-state");
-    const run = install(r, [], [], { XDG_STATE_HOME: state });
+    const run = await installInTerminal(r, [], { XDG_STATE_HOME: state });
     expect(run.code).toBe(0);
     const dir = join(state, "doriface-host");
     const unit = readFileSync(join(r.home, ".config", "systemd", "user", "doriface-host.service"), "utf8");

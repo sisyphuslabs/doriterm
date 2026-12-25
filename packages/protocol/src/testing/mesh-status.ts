@@ -68,6 +68,7 @@ export const status: MeshStatus = {
   ],
   notices: [
     {
+      id: "0b9b6f0e-6f0f-4f0e-9d55-1f6c9b1d2a77",
       hostId: member.hostId,
       name: "build-box",
       admittedBy: "s".repeat(26),

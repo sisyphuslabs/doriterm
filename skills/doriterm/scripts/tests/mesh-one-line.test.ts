@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Control } from "../src/host.ts";
 import type { Raw } from "../src/json.ts";
 import { meshApi } from "../src/mesh.ts";
@@ -34,8 +34,8 @@ const keyPair = (value: CryptoKey | CryptoKeyPair): CryptoKeyPair => {
   return value;
 };
 
-describe("agent-native one-line mesh invite", () => {
-  test("SDK invite returns a bounded, single-use join command without a file", async () => {
+describe("an invite without a path", () => {
+  test("writes the link to a private file in the state dir and returns the path, never the link", async () => {
     const requests: Raw[] = [];
     const state = scratchDir();
     const noise = keyPair(
@@ -56,11 +56,13 @@ describe("agent-native one-line mesh invite", () => {
       }),
     );
     const invite = await meshApi(control(requests), () => state).invite();
-    expect(invite.token).toBeString();
-    expect(invite.command).toMatch(/^doriterm join /);
-    expect(invite.expiresAt - Date.now()).toBeGreaterThan(599_000);
-    expect(invite.expiresAt - Date.now()).toBeLessThanOrEqual(600_000);
-    expect(requests).toEqual([{ op: "mesh-pair", auto: true }]);
+    expect(Object.keys(invite).toSorted()).toEqual(["expires", "file", "fingerprint"]);
+    expect(JSON.stringify(invite)).not.toContain("a".repeat(43));
+    expect(dirname(invite.file)).toBe(realpathSync(state));
+    expect(statSync(invite.file).mode & 0o777).toBe(0o600);
+    expect(readFileSync(invite.file, "utf8")).toStartWith("doriface://pair#");
+    // The host learns the file, so it can delete it once the invite is used or expires.
+    expect(requests).toEqual([{ op: "mesh-pair", auto: true, file: invite.file }]);
   });
 
   test("invite options reach the host offer and shorten its expiry", async () => {
@@ -87,8 +89,10 @@ describe("agent-native one-line mesh invite", () => {
       ttl: 30_000,
       scope: "browser",
     });
-    expect(invite.expiresAt - Date.now()).toBeLessThanOrEqual(30_000);
-    expect(requests).toEqual([{ op: "mesh-pair", auto: true, ttlMs: 30_000, scope: "browser" }]);
+    expect(Date.parse(invite.expires) - Date.now()).toBeLessThanOrEqual(30_000);
+    expect(requests).toEqual([
+      { op: "mesh-pair", auto: true, ttlMs: 30_000, scope: "browser", file: invite.file },
+    ]);
   });
 
   test("SDK join accepts the token directly and never writes the token to disk", async () => {

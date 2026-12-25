@@ -55,12 +55,12 @@ A remote that cannot report its hostId: the new member is the one machine not in
 ### No ssh between them: an invite file
 
 ```js
-await dt.mesh.invite(`${process.env.HOME}/doriterm-invite`); // on a member: { fingerprint, expires, file }, never the link
-await dt.mesh.join(`${process.env.HOME}/doriterm-invite`); // in a session on the joining machine
+const { file } = await dt.mesh.invite(); // on a member: { file, fingerprint, expires }, never the link
+await dt.mesh.join(file); // in a session on the joining machine: its own path of the carried file
 ```
 
-- `invite` writes a new 0600 file. `usage`: a path already holding a file or a link, or a folder that does not exist. The offer opens only after the file exists.
-- Carry the file like a key; the person moves it. When hc reaches that machine, `dt.mesh.enroll` does all of this instead.
+- `invite` writes a new 0600 file in the host's state dir, which no MCP session reads; pass a path to choose its name there. `usage`: a path outside the state dir, one already holding a file or a link, or a folder that does not exist. The offer opens only after the file exists, and the host deletes the file once the invite is used, expired or replaced.
+- Carry the file like a key; the person moves it, into the joining host's state dir too. When hc reaches that machine, `dt.mesh.enroll` does all of this instead.
 - `dt.mesh.join` talks to the host of the machine it runs on. It takes a mesh link from the first line, or a pairing code when the file holds nothing else; any other file is refused and left as is. It removes the invite (and a link pointing at it) whether or not the join worked, and masks the link in any error.
 
 ### Outside the mesh
@@ -79,7 +79,7 @@ await dt.mesh.join(`${process.env.HOME}/doriterm-invite`); // in a session on th
 
 ## Phones and browsers
 
-`doriface-host pair --state-dir <dir>` shows a QR code, a link and an 8-character code that pair a phone or browser for 10 minutes. `dt.host.devices()` lists what is paired; `doriface-host devices revoke <id>` (the `id` from that list) removes one.
+`doriface-host pair --state-dir <dir>` shows a QR code, a link and an 8-character code, and asks the owner in that terminal for the six digits the new device shows. Never answer it for them. It pairs a phone or browser for 10 minutes. `dt.host.devices()` lists what is paired; `doriface-host devices revoke <id>` (the `id` from that list) removes one.
 
 ## When something is off
 

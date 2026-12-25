@@ -47,7 +47,7 @@ test("a solo host's agent request rises as the card over the workspace and is ap
   // The e2e host holds no such join, so it adds its outcome beside the answer; the answer is what the app wrote.
   await expect
     .poll(() => getCoreDoc(MESH_APPROVAL_DOC), { timeout: 20_000 })
-    .toMatchObject({ approve: NONCE, code: CODE });
+    .toMatchObject({ approve: NONCE, decided: false });
 });
 
 test("a solo host's agent request waits in Settings > Machines and is refused there", async ({ page }) => {

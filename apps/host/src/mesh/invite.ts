@@ -13,6 +13,7 @@ import { checkFloor, type CounterFloor } from "./merge.ts";
 import type { PendingJoin, PendingJoins } from "./pending-joins.ts";
 import type { DeviceStore } from "../state/devices.ts";
 import { finishJoin, type JoinResumes } from "./join-resumes.ts";
+import { hostIdOfKey } from "./status.ts";
 
 export interface InviteDeps {
   readonly identity: HostIdentity;
@@ -97,6 +98,8 @@ function admit(
   card: CardBody,
   signed: Signed,
   candidate?: MeshCandidate,
+  /** The offer admits without asking, so the owner is told afterwards: this machine shows the member as new. */
+  unasked?: true,
 ): readonly Signed[] {
   const refusal = admissionRefusal(card.kind, deps.formatReady?.() ?? NOT_ASKED);
   if (refusal !== undefined) throw new JoinRefused(refusal);
@@ -127,6 +130,10 @@ function admit(
         prev,
         subject: { card: signed },
       }));
+      if (unasked) {
+        const fingerprint = fingerprintOf(base64urlDecode(card.noisePub));
+        tx.joined({ hostId: card.hostId, name: card.name, admittedBy: hostIdOfKey(inviter), fingerprint, unasked });
+      }
       deps.log(
         `mesh: admitted "${card.name}" ${card.hostId}, fingerprint ${fingerprintOf(base64urlDecode(card.noisePub))}`,
       );
@@ -136,6 +143,7 @@ function admit(
     candidate,
   );
   if (card.kind === "client") announceChange(deps);
+  else deps.log(`mesh: New machine "${card.name}" joined your mesh`);
   return records;
 }
 
@@ -174,7 +182,7 @@ export async function serveJoin(lines: MeshLines, peerStatic: Uint8Array, deps: 
       new AuthorizeIndex(indexOf(prepared.file.records, viewOf(prepared.file.records), 0));
     isRejoin(index, card, prepared.file.records);
     if (commit === undefined) {
-      sendWelcome(lines, admit(deps, meshId, offer.inviter, card, reply, prepared.candidate), meshId);
+      sendWelcome(lines, admit(deps, meshId, offer.inviter, card, reply, prepared.candidate, true), meshId);
       deps.pending.admitted({ name: card.name, hostId: card.hostId, expiresAt: deps.expiresAt });
       lines.detach();
       return card;

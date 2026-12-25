@@ -139,7 +139,7 @@ describe("the running host's mesh offers", () => {
     const host = hostMesh().create();
     await host.pair(true);
     expect(host.pending.isAuto()).toBe(true);
-    await host.pairDevice(true);
+    await host.pairDevice({ agent: true });
     expect(host.pending.isAuto()).toBe(false);
   });
 });

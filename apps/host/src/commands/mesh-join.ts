@@ -16,16 +16,18 @@ import { openReadOnlyRelayPasses } from "../relay/relay-passes.ts";
 import { resolveRelayTraffic } from "../relay/traffic.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
-import { pendingFromWire } from "../state/pairing.ts";
+import { pendingFromWire, type PendingPairing } from "../state/pairing.ts";
 import { waitForHost, waitSeconds } from "./wait-host.ts";
 import { pairingArtifact } from "../pair-link.ts";
+import { intoOfferFile, requireAutoOut } from "./offer-file.ts";
 
-export const MESH_JOIN_USAGE = `usage: doriface-host mesh pair [--auto] [--no-qr] [--web-origin <url>] [--relay <url>]
+export const MESH_JOIN_USAGE = `usage: doriface-host mesh pair [--auto --out <file>] [--no-qr] [--web-origin <url>] [--relay <url>]
        doriface-host mesh join <mesh link | code> [--fingerprint <fp>] [--name <mesh name>] [--yes] [--wait-host <secs>]
        doriface-host mesh join --from-file <file> [options as above]
 
   mesh pair opens a single-use offer (10 minutes) for another machine to join this host's mesh. The running host
-  serves the join and asks here before it admits the machine (--auto admits without asking, for scripts).
+  serves the join and asks here before it admits the machine (--auto admits without asking, for
+  scripts: the link goes into <file>, a new one in the state dir, never to the terminal).
   mesh join compares a short code with the inviting machine. --yes trusts a one-line machine invite; it never
   answers a code question. --fingerprint adds a pin from another channel on every kind of invite.
 
@@ -55,11 +57,15 @@ export function joinTargetOf(positional: string | undefined, fromFile: string | 
   return given;
 }
 
-async function ask(question: string, out: (text: string) => void): Promise<boolean> {
-  out(`${question} [y/N] `);
-  for await (const line of console) return /^y(es)?$/i.test(line.trim());
-  return false;
+/** The next line the person at this terminal types; empty when there is none. */
+export async function typed(question: string, out: (text: string) => void): Promise<string> {
+  out(`${question} `);
+  for await (const line of console) return line.trim();
+  return "";
 }
+
+const ask = async (question: string, out: (text: string) => void): Promise<boolean> =>
+  /^y(es)?$/i.test(await typed(`${question} [y/N]`, out));
 
 async function pair(args: readonly string[], out: (text: string) => void): Promise<void> {
   const { values } = parseArgs({
@@ -67,33 +73,39 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
     strict: true,
     options: {
       auto: { type: "boolean", default: false },
+      out: { type: "string" },
       "no-qr": { type: "boolean", default: false },
       "web-origin": { type: "string" },
       relay: { type: "string", default: DEFAULT_RELAY_URL },
       "state-dir": { type: "string" },
     },
   });
+  requireAutoOut(values.auto, values.out);
   const webOrigin = values["web-origin"];
   if (webOrigin !== undefined) pairingWebOrigin(webOrigin);
   relayWebSocketUrl(values.relay);
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const identity = loadHostIdentity(stateDir);
-  const answer = await requestControl(stateDir, { op: "mesh-pair", auto: values.auto });
-  if (answer === undefined) throw new Error("doriface-host is not running on this state dir: it serves the join");
-  const offer = pendingFromWire(answer);
-  const artifact = pairingArtifact(
-    {
-      hostId: identity.hostId,
-      noiseStaticPub: identity.noise.publicKey,
-      signPub: identity.sign.publicKey,
-      linkSecret: offer.linkSecret,
-      relayUrl: values.relay,
-      mesh: true,
-    },
-    webOrigin,
-  );
-  out(
-    [
+  const opening = async (): Promise<{
+    readonly offer: PendingPairing;
+    readonly link: string;
+    readonly text: string;
+  }> => {
+    const answer = await requestControl(stateDir, { op: "mesh-pair", auto: values.auto });
+    if (answer === undefined) throw new Error("doriface-host is not running on this state dir: it serves the join");
+    const offer = pendingFromWire(answer);
+    const artifact = pairingArtifact(
+      {
+        hostId: identity.hostId,
+        noiseStaticPub: identity.noise.publicKey,
+        signPub: identity.sign.publicKey,
+        linkSecret: offer.linkSecret,
+        relayUrl: values.relay,
+        mesh: true,
+      },
+      webOrigin,
+    );
+    const text = [
       "On the machine that joins, run: doriface-host mesh join '<this link>' (or the code with --fingerprint).",
       "This link is a mesh join argument, not a page to open; it will reach every machine in the mesh, and so will every device paired to it.",
       "",
@@ -105,9 +117,21 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
       `host        ${identity.hostId}`,
       `expires     ${new Date(offer.expiresAt).toISOString()}`,
       "",
-    ].join("\n"),
-  );
-  if (values.auto) return;
+    ].join("\n");
+    return { offer, link: artifact.url, text };
+  };
+  if (values.out !== undefined) {
+    // The file holds the link alone, as `mesh join --from-file` reads it.
+    const { offer } = await intoOfferFile(stateDir, values.out, async () => {
+      const opened = await opening();
+      return { offer: opened.offer, text: `${opened.link}\n` };
+    });
+    return out(
+      `the link is in the file, for one machine\nfingerprint ${fingerprintOf(identity.noise.publicKey)}\nexpires     ${new Date(offer.expiresAt).toISOString()}\n`,
+    );
+  }
+  const { offer, text } = await opening();
+  out(text);
   const expired = Promise.withResolvers<never>();
   const timer = setTimeout(
     () => expired.reject(new Error("the offer expired with no join")),

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ControlListener, controlSocketPath, listenControl, requestControl } from "./control.ts";
@@ -103,6 +103,53 @@ describe("host.sock takes requests only from the host's own user (#4079)", () =>
     listeners.splice(0).forEach((listener) => listener.stop());
     chmodSync(dir, 0o755);
     expect(() => listenControl(dir, () => Promise.resolve(null))).toThrow(/closed to others \(mode 0700\)/);
+  });
+
+  test.skipIf(!POSIX)("a link in host.sock's place is refused", async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "dh-other-"));
+    const handled: string[] = [];
+    listeners.push(
+      listenControl(elsewhere, (request) => {
+        handled.push(request.op);
+        return Promise.resolve({ state: "none" });
+      }),
+    );
+    symlinkSync(controlSocketPath(elsewhere), controlSocketPath(dir));
+    await expect(requestControl(dir, { op: "pair-offer" })).rejects.toThrow("not this user's own socket");
+    expect(handled).toEqual([]);
+    // The host itself replaces the link by its own socket and never answers through it.
+    listeners.push(listenControl(dir, () => Promise.resolve({ state: "expired" })));
+    expect(await requestControl(dir, { op: "pair-offer" })).toEqual({ state: "expired" });
+    listeners.splice(0).forEach((listener) => listener.stop());
+    rmSync(elsewhere, { recursive: true, force: true });
+  });
+
+  test.skipIf(!POSIX)("a link to the state dir is followed, and what it leads to is judged", async () => {
+    const link = `${dir}-link`;
+    symlinkSync(dir, link);
+    try {
+      listeners.push(listenControl(link, () => Promise.resolve({ state: "none" })));
+      expect(await requestControl(link, { op: "pair-state" })).toEqual({ state: "none" });
+      chmodSync(dir, 0o755);
+      await expect(requestControl(link, { op: "pair-state" })).rejects.toThrow(/closed to others \(mode 0700\)/);
+      listeners.splice(0).forEach((listener) => listener.stop());
+      expect(() => listenControl(link, () => Promise.resolve(null))).toThrow(/closed to others \(mode 0700\)/);
+    } finally {
+      rmSync(link, { force: true });
+    }
+  });
+
+  test.skipIf(!POSIX)("a folder everyone may write to, above the state dir or above the link to it, is refused", () => {
+    const state = join(dir, "open", "state");
+    mkdirSync(state, { recursive: true, mode: 0o700 });
+    const elsewhere = join(dir, "state");
+    mkdirSync(elsewhere, { mode: 0o700 });
+    symlinkSync(elsewhere, join(dir, "open", "link"));
+    chmodSync(join(dir, "open"), 0o777);
+    for (const path of [state, join(dir, "open", "link")])
+      expect(() => listenControl(path, () => Promise.resolve(null))).toThrow("anyone can replace the state dir");
+    chmodSync(join(dir, "open"), 0o1777);
+    listeners.push(listenControl(state, () => Promise.resolve(null)));
   });
 
   // The case #4079 is about: the dir and socket were opened up after the host started, and another user reaches it.

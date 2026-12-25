@@ -6,6 +6,7 @@ import { onInterrupt } from "../process-group.ts";
 import { type MeshHost, startMeshHost } from "./mesh-host.ts";
 import { isAlive, type Owned, processTable, treeOf } from "./processes.ts";
 import { type MeshRelay, startMeshRelay } from "./relay-front.ts";
+import { autoInvite } from "./auto-invite.ts";
 
 export const HOST_NAMES = ["a", "b", "c", "d"] as const;
 export type HostName = (typeof HOST_NAMES)[number];
@@ -18,7 +19,6 @@ const WAIT_MS = 60_000;
 export const REREAD_MS = 500;
 /** A scenario's teardown hook: dispose waits up to 10 s for owned processes, and a host or the relay up to 15 s to stop. */
 export const TEARDOWN_MS = 60_000;
-const OFFER_URL = /https:\/\/\S*pair#\S+/;
 
 export interface Receipt {
   /** Every process the mesh started, by kind: hosts, CLI runs, hc connects, hc cores and the relay's tree. */
@@ -38,7 +38,7 @@ export interface Mesh {
   onWake(wake: () => void): () => void;
   /** Waits for `check` to hold, re-evaluating it on every wake and re-reading it every {@link REREAD_MS} meanwhile. */
   until(what: string, check: () => Promise<boolean> | boolean, ms?: number): Promise<void>;
-  /** `mesh pair --auto` on `inviter`, then `mesh join` on `joiner`: the only operator steps a join takes. */
+  /** `mesh pair --auto --out` on `inviter`, then `mesh join` on `joiner`: the only operator steps a join takes. */
   join(inviter: string, joiner: string): Promise<void>;
   /** Every process this mesh owns now: the relay tree, the hosts and their children, and each host's hc core. */
   owned(): Promise<readonly Owned[]>;
@@ -229,20 +229,7 @@ export async function startMesh(options: MeshOptions = {}): Promise<Mesh> {
   const join = async (inviter: string, joiner: string): Promise<void> => {
     const from = host(inviter);
     const relayUrl = from.tap?.url ?? options.relayUrl ?? "";
-    const offer = await from.cli(
-      "mesh",
-      "pair",
-      "--auto",
-      "--no-qr",
-      "--web-origin",
-      "https://web.example",
-      "--relay",
-      relayUrl,
-    );
-    const link = OFFER_URL.exec(offer.stdout)?.[0];
-    if (offer.exit !== 0 || link === undefined) {
-      throw new Error(`mesh pair on ${inviter} failed: ${offer.stderr}${offer.stdout}`);
-    }
+    const link = await autoInvite(from, relayUrl);
     // The joiner dials through its own tap, as every host's traffic does, so a block or a cut sees its join and the
     // sync session the join keeps (the link names the inviter's tap).
     const own = host(joiner).tap?.url;

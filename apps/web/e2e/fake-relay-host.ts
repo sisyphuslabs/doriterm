@@ -24,6 +24,7 @@ import { pendingFromWire } from "../../host/src/state/pairing.ts";
 import { loadHostIdentity } from "../../host/src/state/host-keys.ts";
 import { pairingArtifact } from "../../host/src/pair-link.ts";
 import { isJsonObject } from "@doriface/protocol";
+import { appOffer } from "../../host/src/testing/app-offer.ts";
 
 const started = Date.now();
 const say = (line: Readonly<Record<string, unknown>>): void => {
@@ -143,13 +144,8 @@ process.once("SIGTERM", () => void shutdown(0));
 process.once("SIGINT", () => void shutdown(0));
 
 async function pairingOffer(): Promise<{ readonly link: string; readonly code: string }> {
-  const args = ["pair", "--no-qr", "--web-origin", webOrigin ?? "", "--relay", relayAddress ?? ""];
-  const proc = Bun.spawn([process.execPath, CLI, ...args, "--state-dir", stateDir], { stdout: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const link = stdout.split("\n").find((line) => line.startsWith(`${webOrigin}/pair#`));
-  const typed = /^code\s+(\S{4}) (\S{4})$/m.exec(stdout);
-  if ((await proc.exited) !== 0 || link === undefined || typed === null) throw new Error(`pair failed: ${stdout}`);
-  return { link, code: `${typed[1]}${typed[2]}` };
+  const { url, code } = await appOffer(stateDir, { webOrigin: webOrigin ?? "", relayUrl: relayAddress ?? "" });
+  return { link: url, code };
 }
 
 try {

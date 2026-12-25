@@ -1,5 +1,6 @@
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { dirname, join, resolve as absolute } from "node:path";
 import type { PairOffer } from "../shared/bridge.ts";
 import { pairOfferAnswer } from "./pair-offer.ts";
 
@@ -17,13 +18,46 @@ export type RunningHostReply =
  * mode 0600 inside the 0700 state dir). Returns `no-host` only when no live listener accepts the connection, so stale
  * sockets and absent services fall through to starting the bundled host while live host refusals stay reported.
  */
+/** Every folder above `path`, up to the root. */
+function above(path: string): string[] {
+  const parent = dirname(path);
+  return parent === path ? [] : [parent, ...above(parent)];
+}
+
+/**
+ * Whether the app may ask at `path`, by the rules the host keeps for its own commands (apps/host/src/control.ts):
+ * host.sock is this user's own socket, not a link to one. The state dir may be a link; the
+ * folder it leads to is this user's alone, and nobody else can replace either. No host.sock at all is no host.
+ */
+function isOwnSocket(path: string): boolean {
+  if (process.platform === "win32") return true;
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat === undefined) return true;
+  const own = process.getuid?.();
+  const dir = dirname(path);
+  const real = realpathSync(dir);
+  const folder = statSync(real);
+  const replaceable = [...above(real), ...above(absolute(dir))].some((each) => {
+    const { mode } = statSync(each);
+    return (mode & 0o002) !== 0 && (mode & 0o1000) === 0;
+  });
+  return stat.isSocket() && stat.uid === own && folder.uid === own && (folder.mode & 0o077) === 0 && !replaceable;
+}
+
 export function requestRunningHost(
   stateDir: string,
   request: Readonly<Record<string, unknown>>,
   timeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
 ): Promise<RunningHostReply> {
+  const path = join(stateDir, "host.sock");
+  if (!isOwnSocket(path)) {
+    return Promise.resolve({
+      kind: "unavailable",
+      reason: "This computer's host.sock, or the folder it is in, is open to other users.",
+    });
+  }
   return new Promise((resolve) => {
-    const socket = connect(join(stateDir, "host.sock"));
+    const socket = connect(path);
     let text = "";
     let connected = false;
     let settled = false;

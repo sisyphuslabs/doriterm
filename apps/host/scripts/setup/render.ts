@@ -330,21 +330,18 @@ export function bunMeetsFloor(version: string, floor = "1.5.0"): boolean {
 
 /** The join argument and the public facts `mesh pair` printed; the code and link never leave the invite file. */
 export interface MeshInvite {
-  readonly link: string;
   readonly fingerprint: string | undefined;
   readonly expires: string | undefined;
 }
 
 export function readMeshPair(output: string): MeshInvite {
   const lines = output.split("\n").map((line) => line.trim());
-  const link = lines.find((line) => /^(doriface:\/\/|https?:\/\/)\S*pair#/.test(line));
-  if (link === undefined) throw new SetupError("no-invite", "mesh pair printed no join link");
   const field = (name: string): string | undefined =>
     lines
       .find((line) => line.startsWith(`${name} `))
       ?.slice(name.length)
       .trim();
-  return { link, fingerprint: field("fingerprint"), expires: field("expires") };
+  return { fingerprint: field("fingerprint"), expires: field("expires") };
 }
 
 export interface MeshMemberLine {

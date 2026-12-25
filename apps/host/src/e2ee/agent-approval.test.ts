@@ -51,7 +51,7 @@ describe("an agent offer's pairing waits for an owner (#2939)", () => {
     expect(await run.host).toBeUndefined();
     expect(await closed).toMatchObject({ code: CloseCode.UnknownDevice });
     expect(host.deps.devices.list()).toEqual([]);
-    expect(host.logs.some((line) => line.includes("the owner denied this agent"))).toBe(true);
+    expect(host.logs.some((line) => line.includes("the owner denied this device"))).toBe(true);
   });
 
   test("an expiry ends the request with the offer and leaves no device", async () => {
@@ -60,7 +60,7 @@ describe("an agent offer's pairing waits for an owner (#2939)", () => {
     expect(host.approvals.expire(join.nonce)).toBe(true);
     expect(await run.host).toBeUndefined();
     expect(host.deps.devices.list()).toEqual([]);
-    expect(host.logs.some((line) => line.includes("no owner approved this agent"))).toBe(true);
+    expect(host.logs.some((line) => line.includes("no owner approved this device"))).toBe(true);
   });
 
   test("an agent that hangs up ends its request: an owner then has nothing to approve", async () => {
@@ -78,7 +78,7 @@ describe("an agent offer's pairing waits for an owner (#2939)", () => {
     const run = runSession({ ...host, deps }, { kind: "lan" }, linkOf(host, "claude"));
     expect(await run.host).toBeUndefined();
     expect(host.deps.devices.list()).toEqual([]);
-    expect(host.logs.some((line) => line.includes("this host cannot ask an owner to approve an agent"))).toBe(true);
+    expect(host.logs.some((line) => line.includes("this host cannot ask an owner to approve a device"))).toBe(true);
   });
 
   test("a device offer still pairs at once, with no request", async () => {

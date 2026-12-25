@@ -49,7 +49,7 @@ export const DIAL_TIMEOUT_MS = 15_000;
  * that life, so the wait ends with the offer and never before an owner could answer.
  */
 export const dialBoundOf = (target: ConnectTarget): number =>
-  target.kind === "link" && target.link.agent === true ? PAIRING_TTL_MS : DIAL_TIMEOUT_MS;
+  target.kind === "host" ? DIAL_TIMEOUT_MS : PAIRING_TTL_MS;
 
 class DialTimeoutError extends Error {
   override readonly name = "DialTimeoutError";

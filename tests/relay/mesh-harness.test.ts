@@ -5,8 +5,8 @@ import { HOST_NAMES, type Mesh, type Receipt, startMesh, TEARDOWN_MS } from "./s
 import { isAlive, signalAll } from "./support/mesh/processes.ts";
 import { testIp } from "./support/probe.ts";
 import { inOrder } from "./support/sequential.ts";
+import { appOffer } from "../../apps/host/src/testing/app-offer.ts";
 
-const PAIR_CODE = /^code\s+(\S{4} \S{4})$/m;
 let mesh: Mesh | undefined;
 let receipt: Receipt | undefined;
 
@@ -60,9 +60,7 @@ describe("the four-host relay harness, before any mesh command exists", () => {
   test("the relay counts all four taps as one source: the per-source lookup quota (3) is spent across them", async () => {
     const running = started();
     const a = running.host("a");
-    const printed = await a.cli("pair", "--no-qr", "--relay", a.tap?.url ?? "");
-    const code = PAIR_CODE.exec(printed.stdout)?.[1];
-    if (code === undefined) throw new Error(`pair printed no registered code: ${printed.stdout}${printed.stderr}`);
+    const { code } = await appOffer(a.stateDir);
     const answers = await inOrder(running.hosts, (host) => lookup(host.tap?.url ?? "", code));
     expect(answers).toEqual([a.hostId, a.hostId, a.hostId, 429]);
     expect(await lookup(running.relay?.url ?? "", code, testIp())).toBe(a.hostId);

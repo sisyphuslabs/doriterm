@@ -11,12 +11,10 @@ import { MembershipStore, reachableTargets } from "../../apps/web/src/mesh/membe
 import { parsePairingFragment } from "../../apps/web/src/pair/fragment.ts";
 import { memoryStore } from "../../apps/web/src/storage/idb.ts";
 import { DEVICE_LINK_REFUSAL } from "../../packages/mesh/src/join/index.ts";
-import type { CliResult } from "./support/mesh/mesh-host.ts";
 import { type Mesh, startMesh, TEARDOWN_MS } from "./support/mesh/mesh.ts";
 import { scenario } from "./support/mesh/present.ts";
 import { meshIdOf, statusOf } from "./support/mesh/status.ts";
-
-const OFFER_URL = /https:\/\/\S*pair#\S+/;
+import { appOffer } from "../../apps/host/src/testing/app-offer.ts";
 
 let mesh: Mesh | undefined;
 
@@ -46,12 +44,6 @@ function browser() {
   return { device, sign, logs, membership, storage, deps, hostId: hostIdOf(sign.publicKey) };
 }
 
-function offerUrl(run: CliResult, what: string): string {
-  const url = OFFER_URL.exec(run.stdout)?.[0];
-  if (run.exit !== 0 || url === undefined) throw new Error(`${what} failed: ${run.stderr}${run.stdout}`);
-  return url;
-}
-
 const meshFile = (stateDir: string): string => join(stateDir, "mesh.json");
 
 scenario("a host with no mesh admits a browser as its first member (#1415)", ["join", "sync"], () => {
@@ -71,8 +63,7 @@ scenario("a host with no mesh admits a browser as its first member (#1415)", ["j
     const relayUrl = a.tap?.url ?? hosts.relay?.url ?? "";
     expect(existsSync(meshFile(a.stateDir))).toBe(false);
 
-    const offer = await a.cli("pair", "--no-qr", "--web-origin", "https://web.example", "--relay", relayUrl);
-    const parsed = parsePairingFragment(new URL(offerUrl(offer, "pair on a")).hash);
+    const parsed = parsePairingFragment(new URL((await appOffer(a.stateDir, { relayUrl })).url).hash);
     if (!parsed.ok) throw new Error(parsed.reason);
     expect(parsed.offer.target).toBe("device");
 

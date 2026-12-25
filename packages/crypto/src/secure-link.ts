@@ -58,6 +58,8 @@ export interface ClientHello {
   readonly name: string | undefined;
   /** The `stream` member of message 1. */
   readonly stream: Stream | undefined;
+  /** A pairing hello whose device waits for the owner's approval. */
+  readonly wait: boolean;
   /** Which key exchange message 1 used, so the host can refuse X25519 from a device that has gone hybrid. */
   readonly suite: "x25519" | "hybrid";
 }
@@ -233,7 +235,14 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
       const flight = await readClientFlight(bytes, opts.hostId, opts.staticKey, opts.testRandomness, opts.suite);
       const { role, suite, handshake, hello, remoteStatic } = flight;
       const name = hello.kind === "pairing" ? hello.name : undefined;
-      const verdict = opts.authorize({ kind: role, remoteStatic, name, stream: hello.stream, suite });
+      const verdict = opts.authorize({
+        kind: role,
+        remoteStatic,
+        name,
+        stream: hello.stream,
+        wait: hello.kind === "pairing" && hello.wait === true,
+        suite,
+      });
       if (!verdict.accept) throw failure(verdict.closeCode ?? CloseCode.UnknownDevice, verdict.reason ?? "refused");
       if (role !== SessionKind.Session && verdict.secret === undefined) {
         throw failure(CloseCode.UnknownDevice, "no pairing is pending");

@@ -58,8 +58,9 @@ export const isOnline = (member: MeshMemberStatus): boolean =>
  * approving control of every machine it can reach, and the row has to say that rather than call it a device (design of
  * #942, section 4). A machine joining is the ordinary case and gets no line of its own.
  */
-export function approvalConsequence(kind: "machine" | "client" | "agent", name: string): string | undefined {
+export function approvalConsequence(kind: MeshPendingJoin["kind"], name: string): string | undefined {
   if (kind === "client") return `Approving gives ${name} control of every machine in this mesh.`;
+  if (kind === "device") return `Approving gives ${name} every terminal and file on this computer.`;
   // An agent pairs as a device of the inviting host (#2939): what a paired device gets there, it gets.
   if (kind === "agent")
     return `Approving lets this agent read and type into your terminals, run commands and write files on this computer.`;

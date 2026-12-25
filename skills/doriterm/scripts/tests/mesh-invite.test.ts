@@ -72,7 +72,7 @@ describe("the link offer builds", () => {
 describe("the invite file", () => {
   test("is created 0600 and holds the link", async () => {
     const state = await hostState();
-    const file = join(scratchDir(), "invite");
+    const file = join(state.dir, "invite");
 
     await meshApi(host().control, () => state.dir).invite(file);
 
@@ -80,11 +80,27 @@ describe("the invite file", () => {
     expect(await Bun.file(file).text()).toStartWith("doriface://pair#");
   });
 
+  test("is refused outside the host's state dir, a link to another folder included", async () => {
+    const state = await hostState();
+    const elsewhere = scratchDir();
+    symlinkSync(elsewhere, join(state.dir, "shared"));
+    const quiet = host();
+    const mesh = meshApi(quiet.control, () => state.dir);
+
+    const kinds = [
+      await kindOf(mesh.invite(join(elsewhere, "invite"))),
+      await kindOf(mesh.invite(join(state.dir, "shared", "invite"))),
+    ];
+
+    expect(kinds).toEqual(["usage", "usage"]);
+    expect([quiet.sent, existsSync(join(elsewhere, "invite"))]).toEqual([[], false]);
+  });
+
   test.each(["file", "symlink", "directory"])(
     "is refused at a path that holds a %s, and no offer is opened",
     async (kind) => {
       const state = await hostState();
-      const dir = scratchDir();
+      const { dir } = state;
       const file = join(dir, "invite");
       if (kind === "file") writeFileSync(file, "keep me");
       if (kind === "symlink") symlinkSync(join(dir, "elsewhere"), file);
@@ -99,7 +115,7 @@ describe("the invite file", () => {
 
   test("is removed when the offer fails after it was created", async () => {
     const state = await hostState();
-    const file = join(scratchDir(), "invite");
+    const file = join(state.dir, "invite");
 
     await kindOf(meshApi(host(() => null).control, () => state.dir).invite(file));
 
@@ -111,7 +127,7 @@ describe("a path the invite cannot use", () => {
   test("a folder that does not exist is refused, nothing is created and no offer is opened", async () => {
     const state = await hostState();
     const { sent, control } = host();
-    const missing = join(scratchDir(), "a", "b");
+    const missing = join(state.dir, "a", "b");
 
     const error = await meshApi(control, () => state.dir)
       .invite(join(missing, "invite"))

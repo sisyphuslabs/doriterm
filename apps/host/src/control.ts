@@ -1,6 +1,16 @@
 import type { Socket, UnixSocketListener } from "bun";
-import { chmodSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { dirname, join, resolve as absolute } from "node:path";
 import { type ControlRequest, parseRequest } from "./control-requests.ts";
 import { hostPeerCheck, type PeerCheck } from "./peer-credentials.ts";
 import { SocketWriter, type WritableSocket } from "./socket-writer.ts";
@@ -62,19 +72,50 @@ export async function controlIsLive(stateDir: string): Promise<boolean> {
 const REFUSED = "refused: this host takes control requests only from its own user";
 const REFUSED_LINGER_MS = 1000;
 
+/** Every folder above `path`, up to the root. */
+function above(path: string): string[] {
+  const parent = dirname(path);
+  return parent === path ? [] : [parent, ...above(parent)];
+}
+
 /**
- * The state dir must be this user's and closed to everyone else before the socket opens in it (#4079): a socket in a
- * dir others can enter is one they can reach. On Windows the dir's ACL is made private when it is created.
+ * The state dir must be this user's and closed to everyone else before the socket opens in it or is asked (#4079): a
+ * socket in a dir others can enter is one they can reach. A link to it is followed, and what it leads to is judged, on
+ * the folder as opened. Nobody else may be able to put another folder in its place, or in the link's: a folder above
+ * either that everyone may write to must be sticky, as /tmp is. On Windows the dir's ACL is made private when it is
+ * created, and a link or junction is refused there.
  */
 function requirePrivateDir(stateDir: string): void {
   if (process.platform === "win32") return;
-  const stat = statSync(stateDir);
+  const real = realpathSync(stateDir);
   const own = process.getuid?.();
-  if (!stat.isDirectory() || stat.uid !== own || (stat.mode & 0o077) !== 0) {
-    throw new Error(
-      `the state dir ${stateDir} must be a directory owned by this user (uid ${String(own)}) and closed to others (mode 0700); it is uid ${stat.uid}, mode ${(stat.mode & 0o777).toString(8)}`,
-    );
+  const opened = openSync(real, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const stat = fstatSync(opened);
+    if (stat.uid !== own || (stat.mode & 0o077) !== 0) {
+      throw new Error(
+        `the state dir ${stateDir} must be a directory owned by this user (uid ${String(own)}) and closed to others (mode 0700); it is uid ${stat.uid}, mode ${(stat.mode & 0o777).toString(8)}`,
+      );
+    }
+  } finally {
+    closeSync(opened);
   }
+  const open = new Set([...above(real), ...above(absolute(stateDir))]).values().find((folder) => {
+    const { mode } = statSync(folder);
+    return (mode & 0o002) !== 0 && (mode & 0o1000) === 0;
+  });
+  if (open !== undefined)
+    throw new Error(`anyone can replace the state dir, because everyone may write to ${open}: close it with chmod o-w`);
+}
+
+/** host.sock must be this user's own socket, not a link to one. */
+export function requireOwnSocket(unix: string): void {
+  if (process.platform === "win32") return;
+  const stat = lstatSync(unix);
+  if (!stat.isSocket() || stat.uid !== process.getuid?.())
+    throw new Error(
+      "host.sock in the state dir is not this user's own socket: remove it, then start doriface-host again",
+    );
 }
 
 export interface ControlOptions {
@@ -185,6 +226,7 @@ export function listenControl(
     },
   });
   if (process.platform !== "win32") chmodSync(unix, 0o600);
+  requireOwnSocket(unix);
   return {
     stop() {
       listener.stop(true);
@@ -209,9 +251,14 @@ export async function requestControl(
   const decoder = new TextDecoder();
   let asked = false;
   const out = new SocketWriter();
+  const unix = controlSocketPath(stateDir);
+  if (lstatSync(unix, { throwIfNoEntry: false }) !== undefined) {
+    requirePrivateDir(stateDir);
+    requireOwnSocket(unix);
+  }
   try {
     await Bun.connect({
-      unix: controlSocketPath(stateDir),
+      unix,
       socket: {
         open(socket) {
           sendLine(socket, out, request);

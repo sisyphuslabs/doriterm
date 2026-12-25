@@ -1,7 +1,7 @@
 import type { HostIdentity } from "@doriface/crypto";
 import { type PairingOfferView, pairingOfferView } from "./pair-offer.ts";
 import { type DeviceStore, deviceIdOf, type PairedDevice } from "./state/devices.ts";
-import type { PairingStore, PendingPairing } from "./state/pairing.ts";
+import type { PairingStore, PendingPairing, Unasked } from "./state/pairing.ts";
 
 export interface PairedDeviceView {
   readonly name: string;
@@ -26,7 +26,7 @@ export interface PairOffersOptions {
   readonly pairing: PairingStore;
   readonly devices: DeviceStore;
   /** Opens a fresh offer, replacing any pending one (the running host's `pairDevice`); `agent` asks for approval. */
-  readonly open: (agent: boolean, ttlMs?: number) => Promise<PendingPairing>;
+  readonly open: (agent: boolean, ttlMs: number | undefined, unasked: Unasked | undefined) => Promise<PendingPairing>;
   readonly relayUrl: string;
   /** Whether an agent's pairing waits for an owner's approval now (the host's pending joins). */
   readonly agentWaiting?: (() => boolean) | undefined;
@@ -46,8 +46,8 @@ export class PairOffers {
     this.#options = options;
   }
 
-  async open(agent = false, ttlMs?: number): Promise<PairState> {
-    const offer = await this.#options.open(agent, ttlMs);
+  async open(agent = false, ttlMs?: number, asks = false): Promise<PairState> {
+    const offer = await this.#options.open(agent, ttlMs, asks ? undefined : "app");
     this.#opened = { expiresAt: offer.expiresAt, at: this.#now(), agent };
     return { state: "pending", offer: this.#view(offer) };
   }

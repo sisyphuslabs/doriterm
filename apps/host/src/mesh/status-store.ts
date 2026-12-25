@@ -13,7 +13,7 @@ import {
   ViewCache,
   viewOf,
 } from "@doriface/mesh";
-import type { MeshStatus, SoloJoins } from "@doriface/protocol";
+import type { MeshNotice, MeshStatus, SoloJoins } from "@doriface/protocol";
 import { isRecord } from "../state/files.ts";
 import type { MeshFile } from "../state/mesh-file.ts";
 import { ownN } from "../state/mesh-tx.ts";
@@ -103,12 +103,6 @@ function localOf(file: MeshFile, view: View, self: string, live: MeshLiveFacts):
       return key === undefined || typeof name !== "string" ? [] : [[key, name] as const];
     }),
   );
-  const noticed = new Map(
-    Object.entries(file.notices).flatMap(([key, entry]) => {
-      const seen = dateOf(field(entry, "seenAt"));
-      return seen === null ? [] : [[key, seen] as const];
-    }),
-  );
   return {
     meshId: file.meshId,
     self,
@@ -116,7 +110,6 @@ function localOf(file: MeshFile, view: View, self: string, live: MeshLiveFacts):
     records: file.records.length,
     counter: { file: file.selfN, mesh: Math.max(ownN(file.records, self), live.peerCounter) },
     localNames,
-    noticed,
     readOnlyUntil: dateOf(file.readOnlyUntil),
     possiblyRevoked: live.possiblyRevoked,
   };
@@ -146,7 +139,13 @@ export function recordFactsOf(records: readonly Signed[], self: string, cache: V
   };
 }
 
-export function meshSourcesOf(file: MeshFile, facts: RecordFacts, self: string, live: MeshLiveFacts): MeshSources {
+export function meshSourcesOf(
+  file: MeshFile,
+  facts: RecordFacts,
+  self: string,
+  live: MeshLiveFacts,
+  joins: readonly MeshNotice[],
+): MeshSources {
   const { view } = facts;
   /** A host its own view no longer holds lists the view's members only, and says it is possibly revoked. */
   const inView = view.members.has(self);
@@ -169,6 +168,7 @@ export function meshSourcesOf(file: MeshFile, facts: RecordFacts, self: string, 
     },
     revocations: facts.revocations,
     failClosed: facts.failClosed,
+    joins,
     local: { ...localOf(file, view, self, live), possiblyRevoked: live.possiblyRevoked || !inView },
     pending: live.pending,
     peers: live.peers,
@@ -212,9 +212,10 @@ export function storedMeshStatus(store: MeshStore, identity: HostIdentity, hooks
   const file = store.read() ?? store.pendingFoundForStatus();
   if (file === undefined) return undefined;
   const self = base64urlEncode(identity.sign.publicKey);
+  const now = new Date();
   const records = recordsHead(file.records);
   const facts = keptFactsOf(store, file.records, records.digest, self);
-  return { ...meshStatus(meshSourcesOf(file, facts, self, hooks.live()), new Date()), records };
+  return { ...meshStatus(meshSourcesOf(file, facts, self, hooks.live(), store.joins.standing(now)), now), records };
 }
 
 /** The joins this host publishes while it is in no mesh, or undefined in a mesh (its status carries them): `soloJoins`. */

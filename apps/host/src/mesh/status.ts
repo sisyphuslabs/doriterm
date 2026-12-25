@@ -3,7 +3,6 @@ import {
   MESH_LINE_STATES_WITH_REASON,
   MESH_STATUS_VERSION,
   type MeshMemberStatus,
-  type MeshNotice,
   type MeshPendingJoin,
   type MeshRemovedStatus,
   type MeshRevokedStatus,
@@ -16,7 +15,6 @@ import { MAX_OPEN_RECORDS } from "@doriface/mesh";
 import type { MeshSources, PendingJoinFact } from "./status-sources.ts";
 
 /** How long a new-member notice shows, and how long a member may be unreachable before status offers a revoke. */
-export const NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 export const UNREACHABLE_REVOKE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const hostIdOfKey = (signPub: string): string => hostIdOf(base64urlDecode(signPub));
@@ -113,27 +111,6 @@ function removedOf(sources: MeshSources, names: Names): MeshRemovedStatus[] {
   }));
 }
 
-function noticesOf(sources: MeshSources, names: Names, now: Date): MeshNotice[] {
-  return [...sources.view.members].flatMap((key) => {
-    const seen = sources.local.noticed.get(key);
-    const admitter = admitterOf(sources, key);
-    const noise = sources.view.noise.get(key);
-    if (key === sources.local.self || seen === undefined || admitter === undefined || noise === undefined) return [];
-    const until = seen.getTime() + NOTICE_MS;
-    if (now.getTime() >= until) return [];
-    return [
-      {
-        hostId: names.hostId(key),
-        name: names.name(key),
-        admittedBy: names.hostId(admitter),
-        fingerprint: fingerprintOfKey(noise),
-        seenAt: seen.toISOString(),
-        until: new Date(until).toISOString(),
-      },
-    ];
-  });
-}
-
 function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason[] {
   const { local, view } = sources;
   const reasons: MeshStuckReason[] = [];
@@ -169,8 +146,10 @@ function pendingJoinsOf(pending: readonly PendingJoinFact[]): MeshPendingJoin[] 
     fingerprint: fingerprintOfKey(join.noisePub),
     expiresAt: join.expiresAt.toISOString(),
     kind: join.kind,
+    ...(join.via === undefined ? {} : { via: join.via }),
     ...(join.code === undefined ? {} : { code: join.code }),
     ...(join.joinerConfirmed === undefined ? {} : { joinerConfirmed: join.joinerConfirmed }),
+    ...(join.mcp === undefined ? {} : { mcp: join.mcp }),
   }));
 }
 
@@ -197,7 +176,7 @@ export function meshStatus(sources: MeshSources, now: Date): MeshStatus {
     members: [...view.members].map((key) => member(sources, names, key, now)),
     revoked: revokedOf(sources, names),
     removed: removedOf(sources, names),
-    notices: noticesOf(sources, names, now),
+    notices: sources.joins,
     pending: pendingJoinsOf(sources.pending),
     budget: {
       waiting: budget.waiting,

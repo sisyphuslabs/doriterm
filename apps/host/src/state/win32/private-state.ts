@@ -58,6 +58,7 @@ export const PRIVATE_STATE_FILES = [
   "push-subscriptions.json",
   "relay-passes.json",
   "mesh.json",
+  "mesh-joins.json",
   "roster-admits.json",
   "mcp.json",
   "mcp-roster.json",

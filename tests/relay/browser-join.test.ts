@@ -17,8 +17,7 @@ import { exchangeRoster } from "../../apps/web/src/mesh/roster-client.ts";
 import { MeshConnections } from "../../apps/web/src/connection/mesh-connections.ts";
 import { ConnectionStore } from "../../apps/web/src/connection/store.ts";
 import { loadBrowserIdentity } from "../../apps/web/src/mesh/identity.ts";
-
-const OFFER_URL = /https:\/\/\S*pair#\S+/;
+import { autoInvite } from "./support/mesh/auto-invite.ts";
 
 let mesh: Mesh | undefined;
 
@@ -191,19 +190,7 @@ scenario("a browser joins the mesh as its own member (#1386, stage 2)", ["join",
       relayUrl: "wss://relay.example",
       joinedAt: new Date().toISOString(),
     });
-    const offer = await a.cli(
-      "mesh",
-      "pair",
-      "--auto",
-      "--no-qr",
-      "--web-origin",
-      "https://web.example",
-      "--relay",
-      a.tap?.url ?? "",
-    );
-    const url = OFFER_URL.exec(offer.stdout)?.[0];
-    if (url === undefined) throw new Error(`mesh pair on a failed: ${offer.stderr}${offer.stdout}`);
-    const parsed = parsePairingFragment(new URL(url).hash);
+    const parsed = parsePairingFragment(new URL(await autoInvite(a, a.tap?.url ?? "")).hash);
     if (!parsed.ok) throw new Error(parsed.reason);
     const outcome = await joinMesh(parsed.offer, "Safari on iOS", web.deps).then(
       () => "joined",
