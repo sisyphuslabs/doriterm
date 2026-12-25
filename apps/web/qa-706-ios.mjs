@@ -90,8 +90,29 @@ const intoPage = () => until("page", 60_000, () => js(`return document.readyStat
 const FIND = `const find = (name, root = document) => [...root.querySelectorAll("button,[role=button],a,h1,h2,h3")].find((e) =>
   (e.getAttribute("aria-label") ?? e.textContent).trim() === name && e.getClientRects().length > 0);`;
 const shown = (name) => js(`${FIND} return find(arguments[0]) !== undefined;`, name);
+/** What the page received since the last call: it tells a touch the driver lost from one the app ignored. */
+const received = () =>
+  js(`if (window.qaEvents === undefined) {
+        window.qaEvents = [];
+        for (const type of ["pointerdown", "pointercancel", "click", "keydown", "beforeinput"])
+          window.addEventListener(type, (e) => window.qaEvents.push([type, e.key ?? e.data ?? ""].join(" ").trim()), true);
+      }
+      return window.qaEvents.splice(0);`);
+const lost = [];
+/** Repeats an input only while nothing of it reached the page. An input that arrived is never repeated. */
+const arrives = async (name, send, tries = 3) => {
+  await received();
+  await send();
+  await sleep(700);
+  const events = await received();
+  if (events.length > 0) return events;
+  lost.push(name);
+  if (tries === 1) throw new Error(`never reached the page: ${name}`);
+  return arrives(name, send, tries - 1);
+};
 /** Touches the middle of a named control as a finger does; where a pan moved the page, by where it is on the screen. */
-const tap = async (name, scope = "body") => {
+const tap = (name, scope = "body") => arrives(name, () => touch(name, scope));
+const touch = async (name, scope) => {
   await js(
     `${FIND} find(arguments[0], document.querySelector(arguments[1]))?.scrollIntoView({ block: "nearest", inline: "center" });`,
     name,
@@ -158,20 +179,23 @@ const failed = [];
 /** Presses one key and waits for what it must print; the terminal shows a control key as `cat` echoes it. */
 const pressed = async (name, press, shows) => {
   const before = (await text()).trimEnd();
-  const sent = await attempt(name, press);
+  let events = null;
+  const sent = await attempt(name, async () => {
+    events = await press();
+  });
   const after = async () => (await text()).trimEnd();
   const seen = await until(name, 5000, async () => shows(before, await after())).then(
     () => true,
     () => false,
   );
   if (!seen) failed.push(name);
-  say(name, { sent, seen, before: before.slice(-40), after: (await after()).slice(-40), focus: await focus() });
+  say(name, { sent, seen, events, before: before.slice(-40), after: (await after()).slice(-40), focus: await focus() });
 };
 const prints = (what) => (before, after) => after.length > before.length && after.endsWith(what);
 const back = prints("$");
 /** The soft keyboard's own keys on this device in portrait, in points. */
 const SOFT = { a: [42, 635], c: [170, 690], t: [176, 581], x: [118, 690], Return: [338, 744] };
-const soft = (key) => mobile("tap", { x: SOFT[key][0], y: SOFT[key][1] });
+const soft = (key) => arrives(`soft ${key}`, () => mobile("tap", { x: SOFT[key][0], y: SOFT[key][1] }));
 /** Starts `cat` by touching the soft keyboard, so that every later key is echoed. */
 const startCat = async (name) => {
   await inTurn(["c", "a", "t"], (key) => pressed(`${name} ${key}`, () => soft(key), prints(key)));
@@ -180,7 +204,8 @@ const startCat = async (name) => {
 };
 const CONTROL = 1 << 2;
 /** A key of a hardware keyboard, with its modifiers. */
-const hard = (key, modifierFlags = 0) => mobile("keys", { keys: [{ key, modifierFlags }] });
+const hard = (key, modifierFlags = 0) =>
+  arrives(`hardware ${key}`, () => mobile("keys", { keys: [{ key, modifierFlags }] }));
 
 const settings = {
   mode: "loopback",
@@ -258,7 +283,10 @@ await inTurn(["dark", "light"], async (theme) => {
     return;
   }
   await measure(`${theme}-portrait-closed`);
-  await attempt(`${theme} keyboard`, () => tap("Show keyboard"));
+  await attempt(`${theme} keyboard`, async () => {
+    say(`${theme} keyboard events`, await tap("Show keyboard"));
+    await until("soft keyboard", 10_000, keyboard);
+  });
   await measure(`${theme}-portrait-open`);
   if (theme === "light") {
     await attempt("keys", keys);
@@ -272,9 +300,11 @@ await attempt("end", () => wd("DELETE", ""));
 server.close();
 server.closeAllConnections();
 say("failed keys", failed);
+say("never reached the page, repeated", lost);
 if (
   failed.length > 0 ||
   !results.some(({ name }) => name === "light-after-keys") ||
+  results.some(({ name }) => name.endsWith("keyboard ERROR")) ||
   results.some(({ name }) => name === "keys ERROR")
 )
   process.exitCode = 1;
