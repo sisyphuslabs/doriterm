@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { fingerprintOf } from "@doriface/crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { planRevoke } from "./revoke-plan.ts";
 import { IDLE_MESH_HOOKS } from "./host-hooks.ts";
 import { meshStatus } from "./status.ts";
 import { meshSourcesOf, recordFactsOf, storedMeshStatus } from "./status-store.ts";
+import { writePrivateJson } from "../state/files.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -95,8 +97,21 @@ describe("what a status keeps between reads (#4876)", () => {
     const path = join(host.dir, "mesh.json");
     const seenAt = "2026-11-02T12:00:00.000Z";
     const file: unknown = JSON.parse(readFileSync(path, "utf8"));
-    const local = { notices: { [signPubOf(host.b)]: { seenAt } }, readOnlyUntil: "2026-11-04T12:00:00.000Z" };
-    writeFileSync(path, JSON.stringify(Object.assign({}, file, local)));
+    writeFileSync(path, JSON.stringify(Object.assign({}, file, { readOnlyUntil: "2026-11-04T12:00:00.000Z" })));
+    writePrivateJson(join(host.dir, "mesh-joins.json"), {
+      version: 1,
+      joins: [
+        {
+          id: "notice-b",
+          hostId: host.b.identity.hostId,
+          name: "b",
+          admittedBy: host.f.identity.hostId,
+          fingerprint: fingerprintOf(host.b.identity.noise.publicKey),
+          seenAt,
+          until: "2026-11-09T12:00:00.000Z",
+        },
+      ],
+    });
     const shown = () => {
       const { notices, stuck } = read(host);
       return { notices: notices.length, readOnly: stuck.some((reason) => reason.kind === "read_only") };

@@ -191,8 +191,18 @@ export type MeshRemovedStatus = {
   readonly revokedKey: { readonly hostId: string; readonly name: string };
 };
 
-/** Shown for 7 days on every member after an admission. */
+/**
+ * The most standing notices a host publishes and the app draws. The host's own join record keeps every entry for its
+ * 7 days; the document and the screen stay bounded when many members join at once.
+ */
+export const MAX_MESH_NOTICES = 32;
+
+/**
+ * Shown for 7 days on every member after an admission, as it was at the join: a later rename, leave or removal changes
+ * no field and does not hide the notice before `until`. `id` is new for every join.
+ */
 export type MeshNotice = {
+  readonly id: string;
   readonly hostId: string;
   readonly name: string;
   readonly admittedBy: string;
@@ -268,6 +278,7 @@ export type MeshStatus = {
   readonly members: readonly MeshMemberStatus[];
   readonly revoked: readonly MeshRevokedStatus[];
   readonly removed: readonly MeshRemovedStatus[];
+  /** Standing new-member notices, oldest first, at most MAX_MESH_NOTICES. */
   readonly notices: readonly MeshNotice[];
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;

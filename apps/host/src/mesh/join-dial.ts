@@ -192,7 +192,10 @@ async function dialAndJoin(
   const hasDevice = existsSync(join(options.stateDir, "device-key.json"));
   const devicePub = hasDevice ? base64urlEncode(loadDeviceKey(options.stateDir).publicKey) : undefined;
   const own = { name: options.name, hcId: options.hcId, ...(devicePub === undefined ? {} : { devicePub }) };
-  const mesh = new MeshStore(options.stateDir, { log: options.log });
+  const mesh = new MeshStore(options.stateDir, {
+    log: options.log,
+    self: base64urlEncode(options.identity.sign.publicKey),
+  });
   const dialed = { hostId: inviter.hostId, noisePub: inviter.hostKey };
   const meshId = await runJoiner(lines, {
     invite,

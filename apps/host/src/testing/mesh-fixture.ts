@@ -1,7 +1,14 @@
 // A mesh with one member in every state the status shows, keyed by real host identities derived from fixed seeds so
 // hostIds and fingerprints are the same on every run (tests and screenshot captures depend on that).
-import { base64urlEncode, type HostIdentity, hostIdentityFromSecrets } from "@doriface/crypto";
+import {
+  base64urlDecode,
+  base64urlEncode,
+  fingerprintOf,
+  type HostIdentity,
+  hostIdentityFromSecrets,
+} from "@doriface/crypto";
 import type { LineFacts, MeshSources, PeerFacts } from "../mesh/status-sources.ts";
+import { NOTICE_MS } from "../state/join-log.ts";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -73,10 +80,20 @@ export function meshFixture(now: Date): MeshFixture {
       records: 23,
       counter: { file: 7, mesh: 7 },
       localNames: new Map(),
-      noticed: new Map([[key("tablet"), ago(DAY)]]),
       readOnlyUntil: null,
       possiblyRevoked: false,
     },
+    notices: [
+      {
+        id: "notice-tablet",
+        hostId: ids.tablet.hostId,
+        name: "tablet",
+        admittedBy: ids["build-box"].hostId,
+        fingerprint: fingerprintOf(base64urlDecode(noise("tablet"))),
+        seenAt: ago(DAY).toISOString(),
+        until: new Date(ago(DAY).getTime() + NOTICE_MS).toISOString(),
+      },
+    ],
     pending: [
       {
         nonce: "dGhlIGpvaW5lcidzIG5vbmNl",

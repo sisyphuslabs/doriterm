@@ -143,7 +143,11 @@ const readRevoked = objectOf<MeshRevokedStatus>({
 });
 const readEntry = objectOf<{ readonly hostId: string; readonly name: string }>({ hostId: readId, name: readName });
 const readRemoved = objectOf<MeshRemovedStatus>({ members: listOf(readEntry), revokedKey: readEntry });
+const readNoticeId = when(
+  (value): value is string => typeof value === "string" && value.length > 0 && value.length <= 128,
+);
 const readNotice = objectOf<MeshNotice>({
+  id: readNoticeId,
   hostId: readId,
   name: readName,
   admittedBy: readId,

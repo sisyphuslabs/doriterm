@@ -1,4 +1,4 @@
-import { HcRpcError, MESH_APPROVAL_DOC, MESH_OFFER_DOC } from "@doriface/protocol";
+import { HcRpcError, MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import type { PushLink } from "../push/push-stream.ts";
 import type { CliResult } from "./hc-cli.ts";
@@ -162,6 +162,22 @@ test("an MCP session never writes the documents that answer a join or open an of
   r.run(3, ["doc", "set", "notes", "1"]);
   await reached;
   expect(r.calls[0]).toMatchObject({ method: "doc.set", params: { name: "notes" } });
+});
+
+test("an MCP session never writes the mesh status document, whatever scopes it holds", async () => {
+  const all = rig(SCOPES);
+  const meshOnly = rig(["read", "mesh"]);
+  const both = Promise.all([all.reply(), meshOnly.reply()]);
+  all.run(1, ["doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self: "s".repeat(26), notices: [] })]);
+  meshOnly.run(1, ["doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self: "s".repeat(26), notices: [] })]);
+  await both;
+  expect(all.calls).toEqual([]);
+  expect(meshOnly.calls).toEqual([]);
+  expect(content(all.replies[0])).toMatchObject({
+    kind: "refused",
+    message: expect.stringContaining("mesh status documents"),
+  });
+  expect(content(meshOnly.replies[0])).toMatchObject({ kind: "refused" });
 });
 
 test("an hc verb runs as the hc CLI with exactly the args given; a nonzero exit is a tool error with its output", async () => {

@@ -1,0 +1,49 @@
+import { meshStatus } from "@doriface/host";
+import { meshFixture } from "@doriface/host/testing";
+import { MAX_MESH_NOTICES, type MeshNotice, type MeshStatus } from "@doriface/protocol";
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MeshBanners } from "./attention.tsx";
+
+const NOW = new Date("2026-11-03T12:00:00.000Z");
+const fixture = meshFixture(NOW);
+const status = meshStatus(fixture.sources, NOW);
+const notice = status.notices[0];
+if (notice === undefined) throw new Error("the fixture has a standing notice");
+
+const names = new Map<string, string>();
+for (const entry of [...status.members, ...status.revoked])
+  if (entry.name !== null) names.set(entry.hostId, entry.name);
+const nameOf = (hostId: string): string => names.get(hostId) ?? hostId;
+
+const draw = (value: MeshStatus, now: number): string =>
+  renderToStaticMarkup(<MeshBanners status={value} disagreement={undefined} nameOf={nameOf} now={now} />);
+
+describe("the web app's new-member notice", () => {
+  test("draws the notice with the name, admitter and fingerprint it had at the join", () => {
+    const html = draw(status, NOW.getTime());
+    expect(html).toContain(`data-mesh-notice-id="${notice.id}"`);
+    expect(html).toContain(`${notice.name} joined the mesh`);
+    expect(html).toContain(`Admitted by ${nameOf(notice.admittedBy)} on`);
+    expect(html).toContain(notice.fingerprint);
+  });
+
+  test("a notice stays drawn within its days and disappears at its end", () => {
+    const end = Date.parse(notice.until);
+    expect(draw(status, end - 1)).toContain('data-mesh-banner="notice"');
+    expect(draw(status, end)).not.toContain('data-mesh-banner="notice"');
+    expect(draw({ ...status, notices: [] }, NOW.getTime())).not.toContain('data-mesh-banner="notice"');
+  });
+
+  test("draws at most the bounded number of standing notices, the newest first", () => {
+    const many: MeshNotice[] = Array.from({ length: MAX_MESH_NOTICES + 4 }, (_, index) => ({
+      ...notice,
+      id: `notice-${index}`,
+      name: `box-${index}`,
+    }));
+    const html = draw({ ...status, notices: many }, NOW.getTime());
+    expect(html.match(/data-mesh-banner="notice"/g)).toHaveLength(MAX_MESH_NOTICES);
+    expect(html).toContain(`box-${MAX_MESH_NOTICES + 3} joined the mesh`);
+    expect(html).not.toContain("box-0 joined the mesh");
+  });
+});

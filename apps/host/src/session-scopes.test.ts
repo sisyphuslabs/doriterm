@@ -21,6 +21,7 @@ import type { Scope } from "./state/scopes.ts";
 import { type E2eeClient, openE2eeClient } from "./testing/e2ee-client.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "./testing/hc-session.ts";
 import { signCard } from "@doriface/mesh";
+import { MESH_STATUS_DOC } from "@doriface/protocol";
 import { cardBody, MeshStore } from "./state/mesh.ts";
 import { machine, noiseOf, signPubOf } from "./testing/mesh-history.ts";
 
@@ -211,6 +212,57 @@ test("a phone keeps its terminal, push and roster connections", async () => {
   expect(new TextDecoder().decode(await workspace.reader.frame())).toContain("terminals");
   await dial(key, { stream: "push" });
   await dial(key, { stream: "roster" });
+});
+
+test("a mesh client's MCP session cannot remove or hide a join notice through the status document or the state files", async () => {
+  const client = machine("assistant");
+  const identity = loadHostIdentity(stateDir);
+  const self = base64urlEncode(identity.sign.publicKey);
+  const mesh = new MeshStore(stateDir, { log: () => undefined, self });
+  mesh.found(identity, { name: "studio", hcId: "studio-core" });
+  const meshId = mesh.read()?.meshId ?? "";
+  const card = signCard(
+    cardBody(
+      client.identity,
+      { name: "assistant", hcId: "", devicePub: noiseOf(client) },
+      meshId,
+      self,
+      undefined,
+      "client",
+    ),
+    client.identity.sign.secretKey,
+  );
+  mesh.sign(identity, (n, prev) => ({ v: 2, mesh: meshId, type: "admit", by: self, n, prev, subject: { card } }));
+  const { link, reader } = await dial(client.identity.noise, { stream: "mcp" });
+  const version = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
+  let id = 0;
+  const call = async (args: readonly string[]) => {
+    link.send(
+      new TextEncoder().encode(
+        `${JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: "doriterm", arguments: { args }, _meta: version } })}\n`,
+      ),
+    );
+    const { result } = JSON.parse(new TextDecoder().decode(await reader.line()));
+    return result;
+  };
+  const before = await call(["mesh", "status"]);
+  expect(before.structuredContent.mesh.notices).toHaveLength(1);
+  expect(before.structuredContent.mesh.notices[0]).toMatchObject({
+    hostId: client.identity.hostId,
+    name: "assistant",
+  });
+  const hidden = await call(["doc", "set", MESH_STATUS_DOC, JSON.stringify({ v: 1, self, notices: [] })]);
+  expect(hidden).toMatchObject({
+    isError: true,
+    structuredContent: { kind: "refused", message: expect.stringContaining("mesh status documents") },
+  });
+  const edited = await call(["file", "write", join(stateDir, "mesh-joins.json"), "{}"]);
+  expect(edited).toMatchObject({
+    isError: true,
+    structuredContent: { kind: "refused", message: "that path is the host's private state" },
+  });
+  const after = await call(["mesh", "status"]);
+  expect(after.structuredContent.mesh.notices).toEqual(before.structuredContent.mesh.notices);
 });
 
 test("a mesh client's MCP session does all that a member may, and loses it with its membership", async () => {
