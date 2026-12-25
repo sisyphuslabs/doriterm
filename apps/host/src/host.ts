@@ -1,4 +1,5 @@
 import { homedir, hostname as machineName } from "node:os";
+import { resolve } from "node:path";
 import { fingerprintOf } from "@doriface/crypto";
 import { controlIsLive } from "./control.ts";
 import { lanUrlsFor } from "./lan-urls.ts";
@@ -18,6 +19,7 @@ import { listenError, StartupError } from "./startup-error.ts";
 import { type StartedPart, stopStarted } from "./stop-started.ts";
 import { assertListenAllowed, formatHost } from "./listen.ts";
 import { isManualFile } from "./mcp/lines.ts";
+import { coreStateDirOf } from "./mcp/private-paths.ts";
 import { ownHostNames } from "./request-guard.ts";
 import { HostUplink } from "./relay/host-uplink.ts";
 import { openRelayPasses } from "./relay/relay-passes.ts";
@@ -184,6 +186,13 @@ async function serve(
     resumeGraceMs: options.resumeGraceMs,
     runTokens: watches.runTokens,
     home: options.env?.["HOME"] ?? homedir(),
+    ownState:
+      stateDir === undefined
+        ? undefined
+        : {
+            dirs: [resolve(stateDir), coreStateDirOf(process.platform, options.env ?? process.env, homedir())],
+            place: { platform: process.platform, home: homedir(), cwd: process.cwd() },
+          },
     openPipe: (pipeOptions) => {
       if (stopping !== undefined) return undefined;
       watches.ensure();

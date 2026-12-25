@@ -59,8 +59,9 @@ export const absolute = (path: string, place: Place): string => {
 
 /** As many links as a system follows before it gives up on a path. */
 const MAX_LINKS = 40;
-/** Why a look at a path says that nothing is there; a name no file can have is one of them. */
+/** Why a look at a path finds nothing this user could open: none is there, or, but for Windows, a folder is shut. */
 const NOT_THERE: ReadonlySet<unknown> = new Set([
+  ...(process.platform === "win32" ? [] : ["EACCES"]),
   "ENOENT",
   "ENOTDIR",
   "ENAMETOOLONG",

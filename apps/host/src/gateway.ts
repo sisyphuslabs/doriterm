@@ -28,6 +28,7 @@ import { withoutFirstLine } from "./e2ee/speculative-hello.ts";
 import { withoutLateInput } from "./late-input/late-input.ts";
 import type { Link } from "./link.ts";
 import type { AuthorizeIndex } from "./mesh/authorize-index.ts";
+import { withoutOwnState } from "./own-state-link.ts";
 import { mountOwnerRoutes } from "./owner-routes.ts";
 import { LOOPBACK_OWNER } from "./push/subscriptions.ts";
 import { hostGate, originAllowed } from "./request-guard.ts";
@@ -124,7 +125,12 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (pipe === undefined) return closeClient(1001, "host shutting down");
     const exited = pipe.exited.finally(() => children.delete(exited));
     children.add(exited);
-    const core = attachAfterRun(pipe, options.runTokens?.(), options.home);
+    const whole = attachAfterRun(pipe, options.runTokens?.(), options.home);
+    // Under the audit log, which keeps the refused call and its answer.
+    const core =
+      options.ownState === undefined || audited?.caller.kind !== "member"
+        ? whole
+        : withoutOwnState(whole, options.ownState, log);
     const sink = options.audit;
     void bridge(
       link,

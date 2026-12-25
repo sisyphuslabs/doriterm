@@ -74,7 +74,7 @@ computer, and reach the connected machines as they do. The other scopes are kept
 system allows that user is.
 
 The owner's documents (`doriface-mesh`, `doriface-joins`, `doriface-mesh-offer`, `doriface-mesh-approve`, `doriface-devices`) are neither read
-nor written over MCP, whatever the scopes, and no file command reaches the state dirs of the host and of herdr-core.
+nor written over MCP, whatever the scopes, and no file command reaches the state dirs of the host and of herdr-core. For a command to another member of the mesh (`--on`) that member's own host decides: it refuses a path in its active state dir, wherever `--state-dir` puts it, or in its core's.
 
 Without `machines` a session sees and reaches the terminals of this machine only, in every command, resource and event.
 Without `act` a terminal is shown with its program's name, not its arguments.

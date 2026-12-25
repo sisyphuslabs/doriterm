@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DeviceStore } from "../../apps/host/src/state/devices.ts";
 import { KnownHosts, loadDeviceKey } from "../../apps/host/src/state/known-hosts.ts";
 import type { Scope } from "../../apps/host/src/state/scopes.ts";
@@ -86,5 +86,41 @@ scenario("an MCP session without the machines scope, on a host in a mesh", ["joi
         expect.stringContaining("needs the machines scope"),
       ]);
     }
+  });
+
+  test("the member keeps its own state folder to itself, wherever that folder is", async () => {
+    if (mesh === undefined) throw new Error("no mesh");
+    const { stateDir } = mesh.host("b");
+    const ask = await assistant("files", ["read", "files", "act", "machines"]);
+    const [above, linked] = [dirname(stateDir), join(scratch, "linked")];
+    symlinkSync(stateDir, linked);
+    writeFileSync(join(above, "beside.txt"), "devicePriv beside");
+    const key = join(stateDir, "host-keys.json");
+    const before = readFileSync(key, "utf8");
+    const on = ["--on", "b"];
+    const commands = [
+      ["file", "read", key, ...on],
+      ["file", "read", join(linked, "host-keys.json"), ...on],
+      ["file", "read", `${stateDir}/../${stateDir.slice(above.length + 1)}/host-keys.json`, ...on],
+      ["file", "write", join(stateDir, "new.json"), ...on],
+      ["file", "write", join(linked, "folder", "new.json"), ...on],
+      ["file", "edit", key, "--old", "{", "--new", "[", ...on],
+      ["file", "bytes", key, ...on],
+      ["file", "stat", key, ...on],
+      ["file", "list", stateDir, ...on],
+      ["file", "glob", stateDir, "*", ...on],
+      ["file", "grep", linked, "Priv", ...on],
+    ];
+    for (const command of commands) {
+      // oxlint-disable-next-line no-await-in-loop -- one command after another on one session
+      const refused = JSON.stringify(await ask(...command)).includes("that path is the host's private state");
+      expect([command.slice(0, 3), refused]).toEqual([command.slice(0, 3), true]);
+    }
+    expect(readFileSync(key, "utf8")).toBe(before);
+    expect(existsSync(join(stateDir, "new.json"))).toBe(false);
+    // The rest of the machine is there, and a search from above leaves the folder out.
+    expect((await ask("file", "read", join(above, "beside.txt"), ...on)).stdout).toContain("beside");
+    const { matches } = await ask("file", "grep", above, "Priv", ...on);
+    expect(matches).toEqual([{ path: join(above, "beside.txt"), line: 1, text: "devicePriv beside" }]);
   });
 });
