@@ -15,6 +15,36 @@ const SIZE = process.env["AB_SIZE"] ?? "desktop";
 const KIND = process.env["AB_KIND"] ?? "natural";
 const NOTICES = "[data-held-input], [data-unsent-input]";
 
+/** The answer to events.subscribe, which has the terminals of a computer that is away; terminal.list leaves them out. */
+const isFullList = (frame: string): boolean =>
+  frame.includes('"terminals"') && frame.includes('"seq"') && frame.includes('"channel"');
+/** When a typed command had run and when a notice first stood there, by the page's own clock, looked at every 50 ms. */
+const watchTyped = (page: Page, selector: string): Promise<void> =>
+  page.evaluate(
+    ([found, notices]) => {
+      const seen = { typed: performance.now(), ran: 0, told: 0, words: "" };
+      Reflect.set(globalThis, "qaTyped", seen);
+      setInterval(() => {
+        const text = document.querySelector<HTMLElement>(found ?? "")?.innerText ?? "";
+        if (seen.ran === 0 && text.includes("typed-43")) seen.ran = performance.now();
+        const notice = [...document.querySelectorAll<HTMLElement>(notices ?? "")].find(
+          (item) => item.getClientRects().length > 0,
+        );
+        if (seen.told === 0 && notice !== undefined) {
+          seen.told = performance.now();
+          seen.words = notice.innerText.replaceAll(/\s+/g, " ").slice(0, 90);
+        }
+      }, 50);
+    },
+    [selector, NOTICES],
+  );
+const ageOf = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const seen: { typed: number; ran: number; told: number; words: string } = Reflect.get(globalThis, "qaTyped");
+    const s = (at: number): string => ((at - seen.typed) / 1_000).toFixed(1);
+    return `${seen.ran === 0 ? "did not run" : `ran ${s(seen.ran)} s old`}, ${seen.told === 0 ? "NO NOTICE" : `told after ${s(seen.told)} s: ${seen.words}`}`;
+  });
+
 const yes = (check: Promise<unknown>): Promise<boolean> =>
   check.then(
     () => true,
@@ -48,7 +78,7 @@ for (let run = 1; run <= Number(process.env["AB_RUNS"] ?? "12"); run += 1)
       await expect.poll(socket.refused, { timeout: 15_000 }).toBeGreaterThan(0);
       const attaches = (): number => socket.sent().filter((frame) => frame.includes("terminal.attach")).length;
       const before = attaches();
-      const release = KIND === "forced" ? socket.holdFromHost('"snapshot"') : undefined;
+      const release = KIND === "forced" ? socket.holdFromHost(isFullList) : undefined;
       socket.restore();
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
       if (release === undefined) await expect.poll(attaches, { timeout: 30_000 }).toBeGreaterThan(before);
@@ -57,13 +87,15 @@ for (let run = 1; run <= Number(process.env["AB_RUNS"] ?? "12"); run += 1)
         release();
       }
       let typedAt = 0;
-      if (KIND === "typed") {
+      if (KIND.startsWith("typed")) {
         await page.waitForTimeout(1_000);
-        if (await yes(enter("echo typed-$((40+3))"))) typedAt = Date.now();
+        if (await yes(enter("echo typed-$((40+3))"))) {
+          typedAt = Date.now();
+          await watchTyped(page, `[data-terminal="${MACHINE_NAME}/${id}"]`);
+        }
       }
-      await page.waitForTimeout(8_000);
+      await page.waitForTimeout(KIND === "typed20" ? 20_000 : 8_000);
       const screen = await saysUnopened(page);
-      let told = await page.locator(NOTICES).filter({ visible: true }).count();
 
       reconnect();
       await expect.poll(machineState, { timeout: 60_000 }).toBe("connected");
@@ -74,7 +106,6 @@ for (let run = 1; run <= Number(process.env["AB_RUNS"] ?? "12"); run += 1)
           .toBe(true),
       );
       const after = ((Date.now() - back) / 1_000).toFixed(1);
-      told += await page.locator(NOTICES).filter({ visible: true }).count();
       let how = `BY ITSELF after ${after} s`;
       if (!itself) {
         await page.getByRole("button", { name: "Try again" }).first().click({ timeout: 5_000 });
@@ -87,13 +118,7 @@ for (let run = 1; run <= Number(process.env["AB_RUNS"] ?? "12"); run += 1)
       const keys =
         (await yes(enter("echo after-$((40+4))"))) &&
         (await yes(expect.poll(text, { timeout: 30_000 }).toContain("after-44")));
-      const ran = (await text()).includes("typed-43");
-      const typed =
-        typedAt === 0
-          ? KIND === "typed"
-            ? "nowhere to type"
-            : "-"
-          : `${ran ? "ran" : "did not run"}, ${told > 0 ? "told" : "NOT TOLD"}`;
+      const typed = typedAt === 0 ? (KIND.startsWith("typed") ? "nowhere to type" : "-") : await ageOf(page);
       const row = [
         VERSION,
         SIZE,

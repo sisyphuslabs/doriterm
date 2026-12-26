@@ -15,9 +15,10 @@ jobs:
           - { name: 31c9de815, ref: 31c9de815a0761023e0a09b598bad3308119673d }
         size: [desktop, phone]
         set:
-          - { kind: loaded, part: 1 }
-          - { kind: loaded, part: 2 }
-          - { kind: loaded, part: 3 }
+          - { kind: forced, part: 1 }
+          - { kind: forced, part: 2 }
+          - { kind: typed, part: 1 }
+          - { kind: typed20, part: 1 }
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -53,6 +54,4 @@ jobs:
           AB_SIZE: ${{ matrix.size }}
           AB_KIND: ${{ matrix.set.kind }}
           AB_RUNS: 12
-        run: |
-          for _ in $(seq 1 6); do (while :; do :; done) & done
-          bun run test:e2e e2e/away-ab.e2e.ts --max-failures=0 --workers=1
+        run: bun run test:e2e e2e/away-ab.e2e.ts --max-failures=0 --workers=1
