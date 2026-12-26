@@ -210,7 +210,7 @@ async function together(answerMs: number, starts: readonly number[], gone: Reado
 }
 
 describe("a mesh of machines returning together leaves people room at each of them", () => {
-  // Three phones beside five questions are the 8 sessions a host may leave unanswered.
+  // Three phones have room beside the questions.
   const ROOM = MAX_PENDING_SESSIONS - 3;
 
   test.each([100, 300, 600, 1_200])("with answers %d ms late", async (answerMs) => {

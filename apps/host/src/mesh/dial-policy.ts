@@ -5,10 +5,7 @@ import { type Gate, MemberGates } from "./member-gates.ts";
 /** Section 8.2's constants, production values. */
 export const DIAL_LIMITS = {
   budget: 12,
-  /**
-   * A round's dials in one window: four returns in a mesh of ROUND_MACHINES. With the other dials' budget and the
-   * uplink's own that stays under the relay's 60 upgrades per machine key and minute.
-   */
+  /** A round's dials in one window: four returns in a mesh of ROUND_MACHINES. */
   roundBudget: 28,
   windowMs: 60_000,
   halvedForMs: 600_000,

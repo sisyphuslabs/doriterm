@@ -1,8 +1,8 @@
 // Who a machine asks in a round, and when: Round.run (apps/host/src/mesh/round.ts) with Gossip.toAsk's order.
 // Machines 0 and 1 return, each at any moment, and ask the others in turn, each from the one after itself on. Machine 2
 // was there all along and only answers; machine 3 never answers. An answer takes any time.
-// Omitted: the time between questions, the round's limit, dial budgets, and a machine that joins meanwhile: no round
-// running then asks it (round.test.ts).
+// Left out: the time between questions, the round's limit, dial budgets, and a machine that joins meanwhile
+// (round.test.ts).
 const MACHINES = 4;
 const ASKING = 2;
 const AT_ONCE = 2;

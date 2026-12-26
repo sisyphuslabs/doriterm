@@ -133,7 +133,7 @@ describe("a member's sync session (section 8.2)", () => {
     expect(dialed).toHaveLength(before);
     sync.runtime?.presence(other.signPub, "mesh");
     const granted = sync.runtime?.policy.acquire(other.signPub, "line");
-    // The start's own dials may have used up this window's budget.
+    // Granted within one window.
     await clock.advance(60_000);
     const line = await granted;
     expect(line?.ok).toBe(true);

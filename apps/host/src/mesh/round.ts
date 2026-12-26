@@ -3,19 +3,12 @@ import type { Clock } from "./clock.ts";
 /** How long a round may take: sessions that wait for it go on then, whoever has not answered. */
 export const ROUND_MS = 5_000;
 
-/**
- * The machines' own lines and people's devices dial within half a second of a return (BACKOFF_MIN_MS), and together they
- * can fill the 8 sessions a host may leave unanswered: the questions go after them. In a mesh of up to 4 machines there is
- * room for all, and nothing waits.
- */
+/** From 5 machines on, the questions start this long after a return, behind the machines' own lines and people's devices. */
 const LINES_FIRST_MS = 1_000;
 const ROOM_FOR_ALL = 4;
 /** One question each this long. */
 const ASK_GAP_MS = 100;
-/**
- * With the members in turn (Gossip.toAsk) this leaves people room among the 8 sessions a host may leave unanswered, when
- * all machines of a mesh return at once and answer slowly.
- */
+/** This many questions are out at a time. */
 const ASKED_AT_ONCE = 2;
 /** A member silent for this long holds back no other question. */
 const HOLDS_BACK_MS = 1_000;

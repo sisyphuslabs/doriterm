@@ -34,10 +34,6 @@ This is a small project, so these are aims rather than a service agreement:
 
 Security fixes ship in the next release and are named in its release notes. A build from a branch, a pull request or a local change is not supported.
 
-## Known limits
-
-- **Membership records in a mesh.** Each host keeps its own copy of the records that say which machines belong to the mesh. After a start, or when its connection returns, a host in a mesh of up to 8 machines asks the other machines for their newest records before it accepts sessions of members. It waits 5 seconds at most. When nobody answers in that time, it goes on with the records it has, and brings them up to date as soon as another machine answers.
-
 ## Out of scope
 
 - A vulnerability in a dependency that upstream already publishes as a CVE: report it there, and it reaches us as a version bump.
