@@ -115,6 +115,28 @@ export function groupTurnChildren(children: readonly DspNode[]): readonly TurnSe
   return sections;
 }
 
+/** One thing a turn draws: a message, or a run of tool calls. */
+export interface TurnRow {
+  readonly key: string;
+  readonly section: TurnSection;
+  readonly finished: boolean;
+}
+
+export const turnRows = (turn: DspNode): readonly TurnRow[] =>
+  groupTurnChildren(turn.c).map((section, index) => ({
+    key: section.kind === "message" ? section.node.id : `${turn.id}/aside${index}`,
+    section,
+    finished: turn.p["collapsed"] === true,
+  }));
+
+export function TurnRowView({ row: { section, finished } }: { readonly row: TurnRow }): ReactNode {
+  return section.kind === "message" ? (
+    <NodeView node={section.node} />
+  ) : (
+    <TurnAside nodes={section.nodes} finished={finished} />
+  );
+}
+
 function TurnAside({ nodes, finished }: { readonly nodes: readonly DspNode[]; readonly finished: boolean }): ReactNode {
   const [asked, ask] = useAsked<boolean>(finished);
   const open = asked ?? !finished;
@@ -134,17 +156,11 @@ function TurnAside({ nodes, finished }: { readonly nodes: readonly DspNode[]; re
 
 /** One user prompt and every one of the assistant's replies to it, always visible; only the tool calls between them fold. */
 function Turn({ node }: { readonly node: DspNode }): ReactNode {
-  const finished = node.p["collapsed"] === true;
-  const sections = groupTurnChildren(node.c);
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {sections.map((section, index) =>
-        section.kind === "message" ? (
-          <NodeView key={section.node.id} node={section.node} />
-        ) : (
-          <TurnAside key={`${node.id}/aside${index}`} nodes={section.nodes} finished={finished} />
-        ),
-      )}
+      {turnRows(node).map((row) => (
+        <TurnRowView key={row.key} row={row} />
+      ))}
     </div>
   );
 }

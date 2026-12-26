@@ -1,6 +1,5 @@
-import { cn } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
-import { ArrowDown } from "lucide-react";
+import { JumpButton } from "./jump-button.tsx";
 import { createTerminalScrollStore, scrollTerminal, scrollViewTo, type ScrollState } from "./terminal-scroll-store.ts";
 import {
   type PointerEvent as ReactPointerEvent,
@@ -158,39 +157,15 @@ export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
 export function JumpToBottom({ wt, scroll, clearance }: OverlayProps & { readonly clearance?: string }) {
   const { view, unread } = useScrollState(scroll);
   if (view === null || view.alt || !awayFromBottom(view.box)) return null;
-  const label = unread ? "Jump to bottom, new output below" : "Jump to bottom";
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title="Jump to bottom"
-      data-jump-to-bottom
-      data-unread={unread ? "" : undefined}
-      className={cn(
-        // z-1: over the terminal's scroller, which is painted above the pane's other content (styles.css, #3682).
-        "absolute z-1 grid size-8 place-items-center rounded-full pointer-coarse:size-11 border border-border bg-popover text-popover-foreground shadow-overlay",
-        // It floats over the terminal's text: every state keeps an opaque fill, and pressed lays the tint over it.
-        "outline-none hover:bg-raised active:bg-raised active:bg-[linear-gradient(var(--selected),var(--selected))]",
-        "focus-visible:outline-2 focus-visible:outline-ring",
-        "transition-opacity duration-(--duration-micro) ease-out starting:opacity-0 motion-reduce:transition-none",
-      )}
+    <JumpButton
+      unread={unread}
       style={{
         right: view.lane + 8,
         bottom: clearance === undefined ? view.padBottom + 8 : `calc(${view.padBottom + 8}px + ${clearance})`,
       }}
-      // The terminal keeps the keyboard: a click here is not a reason to leave it.
-      onPointerDown={(event) => event.preventDefault()}
-      onClick={(event) => {
-        scrollTerminal(wt, { to: "bottom" });
-        // Pressed from the keyboard, the button had the focus and is about to go: the terminal takes it back. A tap
-        // never took it, so a phone's soft keyboard stays down.
-        if (document.activeElement === event.currentTarget) wt.focus();
-      }}
-    >
-      <ArrowDown aria-hidden className="size-4" />
-      {unread ? (
-        <span data-unread-dot aria-hidden className="absolute top-0.5 right-0.5 size-2 rounded-full bg-primary" />
-      ) : null}
-    </button>
+      onJump={() => scrollTerminal(wt, { to: "bottom" })}
+      refocus={() => wt.focus()}
+    />
   );
 }

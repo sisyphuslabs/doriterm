@@ -3,13 +3,12 @@ import { useScrollState, type TerminalScroll } from "../terminal/terminal-scroll
 import type { LivePreedit } from "../terminal/use-preedit.ts";
 import type { ScrollBox } from "../terminal/scrollbar.ts";
 import { useNativeSurfaces } from "./native-surfaces.ts";
-import { type MouseEvent, type PointerEvent, useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { type MouseEvent, type PointerEvent, useCallback, useRef, useSyncExternalStore } from "react";
 import type { DspNode } from "./document.ts";
 import { SurfaceProvider } from "./interaction.tsx";
 import { Children } from "./kinds.tsx";
 import type { DspBlob, DspFlow, DspSession, DspSurface } from "./session.ts";
-
-const STICKY_PX = 24;
+import { Transcript } from "./transcript.tsx";
 
 function region(root: DspNode, id: string): DspNode | undefined {
   return root.c.find((child) => child.id === id);
@@ -33,29 +32,6 @@ function useTapsKeepKeyboard() {
       if (touched.current && !inField(event)) event.preventDefault();
     },
   };
-}
-
-function Transcript({ main }: { readonly main: DspNode | undefined }) {
-  const scroller = useRef<HTMLDivElement | null>(null);
-  const atEnd = useRef(true);
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element !== null && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [main]);
-  return (
-    <div
-      ref={scroller}
-      className="min-h-0 flex-1 overflow-y-auto"
-      onScroll={(event) => {
-        const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-        atEnd.current = scrollHeight - scrollTop - clientHeight < STICKY_PX;
-      }}
-    >
-      <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 px-4 pb-5 pt-6">
-        {main === undefined ? null : <Children nodes={main.c} />}
-      </div>
-    </div>
-  );
 }
 
 function SurfaceFrame({
@@ -93,7 +69,7 @@ function SurfaceFrame({
           if (!inField(event) && window.getSelection()?.isCollapsed !== false) onPointerEnd();
         }}
       >
-        <Transcript main={region(surface.root, "main")} />
+        <Transcript main={region(surface.root, "main")} refocus={onPointerEnd} />
         <div className={cn("shrink-0 px-4 pb-4 pt-1", dock === undefined && "hidden")}>
           <div className="mx-auto flex w-full max-w-[736px] flex-col gap-2">
             {dock === undefined ? null : <Children nodes={dock.c} />}
