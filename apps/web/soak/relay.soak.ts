@@ -82,8 +82,12 @@ function trackSockets(): void {
   };
   const Native = window.WebSocket;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- addInitScript sends this function alone into the page
-  const kindOf = (url: string): string =>
-    new URL(url, location.href).pathname.replace(/\/v1\/(client|host)\/[^/]+/, "/v1/$1/:hostId");
+  const kindOf = (url: string): string => {
+    const { hostname, pathname } = new URL(url, location.href);
+    // Which relay, never its name: the staging relay's address is a secret, and a run's log is public.
+    const where = hostname === "relay-doriface.omo.dev" ? "production relay" : "another relay";
+    return `${where} ${pathname.replace(/\/v1\/(client|host)\/[^/]+/, "/v1/$1/:hostId")}`;
+  };
   const open = new Set<WebSocket>();
   class Tracked extends Native {
     constructor(url: string | URL, protocols?: string | string[]) {
