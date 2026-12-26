@@ -9,7 +9,7 @@ import { formatSize } from "./viewer-kind.ts";
 import type { PageMatch } from "./pdf-match-rects.ts";
 import { usePdfFind } from "./use-pdf-find.ts";
 import type { ViewerControl } from "./viewer-control.ts";
-import { PdfPage } from "./pdf-page.tsx";
+import { PdfPage, type PageSize } from "./pdf-page.tsx";
 import { clampPage } from "./pdf-paging.ts";
 import { useBoxSize } from "./use-box-size.ts";
 import { effectiveFactor, MIN_ZOOM, stepZoom } from "./viewer-zoom.ts";
@@ -18,33 +18,49 @@ const PDF_WORKER = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.ur
 const SCROLL_SETTLE_MS = 300;
 const NO_MATCHES: readonly PageMatch[] = [];
 
-function usePdfDocument(data: Uint8Array) {
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+export type OpenPdfDocument = (
+  data: Uint8Array,
+) => Promise<{ readonly promise: Promise<PDFDocumentProxy>; destroy(): Promise<void> | void }>;
+
+interface OpenedPdf {
+  readonly doc: PDFDocumentProxy;
+  readonly pageSize: PageSize | null;
+}
+
+const openBundledPdf: OpenPdfDocument = async (data) => {
+  const [pdfjs, { BundledFonts, STANDARD_FONTS }] = await Promise.all([import("pdfjs-dist"), import("./pdf-fonts.ts")]);
+  pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER;
+  const task: PDFDocumentLoadingTask = pdfjs.getDocument({
+    data: new Uint8Array(data),
+    standardFontDataUrl: STANDARD_FONTS,
+    useWorkerFetch: false,
+    BinaryDataFactory: BundledFonts,
+  });
+  return task;
+};
+
+function usePdfDocument(data: Uint8Array, openDocument: OpenPdfDocument) {
+  const [opened, setOpened] = useState<OpenedPdf | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [pageWidth, setPageWidth] = useState<number | null>(null);
   useEffect(() => {
     let current = true;
-    let task: PDFDocumentLoadingTask | undefined;
+    let task: { readonly promise: Promise<PDFDocumentProxy>; destroy(): Promise<void> | void } | undefined;
+    setOpened(null);
+    setFailed(null);
     const open = async () => {
-      const [pdfjs, { BundledFonts, STANDARD_FONTS }] = await Promise.all([
-        import("pdfjs-dist"),
-        import("./pdf-fonts.ts"),
-      ]);
-      if (current) {
-        pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER;
-        task = pdfjs.getDocument({
-          data: new Uint8Array(data),
-          standardFontDataUrl: STANDARD_FONTS,
-          useWorkerFetch: false,
-          BinaryDataFactory: BundledFonts,
-        });
-        const opened = await task.promise;
-        if (current) {
-          setDoc(opened);
-          const first = await opened.getPage(1);
-          if (current) setPageWidth(first.getViewport({ scale: 1 }).width);
-        }
+      const loading = await openDocument(data);
+      if (!current) {
+        void loading.destroy();
+        return;
       }
+      task = loading;
+      const doc = await loading.promise;
+      if (!current) return;
+      const first = doc.numPages > 0 ? await doc.getPage(1) : null;
+      if (!current) return;
+      const unit = first === null ? null : first.getViewport({ scale: 1 });
+      const pageSize = unit === null ? null : { width: unit.width, height: unit.height };
+      setOpened({ doc, pageSize });
     };
     open().catch((error: unknown) => {
       if (current) setFailed(error instanceof Error ? error.message : String(error));
@@ -53,8 +69,8 @@ function usePdfDocument(data: Uint8Array) {
       current = false;
       void task?.destroy();
     };
-  }, [data]);
-  return { doc, failed, pageWidth };
+  }, [data, openDocument]);
+  return { doc: opened?.doc ?? null, failed, pageSize: opened?.pageSize ?? null };
 }
 
 function usePdfZoom(control: ViewerControl, fit: number) {
@@ -74,17 +90,20 @@ export function PdfView({
   data,
   size,
   control,
+  openDocument = openBundledPdf,
 }: {
   readonly path: string;
   readonly where: string;
   readonly data: Uint8Array;
   readonly size: number;
   readonly control: ViewerControl;
+  /** Custom PDF loader, used in tests to exercise document opening without module mocks. */
+  readonly openDocument?: OpenPdfDocument;
 }) {
-  const { doc, failed, pageWidth } = usePdfDocument(data);
+  const { doc, failed, pageSize } = usePdfDocument(data, openDocument);
   const [page, setPage] = useState(control.state?.page ?? 1);
   const [scroller, box] = useBoxSize();
-  const fit = pageWidth === null || box.width === 0 ? 1 : Math.max(MIN_ZOOM, box.width / pageWidth);
+  const fit = pageSize === null || box.width === 0 ? 1 : Math.max(MIN_ZOOM, box.width / pageSize.width);
   const { factor, zoomTo } = usePdfZoom(control, fit);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPages = useRef<number[]>([]);
@@ -241,6 +260,8 @@ export function PdfView({
               number={index + 1}
               factor={factor}
               matches={find.byPage.get(index + 1) ?? NO_MATCHES}
+              defaultSize={pageSize}
+              scrollRoot={scroller}
             />
           ))
         )}

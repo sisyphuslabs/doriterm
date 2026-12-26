@@ -25,6 +25,8 @@ async function readPages(doc: PDFDocumentProxy): Promise<readonly string[]> {
   );
 }
 
+const EMPTY_TEXTS: readonly string[] = [];
+
 /** Find in a PDF: reads the pages' text once Find opens, and moves to the page of the match chosen. */
 export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) => void): PdfFind {
   const [finding, setFinding] = useState(false);
@@ -39,19 +41,32 @@ export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) =>
     updateQuery(value);
     setCurrent(0);
   };
-  const [texts, setTexts] = useState<readonly string[]>([]);
+  const [cache, setCache] = useState<{
+    readonly doc: PDFDocumentProxy;
+    readonly texts: readonly string[];
+  } | null>(null);
+  const texts = doc !== null && cache?.doc === doc ? cache.texts : EMPTY_TEXTS;
   useEffect(() => {
-    if (doc === null || !finding || texts.length > 0) return;
+    setCurrent(0);
+  }, [doc]);
+  useEffect(() => {
+    if (doc === null) {
+      setCache(null);
+      return;
+    }
+    if (!finding || cache?.doc === doc) return;
     let live = true;
     const read = async () => {
       const all = await readPages(doc);
-      if (live) setTexts(all);
+      if (live) setCache({ doc, texts: all });
     };
-    void read();
+    read().catch(() => {
+      if (live) setCache({ doc, texts: EMPTY_TEXTS });
+    });
     return () => {
       live = false;
     };
-  }, [doc, finding, texts.length]);
+  }, [doc, finding, cache?.doc]);
   const matches = useMemo(() => findInPages(texts, query), [texts, query]);
   const step = (by: 1 | -1) => {
     if (matches.length === 0) return;
