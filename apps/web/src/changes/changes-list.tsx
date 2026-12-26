@@ -3,7 +3,7 @@ import type { ChangesFile, ChangesSummary } from "@doriface/protocol/panels";
 import { Button, cn, EmptyState, Input, ROW_FEEL, Spinner } from "@doriface/ui";
 import { FileText, FileWarning } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { useDraftMessage } from "./use-draft-writer.ts";
+import { type SaveDraft, useDraftMessage } from "./use-draft-writer.ts";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
 import { commitAll, readChanges, type GitRead } from "./read-changes.ts";
 
@@ -68,7 +68,7 @@ function CommitBox(props: {
   readonly count: number;
   readonly phone: boolean;
   readonly draft: string;
-  readonly onDraft: (draft: string) => void;
+  readonly onDraft: SaveDraft;
   readonly onCommit: (message: string) => Promise<GitRead<null>>;
 }) {
   const { connection, count, phone, draft, onDraft, onCommit } = props;
@@ -137,7 +137,7 @@ export function ChangesList(props: {
   readonly phone?: boolean;
   readonly diffOf?: (path: string) => ReactNode;
   readonly draft: string;
-  readonly onDraft: (draft: string) => void;
+  readonly onDraft: SaveDraft;
 }) {
   const { connection, folder, on, selected, onSelect, phone = false, diffOf, draft, onDraft } = props;
   const { shown, reread } = useChanges(connection, folder, on);
