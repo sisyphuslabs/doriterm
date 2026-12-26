@@ -160,6 +160,10 @@ export class MeshVault {
   #snapshot: MeshVaultSnapshot = INITIAL;
   #doc: VaultDoc | undefined;
   #docMesh: string | undefined;
+  /** Rounds in the order they started; one that ends late must not replace what is newer (see `#outdated`). */
+  #started = 0;
+  #offlineAt = 0;
+  #shown: { readonly round: number; readonly mesh: string | undefined } = { round: 0, mesh: undefined };
   #ledger: RevisionLedger | undefined;
   #memory: ReturnType<typeof holderMemory> | undefined;
   #strangers: ReturnType<typeof strangerMemory> | undefined;
@@ -187,6 +191,7 @@ export class MeshVault {
    * connection (#3069), so it is never told to join a mesh.
    */
   offline(): void {
+    this.#offlineAt = this.#started;
     this.#set({ ...INITIAL, phase: "offline" });
   }
 
@@ -241,10 +246,14 @@ export class MeshVault {
   }
 
   async #round(step: (doc: VaultDoc, ctx: VaultContext) => Promise<VaultDoc>, rethrow = false): Promise<void> {
+    this.#started += 1;
+    const round = this.#started;
+    let mesh: string | undefined;
     try {
       const scoped = await this.#context();
-      if (scoped === undefined) return this.#set({ ...INITIAL, phase: "joining" });
+      if (scoped === undefined) return this.#show(round, mesh, { ...INITIAL, phase: "joining" });
       const { ctx, scope } = scoped;
+      mesh = ctx.mesh;
       const vouch = this.#deps.vouch;
       const { member } = scope;
       const { doc } = await syncVault(
@@ -255,8 +264,10 @@ export class MeshVault {
         },
         ctx.mesh,
       );
-      this.#doc = doc;
-      this.#docMesh = ctx.mesh;
+      if (!this.#outdated(round, mesh)) {
+        this.#doc = doc;
+        this.#docMesh = mesh;
+      }
       if (this.#ledger?.dirty === true) {
         await this.#deps.storage.put(LEDGER, this.#ledger.snapshot());
         this.#ledger.saved();
@@ -264,10 +275,10 @@ export class MeshVault {
       if (this.#memory !== undefined) await this.#deps.storage.put(HOLDERS, this.#memory.snapshot());
       if (this.#strangers !== undefined) await this.#deps.storage.put(STRANGERS, this.#strangers.snapshot());
       if (this.#pins !== undefined) await this.#deps.storage.put(PINS, this.#pins.snapshot());
-      this.#set(await this.#view(doc, ctx));
+      this.#show(round, mesh, await this.#view(doc, ctx));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
-      this.#set({ ...this.#snapshot, phase: "failed", message });
+      this.#show(round, mesh, { ...this.#snapshot, phase: "failed", message });
       if (rethrow) throw cause;
     }
   }
@@ -298,6 +309,20 @@ export class MeshVault {
           : { kind: read.kind };
     const keyChangesWaiting = ctx.pins?.pending().size ?? 0;
     return { phase: "ready", soniox, members, protection: ctx.key.protection, keyChangesWaiting };
+  }
+
+  /**
+   * The connection dropped since `round` started, or a later round already showed another mesh. A later round of the
+   * same mesh does not outdate it: a save still shows when a sync that read the machines before it ended first.
+   */
+  #outdated(round: number, mesh: string | undefined): boolean {
+    return round <= this.#offlineAt || (round < this.#shown.round && mesh !== this.#shown.mesh);
+  }
+
+  #show(round: number, mesh: string | undefined, next: MeshVaultSnapshot): void {
+    if (this.#outdated(round, mesh)) return;
+    this.#shown = { round: Math.max(round, this.#shown.round), mesh };
+    this.#set(next);
   }
 
   #set(next: MeshVaultSnapshot): void {
