@@ -92,6 +92,10 @@ class Node {
     await proc.exited;
     clearTimeout(hard);
   }
+  /** Holds the host still, as a machine that is there and says nothing: the relay still counts it as connected. */
+  freeze(still: boolean): void {
+    this.#proc?.kill(still ? "SIGSTOP" : "SIGCONT");
+  }
   async log(pattern: RegExp, since: number, ms: number): Promise<{ at: number; text: string } | undefined> {
     const end = Date.now() + ms;
     for (;;) {
@@ -200,6 +204,9 @@ async function whole(nodes: readonly Node[], names: readonly string[], since: nu
     );
     await sleep(700);
   }
+  for (const each of nodes.filter(({ name }) => missing.has(name)))
+    for (const { text } of each.lines.filter((line) => line.at >= since && /mesh|relay/.test(line.text)).slice(-14))
+      say("log of", each.name, text.slice(11, 300));
   return missing.size === 0 ? "whole" : [...missing].map(([name, gone]) => `${name} misses ${gone}`).join("; ");
 }
 
@@ -394,7 +401,8 @@ for (const round of [1, 2, 3].slice(0, ROUNDS)) {
   say("all at once", `round ${round}`, await whole(nodes, [...ALL, fresh], began, 75_000));
   // 3. Nobody answers.
   await until(at(245));
-  await Promise.all(nodes.map((each) => each.stop()));
+  if (mac) for (const each of nodes) each.freeze(true);
+  else await Promise.all(nodes.map((each) => each.stop()));
   await until(at(257));
   if (mac) {
     const [member, person] = await Promise.all([
@@ -420,7 +428,10 @@ for (const round of [1, 2, 3].slice(0, ROUNDS)) {
     );
   }
   await until(at(285));
-  for (const each of nodes) if (mac || each.name !== "c") each.start();
+  for (const each of nodes) {
+    if (mac) each.freeze(false);
+    else if (each.name !== "c") each.start();
+  }
   if (mac) {
     await sleep(20_000);
     const extra = nodes.pop() ?? raise("no new machine");

@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # One pair after the other: the hosted relay is not ours alone. Both jobs keep the same order.
+      max-parallel: 1
       matrix:
         code: [change, dev]
         size: [4, 8]
@@ -73,6 +75,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # One pair after the other: the hosted relay is not ours alone. Both jobs keep the same order.
+      max-parallel: 1
       matrix:
         code: [change, dev]
         size: [4, 8]
