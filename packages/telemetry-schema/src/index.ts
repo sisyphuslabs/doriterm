@@ -79,7 +79,6 @@ export const DORITERM_EVENTS = [
   "omo.doriterm_update_result",
   "omo.doriterm_usage_day",
 ] as const;
-export type DoritermEventName = (typeof DORITERM_EVENTS)[number];
 
 /** Relay daily anonymous HLL aggregate event (never emitted by clients). */
 export const RELAY_DAILY_COUNTS_EVENT = "relay_daily_counts";

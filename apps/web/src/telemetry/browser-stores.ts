@@ -6,6 +6,7 @@ import {
   parseTelemetryPreferences,
   type PreferencesStore,
   type QueuedTelemetryRecord,
+  randomHex,
   type TelemetryPreferences,
   type TelemetryQueue,
 } from "@doriface/telemetry";
@@ -16,12 +17,6 @@ export const TELEMETRY_QUEUE_KEY = "doriface.telemetry.queue.v1";
 export const TELEMETRY_PREFERENCES_KEY = "doriface.telemetry.preferences.v1";
 
 const MAX_QUEUED_RECORDS = 100;
-
-function randomInstallId(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 function readJson(storage: StorageLike, key: string): unknown {
   const raw = storage.getItem(key);
@@ -67,7 +62,7 @@ export class StorageInstallIdStore implements InstallIdStore {
   }
 
   rotate(): string {
-    const fresh = randomInstallId();
+    const fresh = randomHex(32);
     this.#storage.setItem(TELEMETRY_INSTALL_ID_KEY, fresh);
     return fresh;
   }

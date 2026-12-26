@@ -8,7 +8,8 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ingest-origin": "./src/ingest-origin.ts"
   },
   "dependencies": {
     "@doriface/telemetry": "workspace:*",
