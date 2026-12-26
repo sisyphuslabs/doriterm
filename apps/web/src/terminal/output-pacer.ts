@@ -262,7 +262,6 @@ export class OutputPacer {
     this.#replay.end();
   }
 
-  /** Forgets queued output (the stream it came from is gone); its credit is not returned. A replay held ends. */
   /**
    * Writes what waits now, before anything else happens to the terminal: a reattach reads the view's history only once
    * the old stream's last output is in it, or it would take that output again from the core's history (#2033).
@@ -274,6 +273,7 @@ export class OutputPacer {
     this.#drain();
   }
 
+  /** Forgets queued output (the stream it came from is gone); its credit is not returned. A replay held ends. */
   drop(): void {
     this.#cancel?.();
     this.#cancel = null;

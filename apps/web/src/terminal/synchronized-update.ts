@@ -1,3 +1,5 @@
+import { concatBytes } from "@doriface/crypto";
+
 const ESC = 0x1b;
 const CSI = 0x5b;
 const QUESTION = 0x3f;
@@ -46,7 +48,7 @@ export class SynchronizedUpdate {
    */
   advance(chunk: Uint8Array): number {
     const carried = this.#carry.length;
-    const bytes = carried === 0 ? chunk : join(this.#carry, chunk);
+    const bytes = carried === 0 ? chunk : concatBytes(this.#carry, chunk);
     this.#carry = new Uint8Array(0);
     this.#opened = false;
     // The bytes between escapes are skipped by the engine's search rather than read one by one here.
@@ -68,13 +70,6 @@ export class SynchronizedUpdate {
     }
     return chunk.length;
   }
-}
-
-function join(a: Uint8Array, b: Uint8Array): Uint8Array {
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a);
-  out.set(b, a.length);
-  return out;
 }
 
 /**

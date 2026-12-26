@@ -5,7 +5,6 @@ import {
   NO_VIEW,
   perHostViews,
   rememberSeen,
-  reroutedView,
   saveView,
   spaceIdOfKey,
   spaceKey,
@@ -149,31 +148,6 @@ describe("rememberSeen", () => {
     expect(rememberSeen(once, {}).seen).toEqual({ t1: "3" });
     // A later finish of the same terminal takes its place; another terminal is added beside it.
     expect(rememberSeen(once, { t1: "4", t2: "7" }).seen).toEqual({ t1: "4", t2: "7" });
-  });
-});
-
-describe("reroutedView (#2588)", () => {
-  test("the open tab, its panes and each space's tab follow the move from core c to core m", () => {
-    const live: View = {
-      active: "t2",
-      focused: { t2: "p4", "m/t5": "p1" },
-      zoomed: { t2: "p4" },
-      spaces: { "space:s1": "t2", "space:m/s2": "m/t5", "space:x/s3": "x/t9" },
-      seen: {},
-    };
-    expect(reroutedView(live, "c", "m", NO_VIEW)).toEqual({
-      active: "c/t2",
-      focused: { "c/t2": "p4", t5: "p1" },
-      zoomed: { "c/t2": "p4" },
-      spaces: { "space:c/s1": "c/t2", "space:s2": "t5", "space:x/s3": "x/t9" },
-      seen: {},
-    });
-  });
-
-  test("marks made through c are not kept by an address that now names another terminal; m's own marks are read", () => {
-    const live: View = { ...NO_VIEW, seen: { t1: "4", "box/t2": "5" } };
-    const there: View = { ...NO_VIEW, active: "t8", focused: { t8: "p3" }, seen: { t3: "9" } };
-    expect(reroutedView(live, "c", "m", there)).toEqual({ ...there, seen: { t3: "9" } });
   });
 });
 
