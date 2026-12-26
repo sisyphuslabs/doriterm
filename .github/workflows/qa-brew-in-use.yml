@@ -1,0 +1,31 @@
+name: QA brew in use
+on:
+  push:
+    branches: ["qa/v0.1.157-brew-in-use-my3yy4i3"]
+permissions:
+  contents: read
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+jobs:
+  open:
+    name: "brew upgrade while Doriterm is in use (${{ matrix.runner }})"
+    strategy: { fail-fast: false, matrix: { runner: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with: { bun-version: 1.5.0 }
+      - run: bun install --frozen-lockfile
+      - name: The old version from the tap as it was
+        run: |
+          brew tap code-yeongyu/tap; T=$(brew --repository code-yeongyu/tap); git -C "$T" fetch -q --unshallow 2>/dev/null || true
+          git -C "$T" checkout -q 93dce48bb0e0345fe35140e21dc0550e09221008; brew install --cask code-yeongyu/tap/doriterm; xattr -dr com.apple.quarantine /Applications/Doriterm.app
+      - name: Upgrade it while it is in use
+        working-directory: apps/desktop
+        run: bun scripts/update-check/brew-open.ts 7bbe63441ba718dad6c34b935e6105bde921deca 0.1.157
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "brew-in-use-${{ matrix.runner }}", path: apps/desktop/shots, if-no-files-found: ignore, retention-days: 7 }
