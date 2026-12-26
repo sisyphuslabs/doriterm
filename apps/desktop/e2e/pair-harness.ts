@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { appDir } from "./launch.ts";
+import { pairAnswer } from "./rig-answer.ts";
 import { RUN_DIR } from "./run-dir.ts";
 
 /** The relay a release build dials; the page's sockets on it are carried to the test relay. */
@@ -25,14 +26,6 @@ export interface PairRig {
   stop(): Promise<void>;
 }
 
-interface RigAnswer {
-  readonly bridge: string;
-  readonly lookup: string;
-  readonly webUrl: string;
-  readonly relay: string;
-  readonly hostCli: string;
-}
-
 /** The stand-in relay and the web app's server, in their own Bun process (the runner is Node). */
 export async function pairRig(): Promise<PairRig> {
   const wrapper = join(RUN_DIR, "pair-host-wrapper", "host.ts");
@@ -41,12 +34,13 @@ export async function pairRig(): Promise<PairRig> {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const lines = createInterface({ input: child.stdout });
-  const answer = await new Promise<RigAnswer>((resolve, reject) => {
+  const answer = await new Promise<ReturnType<typeof pairAnswer>>((resolve, reject) => {
     lines.once("line", (line) => {
       try {
-        resolve(JSON.parse(line) as RigAnswer);
+        resolve(pairAnswer(line));
       } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
+        child.kill("SIGTERM");
+        reject(error instanceof Error ? error : new Error("Invalid rig answer"));
       }
     });
     child.once("exit", (code) => reject(new Error(`the pair rig exited (code ${String(code)})`)));

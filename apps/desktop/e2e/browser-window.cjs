@@ -5,14 +5,20 @@ const { app, BrowserWindow } = require("electron");
 
 const url = process.argv.find((arg) => arg.startsWith("http://") || arg.startsWith("https://"));
 
-app.whenReady().then(() => {
-  const window = new BrowserWindow({
-    width: 1100,
-    height: 800,
-    show: true,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+app
+  .whenReady()
+  .then(() => {
+    const window = new BrowserWindow({
+      width: 1100,
+      height: 800,
+      show: true,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    return window.loadURL(url ?? "about:blank");
+  })
+  .catch(() => {
+    console.error("Electron E2E page launch failed");
+    app.exit(1);
   });
-  return window.loadURL(url ?? "about:blank");
-});
 
 app.on("window-all-closed", () => app.quit());

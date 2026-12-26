@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { DESKTOP_TELEMETRY_FILE } from "../src/main/telemetry.ts";
 import { UPDATES_ENV } from "../src/main/update-mode.ts";
+import { hostAnswer } from "./rig-answer.ts";
 import { RUN_DIR } from "./run-dir.ts";
 
 export const appDir = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,13 +39,6 @@ const HOST_RIG = join(appDir, "e2e", "host-rig.ts");
 const HOST_WRAPPER = join(RUN_DIR, "host-wrapper", "host.ts");
 const HOST_RECORDS = join(RUN_DIR, "host-wrapper", "records.jsonl");
 
-interface HostRigAnswer {
-  readonly relay: string;
-  readonly hostCli: string;
-  readonly wrapper: string;
-  readonly records: string;
-}
-
 interface HostRig {
   /** What an app launch's env needs to run its host on the rig's relay: the wrapper as the host binary. */
   readonly env: Record<string, string>;
@@ -61,12 +55,13 @@ function startHostRig(): Promise<HostRig> {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const lines = createInterface({ input: child.stdout });
-  const answer = new Promise<HostRigAnswer>((resolve, reject) => {
+  const answer = new Promise<ReturnType<typeof hostAnswer>>((resolve, reject) => {
     lines.once("line", (line) => {
       try {
-        resolve(JSON.parse(line) as HostRigAnswer);
+        resolve(hostAnswer(line));
       } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
+        child.kill("SIGTERM");
+        reject(error instanceof Error ? error : new Error("Invalid rig answer"));
       }
     });
     child.once("exit", (code) => reject(new Error(`the host rig exited (code ${String(code)})`)));

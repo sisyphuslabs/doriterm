@@ -18,9 +18,15 @@ if (process.versions.electron !== undefined && process.type === "browser") {
     window.hide();
     note(`window ${window.id} created hidden`);
   });
-  app.whenReady().then(() => {
-    app.dock?.hide();
-    note("hooked");
-    return undefined;
-  });
+  app
+    .whenReady()
+    .then(() => {
+      app.dock?.hide();
+      note("hooked");
+      return undefined;
+    })
+    .catch(() => {
+      console.error("Electron E2E hidden window setup failed");
+      app.exit(1);
+    });
 }
