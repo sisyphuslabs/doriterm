@@ -54,12 +54,12 @@ async function closedPort(): Promise<number> {
 
 /** A listener that accepts the socket and never answers, as a host that is there but not awake does. */
 function silentListener(): { readonly url: string; readonly stop: () => void } {
-  const server = Bun.listen<undefined>({
+  const server = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: { data: () => undefined, open: () => undefined, close: () => undefined },
   });
-  return { url: `ws://127.0.0.1:${server.port}/v1/e2ee`, stop: () => void server.stop(true) };
+  return { url: `ws://127.0.0.1:${server.port}/v1/e2ee`, stop: () => server.stop(true) };
 }
 
 function relayDials(): number {

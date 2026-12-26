@@ -49,7 +49,7 @@ async function newOffer(): Promise<{ readonly link: PairingOffer; readonly code:
 /** A listener that answers no WebSocket and counts every socket opened to it, so a direct dial is a fact, not an absence. */
 function dialCanary(): { readonly url: string; readonly opened: () => number; readonly stop: () => void } {
   let sockets = 0;
-  const server = Bun.listen<undefined>({
+  const server = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: {
@@ -63,7 +63,7 @@ function dialCanary(): { readonly url: string; readonly opened: () => number; re
   return {
     url: `ws://127.0.0.1:${server.port}/v1/e2ee`,
     opened: () => sockets,
-    stop: () => void server.stop(true),
+    stop: () => server.stop(true),
   };
 }
 

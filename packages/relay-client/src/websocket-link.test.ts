@@ -3,7 +3,7 @@ import { RelayCloseError } from "./link.ts";
 import { ACK_INTERVAL_BYTES, CloseCode, SESSION_WINDOW_BYTES } from "./wire/index.ts";
 import { WebSocketLink } from "./websocket-link.ts";
 
-type Peer = Bun.ServerWebSocket<undefined>;
+type Peer = Bun.ServerWebSocket;
 
 interface FakeRelay {
   readonly url: string;

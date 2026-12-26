@@ -36,12 +36,12 @@ function closedNormallyBeforeOpen(url: string): WebSocket {
 
 /** A listener that accepts the TCP connection and never answers the upgrade, so the socket stays CONNECTING. */
 function aRelayThatNeverAnswers(): { readonly port: number; readonly stop: () => void } {
-  const server = Bun.listen<undefined>({
+  const server = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: { data: () => undefined, open: () => undefined, close: () => undefined },
   });
-  return { port: server.port, stop: () => void server.stop(true) };
+  return { port: server.port, stop: () => server.stop(true) };
 }
 
 describe("a relay that never answers the upgrade", () => {
