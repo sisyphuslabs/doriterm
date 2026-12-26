@@ -37,6 +37,7 @@ export const tab: LayoutTab = {
 export const layout: Layout = {
   tabs: [tab],
   shown: [tab],
+  selectedSpace: null,
   selectSpace: noop,
   active: tab,
   focused: pane,
@@ -78,6 +79,6 @@ export const layout: Layout = {
   pinTab: () => Promise.resolve(),
   closeSetOf: () => [],
   restored: true,
-  unread: null,
+  unread: [],
   lastMove: null,
 };

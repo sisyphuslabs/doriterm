@@ -6,6 +6,7 @@ import { connectionStore } from "../connection/store.ts";
 import { NEW_TAB } from "../keys/actions.ts";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { AgentLists, PhoneSpaceLists } from "./agent-lists.tsx";
+import { LayoutUnread } from "./layout-unread.tsx";
 import { useKeptScroll } from "./kept-scroll.ts";
 import { onlyThisMachine } from "../roster/machine-entries.ts";
 import type { Session } from "./model.ts";
@@ -22,6 +23,7 @@ import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { restorable } from "../sessions/restorable.ts";
 import { UpdateBannerSlot } from "../update/update-banner-slot.tsx";
 import { useMachinesContext } from "../roster/use-machines.ts";
+import type { UnreadLayout } from "./use-layout-docs.ts";
 
 /** The lists this screen draws; Devices and Sessions are panes, drawn in the phone's pane frame (phone-pane-screen.tsx). */
 const PHONE_TITLE: Readonly<Partial<Record<PhoneSection, string>>> = { agents: "Agents", spaces: "Spaces" };
@@ -41,6 +43,8 @@ export interface PhoneListScreenProps {
   readonly onQuery: (query: string) => void;
   /** Rendered inside a shared Home tab frame that owns the viewport height and persistent PhoneTabBar (#3550). */
   readonly embedded?: boolean;
+  /** Connected machines whose saved tabs could not be read, and why (#2446, #5378). */
+  readonly unread: readonly UnreadLayout[];
 }
 
 /** The phone's first screen: the list its bottom tab bar picks (Agents or Spaces), under its header. */
@@ -57,6 +61,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
     query,
     onQuery,
     embedded = false,
+    unread,
   } = props;
   const attachedName = useMachineName(connection);
   const machines = useMachinesContext();
@@ -102,9 +107,12 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
         <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
           <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} waiting={props.newWaiting} />
           {section === "spaces" ? (
-            <RovingLists>
-              <PhoneSpaceLists onOpen={onOpen} />
-            </RovingLists>
+            <>
+              <LayoutUnread unread={unread} />
+              <RovingLists>
+                <PhoneSpaceLists onOpen={onOpen} />
+              </RovingLists>
+            </>
           ) : (
             <PhoneAgents
               terminals={terminals}

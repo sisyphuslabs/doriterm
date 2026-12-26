@@ -47,7 +47,11 @@ export interface HcConnectionOptions {
 
 export interface CallOptions {
   readonly timeoutMs?: number;
+  /** As in Deadline: how much longer to wait, once, when the timeout comes due in a sleep. */
+  readonly wakeGraceMs?: number;
   readonly signal?: AbortSignal;
+  /** It goes out behind a large input, so its time is no round trip (`rtt`). */
+  readonly queued?: boolean;
 }
 
 export interface AttachOptions extends CallOptions {
@@ -72,11 +76,6 @@ export interface RawFrames {
   onFrame(listener: (frame: Frame) => void): Unsubscribe;
   send(channel: number, kind: number, payload?: Uint8Array): void;
 }
-
-/** The least taken for a round trip: on a local line the measured one is near nothing. */
-const LEAST_ROUND_TRIP_MS = 100;
-/** The round trip taken for a connection that has measured none yet. */
-const UNKNOWN_ROUND_TRIP_MS = 1_000;
 
 /** How long a connection waits for the core's hello reply unless its caller gives a deadline of its own. */
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
@@ -230,7 +229,7 @@ export class HcConnection {
         if (!isResultOf(method, result)) throw new HcProtocolError(`${method} replied with a non-object result`);
         return adopt(result);
       },
-      () => this.#answered(method, sentAt),
+      () => options.queued === true || this.#answered(method, sentAt),
     );
     try {
       const request = encodeRequest(id, method, params);
@@ -245,7 +244,7 @@ export class HcConnection {
       options.timeoutMs ?? this.#callTimeoutMs ?? (WAITING_METHODS.has(method) ? undefined : DEFAULT_CALL_TIMEOUT_MS);
     return raceDeadline(
       promise,
-      { timeoutMs, signal },
+      { timeoutMs, signal, wakeGraceMs: options.wakeGraceMs },
       () => new HcTimeoutError(method, timeoutMs ?? 0),
       () => this.#cancel(id),
     );
@@ -290,17 +289,6 @@ export class HcConnection {
   /** The owner says that the session under this connection now goes on over a new socket. */
   carriedOn(): void {
     this.#rtt.carriedOn();
-  }
-
-  /**
-   * Whether what was sent at `at` (`performance.now()`) has surely reached the core's side, on a closed connection too.
-   * A sign of it less than a round trip later may have been on its way already, and a large request holds back what is
-   * sent behind it. The core beats every 15 s, so on a line that is up nothing stays in doubt for longer.
-   */
-  arrived(at: number): boolean {
-    const rtt = this.#rtt.estimate;
-    const roundTripMs = rtt === undefined ? UNKNOWN_ROUND_TRIP_MS : rtt.srtt + 4 * rtt.rttvar;
-    return !this.uploading && this.heardAt > at + Math.max(LEAST_ROUND_TRIP_MS, roundTripMs);
   }
 
   /** Whether a large request may still be on its way (PendingCalls.uploading). Credit comes in 64 KiB steps, so on a slow uplink its signs are far apart. */

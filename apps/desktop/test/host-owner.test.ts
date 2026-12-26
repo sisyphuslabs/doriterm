@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_RELAY_URL, generateX25519 } from "@doriface/crypto";
-import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { deviceIdOf, DeviceStore } from "../../host/src/state/devices.ts";
 import { loadHostIdentity } from "../../host/src/state/host-keys.ts";
 import { createHostOwner } from "../src/main/host-owner.ts";
 import { LocalHost, LocalHostStartError } from "../src/main/local-host.ts";
+import { isMeshRevokeAnswer } from "../src/shared/mesh-revoke.ts";
 
 const cli = join(import.meta.dir, "..", "..", "host", "src", "cli.ts");
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -142,10 +143,7 @@ describe("Settings owner surfaces against an already-running doriface-host servi
     const polled = await owner.pairOffer("state");
     expect(polled).toEqual(opened);
 
-    expect(await owner.meshRevoke("alpha", undefined)).toEqual({
-      refused: "failed",
-      reason: "this host is in no mesh",
-    });
+    expect(await owner.meshRevoke("alpha", undefined)).toEqual({ refused: "not-member" });
 
     expect(localHost.runningEndpoint()).toBeUndefined();
     const log = await stopAndReadLog();
@@ -186,6 +184,29 @@ describe("Settings owner surfaces against an already-running doriface-host servi
         expect(answer.reason).not.toContain("startup-error");
       }
     }
+  });
+
+  test("an older service host whose offer is not for MCP only shows no invite for an assistant, and still pairs a phone", async () => {
+    const stateDir = makeStateDir("dh-agent-old-");
+    const offer = {
+      code: "AB3K9XQZ",
+      link: "doriface://pair#h=1&k=x",
+      opens: "desktop",
+      hostId: "h",
+      fingerprint: "3FA9 4C0E",
+      expiresAt: 1_800_000_000_000,
+      slot: "registered",
+      codeUsable: true,
+    } as const;
+    await listenStubControl(stateDir, () => ({ ok: true, result: { state: "pending", offer } }));
+    const owner = createHostOwner({
+      startWithoutOffer: () => Promise.reject(new Error("should not start a second host")),
+      runningEndpoint: () => undefined,
+      stateDir: () => stateDir,
+    });
+    const refused = await owner.pairOffer("open-agent");
+    expect(refused).toMatchObject({ state: "unavailable", reason: expect.stringContaining("too old") });
+    expect(await owner.pairOffer("open")).toEqual({ state: "pending", offer });
   });
 
   test("a stale host.sock falls through cleanly to starting the bundled host", async () => {
@@ -254,5 +275,51 @@ describe("Settings owner surfaces against an already-running doriface-host servi
 
     expect(await owner.pairedDevices()).toEqual({ state: "listed", devices: [phone] });
     expect(plainStartCalls).toBe(1);
+  });
+});
+
+const outside = (stateDir: string, start: () => Promise<never>) =>
+  createHostOwner({ startWithoutOffer: start, runningEndpoint: () => undefined, stateDir: () => stateDir });
+
+describe("Disconnect a machine on a computer outside the mesh shown (#5259)", () => {
+  test("a computer that never joined a mesh starts no host to be refused by", async () => {
+    let starts = 0;
+    const owner = outside(makeStateDir("dh5259-none-"), async () => {
+      starts += 1;
+      throw new Error("herdr-core was not found on PATH (hc)");
+    });
+    expect(await owner.meshRevoke("h-box", undefined)).toEqual({ refused: "not-member" });
+    expect(starts).toBe(0);
+  });
+
+  test("a mesh member whose host does not start says so, the raw text apart", async () => {
+    const stateDir = makeStateDir("dh5259-start-");
+    writeFileSync(join(stateDir, "mesh.json"), "{}", { mode: 0o600 });
+    const owner = outside(stateDir, async () => {
+      throw new Error("herdr-core was not found on PATH (hc)");
+    });
+    expect(await owner.meshRevoke("h-box", undefined)).toEqual({
+      refused: "failed",
+      reason: "This computer's host did not start.",
+      details: "herdr-core was not found on PATH (hc)",
+    });
+  });
+
+  test("a member host that does not know the member says so, and only a host in no mesh is called outside it", async () => {
+    const stateDir = makeStateDir("dh5259-other-");
+    let error = `no member "h-box" in this host's view of the mesh (a member by mesh name or hostId)`;
+    await listenStubControl(stateDir, () => ({ ok: false, error }));
+    const owner = outside(stateDir, async () => {
+      throw new Error("a host already runs");
+    });
+    const unknown = await owner.meshRevoke("h-box", undefined);
+    expect(unknown).toEqual({ refused: "unknown-member" });
+    expect(isMeshRevokeAnswer(unknown)).toBe(true);
+    error = "this host is in no mesh";
+    const noMesh = await owner.meshRevoke("h-box", undefined);
+    expect(noMesh).toEqual({ refused: "not-member" });
+    expect(isMeshRevokeAnswer(noMesh)).toBe(true);
+    error = "the mesh changed since the preview";
+    expect(await owner.meshRevoke("h-box", ["h-box"])).toEqual({ refused: "failed", reason: error });
   });
 });

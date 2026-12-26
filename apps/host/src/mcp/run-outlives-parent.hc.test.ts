@@ -6,6 +6,7 @@ import type { PushLink } from "../push/push-stream.ts";
 import { createHcSession, type HcSession } from "../testing/hc-session.ts";
 import { hcCli } from "./hc-cli.ts";
 import { serveMcpLines } from "./serve.ts";
+import { SCOPES } from "../state/scopes.ts";
 
 setDefaultTimeout(30_000);
 let session: HcSession;
@@ -38,6 +39,7 @@ async function mcpCall(args: readonly string[]): Promise<Record<string, unknown>
   };
   serveMcpLines(link, {
     hostVersion: "0",
+    scopes: () => SCOPES,
     runHc: hcCli(target),
     openHc: () => openOnCore(spawnHcLink(target), target),
   });

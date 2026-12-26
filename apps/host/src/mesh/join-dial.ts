@@ -20,6 +20,10 @@ import { withPassRetry } from "../relay/pass-retry.ts";
 import type { RelayUsage } from "../relay/relay-usage.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { defaultStateDir } from "../state/files.ts";
+import type { AuthorizeIndex } from "./authorize-index.ts";
+import { runsFromSource } from "./program.ts";
+import { shellQuote } from "./via.ts";
 import { confirmFingerprint, fingerprintGiven } from "../connect/dial.ts";
 import type { ConnectTarget } from "../connect/target.ts";
 import { loadDeviceKey } from "../state/known-hosts.ts";
@@ -83,13 +87,67 @@ export const OFFER_WITHDRAWN =
 const joinTargetOf = (target: ConnectTarget): JoinTarget =>
   target.kind === "link" ? { kind: "link", mesh: target.link.mesh === true } : { kind: target.kind };
 
+/** The mesh this host is in already with the member that made the invite, so joining it again changes nothing. */
+export interface AlreadyJoined {
+  readonly meshId: string;
+  /** The inviting member's, as in `Joined`. */
+  readonly hostId: string;
+}
+
+/**
+ * Whether a machine invite is from a member of this host's own mesh (#5263): a join command run twice is then a success
+ * that dials nobody. Undefined for every other invite, which `joinMesh` joins or refuses.
+ */
+export function alreadyJoined(
+  options: Pick<JoinOptions, "stateDir" | "identity" | "target" | "log">,
+): AlreadyJoined | undefined {
+  const { target, identity } = options;
+  if (target.kind !== "link" || target.link.mesh !== true || target.link.hostId === identity.hostId) return undefined;
+  const store = new MeshStore(options.stateDir, { log: options.log });
+  if (store.unreadable() !== undefined) return undefined;
+  const meshId = store.read()?.meshId;
+  const index = store.authorizeIndex();
+  if (meshId === undefined || index === undefined) return undefined;
+  const isMember = (noise: Uint8Array): boolean => index.member(base64urlEncode(noise)) !== undefined;
+  return isMember(identity.noise.publicKey) && isMember(target.link.noiseStaticPub)
+    ? { meshId, hostId: target.link.hostId }
+    : undefined;
+}
+
+/**
+ * The command that leaves this host's mesh, with the full path: a computer that only has the desktop app has no
+ * doriface-host on its PATH (#5263).
+ */
+export function meshLeaveCommand(stateDir: string): string {
+  const program = runsFromSource() ? "doriface-host" : shellQuote(process.execPath);
+  return `${program} mesh leave${stateDir === defaultStateDir() ? "" : ` --state-dir ${shellQuote(stateDir)}`}`;
+}
+
+/**
+ * A computer that runs its own terminals in the desktop app has a mesh of its own, made by the app without a question
+ * (#3258), so "leave first" is news to the person (#5263). The host never leaves it by itself: a phone may be paired
+ * there, and its vault is that mesh's alone. The refusal says what is in it and what to run.
+ */
+function inMeshAlready(meshId: string, index: AuthorizeIndex | undefined, stateDir: string): string {
+  if (index === undefined || index.machineCount > 1)
+    return `this host is in mesh ${meshId} already: run mesh leave first`;
+  const clients = index.clients().map((client) => client.name);
+  const leave = meshLeaveCommand(stateDir);
+  const held = clients.length === 0 ? "" : `, used by ${clients.join(", ")}`;
+  return (
+    `this computer has a mesh of its own already${held}. To join another one, run this here, then join again: ${leave}\n` +
+    "Phones and browsers of its own mesh have to be paired again, and what its vault keeps, such as a voice key, is not carried over"
+  );
+}
+
 /**
  * Section 4.2 step 2: every refusal that needs no network, checked before anything is dialed; the device/mesh split
  * itself is the shared joiner's (`meshInviteOf`), so the host and the browser refuse in the same words.
  */
 async function refuseEarly(options: JoinOptions): Promise<MeshInvite> {
-  const mesh = new MeshStore(options.stateDir, { log: options.log }).read();
-  if (mesh !== undefined) throw new JoinRefused(`this host is in mesh ${mesh.meshId} already: run mesh leave first`);
+  const store = new MeshStore(options.stateDir, { log: options.log });
+  const mesh = store.read();
+  if (mesh !== undefined) throw new JoinRefused(inMeshAlready(mesh.meshId, store.authorizeIndex(), options.stateDir));
   if (!checkName(options.name)) throw new JoinRefused(`"${options.name}" is not a valid mesh name`);
   const { target } = options;
   const invite = meshInviteOf(joinTargetOf(target));

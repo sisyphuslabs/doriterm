@@ -1,6 +1,7 @@
 import { DEFAULT_RELAY_URL, fingerprintOf, type HostIdentity } from "@doriface/crypto";
 import { pairingArtifact, phonePairingLink } from "./pair-link.ts";
 import { codeRetired, type PendingPairing } from "./state/pairing.ts";
+import type { Scope } from "./state/scopes.ts";
 
 /**
  * One pairing offer as a surface shows it: what `doriface-host pair` prints, minus the QR drawing (the surface draws
@@ -24,6 +25,8 @@ export interface PairingOfferView {
   readonly slot: PendingPairing["slot"];
   /** False once the code was used up (`PAIRING_CODE_ATTEMPTS`) or the relay holds no slot for it. */
   readonly codeUsable: boolean;
+  /** Set when the offer pairs a device for MCP only: what its sessions may do. */
+  readonly mcp?: readonly Scope[];
 }
 
 export interface PairingOfferParts {
@@ -61,5 +64,6 @@ export function pairingOfferView({
     expiresAt: offer.expiresAt,
     slot: offer.slot,
     codeUsable: offer.slot === "registered" && !codeRetired(offer),
+    ...(offer.mcp === undefined ? {} : { mcp: offer.mcp }),
   };
 }

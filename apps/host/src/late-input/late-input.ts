@@ -14,10 +14,10 @@ import {
   readInputMark,
   RPC_CHANNEL,
 } from "@doriface/protocol";
-import { uptime } from "node:os";
 import type { DataHandler, Link } from "../link.ts";
 import { field, isFramedHello, isFramedReply, joined, type Mode, type Rpc, rpcOf, scanLines } from "../rpc-lines.ts";
 import { FrameCutter, type FrameHead, type Verdict } from "./frame-cutter.ts";
+import { sinceBoot } from "./since-boot.ts";
 import { Stalls } from "./stalls.ts";
 
 /** Input from further ahead than this cannot be from this clock as it runs now: its age is unknown. */
@@ -42,12 +42,6 @@ interface Input {
 /** A read that names a machine goes to that machine, whose own host answers it. */
 const isClockRead = (call: Rpc | undefined): boolean =>
   call?.method === "doc.get" && field(call.params, "name") === HOST_CLOCK_DOC && !field(call.params, "on");
-
-/**
- * The time input is judged by, in ms since this computer started. It goes on while the computer sleeps, over a restart
- * of the host, and through every change of the wall clock. It moves in steps of up to a second.
- */
-const sinceBoot = (): number => uptime() * 1000;
 
 /**
  * Wraps the link to a core so that what a person typed too long ago is not typed into it any more (#5286): a line that

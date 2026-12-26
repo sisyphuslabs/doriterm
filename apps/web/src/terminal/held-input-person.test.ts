@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { HeldInput, HOLD_BYTES, HOLD_MS, type InputSink, streamSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
 // Whether the person typed an input goes with it into the queue and out to each write that tries it (#2794): the view's
@@ -9,7 +9,7 @@ import type { TerminalInput } from "./terminal-view-props.ts";
 
 afterEach(() => jest.useRealTimers());
 
-const link = {} as HcConnection;
+const link = sessionLink();
 
 /** A stream that records each write it was offered, taken or not, and refuses while `refusing`. */
 function stream() {
@@ -47,8 +47,8 @@ test("a stream's sink sends the person's input as typed input, and the terminal'
 test("each write is told whether the person typed what it writes, the terminal's answers apart", () => {
   const { sink, offered } = stream();
   const { input } = held(() => sink);
-  input.send("l", true);
-  input.send("\u001b[?62c", false);
+  input.send("l");
+  input.send("\u001b[?62c", "answer");
   expect(offered).toEqual([
     ["l", true],
     ["\u001b[?62c", false],
@@ -59,8 +59,8 @@ test("a key the stream refused is offered again, still as the person's, when it 
   const { sink, offered, state } = stream();
   const { input, links } = held(() => sink);
   links.start(link);
-  input.send("a", true);
-  input.send("\u001b[O", false);
+  input.send("a");
+  input.send("\u001b[O", "answer");
   state.refusing = true;
   links.settle(link, true);
   expect(input.pending.map(({ data, person }) => [data, person])).toEqual([
@@ -80,10 +80,10 @@ test("input dropped as expired takes its mark with it: answers queued after it a
   jest.useFakeTimers();
   let sink: InputSink | null = null;
   const { input } = held(() => sink);
-  input.send("x", true);
+  input.send("x");
   jest.advanceTimersByTime(HOLD_MS);
   expect(input.pending).toEqual([]);
-  input.send("\u001b[?62c", false);
+  input.send("\u001b[?62c", "answer");
   const later = stream();
   sink = later.sink;
   input.flush();
@@ -93,10 +93,10 @@ test("input dropped as expired takes its mark with it: answers queued after it a
 test("input dropped as overflow takes its mark with it: answers queued after it are written as answers", () => {
   let sink: InputSink | null = null;
   const { input } = held(() => sink);
-  input.send("x".repeat(HOLD_BYTES), true);
-  input.send("y", true);
+  input.send("x".repeat(HOLD_BYTES));
+  input.send("y");
   expect(input.pending).toEqual([]);
-  input.send("\u001b[?62c", false);
+  input.send("\u001b[?62c", "answer");
   const later = stream();
   sink = later.sink;
   input.flush();

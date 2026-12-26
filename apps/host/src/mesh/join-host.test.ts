@@ -290,6 +290,23 @@ describe("J-1: a link join run by the joiner's running host", () => {
         .authorizeIndex()
         ?.member(Buffer.from(identity.noise.publicKey).toString("base64url")),
     ).toBeDefined();
+    // The same command run again changes nothing and is a success, spent invite or not (#5263).
+    const before = records(b.dir);
+    const again = {
+      op: "mesh-join",
+      target: link,
+      fingerprint: undefined,
+      name: undefined,
+      relay: undefined,
+      yes: true,
+    } as const;
+    expect(await requestControl(b.dir, again)).toEqual({
+      meshId,
+      hostId: identity.hostId,
+      withdrewOffer: false,
+      already: true,
+    });
+    expect(records(b.dir)).toEqual(before);
   });
 });
 

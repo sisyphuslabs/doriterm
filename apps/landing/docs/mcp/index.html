@@ -147,7 +147,8 @@
           <p>Until now someone had to open a laptop and SSH in for that.</p>
           <h2 id="set-up">Set it up</h2>
           <p>
-            The assistant pairs like a phone and gets what a paired device gets on that machine. Setup has three steps.
+            The assistant pairs like a phone and can then read the terminals of your machine and of the machines
+            connected to it. Setup has three steps.
           </p>
           <h2 id="turn-on">1. Turn MCP on</h2>
           <p>
@@ -199,11 +200,11 @@
                 ><span data-copy-label>Copy</span>
               </button>
             </div>
-            <pre><code>doriface-host pair</code></pre>
+            <pre><code>doriface-host pair --mcp read</code></pre>
           </div>
           <p>
-            Or press <strong>Connect an MCP client</strong> in Settings &gt; MCP clients. You get a QR code, a link and
-            a short code. The offer lasts 10 minutes and works once.
+            Or press <strong>Connect an MCP client</strong> in Settings &gt; MCP clients. You get a link and a short
+            code. The offer lasts 10 minutes, works once, and opens MCP only.
           </p>
           <p>On the computer the assistant runs on, install the Doriterm host and pair with the link:</p>
           <div class="code">
@@ -226,7 +227,7 @@
                 ><span data-copy-label>Copy</span>
               </button>
             </div>
-            <pre><code>doriface-host connect '&lt;link&gt;'</code></pre>
+            <pre><code>doriface-host connect --mcp '&lt;link&gt;'</code></pre>
           </div>
           <p>
             The link carries the machine's key, so nothing else is asked. With the typed code, add the fingerprint the
@@ -252,7 +253,7 @@
                 ><span data-copy-label>Copy</span>
               </button>
             </div>
-            <pre><code>doriface-host connect &lt;code&gt; --fingerprint '3FA9 4C0E 7B21 D855'</code></pre>
+            <pre><code>doriface-host connect --mcp &lt;code&gt; --fingerprint '3FA9 4C0E 7B21 D855'</code></pre>
           </div>
           <p>
             Or copy one prompt into an agent that can run commands, with your <code>&lt;link&gt;</code> and
@@ -280,7 +281,7 @@
             </div>
             <pre><code>Connect yourself to my Doriterm. Run these in a terminal on this computer:
 1. If doriface-host is not installed: curl -fsSL https://get.doriterm.com | sh -s -- --no-service --no-pair
-2. Pair this computer once: doriface-host connect '&lt;link&gt;' &lt; /dev/null
+2. Pair this computer once: doriface-host connect --mcp '&lt;link&gt;' &lt; /dev/null
 3. Add an MCP server named doriterm to your own MCP settings that runs: doriface-host connect --mcp &lt;hostId&gt;
 Then tell me it is connected.</code></pre>
           </div>
@@ -449,9 +450,12 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           </p>
           <h2 id="tools">What the assistant can do</h2>
           <p>
-            One tool, <code>doriterm</code>, gives a paired assistant what a paired phone or browser has on that
-            machine: it can read and type into your terminals, run commands and write files. Each call runs one Doriterm
-            command, written as the <code>hc</code> CLI takes it.
+            One tool, <code>doriterm</code>, runs one Doriterm command per call, written as the <code>hc</code> CLI
+            takes it. A paired assistant can list and read the terminals of your machine and of the machines connected
+            to it. To let it do more, pair it on your machine with <code>doriface-host pair --mcp act</code> (type, run
+            commands, write files), <code>files</code> (read files) or <code>mesh</code> (manage the mesh), several with
+            commas. Then run <code>doriface-host connect --mcp &lt;link&gt;</code> on the assistant's computer. A call
+            it may not make says which of these it needs.
           </p>
           <div class="code">
             <div class="code__head">
@@ -498,8 +502,8 @@ args = ["connect", "--mcp", "&lt;hostId&gt;"]</code></pre>
           </p>
           <p>Add <code>--on</code> and a machine's name to run a command or reach a file on another machine.</p>
           <p>
-            It can also do what a paired phone does with the mesh: read its members, devices and waiting joins
-            (<code>["mesh","status"]</code>), open an invite for another machine
+            With <code>mesh</code> it can also do what a paired phone does with the mesh: read its members, devices and
+            waiting joins (<code>["mesh","status"]</code>), open an invite for another machine
             (<code>["mesh","invite","machine"]</code>), answer a machine's or a browser's join
             (<code>["mesh","join","&lt;join&gt;","approve","&lt;code&gt;"]</code>), rename or revoke a member, unpair a
             device (<code>["devices","revoke","&lt;id&gt;"]</code>), and leave.

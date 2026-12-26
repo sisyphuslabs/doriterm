@@ -5,7 +5,8 @@ import type { PushLink } from "../push/push-stream.ts";
 import { FileToolRefused } from "./file-tools.ts";
 import { fitReply, type RunHcCli } from "./hc-cli.ts";
 import { type MeshToolDeps, MeshToolRefused } from "./mesh-tools.ts";
-import { type PlanContext, planCall, type Scope } from "./one-tool.ts";
+import { type PlanContext, planCall } from "./one-tool.ts";
+import { DEFAULT_SCOPES, type Scope, SCOPES } from "../state/scopes.ts";
 import { OWNERS_DOCUMENT, ownersDocument } from "./owner-documents.ts";
 import { ended, type HcFeed, realEvery, serveListen, serveStream, terminalUri, type Every } from "./subscriptions.ts";
 import type { SkillFile } from "../skill/bundle-macro.ts";
@@ -43,16 +44,27 @@ export interface McpServeDeps {
   readonly plan?: PlanContext | undefined;
   /** The Doriterm skill this host carries: served as resources and a prompt, and answered by ["skill"]. */
   readonly skill?: readonly SkillFile[] | undefined;
-  /** The scopes this session holds; a paired device holds all three. */
-  readonly scopes?: readonly Scope[] | undefined;
+  /** The scopes this session holds now, asked on every call; {@link DEFAULT_SCOPES} without it. */
+  readonly scopes?: (() => readonly Scope[]) | undefined;
+  /** Hears each call that was not allowed: the scope it needs, or undefined for one no session may make. */
+  readonly refused?: ((needs: Scope | undefined) => void) | undefined;
   /** Hears each tool call this session is asked to run, before it is planned: counted, never read. */
   readonly called?: (() => void) | undefined;
   /** Records each tool call in the host's audit log (#2509): its first words and how it ended, never its stdin. */
   readonly audit?: McpAudit | undefined;
 }
 
-const ALL_SCOPES: readonly Scope[] = ["read", "act", "mesh"];
 const NO_PLAN: PlanContext = { stateDirs: [], home: "/", cwd: "/" };
+
+/** Which scope a refused call needs, and how the owner gives it: by pairing again. */
+function needsScope(scope: Scope, held: readonly Scope[]): string {
+  const wanted = SCOPES.filter((each) => each !== "read" && (each === scope || held.includes(each)));
+  return (
+    `This needs the ${scope} scope, and this session holds only ${held.join(", ")}. To give it, the owner runs ` +
+    `"doriface-host pair --mcp ${wanted.join(",")}" on this machine, and then "doriface-host connect --mcp <link>" with ` +
+    "the link it prints on the assistant's computer."
+  );
+}
 
 /** One LF-delimited JSON-RPC message at a time; tool calls run concurrently and each reply is one whole line. */
 export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
@@ -107,9 +119,14 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
     };
     try {
       const plan = planCall(line.args, deps.plan ?? NO_PLAN);
-      if (plan.kind === "refused") return answer({ kind: "refused", message: plan.message }, true);
-      if (!(deps.scopes ?? ALL_SCOPES).includes(plan.scope)) {
-        return answer({ kind: "refused", message: `this needs the ${plan.scope} scope` }, true);
+      if (plan.kind === "refused") {
+        deps.refused?.(undefined);
+        return answer({ kind: "refused", message: plan.message }, true);
+      }
+      const held = deps.scopes?.() ?? DEFAULT_SCOPES;
+      if (!held.includes(plan.scope)) {
+        deps.refused?.(plan.scope);
+        return answer({ kind: "refused", message: needsScope(plan.scope, held) }, true);
       }
       if (plan.kind === "rpc" && ownersDocument(plan.method, plan.args)) {
         return answer({ kind: "refused", message: OWNERS_DOCUMENT }, true);

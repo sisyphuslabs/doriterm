@@ -174,7 +174,7 @@ export function desktopActions(
     // The tab bar's tabs: the selected space's (#404).
     const keys = layout.shown.map((tab) => tab.key);
     const active = layout.active?.key ?? null;
-    const activeSpace = layout.active?.spaceKey ?? null;
+    const activeSpace = layout.selectedSpace ?? layout.active?.spaceKey ?? null;
     const focused = layout.focused?.address ?? null;
     const [verb, argument = ""] = action.split(":");
     // A space key shows a space the sidebar lists; no space there, or the one in view, leaves the key to the terminal.

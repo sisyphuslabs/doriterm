@@ -1,12 +1,14 @@
-import { Button, Dialog, Notice, Skeleton } from "@doriface/ui";
+import { Button, Dialog, Notice, Skeleton, TechnicalDetails } from "@doriface/ui";
 import { useEffect, useState } from "react";
-import type { MeshRevoke, RevokeRef } from "../desktop/mesh-revoke.ts";
+import { useMachineName } from "../connection/attached-name.ts";
+import { useConnection } from "../connection/store.ts";
+import type { MeshRevoke, Refusal, RevokeRef } from "../desktop/mesh-revoke.ts";
 
 type Step =
   | { readonly kind: "previewing" }
   | { readonly kind: "ready"; readonly subjects: readonly RevokeRef[]; readonly clients: readonly RevokeRef[] }
   | { readonly kind: "writing"; readonly subjects: readonly RevokeRef[]; readonly clients: readonly RevokeRef[] }
-  | { readonly kind: "refused"; readonly reason: string; readonly plan?: Plan };
+  | { readonly kind: "refused"; readonly refusal: Refusal; readonly plan?: Plan };
 
 type Plan = { readonly subjects: readonly RevokeRef[]; readonly clients: readonly RevokeRef[] };
 
@@ -14,6 +16,33 @@ const others = (plan: Plan, name: string, member: string): readonly string[] =>
   [...plan.subjects, ...plan.clients]
     .filter((ref) => ref.hostId !== member && ref.name !== member && ref.name !== name)
     .map((ref) => ref.name);
+
+/**
+ * What to do about a refusal. A computer whose host is in no mesh cannot sign the revoke, whatever is installed on it, so
+ * the way on is the machine this app is connected to, `through`, or adding this computer (#5259).
+ */
+export function RefusedNotice({
+  name,
+  through,
+  refusal,
+}: {
+  readonly name: string;
+  readonly through: string;
+  readonly refusal: Refusal;
+}) {
+  return (
+    <Notice tone="error" title={`${name} was not disconnected`}>
+      {refusal.refused}
+      {refusal.elsewhere === true ? (
+        <>
+          {` Disconnect ${name} in Doriterm on ${through === "" || through === name ? "a computer in this mesh" : through}. `}
+          To do it from here, first add this computer: Connect a device, then Computer.
+        </>
+      ) : null}
+      <TechnicalDetails details={refusal.details ?? null} label={name} />
+    </Notice>
+  );
+}
 
 export interface DisconnectMachineDialogProps {
   /** The member asked about, as people know it; null while no question is open. */
@@ -31,15 +60,17 @@ export interface DisconnectMachineDialogProps {
  * the default, and Disconnect writes exactly that plan. A refusal stays in the question, in the host's words.
  */
 export function DisconnectMachineDialog({ name, member, revoke, onClose, onDone }: DisconnectMachineDialogProps) {
-  const ref = member ?? name;
+  // A row passes its member whether or not it is asked about: a closed question asks the host nothing.
+  const ref = name === null ? null : (member ?? name);
   const [step, setStep] = useState<Step>({ kind: "previewing" });
+  const connection = useConnection();
+  const through = useMachineName(connection.phase === "open" ? connection.connection : null);
   useEffect(() => {
     if (ref === null) return undefined;
     let live = true;
     setStep({ kind: "previewing" });
     void revoke(ref).then((answer) => {
-      if (live)
-        setStep("refused" in answer ? { kind: "refused", reason: answer.refused } : { kind: "ready", ...answer });
+      if (live) setStep("refused" in answer ? { kind: "refused", refusal: answer } : { kind: "ready", ...answer });
       return undefined;
     });
     return () => {
@@ -55,7 +86,7 @@ export function DisconnectMachineDialog({ name, member, revoke, onClose, onDone 
     const expect = [...plan.subjects, ...plan.clients].map((subject) => subject.hostId);
     void revoke(ref, expect).then((answer) => {
       if ("refused" in answer) {
-        setStep({ kind: "refused", reason: answer.refused, plan });
+        setStep({ kind: "refused", refusal: answer, plan });
         return undefined;
       }
       onDone(name);
@@ -96,11 +127,7 @@ export function DisconnectMachineDialog({ name, member, revoke, onClose, onDone 
           {`Also leaving with it: ${leaving.join(", ")}.`}
         </p>
       )}
-      {step.kind === "refused" ? (
-        <Notice tone="error" title={`${name} was not disconnected`}>
-          {step.reason}
-        </Notice>
-      ) : null}
+      {step.kind === "refused" ? <RefusedNotice name={name} through={through} refusal={step.refusal} /> : null}
     </Dialog>
   );
 }

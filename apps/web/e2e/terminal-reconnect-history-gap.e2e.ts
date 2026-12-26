@@ -5,6 +5,7 @@ import { coreSize } from "./core-size.ts";
 import { E2E_HOST_ENV } from "./config.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
+import { keyArrived } from "./key-arrived.ts";
 import { hcOn } from "./machine-switch.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 import { rowSamplesSoFar, startRowSampler, stopRowSampler } from "./prediction-frames.ts";
@@ -65,7 +66,7 @@ async function reconnectPrinting(
   await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
   await watchViewText(page);
   await page.keyboard.type(`sleep 1; for i in $(seq 1 ${away}); do echo away-$i; done`);
-  await page.keyboard.press("Enter");
+  await keyArrived(link, "\r", () => page.keyboard.press("Enter"));
   await link.drop(true);
   await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toContain(`away-${away}`);
   await whileDown();
@@ -284,7 +285,7 @@ test.describe("on a large screen", () => {
     await watchViewText(page);
     const paint = String.raw`awk -v r=$(($(tput lines)-1)) -v c=$(tput cols) 'BEGIN{for(y=0;y<r;y++){for(x=0;x<c;x++)printf "\033[38;2;%d;%d;%d;48;2;%d;%d;%dm#",x%256,y%256,(x*7+y)%256,(x*3)%256,(y*5)%256,(x+y)%256;printf "\033[0m\n"}}'; echo painted-$((2+1))`;
     await page.keyboard.type(`sleep 1; for i in $(seq 1 100); do echo away-$i; done; ${paint}`);
-    await page.keyboard.press("Enter");
+    await keyArrived(link, "\r", () => page.keyboard.press("Enter"));
     await link.drop(true);
     await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(/^painted-3$/m);
     link.restore();

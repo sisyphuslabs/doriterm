@@ -11,7 +11,7 @@
 // or the end of stdin, whichever comes first, as before.
 import { startHost } from "@doriface/host";
 import { createHcSession, FakeRelay, RelayClientBridge } from "@doriface/host/testing";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -34,6 +34,8 @@ const stage = (name: string): void => {
 };
 
 const [webOrigin, relayAddress] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+/** `--log=<file>`: where the host's own log goes, for a spec that reads it. */
+const logFile = process.argv.find((arg) => arg.startsWith("--log="))?.slice("--log=".length);
 if (webOrigin === undefined || !/^https?:\/\//.test(webOrigin) || relayAddress === undefined) {
   console.error("usage: fake-relay-host.ts <web origin> <relay address the page dials>");
   process.exit(2);
@@ -161,7 +163,7 @@ try {
     env,
     stateDir,
     relay: { url: relay.url },
-    log: () => {},
+    log: (line) => (logFile === undefined ? undefined : appendFileSync(logFile, `${line}\n`)),
   });
   stage("host");
   await relay.answers.next();

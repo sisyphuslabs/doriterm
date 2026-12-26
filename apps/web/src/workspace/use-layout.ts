@@ -5,6 +5,7 @@ import {
   type Axis,
   type DocEdit,
   DocWriteError,
+  docSpaces,
   freshId,
   renameTab as renameDocTab,
   closeSet,
@@ -13,7 +14,16 @@ import {
   type SentWrite,
   UnansweredWriteError,
 } from "@doriface/protocol/layout";
-import { dropPerHostViews, loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
+import {
+  dropPerHostViews,
+  loadView,
+  rememberSeen,
+  saveView,
+  spaceKey,
+  tabKey,
+  type Seen,
+  type View,
+} from "../layout/view.ts";
 import { seenOn, storedSeen, storedView, viewOn } from "../layout/view-keys.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { type PaneAt, splitWrite, stillInView, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
@@ -44,14 +54,16 @@ import { useTabOpening } from "./use-tab-opening.ts";
 import { type Panels, usePanels } from "../panels/use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
-import { layoutsRestored, type MachineLayout, unreadReason } from "./use-layout-docs.ts";
+import { layoutsRestored, type MachineLayout, type UnreadLayout, unreadLayouts } from "./use-layout-docs.ts";
 
 export interface Layout extends PaneMoves, TerminalDrops {
   /** Every tab of every machine's document, and this screen's own. */
   readonly tabs: readonly LayoutTab[];
-  /** The tab bar's tabs: the selected space's (the space of the tab in view), in their document's order (#404). */
+  /** The tab bar's tabs: the selected space's (the space of the tab in view, or an empty space the person picked), in their document's order (#404). */
   readonly shown: readonly LayoutTab[];
-  /** Shows the space `key` (`spaceKey`) on the tab it showed last, else its first tab. */
+  /** The space the person is looking at: the tab in view's, or an empty space they picked from the sidebar (#5378). */
+  readonly selectedSpace: string | null;
+  /** Shows the space `key` (`spaceKey`) on the tab it showed last, else its first tab; an empty space is shown as itself. */
   readonly selectSpace: (key: string) => void;
   readonly active: LayoutTab | null;
   readonly focused: LayoutPane | null;
@@ -117,8 +129,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * documents hold, so a tab showing up now is an arrival, not the restored screen.
    */
   readonly restored: boolean;
-  /** Why the saved tabs are not on screen: a read that failed and has not landed since, else null (#2443). */
-  readonly unread: string | null;
+  /** Connected machines whose saved tabs are not on screen: a read that failed and has not landed since, with why (#2443, #2446). */
+  readonly unread: readonly UnreadLayout[];
 }
 
 export interface PaneTarget {
@@ -185,12 +197,15 @@ export function useLayout(
   unsaved: (message: string) => void,
   /** machine.list has answered since the workspace mounted, so every added machine's layout is known. */
   machinesListed = true,
+  /** This core's name, for the layout-unread notice (#2446). */
+  thisMachine = "",
 ): Layout {
   const [view, setView] = useState<View>(() => loadView(core));
   const ids = useMemo(() => layoutIds(layouts), [layouts]);
   const idsNow = useCommittedRef(ids);
   const [fresh, setFresh] = useState<string | null>(null);
   const [claimed, setClaimed] = useState<string | null>(null);
+  const [spacePicked, setSpacePicked] = useState<string | null>(null);
   // A finish this screen has shown is noted with what it asked from (its turn, or when it finished), so the agent stops
   // asking here and the next finish asks again; one already noted is not written, so looking at an agent stops there.
   // Marks are kept by machine id (#2537): `idsNow` names the machines as this page addresses them when a mark is made.
@@ -271,7 +286,25 @@ export function useLayout(
     () => keepMounts(buildTabs(layouts, terminals, loose), mounts, ids),
     [layouts, terminals, loose, ids, mounts],
   );
-  const { active, focused, zoomed } = pick(tabs, view, fresh);
+  // The spaces the documents hold, empty ones included: a space picked from the sidebar stays selected while listed.
+  const listed = useMemo(() => {
+    const keys = new Set<string>();
+    for (const tab of tabs) keys.add(tab.spaceKey);
+    for (const layout of layouts) {
+      if (layout.doc === null) continue;
+      for (const each of docSpaces(layout.doc)) keys.add(spaceKey(layout.machineId, each.id));
+    }
+    return keys;
+  }, [tabs, layouts]);
+  // The space picked from the sidebar holds while the tab in view lies in it (or none is in view): when another device
+  // moves that tab to another space, the space in view follows the tab (#5378).
+  const followed = tabs.find((tab) => tab.key === view.active) ?? tabs.find((tab) => tab.mount === view.active);
+  const chosenSpace =
+    spacePicked !== null && listed.has(spacePicked) && (followed === undefined || followed.spaceKey === spacePicked)
+      ? spacePicked
+      : null;
+  const { active, focused, zoomed } = pick(tabs, chosenSpace === null ? view : { ...view, space: chosenSpace }, fresh);
+  const selectedSpace = chosenSpace ?? active?.spaceKey ?? null;
   // Read when a start answers, which can be after the person picked another tab: the tab in view now, not then.
   const activeNow = useCommittedRef(active);
   // A loose tab can inherit the mount of a refused write. Keep selecting it by that mount: the saved tab will inherit
@@ -283,7 +316,7 @@ export function useLayout(
   useEffect(() => {
     if (takenOver !== null) setView((prev) => ({ ...prev, active: takenOver }));
   }, [takenOver]);
-  const shown = useMemo(() => spaceTabs(tabs, active), [tabs, active]);
+  const shown = useMemo(() => spaceTabs(tabs, selectedSpace), [tabs, selectedSpace]);
   // Each space remembers the tab it showed, so picking the space again brings that tab back (herdr-app's `Space.active`).
   const remembered = active === null ? undefined : view.spaces[active.spaceKey];
   useEffect(() => {
@@ -358,13 +391,14 @@ export function useLayout(
   const history = useRef(new Map<string, string[]>());
   const picked = useCommittedRef({ tabs, focused: view.focused });
   const show = useCallback(
-    (key: string, pane: string | null, select = true): void => {
+    (key: string, pane: string | null, select = true, into?: string): void => {
       // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
       // A pane placed in a tab that is not shown (`select` false: a late split, #1539) claims nothing, so the tab in
       // view keeps the keyboard (#3970).
       const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
       const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
       const selected = tab === undefined ? key : selectionOf(tab);
+      if (select) setSpacePicked(tab?.spaceKey ?? into ?? null);
       if (select && landing !== null && !placingQuietly) setClaimed(landing);
       if (pane !== null) {
         const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
@@ -399,6 +433,7 @@ export function useLayout(
       const at = { key: tabKey(machineId, there.tab), pane: there.pane };
       setClaimed((claim) => (claim === asked.pane ? at.pane : claim));
       if (at.pane !== asked.pane) setFresh((was) => (was === asked.pane ? null : was));
+      setSpacePicked(null);
       setView((prev) => viewInstead(prev, asked, at, back));
     },
     [],
@@ -408,7 +443,8 @@ export function useLayout(
   const keepHere = useCallback(
     (address: string, select = true): void => {
       setLoose((prev) => (prev.includes(address) ? prev : [...prev, address]));
-      show(looseKey(address, idsNow.current), TRANSIENT, select);
+      const key = looseKey(address, idsNow.current);
+      show(key, TRANSIENT, select, key);
     },
     [idsNow, setLoose, show],
   );
@@ -437,7 +473,12 @@ export function useLayout(
     (key: string): void => {
       const inSpace = tabs.filter((tab) => tab.spaceKey === key);
       const target = inSpace.find((tab) => tab.key === view.spaces[key]) ?? inSpace[0];
-      if (target !== undefined) show(target.key, null);
+      if (target !== undefined) {
+        show(target.key, null, true, key);
+        return;
+      }
+      setSpacePicked(key);
+      setView((prev) => (prev.active === null ? prev : { ...prev, active: null }));
     },
     [show, tabs, view.spaces],
   );
@@ -591,6 +632,7 @@ export function useLayout(
   return {
     tabs,
     shown,
+    selectedSpace,
     selectSpace,
     active,
     focused,
@@ -616,6 +658,6 @@ export function useLayout(
     closeSetOf,
     lastMove,
     restored: layoutsRestored(machinesListed, layouts),
-    unread: unreadReason(layouts),
+    unread: unreadLayouts(layouts, thisMachine),
   };
 }

@@ -313,12 +313,11 @@ export function buildTabs(
 }
 
 /**
- * The tabs the tab bar shows: those of the space the tab in view belongs to, in their document's order, as herdr-app's
- * strip shows the selected space's tabs (#404). With no tab in view, the first tab's space.
+ * The tabs the tab bar shows: those of the space selected (the space of the tab in view, or an empty space the person
+ * picked), in their document's order, as herdr-app's strip shows the selected space's tabs (#404, #5378).
  */
-export function spaceTabs(tabs: readonly LayoutTab[], active: LayoutTab | null): LayoutTab[] {
-  const space = (active ?? tabs[0])?.spaceKey;
-  return space === undefined ? [] : tabs.filter((tab) => tab.spaceKey === space);
+export function spaceTabs(tabs: readonly LayoutTab[], space: string | null): LayoutTab[] {
+  return space === null ? [] : tabs.filter((tab) => tab.spaceKey === space);
 }
 
 export interface Picked {
@@ -331,17 +330,29 @@ export interface Picked {
  * The selected tab and its focused pane: what the view remembers when it is still there, else the document tab that took
  * over its view (a loose or lone tab whose terminal a document now holds, as an adoption writes it: keepMounts), else
  * the first. Without the take-over a loose tab adopted into its machine's layout would lose the selection to the first
- * tab while its terminal's view lived on, hidden (#495).
+ * tab while its terminal's view lived on, hidden (#495). With `space` (an empty space the person picked, #5378) only
+ * that space's tabs are chosen, and none is selected when it has no tab.
  */
-export function pick(tabs: readonly LayoutTab[], view: View, fresh: string | null = null): Picked {
-  const selected = tabs.find((tab) => tab.key === view.active);
+export function pick(
+  tabs: readonly LayoutTab[],
+  view: View & { readonly space?: string | null },
+  fresh: string | null = null,
+): Picked {
+  const space = view.space ?? null;
+  const inSpace = (tab: LayoutTab): boolean => space === null || tab.spaceKey === space;
+  const selected = tabs.find((tab) => tab.key === view.active && inSpace(tab));
   // A transient split may land in the tab that adopted its source. Its fresh pane is already on screen while the
   // write is pending; viewInstead records the saved tab key on acknowledgement. Pane keys must work in between.
   const split =
     selected === undefined && fresh !== null && view.active !== null && view.focused[view.active] === fresh
-      ? tabs.find((tab) => tab.panes.some((pane) => pane.id === fresh))
+      ? tabs.find((tab) => tab.panes.some((pane) => pane.id === fresh) && inSpace(tab))
       : undefined;
-  const active = selected ?? split ?? tabs.find((tab) => tab.mount === view.active) ?? tabs[0] ?? null;
+  const active =
+    selected ??
+    split ??
+    tabs.find((tab) => tab.mount === view.active && inSpace(tab)) ??
+    (space === null ? tabs[0] : (tabs.find((tab) => tab.key === view.spaces[space]) ?? tabs.find(inSpace))) ??
+    null;
   if (active === null) return { active, focused: null, zoomed: null };
   const remembered = split === undefined ? view.focused[active.key] : fresh;
   const focused = active.panes.find((pane) => pane.id === remembered) ?? active.panes[0] ?? null;

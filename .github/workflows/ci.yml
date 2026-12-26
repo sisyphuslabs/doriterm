@@ -494,11 +494,12 @@ jobs:
             ${{ runner.temp }}/relay-timings.json
           if-no-files-found: ignore
           retention-days: 1
-      # mesh-attach.e2e.ts, mesh-input-hold.e2e.ts and mesh-join-browser.e2e.ts are browser specs that need this job's relay
+      # mesh-attach, mesh-input-hold, mesh-late-input and mesh-join-browser (.e2e.ts) are browser specs that need this job's relay
       # checkout: the web app paired with one mesh member attaches to a terminal on another, through the mesh (G009 C004);
-      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489); and a browser joins
+      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489), mesh-late-input.e2e.ts
+      # while it stands still for up to a minute (#5286); and a browser joins
       # a two-machine mesh as its own member with its own WebCrypto and IndexedDB (#1413). Web e2e has no relay, so it
-      # skips all three. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
+      # skips all four. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
       # those at once do not fit one runner's cores.
       - name: Playwright version
         if: matrix.shard == 3
@@ -553,7 +554,7 @@ jobs:
       # in no such step, or when a step names a file that does not exist (#2376).
       - name: Browser spec through the mesh
         if: matrix.shard == 3
-        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts --workers=1
+        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-late-input.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts --workers=1
         working-directory: apps/web
         env:
           CI: "1"

@@ -3,6 +3,7 @@ import type { RevokeRequest } from "../mesh/commands.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshToolDeps, OWNER_ONLY_AGENT, OWNER_ONLY_DEVICE } from "./mesh-tools.ts";
 import { serveMcpLines } from "./serve.ts";
+import { SCOPES } from "../state/scopes.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const JOIN = {
@@ -65,7 +66,7 @@ function session(over: Partial<MeshToolDeps> = {}, withMesh = true) {
     },
     ...over,
   };
-  serveMcpLines(link, { hostVersion: "0.0.0-test", mesh: withMesh ? mesh : undefined });
+  serveMcpLines(link, { hostVersion: "0.0.0-test", scopes: () => SCOPES, mesh: withMesh ? mesh : undefined });
   const call = async (name: string, args: object = {}) => {
     const tool = [...HOST_TOOLS, ...MESH_TOOLS].find((candidate) => candidate.name === name);
     if (tool === undefined) throw new Error(`no ${name}`);

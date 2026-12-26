@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { collectGitFacts, type GitFactsMemory, type GitPlaces, type RunGit, runGit } from "./git-facts.ts";
 import { GitWatches, REREAD_MS, type WatchPath, watchTargets } from "./git-watch.ts";
 
@@ -21,7 +21,7 @@ const git = (cwd: string, ...args: string[]): string =>
   });
 
 function repos(count: number): { root: string; dirs: string[] } {
-  const root = mkdtempSync(join(tmpdir(), "git-watch-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "git-watch-")));
   const dirs = Array.from({ length: count }, (_, index) => {
     const dir = join(root, `repo-${index}`);
     mkdirSync(dir);
@@ -37,22 +37,23 @@ function repos(count: number): { root: string; dirs: string[] } {
 /** A watch the test fires by hand: `fire(path)` is a change anywhere under a watched path. */
 function handWatch(): { watch: WatchPath; fire(path: string): void; open: Set<string> } {
   const open = new Set<string>();
-  const listeners = new Map<string, () => void>();
+  const listeners = new Set<{ readonly path: string; readonly changed: () => void }>();
   return {
     open,
     watch: (target, changed) => {
       open.add(target.path);
-      listeners.set(target.path, changed);
+      const listener = { path: target.path, changed };
+      listeners.add(listener);
       return {
         alive: true,
         close: () => {
-          open.delete(target.path);
-          listeners.delete(target.path);
+          listeners.delete(listener);
+          if (![...listeners].some((each) => each.path === target.path)) open.delete(target.path);
         },
       };
     },
     fire: (path) => {
-      for (const [watched, changed] of listeners) if (path.startsWith(watched)) changed();
+      for (const each of listeners) if (path.startsWith(each.path)) each.changed();
     },
   };
 }
@@ -60,7 +61,9 @@ function handWatch(): { watch: WatchPath; fire(path: string): void; open: Set<st
 function counting(): { run: RunGit; reads: Map<string, number> } {
   const reads = new Map<string, number>();
   const run: RunGit = (dir, args, config) => {
-    if (args[0] === "status") reads.set(dir, (reads.get(dir) ?? 0) + 1);
+    // Git runs at the top of the work tree, which git spells with slashes on Windows too.
+    const at = resolve(dir);
+    if (args[0] === "status") reads.set(at, (reads.get(at) ?? 0) + 1);
     return runGit(dir, args, config);
   };
   return { run, reads };
@@ -120,6 +123,46 @@ describe("collectGitFacts with watches (#3664)", () => {
         await collectGitFacts(dirs, run, new Map(), new Map(), watches, () => at * TICK_MS);
       }
       expect([...reads.values()]).toEqual([4]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the folders of one work tree share one read a round, and a change shows for each of them (#5005)", async () => {
+    const { root, dirs } = repos(2);
+    try {
+      const [shared = "", other = ""] = dirs;
+      const folders = [shared, ...["a", "b", "c", "d", "e"].map((name) => join(shared, name))];
+      for (const folder of folders.slice(1)) mkdirSync(folder);
+      // A repository inside the first one is a work tree of its own.
+      const nested = join(shared, "nested");
+      mkdirSync(nested);
+      git(nested, "init", "-q", "-b", "inner");
+      const { run, reads } = counting();
+      const hand = handWatch();
+      const watches = new GitWatches(hand.watch);
+      const memory: GitFactsMemory = new Map();
+      const places: GitPlaces = new Map();
+      const asked = [...folders, other, nested];
+      const tick = () => collectGitFacts(asked, run, memory, places, watches, () => 0);
+
+      const { dirs: first } = await tick();
+      expect(Object.keys(first)).toEqual(asked);
+      expect(new Set(folders.map((folder) => JSON.stringify(first[folder]))).size).toBe(1);
+      expect(first[nested]).toMatchObject({ branch: "inner" });
+      expect(Object.fromEntries(reads)).toEqual({ [shared]: 1, [other]: 1, [nested]: 1 });
+
+      // The round after the watches opened reads each once more; then nothing is read until something changes.
+      await tick();
+      await tick();
+      expect(Object.fromEntries(reads)).toEqual({ [shared]: 2, [other]: 2, [nested]: 2 });
+      git(shared, "checkout", "-q", "-b", "feat");
+      hand.fire(join(shared, "x"));
+      const { dirs: after } = await tick();
+      expect(folders.map((folder) => after[folder]?.branch)).toEqual(folders.map(() => "feat"));
+      expect(reads.get(shared)).toBe(3);
+      expect(reads.get(other)).toBe(2);
+      watches.close();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

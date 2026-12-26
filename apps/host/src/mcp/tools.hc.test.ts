@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hcCli } from "./hc-cli.ts";
 import { serveMcpLines } from "./serve.ts";
+import { SCOPES } from "../state/scopes.ts";
 
 setDefaultTimeout(30_000);
 let session: HcSession;
@@ -37,6 +38,7 @@ test("the one tool runs real hc commands on the host's session: ls, exec, and a 
   };
   serveMcpLines(link, {
     hostVersion: "0",
+    scopes: () => SCOPES,
     runHc: hcCli(target),
     openHc: () => openOnCore(spawnHcLink(target), target),
   });

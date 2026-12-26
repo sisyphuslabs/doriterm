@@ -35,6 +35,8 @@ export interface MachineLayout {
   readonly unread?: string | undefined;
   /** Why edits are refused now, or null when they are taken. */
   readonly readOnly: string | null;
+  /** Why the document parsed but this version cannot read it at all, or undefined (#5378). */
+  readonly unreadable?: string | undefined;
   readonly edit: (change: DocEdit, shown?: EditShown, sent?: SentWrite) => Promise<boolean>;
   /** The ids of its pinned tabs (#1561), from the machine's own pins document, never from herdr-app's. */
   readonly pins?: ReadonlySet<string>;
@@ -70,9 +72,23 @@ export function unreadOf(state: DocState | undefined, kept: JsonObject | null | 
   return state?.phase === "unavailable" && kept === undefined ? state.reason : undefined;
 }
 
-/** Why this screen has no saved tabs to show yet: the first never-read layout's failed read, else null (#2443). */
-export function unreadReason(layouts: readonly Pick<MachineLayout, "unread">[]): string | null {
-  return layouts.find((layout) => layout.unread !== undefined)?.unread ?? null;
+/** A connected machine whose saved tabs could not be read, with the read's own reason (#2446). */
+export interface UnreadLayout {
+  /** Its name: this core's own when `machine` is null, else the added machine's as the roster names it. */
+  readonly machine: string;
+  readonly reason: string;
+}
+
+/** Every connected machine whose layout cannot be shown, by name and why: a read that failed with nothing kept (#2446),
+ * or a document that parsed but this version cannot read (#5378). One entry per machine. */
+export function unreadLayouts(
+  layouts: readonly Pick<MachineLayout, "machine" | "unread" | "unreadable">[],
+  thisMachine: string,
+): readonly UnreadLayout[] {
+  return layouts.flatMap((layout) => {
+    const reason = layout.unread ?? layout.unreadable;
+    return reason === undefined ? [] : [{ machine: layout.machine ?? thisMachine, reason }];
+  });
 }
 
 /**
@@ -182,6 +198,7 @@ function layoutOf(read: ReturnType<typeof readMachine>): MachineLayout {
     loaded: state?.phase === "ready" || kept !== undefined,
     unread: unreadOf(state, kept),
     readOnly,
+    ...(state?.phase === "unreadable" ? { unreadable: state.reason } : {}),
     edit: docEdit(read.live, why),
     pins: storedPins(read.keptPins ?? null),
     editPins: docEdit(read.livePins, why),

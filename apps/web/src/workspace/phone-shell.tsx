@@ -69,6 +69,7 @@ export function PhoneShell(props: PhoneShellProps) {
               onPalette={onPalette}
               query={query}
               onQuery={setQuery}
+              unread={props.layout.unread}
             />
           )}
         </TabPanel>

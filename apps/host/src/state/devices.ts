@@ -2,6 +2,7 @@ import { base64urlDecode, base64urlEncode, fingerprintOf } from "@doriface/crypt
 import { join } from "node:path";
 import { ensureStateDir, fileStamp, isRecord, readJson, stringField, writePrivateJson } from "./files.ts";
 import { withStateLock } from "./lock.ts";
+import { type Scope, scopesOf } from "./scopes.ts";
 
 const FILE = "devices.json";
 export const DEVICES_FILE = FILE;
@@ -12,6 +13,8 @@ export interface PairedDevice {
   readonly name: string;
   /** ISO 8601. */
   readonly pairedAt: string;
+  /** Set for a device paired for MCP: what its sessions may do. It opens no other stream. */
+  readonly mcp?: readonly Scope[] | undefined;
 }
 
 const fullFingerprintOf = (device: PairedDevice): string =>
@@ -28,7 +31,8 @@ export class DeviceStore {
   readonly #dir: string;
   readonly #path: string;
   readonly #lockTimeoutMs: number | undefined;
-  #paired: { readonly stamp: string; readonly keys: ReadonlySet<string> } | undefined;
+  #paired:
+    { readonly stamp: string; readonly keys: ReadonlySet<string>; readonly mcp: ReadonlySet<string> } | undefined;
 
   constructor(stateDir: string, options: { readonly lockTimeoutMs?: number } = {}) {
     this.#dir = ensureStateDir(stateDir);
@@ -42,26 +46,31 @@ export class DeviceStore {
     if (!isRecord(value) || value["version"] !== 1 || !Array.isArray(value["devices"])) {
       throw new Error(`${FILE}: unsupported format`);
     }
-    return value["devices"].map((entry: unknown) => {
-      if (!isRecord(entry)) throw new Error(`${FILE}: a device entry is not an object`);
-      return {
-        clientStaticPub: stringField(entry, "clientStaticPub", FILE),
-        name: stringField(entry, "name", FILE),
-        pairedAt: stringField(entry, "pairedAt", FILE),
-      };
-    });
+    const mcp = value["mcp"] ?? [];
+    if (!Array.isArray(mcp)) throw new Error(`${FILE}: unsupported format`);
+    return [
+      ...value["devices"].map((entry: unknown) => deviceIn(entry)),
+      ...mcp.map((entry: unknown) => deviceIn(entry, scopesOf(Reflect.get(Object(entry), "scopes")))),
+    ];
   }
 
   /**
    * The paired keys, for a check on every request: re-read only when devices.json changed on disk, so a revoke written by
-   * another process (`doriface-host devices revoke`) is seen by the next check, at the cost of one stat.
+   * another process (`doriface-host devices revoke`) is seen by the next check, at the cost of one stat. `mcp` holds the
+   * keys among them that open MCP only.
    */
-  pairedKeys(): ReadonlySet<string> {
+  pairedKeys(): { readonly keys: ReadonlySet<string>; readonly mcp: ReadonlySet<string> } {
     const stamp = fileStamp(this.#path);
-    if (stamp !== undefined && this.#paired?.stamp === stamp) return this.#paired.keys;
-    const keys = new Set(this.list().map((device) => device.clientStaticPub));
-    this.#paired = stamp === undefined ? undefined : { stamp, keys };
-    return keys;
+    if (stamp !== undefined && this.#paired?.stamp === stamp) return this.#paired;
+    const devices = this.list();
+    const paired = { keys: keysOf(devices), mcp: keysOf(devices.filter((device) => device.mcp !== undefined)) };
+    this.#paired = stamp === undefined ? undefined : { stamp, ...paired };
+    return paired;
+  }
+
+  /** What a device paired for MCP may do; undefined for every other key. */
+  scopes(clientStaticPub: string): readonly Scope[] | undefined {
+    return this.list().find((device) => device.clientStaticPub === clientStaticPub)?.mcp;
   }
 
   has(clientStaticPub: Uint8Array): boolean {
@@ -70,8 +79,9 @@ export class DeviceStore {
   }
 
   /** Records a newly paired device, replacing an earlier entry for the same key. */
-  add(clientStaticPub: Uint8Array, name: string, now = new Date()): PairedDevice {
-    const device = { clientStaticPub: base64urlEncode(clientStaticPub), name, pairedAt: now.toISOString() };
+  add(clientStaticPub: Uint8Array, name: string, now = new Date(), mcp?: readonly Scope[]): PairedDevice {
+    const paired = { clientStaticPub: base64urlEncode(clientStaticPub), name, pairedAt: now.toISOString() };
+    const device = mcp === undefined ? paired : { ...paired, mcp };
     return this.#locked(() => {
       const others = this.list().filter((entry) => entry.clientStaticPub !== device.clientStaticPub);
       this.#save([...others, device]);
@@ -110,7 +120,23 @@ export class DeviceStore {
     return withStateLock(this.#dir, fn, this.#lockTimeoutMs);
   }
 
-  #save(devices: readonly PairedDevice[]): void {
-    writePrivateJson(this.#path, { version: 1, devices });
+  /** MCP devices have a list of their own: a host from before it reads no such device, and so serves it nothing. */
+  #save(all: readonly PairedDevice[]): void {
+    const devices = all.filter((device) => device.mcp === undefined);
+    const mcp = all.flatMap(({ mcp: scopes, ...device }) => (scopes === undefined ? [] : [{ ...device, scopes }]));
+    writePrivateJson(this.#path, { version: 1, devices, ...(mcp.length === 0 ? {} : { mcp }) });
   }
+}
+
+const keysOf = (devices: readonly PairedDevice[]): ReadonlySet<string> =>
+  new Set(devices.map((device) => device.clientStaticPub));
+
+function deviceIn(entry: unknown, mcp?: readonly Scope[]): PairedDevice {
+  if (!isRecord(entry)) throw new Error(`${FILE}: a device entry is not an object`);
+  return {
+    clientStaticPub: stringField(entry, "clientStaticPub", FILE),
+    name: stringField(entry, "name", FILE),
+    pairedAt: stringField(entry, "pairedAt", FILE),
+    ...(mcp === undefined ? {} : { mcp }),
+  };
 }

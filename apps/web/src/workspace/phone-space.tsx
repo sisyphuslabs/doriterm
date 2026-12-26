@@ -1,8 +1,9 @@
 import { useLines } from "../roster/line-wait.ts";
 import type { HcConnection } from "@doriface/client";
-import { Button, EmptyState, ScrollArea } from "@doriface/ui";
-import { ChevronLeft, SquareTerminal } from "lucide-react";
+import { Button, ScrollArea } from "@doriface/ui";
+import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
+import { EmptySpace } from "./empty-space.tsx";
 import type { ListedSpace, Session } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { PhoneSection } from "./phone-route.ts";
@@ -17,7 +18,6 @@ import { useSpaceClosing } from "./space-close-context.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { useNow } from "./use-now.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
-import { notNowText } from "./connection-notices.ts";
 import { NotNowLine } from "./not-now-line.tsx";
 
 export interface PhoneSpaceProps {
@@ -86,29 +86,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-sidebar">
       {maps.length === 0 ? (
-        <EmptyState
-          className="my-auto"
-          icon={<SquareTerminal aria-hidden />}
-          title={`Nothing is running in ${space.name}`}
-          description={
-            waiting === null
-              ? "Its last tab ended. Start a shell or an agent here, or close the space."
-              : notNowText(
-                  waiting,
-                  "New tab here and Close space come back by themselves once the machine can take them.",
-                )
-          }
-          actions={
-            <>
-              <Button variant="primary" disabled={line === null && refused !== null} waiting={line} onClick={onNew}>
-                New tab here
-              </Button>
-              <Button disabled={refused !== null} onClick={() => closing.ask(space.id)}>
-                Close space
-              </Button>
-            </>
-          }
-        />
+        <EmptySpace space={space} onNew={onNew} />
       ) : (
         <>
           <ScrollArea slot="space-tabs" className="flex-1" viewportRef={tabsViewport}>

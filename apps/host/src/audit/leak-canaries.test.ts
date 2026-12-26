@@ -4,6 +4,7 @@ import { serveMcpLines } from "../mcp/serve.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import { auditLogFor, memberSession } from "../testing/audit-harness.ts";
 import { mcpAudit } from "./mcp-audit.ts";
+import { SCOPES } from "../state/scopes.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const disposals: (() => void)[] = [];
@@ -33,7 +34,7 @@ async function mcpCalls(audit: ReturnType<typeof auditLogFor>, calls: readonly (
     close: () => undefined,
   };
   const record = mcpAudit({ caller: { kind: "device", id: "3FA94C0E" }, via: "mcp", sink: audit.sink });
-  serveMcpLines(link, { hostVersion: "1", runHc, audit: record });
+  serveMcpLines(link, { hostVersion: "1", scopes: () => SCOPES, runHc, audit: record });
   calls.forEach((args, index) => {
     const line = {
       jsonrpc: "2.0",

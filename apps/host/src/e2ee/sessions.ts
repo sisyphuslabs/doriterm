@@ -8,6 +8,8 @@ import type { McpSwitch } from "../state/mcp-switch.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { REVOKED } from "./accept.ts";
 
+type PairedKeys = ReturnType<DeviceStore["pairedKeys"]>;
+
 /** Live E2EE sessions by remote key, so a device or mesh revocation closes them with 4401. */
 export class LiveSessions {
   readonly #devices: DeviceStore;
@@ -188,7 +190,7 @@ export class LiveSessions {
     if (this.#byKey.get(key)?.has(session) !== true) return false;
     try {
       return (
-        authorizes(key, this.#devices.pairedKeys(), this.#mesh?.authorizeIndex()) &&
+        authorizes(key, session.stream, this.#devices.pairedKeys(), this.#mesh?.authorizeIndex()) &&
         (session.stream !== "mcp" || this.#mcpEnabled())
       );
     } catch {
@@ -211,7 +213,7 @@ export class LiveSessions {
 
   #closeRevoked(): ReadonlySet<SecureLink> {
     const closed = new Set<SecureLink>();
-    let paired: ReadonlySet<string>;
+    let paired: PairedKeys;
     let index: AuthorizeIndex | undefined;
     let unreadable = false;
     try {
@@ -219,14 +221,14 @@ export class LiveSessions {
       index = this.#mesh?.authorizeIndex();
     } catch (error) {
       this.#log(`cannot read the devices or mesh file, closing every session: ${String(error)}`);
-      paired = new Set();
+      paired = { keys: new Set(), mcp: new Set() };
       index = undefined;
       unreadable = true;
     }
     let mcpEnabled: boolean | undefined;
     for (const [key, sessions] of this.#byKey) {
-      const authorized = authorizes(key, paired, index);
       for (const session of sessions) {
+        const authorized = authorizes(key, session.stream, paired, index);
         if (authorized && (session.stream !== "mcp" || (mcpEnabled ??= this.#mcpEnabled()))) continue;
         closed.add(session);
         const reason = unreadable
@@ -248,9 +250,15 @@ const isWaiting = (session: SecureLink): boolean => "detached" in session && ses
 /**
  * A machine or client member's key, or a paired device's that the mesh does not refuse. A client is a member of the
  * roster without a machine line, so it is kept by its own lookup: `member()` answers for a key that dials, and a revoked
- * client is in neither (design of #942).
+ * client is in neither (design of #942). A device paired for MCP is kept on that stream only.
  */
-function authorizes(key: string, paired: ReadonlySet<string>, index: AuthorizeIndex | undefined): boolean {
+function authorizes(
+  key: string,
+  stream: SecureLink["stream"],
+  paired: PairedKeys,
+  index: AuthorizeIndex | undefined,
+): boolean {
   const member = index?.member(key) !== undefined || index?.client(key) !== undefined;
-  return member || (paired.has(key) && index?.deviceRefusal(key) === undefined);
+  const device = paired.keys.has(key) && (stream === "mcp" || !paired.mcp.has(key));
+  return member || (device && index?.deviceRefusal(key) === undefined);
 }

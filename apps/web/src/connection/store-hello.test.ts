@@ -3,6 +3,7 @@ import type { HcConnection } from "@doriface/client";
 import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { ConnectionState } from "./store.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -23,7 +24,7 @@ const RELAY: ConnectionSettings = {
  * name it cannot read, which is the shape it met on dev (#615, #618).
  */
 function connectionWithoutHello(): HcConnection {
-  const quiet = { onClose: () => () => undefined, close: () => undefined };
+  const quiet = { ...silentFrames, onClose: () => () => undefined, close: () => undefined };
   return quiet as unknown as HcConnection;
 }
 

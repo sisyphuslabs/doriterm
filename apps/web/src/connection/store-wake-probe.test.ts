@@ -4,6 +4,7 @@ import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { ConnectionState } from "./store.ts";
 import { WakeProbeUnansweredError } from "./wake.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -40,6 +41,7 @@ function core(answers: boolean | "error", { deafClose = false }: { readonly deaf
   let closed = false;
   let closeCalls = 0;
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "" } },
     onClose: (listener: (error?: Error) => void) => (listeners.push(listener), () => undefined),
     close: (error?: Error) => {

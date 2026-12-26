@@ -29,6 +29,7 @@ import {
   useConnectionNotice,
   useMachineAway,
 } from "./reconnect-status.tsx";
+import { useMachineLine } from "../terminal/use-machine-line.ts";
 
 /** The desktop shell's restart of this computer's host, read once: absent in a browser and in an older shell. */
 const restartThisHost = desktopBridge()?.restartLocalHost;
@@ -192,18 +193,24 @@ function ConnectionItems({ connection, focusedTerminal, focusedAddress }: Deskto
   const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
   const away = useMachineAway(connection, watched ?? "", watched !== null);
   const awayWhy = useMachineDownWhy(connection, away?.machine ?? "");
+  // Said as Reconnecting only once it has lasted; until then the bar says nothing, never that it is connected (#5314).
+  const lineDown = useMachineLine(connection, watched ?? "", watched !== null) !== null;
   const recovery = useStatusRecovery(connection, reconnecting);
   return (
     <>
       {recovery.outage === null ? <ReconnectStatus /> : null}
       <HostDownHelp />
       {/* Past its grace the pane says the machine is offline in place, so the bar no longer says it reconnects. */}
-      {reconnecting || away === null ? null : <MachineLineStatus away={away} why={awayWhy} />}
+      {reconnecting || away === null || watched === null ? null : (
+        <MachineLineStatus away={away} why={awayWhy} address={watched} />
+      )}
       {offline === undefined ? null : <MachineOfflineStatus machine={offline} />}
       {/* One connection item at a time: the focused terminal's machine, when it is down, takes Connected's place, */}
       {/* and so does this machine's own host while the mesh cannot reach it (#2378). */}
       {away !== null || offline !== undefined ? null : recovery.outage === null ? (
-        <ConnectedStatus />
+        lineDown ? null : (
+          <ConnectedStatus />
+        )
       ) : (
         <MeshOfflineStatus uplink={recovery.outage} recovery={recovery} />
       )}

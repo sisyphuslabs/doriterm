@@ -8,12 +8,13 @@ import { CrashScreen } from "./crash/crash-screen.tsx";
 import { TerminalsOnScreen } from "./device/keep-awake.ts";
 import { ActionsPaused } from "./keys/dispatcher.ts";
 import { keyboardIsIdle, mayTakeFocus } from "./terminal/may-take-focus.ts";
-import { capturePairingLink } from "./pair/link-capture.ts";
+import { capturePairingLink, restorePairingLink } from "./pair/link-capture.ts";
 import { SettingsDialog, SettingsSheet } from "./settings/settings-dialog.tsx";
 import { SettingsInDialog, useSettingsSheet } from "./settings/settings-presentation.ts";
 import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { preloadable } from "./routes/preloadable.tsx";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
+import { guardedSessionStorage } from "./storage/guarded.ts";
 import { firstQuestion } from "./telemetry/first-question.ts";
 import { LoadingStatus } from "./terminal/loading-status.tsx";
 import { RouteStack } from "./workspace/push-stack.tsx";
@@ -211,6 +212,7 @@ const routes = [
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing
 // link leaves the address bar and the history first. A link opened later on the same page arrives as a hashchange.
 capturePairingLink();
+restorePairingLink(guardedSessionStorage());
 addEventListener("hashchange", () => capturePairingLink());
 
 // A screen that throws while it renders shows the crash screen with Try again, instead of the router's bare fallback.

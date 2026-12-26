@@ -1,15 +1,28 @@
-import { type HcMethod, isJsonObject, MESH_APPROVAL_DOC, MESH_OFFER_DOC } from "@doriface/protocol";
+import {
+  type HcMethod,
+  isJsonObject,
+  MESH_APPROVAL_DOC,
+  MESH_OFFER_DOC,
+  MESH_STATUS_DOC,
+  SOLO_JOINS_DOC,
+} from "@doriface/protocol";
 
 /**
- * The documents through which a device answers a join or opens a mesh offer that admits without asking (#2993). The host
- * cannot tell who wrote a document, so an MCP session, which may be an agent itself, never writes them: only the
- * owner's own devices approve a new member or open such an offer.
+ * The documents the host and the owner's own devices talk through: an answer to a join, an offer that admits without
+ * asking (#2993), who joined and who waits. The host cannot tell who wrote a document, and an MCP session may be an agent
+ * itself, so over MCP they are neither written nor read, whatever the session's scopes: `mesh status` answers the members
+ * and the waiting joins.
  */
-const OWNER_DOCUMENTS: ReadonlySet<unknown> = new Set([MESH_APPROVAL_DOC, MESH_OFFER_DOC]);
+const OWNER_DOCUMENTS: ReadonlySet<unknown> = new Set([
+  MESH_APPROVAL_DOC,
+  MESH_OFFER_DOC,
+  MESH_STATUS_DOC,
+  SOLO_JOINS_DOC,
+]);
 
 export const OWNERS_DOCUMENT =
-  "the owner's approval and invite documents are written only by the owner's own devices, not over MCP";
+  "the owner's approval, invite and join documents are not read or written over MCP; mesh status lists the members and the waiting joins";
 
-/** Whether an hc call writes one of the owner's documents, which an MCP session is refused. */
+/** Whether an hc call names one of the owner's documents, which an MCP session is refused. */
 export const ownersDocument = (method: HcMethod, args: unknown): boolean =>
-  method === "doc.set" && isJsonObject(args) && OWNER_DOCUMENTS.has(args["name"]);
+  (method === "doc.set" || method === "doc.get") && isJsonObject(args) && OWNER_DOCUMENTS.has(args["name"]);

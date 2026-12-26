@@ -1,8 +1,10 @@
 import { isRecord } from "./state/files.ts";
+import { type Scope, scopesOf } from "./state/scopes.ts";
 
 /** One request line on `host.sock` (section 10.1 lists the mesh operations). */
 export type ControlRequest =
-  | { readonly op: "pair" }
+  /** One offer for `doriface-host pair`; with `mcp`, for a device that opens MCP only and may do what it lists. */
+  | { readonly op: "pair"; readonly mcp?: readonly Scope[] | undefined }
   /** The desktop app on a machine whose host runs as a service (#2805): one device offer, as the app's own `/v1/pair`. */
   | { readonly op: "pair-offer" }
   | { readonly op: "pair-state" }
@@ -93,6 +95,7 @@ export function parseRequest(line: string): ControlRequest {
   const op = value["op"];
   switch (op) {
     case "pair":
+      return { op, ...(get("mcp") === undefined ? {} : { mcp: scopesOf(get("mcp")) }) };
     case "pair-offer":
     case "pair-state":
     case "audit-status":

@@ -2,130 +2,23 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
-import { generateX25519, rawStaticKey, secureLink } from "@doriface/crypto";
-import {
-  encodeInputMark,
-  FrameKind,
-  HOST_CLOCK_DOC,
-  type HostClock,
-  INPUT_LATE_MS,
-  type InputMark,
-  RPC_CHANNEL,
-} from "@doriface/protocol";
-import { connectRelayClient } from "@doriface/relay-client";
-import { ByteReader } from "../../apps/host/src/testing/byte-reader.ts";
-import { HELLO } from "../../apps/host/src/testing/hc-session.ts";
-import { input, parseFrame, rpc } from "./support/hc-frames.ts";
-import { seedDevices } from "./support/mesh/devices.ts";
-import { HYBRID } from "./support/mesh/dial.ts";
+import { INPUT_LATE_MS } from "@doriface/protocol";
+import { openMarkedPage, PASTE } from "./support/marked-page.ts";
 import { untilFullMesh } from "./support/mesh/echo.ts";
-import { identityOf } from "./support/mesh/identity.ts";
 import { type Mesh, startMesh, TEARDOWN_MS } from "./support/mesh/mesh.ts";
 import { scenario } from "./support/mesh/present.ts";
-import type { Tap } from "./support/mesh/tap.ts";
-
-const decoder = new TextDecoder();
-const KEY = { paste: false, breaks: false, behindPaste: false, behindUpload: false };
-const PASTE = { ...KEY, paste: true };
-
-/** A page that marks what is typed in it, on a line that can be paused between it and its first computer. */
-async function openPage(mesh: Mesh) {
-  const relay = mesh.relay;
-  if (relay === undefined) throw new Error("this scenario needs the local relay");
-  const first = mesh.host("a");
-  const key = generateX25519();
-  seedDevices(first, [{ key: key.publicKey, name: "page" }]);
-  const own: Tap = relay.tapFor();
-  const session = await secureLink(await connectRelayClient({ relayUrl: own.url, hostId: first.hostId }), {
-    role: "initiator",
-    hostId: first.hostId,
-    staticKey: rawStaticKey(key),
-    remoteStatic: identityOf(first).noise.publicKey,
-    suite: HYBRID,
-  });
-  const reader = new ByteReader();
-  session.onData((bytes) => reader.push(bytes));
-  session.onClose(() => reader.end());
-  void session.send(HELLO);
-  await reader.line();
-
-  const waiting = new Map<number, (message: { readonly result: unknown; readonly error?: unknown }) => void>();
-  const ends = new Map<number, PromiseWithResolvers<string>>();
-  /** The end of a terminal's stream, as the page is told it. */
-  const end = (channel: number): PromiseWithResolvers<string> => {
-    const known = ends.get(channel) ?? Promise.withResolvers<string>();
-    ends.set(channel, known);
-    return known;
-  };
-  const pump = async (): Promise<void> => {
-    const { channel, kind, payload } = parseFrame(await reader.frame());
-    if (channel === RPC_CHANNEL) {
-      const message = JSON.parse(decoder.decode(payload));
-      waiting.get(message.id)?.(message);
-    } else if (kind === FrameKind.Close) {
-      end(channel).resolve(decoder.decode(payload));
-    }
-    return pump();
-  };
-  const pumped = pump().catch((ended: unknown) => ended);
-  let calls = 0;
-  const call = async (method: string, params: Readonly<Record<string, unknown>>) => {
-    calls += 1;
-    const { promise, resolve } = Promise.withResolvers<{ readonly result: unknown; readonly error?: unknown }>();
-    waiting.set(calls, resolve);
-    void session.send(rpc(calls, method, params));
-    const { result, error } = await promise;
-    if (error !== undefined) throw new Error(`${method}: ${JSON.stringify(error)}`);
-    return JSON.parse(JSON.stringify(result));
-  };
-
-  return {
-    own,
-    call,
-    ended: (channel: number): Promise<string> => end(channel).promise,
-    /** Input as a page from before the marks sends it. */
-    unmarked: (channel: number, text: string): void => void session.send(input(channel, text)),
-    /** A shell on this machine (this page's first one without `on`), and what types into it. */
-    async shell(on?: string) {
-      const at = on === undefined ? {} : { on };
-      const { address } = await call("terminal.run", { ...at, argv: ["sh"], cols: 80, rows: 24 });
-      const asked = performance.now();
-      const clock: HostClock = (await call("doc.get", { ...at, name: HOST_CLOCK_DOC })).value;
-      const ahead = clock.now - asked;
-      const attach = async (): Promise<number> =>
-        (await call("terminal.attach", { terminal: address, cols: 80, rows: 24 })).channel;
-      let n = 0;
-      const send = (channel: number, text: string, mark: Partial<InputMark> = {}): void => {
-        const sent = { ...KEY, ...mark, core: clock.core, n, at: performance.now() + ahead };
-        n += 1;
-        void session.send(Buffer.concat([encodeInputMark(channel, sent), input(channel, text)]));
-      };
-      return {
-        clock,
-        attach,
-        send,
-        type: (channel: number, text: string) => [...text].map((char) => send(channel, char)),
-      };
-    },
-    async close(): Promise<void> {
-      session.close();
-      await pumped;
-      own.stop();
-    },
-  };
-}
 
 scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
   const scratch = mkdtempSync(join(tmpdir(), "late-input-"));
   let mesh: Mesh;
-  let page: Awaited<ReturnType<typeof openPage>>;
+  let page: Awaited<ReturnType<typeof openMarkedPage>>;
   let behind: string;
 
   beforeAll(async () => {
     mesh = await startMesh({ names: ["a", "b"] });
     await mesh.join("a", "b");
     await untilFullMesh(mesh, ["a", "b"]);
-    page = await openPage(mesh);
+    page = await openMarkedPage(mesh);
     behind = (await page.call("machine.list", {})).machines[0].name;
   }, 240_000);
   afterAll(async () => {
@@ -141,6 +34,13 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
     return mesh.until(`${seconds} s of silence`, () => uptime() - since >= seconds, (seconds + 5) * 1000);
   };
 
+  /** The ends of these streams the page has been told so far, by channel: a wait can look for the wrong one as well. */
+  const endsOf = (channels: readonly number[]): ReadonlyMap<number, string> => {
+    const ends = new Map<number, string>();
+    for (const channel of channels) void page.ended(channel).then((said) => ends.set(channel, said));
+    return ends;
+  };
+
   /** The line that goes silent: every terminal but `near` is on the last computer, and the page on the first. */
   const lines = [
     ["between the two computers", () => mesh.host("a").tap?.pause(mesh.host("b").hostId)],
@@ -149,7 +49,8 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
   for (const [where, pause] of lines) {
     describe(where, () => {
       let afterShort: readonly string[];
-      let ends: readonly string[];
+      let ends: readonly (string | undefined)[];
+      let refusedAgain: readonly string[];
       let afterLong: readonly string[];
       let firstLate: number;
 
@@ -182,15 +83,27 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
         // Two steps of that clock more than input may wait.
         await silence(INPUT_LATE_MS / 1000 + 2);
         goOnLate?.();
-        ends = await Promise.all([k, p, s].map((channel) => page.ended(channel)));
+        const late = endsOf([k, p, s]);
+        await mesh.until("the late input was refused, or ran", () => late.size === 3 || words().length > 4);
+        ends = [k, p, s].map((channel) => late.get(channel));
 
         near.type(a, `${line("near-again")}\r`);
-        const again = async (shell: typeof keys, word: string): Promise<void> => {
-          shell.type(await shell.attach(), `\u0003${line(word)}\r`);
-        };
-        await Promise.all([again(keys, "keys"), again(pasted, "pasted"), again(script, "script")]);
+        // Only the paste without its Enter stands there as half a line. Ctrl+U takes it away in the terminal itself; at a
+        // Ctrl+C a busy shell drops what is typed right behind it as well.
+        const anew = [
+          [keys, line("keys")],
+          [pasted, `\u0015${line("pasted")}`],
+          [script, line("script")],
+        ] as const;
+        const channels = await Promise.all(anew.map(([shell]) => shell.attach()));
+        const again = endsOf(channels);
+        for (const [at, [shell, text]] of anew.entries()) shell.type(channels[at] ?? 0, `${text}\r`);
         const typed = ["near-again", "keys", "pasted", "script"];
-        await mesh.until("what was typed after the silence ran", () => typed.every((word) => words().includes(word)));
+        await mesh.until(
+          "what was typed after the silence ran, or was refused",
+          () => again.size > 0 || typed.every((word) => words().includes(word)),
+        );
+        refusedAgain = [...again.values()];
         afterLong = words().slice(afterShort.length);
       }, 120_000);
 
@@ -201,6 +114,7 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
 
       test("after more than 10 s neither the keys, the Enter behind a paste nor the pasted line runs", () => {
         expect(ends).toEqual([firstLate, 1, 0].map((from) => `{"reason":"late_input","from":${from}}`));
+        expect(refusedAgain).toEqual([]);
         expect(afterLong.toSorted()).toEqual(["keys", "near-again", "pasted", "script"]);
       });
     });
@@ -229,8 +143,13 @@ scenario("input typed into a silent line (#5286)", ["join", "sync"], () => {
       goOn?.();
       // What has no mark still runs: the old line delivers what was sent into it, though a new one has replaced it.
       await mesh.until("the old line delivered", () => words().length > 0);
-      marked.type(await marked.attach(), `\u0003${line("anew")}`);
-      await mesh.until("what was typed on the new line ran", () => words().includes("anew"));
+      const next = await marked.attach();
+      const again = endsOf([next]);
+      marked.type(next, line("anew"));
+      await mesh.until(
+        "what was typed on the new line ran, or was refused",
+        () => again.size > 0 || words().includes("anew"),
+      );
       ran = words();
     }, 120_000);
 

@@ -69,6 +69,25 @@ jobs:
           grep -E '^\(pass\) .*W[0-9]+ ' win32.log
       - name: The state units on Windows
         run: bun test apps/host/src/state/host-keys.test.ts apps/host/src/state/known-hosts.test.ts
+      # The x64 build runs on both: Windows on ARM emulates it.
+      - name: Install herdr-core
+        shell: bash
+        env:
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-windows-x86_64.zip
+          HC_SHA256: 37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9
+        run: |
+          mkdir -p "$RUNNER_TEMP/hc"
+          curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.zip"
+          echo "$HC_SHA256 *$RUNNER_TEMP/hc.zip" | sha256sum --check --strict
+          # Windows' own tar reads a zip; the runner images have no unzip.
+          "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$RUNNER_TEMP/hc.zip")" -C "$(cygpath -w "$RUNNER_TEMP/hc")"
+          echo "HC_BIN=$(cygpath -m "$RUNNER_TEMP/hc/herdr-core.exe")" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/hc/herdr-core.exe" --version
+      - name: File commands keep out of the state folders of the host and of herdr-core
+        run: bun test apps/host/src/mcp/private-paths.test.ts apps/host/src/mcp/core-state.hc.test.ts
+      - name: The host keeps a copy of its log of remote calls at the first start, for its owner only
+        if: ${{ !cancelled() }}
+        run: bun test apps/host/src/audit/audit-copy.test.ts
       # host.sock reads its caller's user from Winsock and the caller's token on Windows (#4079); the own user must pass.
       - name: host.sock takes requests from the host's own user on Windows
         run: bun test apps/host/src/peer-credentials.test.ts

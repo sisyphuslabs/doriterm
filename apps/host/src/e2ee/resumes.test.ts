@@ -74,6 +74,30 @@ describe("an hc session whose link drops", () => {
     expect(h.children.length).toBe(1);
   });
 
+  test("a client that must not send the rest any more: what stands before it reaches the hc connect, which then ends", async () => {
+    const h = host();
+    const { client, clientEnd, hostEnd } = await h.connect();
+    const child = h.children[0];
+    const before = child?.state.received ?? 0;
+    clientEnd.end(dropped());
+    hostEnd.end(dropped());
+    await flush();
+    const until = client.counters.sent + 1;
+    client.allowResume({ endsAt: () => until });
+    client.send(typed("a paste\n"));
+    client.send(typed("a key typed too long ago\n"));
+    // As on a socket, what was sent before a close arrives before it.
+    const [nextClient, nextHost] = memoryLinkPair(true);
+    const served = h.gateway.serveE2ee(wireOf(nextHost), { kind: "relay" });
+    await expect(client.resume(nextClient)).rejects.toMatchObject({ code: CloseCode.ResumeRefused });
+    await served;
+    await flush();
+    expect((child?.state.received ?? 0) - before).toBe(typed("a paste\n").byteLength);
+    expect(child?.state.closed).toBe(true);
+    // Not kept for a resume: nothing of it can arrive later.
+    expect(h.logs.filter((line) => line.startsWith("session detached"))).toHaveLength(1);
+  });
+
   test("ends, hc connect with it, once the resume window passed; a resume after that is refused with 4413", async () => {
     const h = host(40);
     const { client, clientEnd, hostEnd } = await h.connect();

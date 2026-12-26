@@ -20,7 +20,7 @@ import { acceptE2ee, type E2eeTransport } from "./e2ee/accept.ts";
 import { meshPeer, type Peer } from "./e2ee/authorize.ts";
 import { firstLineRefusal, gateHello } from "./e2ee/first-line.ts";
 import { type E2eeWire, plaintextLink, WsByteLink } from "./e2ee/links.ts";
-import { helloOnly } from "./e2ee/pairing-session.ts";
+import { helloAlone, helloOnly } from "./e2ee/pairing-session.ts";
 import { PeekedWire } from "./e2ee/peeked-wire.ts";
 import { ResumableSessions } from "./e2ee/resumes.ts";
 import { classOfSession } from "./e2ee/session-class.ts";
@@ -198,6 +198,17 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     if (secure.stream === "mcp") return serveMcp(secure);
     if (secure.stream === "attached") return serveAttached(secure);
+    if (
+      secure.kind !== SessionKind.Session &&
+      e2ee.devices.scopes(base64urlEncode(secure.remoteStatic)) !== undefined
+    ) {
+      const refuse = (): void => secure.close(CloseCode.UnknownDevice, "this device is paired for MCP only");
+      const alone = helloAlone(plaintextLink(secure, wire), refuse);
+      return pipeTo(
+        helloOnly(alone, () => secure.close(1000, "paired for MCP")),
+        (code, reason) => secure.close(code, reason),
+      );
+    }
     // A pairing session is not gated by authorize's session limit, yet the new device keeps it as its workspace.
     const room =
       secure.kind === SessionKind.Session ? undefined : requireWithin(e2ee.policy, "sessions", e2ee.sessions.count());

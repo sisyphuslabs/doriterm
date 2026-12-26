@@ -15,6 +15,8 @@ export const INPUT_PIECE_BYTES = 16 * 1024;
 export const HOST_CLOCK_DOC = "doriface-clock";
 /** The `reason` of the CLOSE that ends a terminal's stream whose input came too late. */
 export const LATE_INPUT_REASON = "late_input";
+/** The reasons of a CLOSE by which a host says that it did not type the input from `from` on. The program runs on. */
+export const INPUT_REFUSALS: ReadonlySet<string> = new Set([LATE_INPUT_REASON, "behind_signal"]);
 
 export interface HostClock {
   readonly v: 1;

@@ -1,10 +1,11 @@
 import type { SkillDirStatus, SkillKept, SkillState, SkillStatus } from "@doriface/protocol";
 import { createHash } from "node:crypto";
 import { lstat, readdir, readFile, rm } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { compareVersions } from "../self-update/manifest.ts";
 import { isRecord } from "../state/files.ts";
 import type { SkillFile } from "./bundle-macro.ts";
+import { omoSessionOpen, type OmoSessionProbe } from "./omo-sessions.ts";
 import { withSkillLock, writeSkillDir } from "./skill-write.ts";
 
 /** The first skill's directory name in every agent skill directory, which is also its `name` in SKILL.md. */
@@ -30,7 +31,7 @@ export interface SkillTarget {
   readonly shown: string;
 }
 
-export type InstallAction = "written" | "updated" | "unchanged" | "edited" | "foreign" | "failed";
+export type InstallAction = "written" | "updated" | "unchanged" | "edited" | "foreign" | "waiting" | "failed";
 export type UninstallAction = "removed" | "missing" | "foreign" | "failed";
 
 export interface DirResult<A> {
@@ -39,6 +40,10 @@ export interface DirResult<A> {
   /** Why it failed, for `failed`. */
   readonly error?: string;
 }
+
+/** One line per directory that failed, with the reason it gave. */
+export const failuresOf = (results: readonly DirResult<InstallAction>[]): string[] =>
+  results.filter((result) => result.action === "failed").map((result) => `${result.dir}: ${result.error ?? "failed"}`);
 
 interface Marker {
   readonly version: string;
@@ -78,6 +83,8 @@ async function readMarker(skillDir: string): Promise<Marker | undefined> {
 interface Found {
   readonly state: SkillState;
   readonly version?: string;
+  /** What a host wrote there, by its marker. */
+  readonly digest?: string;
   /** Why a host leaves it alone: the person changed a copy a host wrote, or no host wrote it. */
   readonly kept?: SkillKept;
 }
@@ -108,11 +115,13 @@ async function find(bundle: SkillBundle, target: SkillTarget): Promise<Found> {
   if (marker === undefined) return { state: "foreign", kept: "unmanaged" };
   // A copy the person changed is theirs now: never overwritten, whatever version wrote it.
   if ((await onDiskDigest(skillDir)) !== marker.digest)
-    return { state: "foreign", kept: "edited", version: marker.version };
-  const order = compareVersions(marker.version, bundle.version);
+    return { state: "foreign", kept: "edited", version: marker.version, digest: marker.digest };
+  // The same files are current whatever version wrote them: writing them again would make running agents reload (#5249).
   // A newer host's copy is left as it is: a host never takes the skill back to an older version.
   const current =
-    order > 0 || bundle.files.length === 0 || (order === 0 && marker.digest === bundleDigest(bundle.files));
+    bundle.files.length === 0 ||
+    marker.digest === bundleDigest(bundle.files) ||
+    compareVersions(marker.version, bundle.version) > 0;
   return { state: current ? "installed" : "outdated", version: marker.version };
 }
 
@@ -160,14 +169,25 @@ async function installOne(
   target: SkillTarget,
   now: () => Date,
   outdatedOnly: boolean,
+  probe: Partial<OmoSessionProbe>,
 ): Promise<DirResult<InstallAction>> {
-  const { state, kept, version } = await find(bundle, target);
-  // An edited copy counts as an update left undone only when this host carries a newer version than wrote it.
-  if (state === "foreign" && kept === "edited")
-    return { dir: target.shown, action: compareVersions(version ?? "0", bundle.version) < 0 ? "edited" : "unchanged" };
+  const { state, kept, version, digest } = await find(bundle, target);
+  // An edited copy counts as an update left undone only when this host carries newer, other files than were written.
+  if (state === "foreign" && kept === "edited") {
+    const newer = compareVersions(version ?? "0", bundle.version) < 0 && digest !== bundleDigest(bundle.files);
+    return { dir: target.shown, action: newer ? "edited" : "unchanged" };
+  }
   if (state === "foreign") return { dir: target.shown, action: "foreign" };
   const write = state === "outdated" || (state === "missing" && !outdatedOnly);
   if (!write) return { dir: target.shown, action: "unchanged" };
+  // An automatic update to omo's extension waits while an omo session has it loaded, since a write makes every open
+  // session reload its extensions mid-work (#5249). Only the person's own install writes at once.
+  const defers =
+    outdatedOnly &&
+    state === "outdated" &&
+    bundle.kind === "omo-extension" &&
+    (await omoSessionOpen(dirname(target.path), probe));
+  if (defers) return { dir: target.shown, action: "waiting" };
   await writeSkillDir(target.path, bundle.name, bundle.files, markerOf(bundle, now()), state === "outdated");
   return { dir: target.shown, action: state === "outdated" ? "updated" : "written" };
 }
@@ -182,11 +202,12 @@ export async function installSkill(
   targets: readonly SkillTarget[],
   now: () => Date,
   outdatedOnly = false,
+  probe: Partial<OmoSessionProbe> = {},
 ): Promise<readonly DirResult<InstallAction>[]> {
   if (bundle.files.length === 0) throw new NoBundledSkill();
   const results: DirResult<InstallAction>[] = [];
   for (const target of targets) {
-    const attempt = installOne(bundle, target, now, outdatedOnly);
+    const attempt = installOne(bundle, target, now, outdatedOnly, probe);
     // oxlint-disable-next-line no-await-in-loop -- one directory after another, in the order they are reported
     results.push(await attempt.catch((error: unknown) => failed(target.shown, error)));
   }
