@@ -16,7 +16,7 @@ on:
         default: "5"
       rows:
         description: Which rows, as a JSON list; a part of their names
-        default: '["paired: silent, then","paired: silent, net","paired: shut.","paired: shut, network change.","paired: shut, network change, host","saved: silent, then","saved: silent, net","saved: shut.","saved: shut, network change.","saved: shut, network change, host"]'
+        default: '["paired session, silent, then","paired session, silent, net","paired session, shut.","paired session, shut, network change.","paired session, shut, network change, host","saved session, silent, then","saved session, silent, net","saved session, shut.","saved session, shut, network change.","saved session, shut, network change, host"]'
 
 permissions:
   contents: read

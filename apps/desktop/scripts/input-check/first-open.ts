@@ -86,6 +86,6 @@ const LINES = [
 ] as const;
 export const FIRST_OPEN: Readonly<Record<string, (place: Place) => Promise<Outcome>>> = Object.fromEntries(
   (["paired", "saved"] as const).flatMap((session) =>
-    LINES.map(([name, how]) => [`${session}: ${name}.`, firstOpen({ session, ...how })] as const),
+    LINES.map(([name, how]) => [`${session} session, ${name}.`, firstOpen({ session, ...how })] as const),
   ),
 );
