@@ -1,6 +1,6 @@
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react";
 import { cn } from "@doriface/ui";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CODE_CLASS, CODE_OPTIONS } from "./code-theme.ts";
 
 /** How long a line an agent or a link pointed at stays marked once it is in view. */
@@ -35,7 +35,15 @@ export default function CodeFile({
   className,
 }: CodeFileProps) {
   const view = useRef<CodeViewHandle<undefined, undefined>>(null);
-  const items = useMemo(() => [{ id: ITEM, type: "file" as const, file: { name, contents: text } }], [name, text]);
+  // Pierre redraws an item it already holds only when its version moves: new text (a reload) bumps it.
+  const [shown, setShown] = useState({ name, text, version: 0 });
+  if (shown.name !== name || shown.text !== text) setShown({ name, text, version: shown.version + 1 });
+  const items = useMemo(
+    () => [
+      { id: ITEM, type: "file" as const, file: { name: shown.name, contents: shown.text }, version: shown.version },
+    ],
+    [shown],
+  );
   const options = useMemo(
     () => ({
       ...CODE_OPTIONS,
@@ -52,13 +60,19 @@ export default function CodeFile({
     handle.setSelectedLines({ id: ITEM, range: { start: line, end: line } });
     const clear = setTimeout(() => handle.clearSelectedLines(), REVEAL_MS);
     return () => clearTimeout(clear);
-  }, [line, items]);
+    // A file's new text (a reload) keeps the scroll the person left; a new line or another file reveals again.
+  }, [line, shown.name]);
 
+  // A find the props ask for opens the search on each text; only their find going away closes it, so new text (a reload)
+  // leaves a search the person opened themselves open, finding its words in the new text.
+  const askedFind = useRef<string | undefined>(undefined);
   useEffect(() => {
     const handle = view.current;
     if (handle === null) return;
+    const asked = askedFind.current;
+    askedFind.current = find;
     if (find === undefined || find === "") {
-      if (handle.isSearchOpen()) handle.closeSearch();
+      if (asked !== undefined && asked !== "" && handle.isSearchOpen()) handle.closeSearch();
       return;
     }
     handle.openSearch({ mode: "find", scope: "all", query: find });

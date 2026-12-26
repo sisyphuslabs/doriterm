@@ -102,10 +102,10 @@ export default function MarkdownView({
   /** Across the pane instead of the reading measure. */
   readonly fullWidth?: boolean;
 }) {
+  // New text (a reload) keeps the page it replaces on screen, at its scroll, until it is rendered.
   const [html, setHtml] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
-    setHtml(null);
     void renderMarkdown(text).then((rendered) => current && setHtml(rendered));
     return () => {
       current = false;

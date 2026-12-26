@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, Spinner } from "@doriface/ui";
 import { ExternalLink, FileWarning, FolderOpen } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
 import { readRootOf } from "./markdown-links.ts";
@@ -9,7 +9,7 @@ import { readContainedFile, readViewerFile, tooLargeMessage, type FileRead } fro
 import { TextView } from "./text-view.tsx";
 import { type SystemOpen, useSystemOpen } from "./use-system-open.ts";
 import type { ViewerControl } from "./viewer-control.ts";
-import { ViewerMachine } from "./viewer-context.ts";
+import { ViewerMachine, ViewerReload } from "./viewer-context.ts";
 import { ViewerHeader, type ViewerPlace } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
@@ -18,21 +18,67 @@ type Shown =
   | ({ readonly phase: "done"; readonly on: string | null } & FileRead)
   | { readonly phase: "failed"; readonly reason: string };
 
-function useFile(connection: HcConnection, path: string, on: string | null, attempt: number, fallback: boolean): Shown {
-  const [shown, setShown] = useState<Shown>({ phase: "reading" });
+const READING: Shown = { phase: "reading" };
+
+type Target = {
+  readonly connection: HcConnection;
+  readonly path: string;
+  readonly on: string | null;
+  readonly fallback: boolean;
+};
+
+const sameTarget = (a: Target, b: Target): boolean =>
+  a.connection === b.connection && a.path === b.path && a.on === b.on && a.fallback === b.fallback;
+
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((byte, at) => byte === b[at]);
+
+/** What a finished read shows: the shown read itself when its bytes did not change, so nothing on screen redraws. */
+function settled(before: Shown, read: FileRead & { readonly on: string | null }): Shown {
+  const unchanged =
+    before.phase === "done" &&
+    before.kind === "read" &&
+    read.kind === "read" &&
+    before.on === read.on &&
+    sameBytes(before.data, read.data);
+  return unchanged ? before : { phase: "done", ...read };
+}
+
+/**
+ * The file's bytes, read again on each `attempt`. A new file starts from its reading line; a read of the same file keeps
+ * the last result on screen (`reading` says one runs) and replaces it only when it answers. Only the latest read lands.
+ */
+function useFile(
+  connection: HcConnection,
+  path: string,
+  on: string | null,
+  attempt: number,
+  fallback: boolean,
+): { readonly shown: Shown; readonly reading: boolean } {
+  const target: Target = { connection, path, on, fallback };
+  const [state, setState] = useState({ target, shown: READING, reading: true });
   useEffect(() => {
     let current = true;
-    setShown({ phase: "reading" });
+    const read: Target = { connection, path, on, fallback };
+    const kept = (before: { readonly target: Target; readonly shown: Shown }): Shown =>
+      sameTarget(before.target, read) ? before.shown : READING;
+    setState((before) => ({ target: read, shown: kept(before), reading: true }));
     readViewerFile(connection, path, on, fallback).then(
-      (read) => current && setShown({ phase: "done", ...read }),
+      (bytes) =>
+        current && setState((before) => ({ target: read, shown: settled(kept(before), bytes), reading: false })),
       (error: unknown) =>
-        current && setShown({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
+        current &&
+        setState({
+          target: read,
+          shown: { phase: "failed", reason: error instanceof Error ? error.message : String(error) },
+          reading: false,
+        }),
     );
     return () => {
       current = false;
     };
   }, [connection, path, on, attempt, fallback]);
-  return shown;
+  return sameTarget(state.target, target) ? state : { shown: READING, reading: true };
 }
 
 /** An object URL for the bytes while the pane shows them, revoked as it changes or goes. */
@@ -94,6 +140,9 @@ type BodyProps = {
 
 function Body({ connection, on, kind, path, where, size, data, control, system }: BodyProps) {
   const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
+  // A PDF opens again for new bytes, at the page and zoom its pane saved; the same bytes keep the open document.
+  const [opened, setOpened] = useState({ data, generation: 0 });
+  if (opened.data !== data) setOpened({ data, generation: opened.generation + 1 });
   const root = control.state?.root;
   const readImage = useCallback(
     async (image: string): Promise<Blob | null> => {
@@ -104,7 +153,8 @@ function Body({ connection, on, kind, path, where, size, data, control, system }
   );
   if (kind === "image")
     return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} control={control} />;
-  if (kind === "pdf") return <PdfView path={path} where={where} data={data} size={size} control={control} />;
+  if (kind === "pdf")
+    return <PdfView key={opened.generation} path={path} where={where} data={data} size={size} control={control} />;
   const header = (controls?: ReactNode) => (
     <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} place={placeOf(kind, control)}>
       {controls}
@@ -192,29 +242,33 @@ export function ViewerPane({
   readonly control: ViewerControl;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const shown = useFile(connection, path, on, attempt, control.state?.root === undefined);
+  const { shown, reading } = useFile(connection, path, on, attempt, control.state?.root === undefined);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  const reloading = useMemo(() => ({ reload, reading }), [reload, reading]);
   const effectiveOn = shown.phase === "done" ? shown.on : on;
   const system = useSystemOpen(connection, effectiveOn);
   const where = `${effectiveOn ?? "local"}:${path}`;
   return (
     <ViewerMachine value={control.state?.root === undefined ? (effectiveOn ?? "local") : null}>
-      <section
-        aria-label={`${fileName(path)} viewer`}
-        data-slot="viewer"
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card outline-none"
-      >
-        <ViewerResult
-          shown={shown}
-          connection={connection}
-          on={effectiveOn}
-          kind={kind}
-          path={path}
-          where={where}
-          control={control}
-          system={system}
-          retry={() => setAttempt((n) => n + 1)}
-        />
-      </section>
+      <ViewerReload value={reloading}>
+        <section
+          aria-label={`${fileName(path)} viewer`}
+          data-slot="viewer"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card outline-none"
+        >
+          <ViewerResult
+            shown={shown}
+            connection={connection}
+            on={effectiveOn}
+            kind={kind}
+            path={path}
+            where={where}
+            control={control}
+            system={system}
+            retry={reload}
+          />
+        </section>
+      </ViewerReload>
     </ViewerMachine>
   );
 }

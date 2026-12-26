@@ -137,7 +137,30 @@ export function PdfView({
     queue.length = 0;
     if (doc !== null) followSavedPage(wanted, doc.numPages);
   }, [doc, wanted]);
+  // Opened at a saved page (a reload, a layout restored), the pages show it once: when the zoom is known and every sheet
+  // up to it has its size. A scroll by the person before then wins, and nothing moves.
+  const placing = useRef(true);
+  const openedAt = useEffectEvent(() => page);
+  useEffect(() => {
+    const element = scroller.current;
+    if (doc === null || pageWidth === null || box.width === 0 || element === null || !placing.current) return;
+    const target = clampPage(openedAt(), doc.numPages);
+    const place = (): boolean => {
+      const sheets = [...element.querySelectorAll<HTMLElement>("[data-page]")].slice(0, target);
+      if (sheets.length < target || sheets.some((sheet) => sheet.style.height === "")) return false;
+      placing.current = false;
+      if (target > 1) sheets[target - 1]?.scrollIntoView({ block: "start" });
+      return true;
+    };
+    if (place()) return;
+    const watch = new MutationObserver(() => {
+      if (!placing.current || place()) watch.disconnect();
+    });
+    watch.observe(element, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    return () => watch.disconnect();
+  }, [doc, pageWidth, box.width, scroller]);
   const onScroll = () => {
+    placing.current = false;
     const element = scroller.current;
     if (element === null) return;
     const top = element.getBoundingClientRect().top;
