@@ -101,7 +101,7 @@ async function atLastLine(terminal: Locator): Promise<void> {
 }
 
 test.describe("on a phone", () => {
-  test.use({ ...PHONE });
+  test.use({ ...PHONE, deviceScaleFactor: FOLD7.deviceScaleFactor });
 
   test("a foldable folded again before its unfolded view's attach is answered still paints the folded view to its bottom row (#2475)", async ({
     page,
