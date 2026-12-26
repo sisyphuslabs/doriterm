@@ -117,6 +117,12 @@
       "description": "A stopped reconciler cannot rearm a stuck retry or restore a view from a due callback"
     },
     {
+      "id": "terminal-attach-owner",
+      "spec": "specs/tla/terminal-attach-owner.tla.ts",
+      "watch": ["apps/web/src/terminal/use-terminal-attach.ts"],
+      "description": "Only the latest attach of a mounted view holds a viewer and draws, however late an earlier one is answered"
+    },
+    {
       "id": "relay-attach-lifecycle",
       "spec": "specs/tla/relay-attach-lifecycle.tla.ts",
       "watch": ["packages/relay-client/**/*.ts", "packages/mesh/**/*.ts"],

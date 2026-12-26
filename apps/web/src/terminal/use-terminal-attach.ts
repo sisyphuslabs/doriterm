@@ -167,7 +167,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
 
   const unmounted = useRef(false);
   const unsent = useRef<() => void>(() => undefined);
-  /** The last attach sent, settled once answered (and closed, when its view has gone by then). */
+  /**
+   * The last attach sent, settled once answered (and closed, when its view has gone by then). It owns the pane: whatever
+   * an earlier one still brings (its answer, its history, why it was refused) is for a line this view has left.
+   */
   const answering = useRef<{ connection: HcConnection; address: string; answered: Promise<unknown> } | null>(null);
   useEffect(
     () => () => {
@@ -226,10 +229,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
   }, [onEnd]);
 
   /** The core ended the stream, or refused an attach, with the program not known to be over: ask it what is left. */
-  const settle = (refusal: { readonly cause: unknown } | null): void => {
+  const settle = (refusal: { readonly cause: unknown } | null, isCurrent: () => boolean): void => {
     void askCore(connection).then((answer) => {
       // The line dropped again: the next connection attaches anew.
-      if (connection.closed || unmounted.current) return undefined;
+      if (connection.closed || !isCurrent()) return undefined;
       const then: Record<Settled, () => void> = {
         finished: () => onEndNow.current?.(address, "finished"),
         ended: () => {
@@ -355,11 +358,12 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         });
       return leaveUnopened(connection, address, !attachedBefore.current);
     });
-    const answered = asked.then<unknown, void>(
+    const isCurrent = (): boolean => !unmounted.current && answering.current?.answered === answered;
+    const answered: Promise<unknown> = asked.then<unknown, void>(
       (opened) => {
         if (opened === null) return;
         const { stream: attached, cols: askedCols, rows: askedRows, fresh, exact } = opened;
-        if (unmounted.current) return attached.close();
+        if (!isCurrent()) return attached.close();
         setOpening(false);
         // The program restarted while the line was down: what was typed for it must not reach the new one.
         const queued = [...pending.current];
@@ -530,7 +534,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           // A taller view has already pulled rows out of history. Clearing it now would erase those rows and
           // put the old, shorter repaint at the top. Grow after the paint, before any live bytes that follow it.
           if (ready.rows > attached.terminal.rows && repaint?.reading) await repaint.lines;
-          if (unmounted.current || (stream.current !== null && stream.current !== attached)) return;
+          if (!isCurrent()) return;
           catchingUp = null;
           const begin = (): void => {
             writeBack(found);
@@ -555,7 +559,8 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           repaint?.close();
           stopCreditFlush();
           if (stream.current === attached) {
-            leftAt.current = attached.position;
+            // Output still waiting for the history read is counted in the position and may never be drawn.
+            leftAt.current = catchingUp === null ? attached.position : null;
             stream.current = null;
             // A core paint this stream was bringing will not close now: it is drawn as it stands (#2794).
             pacer.streamClosed();
@@ -563,7 +568,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             if (!unmounted.current) streamEnded(attached, close);
             // A viewer detached while its pane is still mounted is being renewed for held input.
             // The next attach checks the program identity before releasing the queue (#4113).
-            if (close.by === "viewer" && !unmounted.current && !connection.closed) {
+            if (close.by === "viewer" && isCurrent() && !connection.closed) {
               setLostStreams((count) => count + 1);
               return;
             }
@@ -571,7 +576,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           const end = terminalEnd(close);
           if (end === "lost") programLost();
           onEndNow.current?.(address, end, close.by === "core" ? endFacts(close) : undefined);
-          if (end === "lost") settle(null);
+          if (end === "lost") settle(null, isCurrent);
         });
         drainTo(attached);
         focusWhenFree(ready);
@@ -579,12 +584,15 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
       },
       (cause: unknown) => {
         // The connection dropped mid-attach: the next one attaches again (below).
-        if (connection.closed || unmounted.current) return;
+        if (connection.closed || !isCurrent()) return;
         setOpening(false);
-        settle({ cause });
+        settle({ cause }, isCurrent);
       },
     );
     answering.current = { connection, address, answered };
+    // One core can be reached over two open lines (a machine in two meshes): the viewer on the line left behind goes, or
+    // it would keep drawing here and keep its size at the core.
+    stream.current?.retireForReconnect();
   });
 
   useEffect(() => {
