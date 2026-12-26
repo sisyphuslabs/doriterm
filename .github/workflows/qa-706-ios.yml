@@ -1,0 +1,97 @@
+name: QA 706 iOS keyboard
+
+# Temporary, never merged (#706): the debug app in a simulator, a real terminal, the soft keyboard up.
+on:
+  push:
+    branches: [qa/706-ios-landscape]
+permissions:
+  contents: read
+concurrency:
+  group: qa-706-ios
+  cancel-in-progress: true
+jobs:
+  keyboard:
+    name: Keyboard (iOS simulator)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      # The newest simulator here is iOS 26.2. The default Xcode 16.4 is older, and through it Appium saw no page in the app.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: herdr-core 0.1.22
+        run: |
+          mkdir -p "$RUNNER_TEMP/hc"
+          curl -fsSL https://releases.herdr.dev/core/0.1.22/herdr-core-macos-aarch64.tar.gz -o "$RUNNER_TEMP/hc.tar.gz"
+          echo "90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e  $RUNNER_TEMP/hc.tar.gz" | shasum -a 256 --check --strict
+          tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc" herdr-core
+          ln -s herdr-core "$RUNNER_TEMP/hc/hc" && echo "$RUNNER_TEMP/hc" >> "$GITHUB_PATH"
+      - name: Simulator, booting while the app builds
+        run: |
+          xcodebuild -version; xcrun simctl list runtimes
+          UDID=$(xcrun simctl create qa706 'iPhone 16e'); echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          # With its window from the start: Appium restarts a simulator that has none, and that second boot is slow.
+          open "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd apps/mobile sync:ios
+      - name: Build, with this run's host allowed
+        working-directory: apps/mobile/ios/App
+        run: |
+          # QA only, in this checkout: the app may speak to the test host without TLS, and that host accepts the app's page.
+          /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' -c 'Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true' App/Info.plist
+          GUARD="$GITHUB_WORKSPACE/apps/host/src/request-guard.ts"
+          perl -0pi -e 's/(header === undefined \|\| header === "")(\) return true;\n  const url = URL)/$1 || header === "capacitor:\/\/localhost"$2/' "$GUARD"
+          grep -n 'capacitor://localhost' "$GUARD"
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build \
+            > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/build.log" | head -n 20; exit 1; }
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"; echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "page inspection in the built app: $(/usr/libexec/PlistBuddy -c 'Print :CAPACITOR_DEBUG' "$APP/Info.plist")"
+      - name: Appium
+        run: |
+          npm install --global appium@4.1.0
+          appium driver install --source=npm appium-xcuitest-driver@13.11.2
+          appium driver list --installed
+      - name: Driver app, built before the first session
+        run: |
+          # In a session this build and the boot took 605 s, and Appium cuts a connection after 600 s.
+          WDA="$HOME/.appium/node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent"
+          xcodebuild build-for-testing -project "$WDA/WebDriverAgent.xcodeproj" -scheme WebDriverAgentRunner \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/wda" CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/wda.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/wda.log" | head -n 20; exit 1; }
+          ls "$RUNNER_TEMP/wda/Build/Products"; echo "WDA_BUILD=$RUNNER_TEMP/wda" >> "$GITHUB_ENV"
+      - name: Host and measurement
+        env:
+          DORITERM_DISABLE_TELEMETRY: "1"
+          APPIUM: http://127.0.0.1:4723
+        run: |
+          DORIFACE_HOST_TOKEN=$(openssl rand -hex 24); export DORIFACE_HOST_TOKEN; echo "::add-mask::$DORIFACE_HOST_TOKEN"
+          wait_for() { for _ in $(seq 60); do curl -fsS "$1" > /dev/null 2>&1 && return 0; sleep 1; done; echo "no answer: $1"; return 1; }
+          nohup bun apps/host/src/cli.ts --listen 127.0.0.1:7766 --state-dir "$RUNNER_TEMP/state" --session qa706 --no-relay --no-resume > "$RUNNER_TEMP/host.log" 2>&1 &
+          wait_for http://127.0.0.1:7766/healthz
+          xcrun simctl bootstatus "$UDID"
+          # Without the page settings in its log: they carry this run's token.
+          nohup appium --address 127.0.0.1 --port 4723 --keep-alive-timeout 1800 --log-level error:info --log "$RUNNER_TEMP/appium.log" > /dev/null 2>&1 &
+          wait_for "$APPIUM/status"
+          mkdir -p "$RUNNER_TEMP/out"
+          cd apps/web && OUT="$RUNNER_TEMP/out" node qa-706-ios.mjs
+      - if: always()
+        run: |
+          tail -n 40 "$RUNNER_TEMP/host.log" || true
+          tail -n 60 "$RUNNER_TEMP/appium.log" | cut -c1-300 || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-706-ios
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
