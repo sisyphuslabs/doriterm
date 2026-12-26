@@ -16,6 +16,8 @@ Push (#705): the app registers with FCM, makes its own P-256 key and auth secret
 
 A build without a Firebase project (`android/app/google-services.json`, an owner step) runs everything except push registration: Settings > Notifications says so. Debug builds carry `DebugNoticeReceiver`, which feeds a bridge payload to the same open-and-show path, so an emulator can show a real notice without FCM.
 
+Identity keys (#707): `DorifaceKeys` keeps the page's keys out of the WebView's storage. They are sealed under one data key, and an Android Keystore key opens that one after the phone's own prompt, asked once as the app opens. From Android 11 the prompt takes a strong biometric or the passcode and allows one use of the Keystore key. On Android 7 to 10 the system's screen lock page is confirmed first, and the Keystore key then works for 30 seconds. A phone without a screen lock keeps the keys in the Keystore without a prompt, and moves to the lock the next time the app opens after one is set. Android destroys the Keystore key when the screen lock is removed, so the phone then has to pair again.
+
 ## iOS
 
 ```sh
