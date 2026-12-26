@@ -1,274 +1,179 @@
+import { ghosttyWasmUrl } from "@doriface/ghostty-wasm";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { WTerm } from "@wterm/dom";
+import { GhosttyCore } from "@wterm/ghostty";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { PredictorView } from "./prediction-view.ts";
-import { describe, expect, test } from "bun:test";
 import { createTerminalScrollStore } from "./terminal-scroll-store.ts";
 import { attachWheelScroll } from "./use-wheel-scroll.ts";
 
+let grid: GhosttyCore;
+let mounted: WTerm | undefined;
+
+beforeEach(async () => {
+  // Load the bundled WASM before the DOM replaces Bun's file-capable fetch.
+  grid = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
+  grid.init(80, 20);
+  GlobalRegistrator.register();
+});
+afterEach(async () => {
+  mounted?.destroy();
+  mounted = undefined;
+  grid.dispose();
+  await GlobalRegistrator.unregister();
+});
+
+/** Real terminal and events, with explicit layout metrics since the test DOM does not lay out text. */
+function pane(scrollHeight = 4400) {
+  const element = document.createElement("div");
+  const terminal = new WTerm(element, { cols: 80, rows: 20 });
+  mounted = terminal;
+  terminal.bridge = grid;
+  terminal.write = (data) => {
+    if (typeof data === "string") grid.writeString(data);
+    else grid.writeRaw(data);
+  };
+  const row = document.createElement("div");
+  row.className = "term-row";
+  element.append(row);
+  element.style.padding = "4px 8px";
+  element.style.setProperty("--term-cell-width", "8px");
+  element.style.setProperty("--term-cell-height", "20px");
+  Object.defineProperties(element, {
+    offsetWidth: { value: 800 },
+    scrollHeight: { value: scrollHeight },
+    clientHeight: { value: 400 },
+  });
+  element.scrollTop = scrollHeight - 400;
+  const rect = spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 20));
+  return { terminal, element, rect };
+}
+
+function measuredPane() {
+  const fixture = pane();
+  fixture.terminal.write("x\r\n".repeat(219));
+  const pending: (() => void)[] = [];
+  const store = createTerminalScrollStore((run) => {
+    pending.push(run);
+    return () => undefined;
+  });
+  const flush = () => {
+    while (pending.length > 0) pending.shift()?.();
+  };
+  return { ...fixture, store, flush };
+}
+
 describe("scroll & multi-pane agent output performance (#3611)", () => {
   test("terminal-scroll caches static geometry across output/scroll reads and skips unchanged listener notifications", () => {
-    let rectReads = 0;
-    let styleReads = 0;
-    let scrollTop = 4000;
-    const scrollback = 200;
-    const fakeRow = { getBoundingClientRect: () => ({ height: ((rectReads += 1), 20) }) };
-    const fakeElement = {
-      querySelector: () => fakeRow,
-      style: { getPropertyValue: () => "8px" },
-      offsetWidth: 800,
-      get scrollTop() {
-        return scrollTop;
-      },
-      scrollHeight: 4400,
-      clientHeight: 400,
-    };
-    const fakeWt = {
-      element: fakeElement,
-      bridge: { getScrollbackCount: () => scrollback, usingAltScreen: () => false },
-      cols: 80,
-      rows: 20,
-    };
-    const origGetComputedStyle = globalThis.getComputedStyle;
-    (globalThis as unknown as { getComputedStyle: unknown }).getComputedStyle = () => {
-      styleReads += 1;
-      return {
-        borderLeftWidth: "0px",
-        paddingLeft: "8px",
-        paddingRight: "8px",
-        paddingTop: "4px",
-        paddingBottom: "4px",
-      };
-    };
-    const pending: (() => void)[] = [];
-    const schedule = (run: () => void) => {
-      pending.push(run);
-      return () => undefined;
-    };
-    const flushAll = () => {
-      while (pending.length > 0) pending.shift()?.();
-    };
+    const { terminal, element, rect, store, flush } = measuredPane();
+    const style = spyOn(globalThis, "getComputedStyle");
+    let notifications = 0;
+    const leave = store.subscribe(() => {
+      notifications += 1;
+    });
     try {
-      const store = createTerminalScrollStore(schedule);
-      let notifications = 0;
-      store.subscribe(() => {
-        notifications += 1;
-      });
-      store.resized(fakeWt as never);
-      flushAll();
-      expect(rectReads).toBe(1);
-      expect(styleReads).toBe(1);
+      store.resized(terminal);
+      flush();
+      expect(store.snapshot().view?.box.scrollback).toBe(200);
+      expect(rect).toHaveBeenCalledTimes(1);
+      expect(style).toHaveBeenCalledTimes(1);
       expect(notifications).toBe(1);
       for (let i = 0; i < 10; i++) {
-        store.wrote(fakeWt as never);
-        flushAll();
+        store.wrote(terminal);
+        flush();
       }
-      expect(rectReads).toBe(1);
-      expect(styleReads).toBe(1);
+      expect(rect).toHaveBeenCalledTimes(1);
+      expect(style).toHaveBeenCalledTimes(1);
       expect(notifications).toBe(1);
-      scrollTop = 300;
-      store.read(fakeWt as never);
-      flushAll();
-      expect(rectReads).toBe(1);
-      expect(styleReads).toBe(1);
+      element.scrollTop = 300;
+      store.read(terminal);
+      flush();
+      expect(rect).toHaveBeenCalledTimes(1);
+      expect(style).toHaveBeenCalledTimes(1);
       expect(notifications).toBe(2);
-      store.resized(fakeWt as never);
-      flushAll();
-      expect(rectReads).toBe(2);
-      expect(styleReads).toBe(2);
+      store.resized(terminal);
+      flush();
+      expect(rect).toHaveBeenCalledTimes(2);
+      expect(style).toHaveBeenCalledTimes(2);
     } finally {
-      (globalThis as unknown as { getComputedStyle: unknown }).getComputedStyle = origGetComputedStyle;
+      leave();
+      style.mockRestore();
     }
   });
 
   test("attachWheelScroll caches DOM_DELTA_LINE row height and avoids read-after-write scrollTop reflow", () => {
-    let rectReads = 0;
-    let scrollTopReads = 0;
-    let scrollTopWrites = 0;
-    let scrollTopValue = 500;
-    const listeners = new Map<string, (event: WheelEvent) => void>();
-    const fakeRow = { getBoundingClientRect: () => ({ height: ((rectReads += 1), 20) }) };
-    const fakeElement = {
-      querySelector: () => fakeRow,
-      scrollHeight: 4000,
-      clientHeight: 400,
-      get scrollTop() {
-        scrollTopReads += 1;
-        return scrollTopValue;
+    const { terminal, element, rect } = pane(4000);
+    let reads = 0;
+    let writes = 0;
+    let top = 500;
+    Object.defineProperty(element, "scrollTop", {
+      get() {
+        reads++;
+        return top;
       },
-      set scrollTop(v: number) {
-        scrollTopWrites += 1;
-        scrollTopValue = v;
+      set(value: number) {
+        writes++;
+        top = value;
       },
-      addEventListener: (name: string, fn: (event: WheelEvent) => void) => {
-        listeners.set(name, fn);
-      },
-      removeEventListener: (name: string) => {
-        listeners.delete(name);
-      },
-    };
-    const fakeWt = { element: fakeElement, bridge: { usingAltScreen: () => false } };
-    const origWheelEvent = globalThis.WheelEvent;
-    if (origWheelEvent === undefined)
-      (globalThis as unknown as { WheelEvent: unknown }).WheelEvent = { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 };
+    });
+    const detach = attachWheelScroll(terminal, 1.5, false);
     try {
-      const detach = attachWheelScroll(fakeWt as never, 1.5, false);
-      scrollTopReads = 0;
-      const wheel = listeners.get("wheel");
-      if (!wheel) throw new Error("expected wheel listener");
+      reads = 0;
       for (let i = 0; i < 5; i++) {
-        wheel({
-          deltaMode: 1,
-          deltaX: 0,
-          deltaY: -1,
-          defaultPrevented: false,
-          cancelable: true,
-          ctrlKey: false,
-          metaKey: false,
-          shiftKey: false,
-          preventDefault: () => undefined,
-          stopImmediatePropagation: () => undefined,
-        } as unknown as WheelEvent);
+        const wheel = new WheelEvent("wheel", { deltaMode: WheelEvent.DOM_DELTA_LINE, deltaY: -1, cancelable: true });
+        element.dispatchEvent(wheel);
+        expect(wheel.defaultPrevented).toBe(true);
       }
-      expect(rectReads).toBe(1);
-      expect(scrollTopWrites).toBe(5);
-      expect(scrollTopReads).toBe(5);
-      expect(scrollTopValue).toBe(500 - 5 * 30);
-      detach();
+      expect(rect).toHaveBeenCalledTimes(1);
+      expect(writes).toBe(5);
+      expect(reads).toBe(5);
+      expect(top).toBe(500 - 5 * 30);
     } finally {
-      if (origWheelEvent === undefined) Reflect.deleteProperty(globalThis, "WheelEvent");
+      detach();
     }
   });
 
   test("terminal-scroll invalidates cached rowHeight on inline cell-height/style change without resize (#3611)", () => {
-    let rowHeightVal = 20;
-    let cellHeightProp = "20px";
-    let rectReads = 0;
-    let styleReads = 0;
-    const fakeRow = {
-      getBoundingClientRect: () => {
-        rectReads += 1;
-        return { height: rowHeightVal };
-      },
-    };
-    const fakeElement = {
-      querySelector: () => fakeRow,
-      style: {
-        getPropertyValue: (name: string) => (name === "--term-cell-height" ? cellHeightProp : "8px"),
-        fontSize: "14px",
-        lineHeight: "1.2",
-      },
-      className: "wterm",
-      offsetWidth: 800,
-      scrollTop: 4000,
-      scrollHeight: 4400,
-      clientHeight: 400,
-    };
-    const fakeWt = {
-      element: fakeElement,
-      bridge: { getScrollbackCount: () => 200, usingAltScreen: () => false },
-      cols: 80,
-      rows: 20,
-    };
-    const origGetComputedStyle = globalThis.getComputedStyle;
-    (globalThis as unknown as { getComputedStyle: unknown }).getComputedStyle = () => {
-      styleReads += 1;
-      return {
-        borderLeftWidth: "0px",
-        paddingLeft: "8px",
-        paddingRight: "8px",
-        paddingTop: "4px",
-        paddingBottom: "4px",
-      };
-    };
-    const pending: (() => void)[] = [];
-    const store = createTerminalScrollStore((run) => {
-      pending.push(run);
-      return () => undefined;
-    });
-    const flushAll = () => {
-      while (pending.length > 0) pending.shift()?.();
-    };
+    const { terminal, element, rect, store, flush } = measuredPane();
+    const style = spyOn(globalThis, "getComputedStyle");
     try {
-      store.resized(fakeWt as never);
-      flushAll();
+      store.resized(terminal);
+      flush();
       expect(store.snapshot().view?.box.rowHeight).toBe(20);
-      expect(rectReads).toBe(1);
-      rowHeightVal = 24;
-      cellHeightProp = "24px";
-      store.read(fakeWt as never);
-      flushAll();
+      expect(rect).toHaveBeenCalledTimes(1);
+      rect.mockReturnValue(new DOMRect(0, 0, 800, 24));
+      element.style.setProperty("--term-cell-height", "24px");
+      store.read(terminal);
+      flush();
       expect(store.snapshot().view?.box.rowHeight).toBe(24);
-      expect(rectReads).toBe(2);
-      expect(styleReads).toBe(2);
+      expect(rect).toHaveBeenCalledTimes(2);
+      expect(style).toHaveBeenCalledTimes(2);
     } finally {
-      (globalThis as unknown as { getComputedStyle: unknown }).getComputedStyle = origGetComputedStyle;
+      style.mockRestore();
     }
   });
 
   test("PredictorView.refresh() resyncs scrolledAway after returning from mode never (#3611)", () => {
     let mode: "never" | "always" = "always";
-    let scrollTop = 400;
-    let cursorCol = 0;
-    const rowCells = new Map<number, number>();
-    const listeners = new Map<string, (e: Event) => void>();
-    const fakeElement = {
-      scrollHeight: 800,
-      clientHeight: 400,
-      get scrollTop() {
-        return scrollTop;
-      },
-      addEventListener: (name: string, fn: (e: Event) => void) => {
-        listeners.set(name, fn);
-      },
-      removeEventListener: (name: string) => {
-        listeners.delete(name);
-      },
-    };
-    const fakeWt = {
-      element: fakeElement,
-      bridge: {
-        getCursor: () => ({ row: 0, col: cursorCol, visible: true }),
-        getCell: (_row: number, col: number) => ({ char: rowCells.get(col) ?? 32 }),
-        getCols: () => 80,
-        getRows: () => 24,
-        usingAltScreen: () => false,
-      },
-      write: (data: string) => {
-        for (const ch of data) {
-          rowCells.set(cursorCol, ch.codePointAt(0) ?? 32);
-          cursorCol += 1;
-        }
-      },
-    };
-    const origRaf = globalThis.requestAnimationFrame;
-    const origCaf = globalThis.cancelAnimationFrame;
-    globalThis.requestAnimationFrame = () => 1;
-    globalThis.cancelAnimationFrame = () => undefined;
+    const { terminal, element } = pane(800);
+    const view = new PredictorView(terminal, { linkReady: () => true, mode: () => mode });
     try {
-      const view = new PredictorView(fakeWt as never, { linkReady: () => true, mode: () => mode });
-      // Confirm initial echo so epoch is open for visible predictions, then predict "b".
       view.typed("a");
-      fakeWt.write("a");
+      terminal.write("a");
       view.typed("b");
-      expect(view.visible().map((c) => c.text)).toEqual(["b"]);
-
-      // Scroll away while mode is "always" -> hides predictions.
-      scrollTop = 0;
-      listeners.get("scroll")?.({} as Event);
+      expect(view.visible().map((cell) => cell.text)).toEqual(["b"]);
+      terminal.scrollViewTo(0);
+      element.dispatchEvent(new Event("scroll"));
       expect(view.visible()).toEqual([]);
-
-      // Switch to "never" and scroll back to bottom (scroll listener skips DOM reads while off).
       mode = "never";
       view.refresh();
-      scrollTop = 400;
-      listeners.get("scroll")?.({} as Event);
-
-      // Returning to "always" + refresh() must resync scrolledAway=false so "b" shows immediately.
+      terminal.scrollViewTo(400);
+      element.dispatchEvent(new Event("scroll"));
       mode = "always";
       view.refresh();
-      expect(view.visible().map((c) => c.text)).toEqual(["b"]);
-      view.dispose();
+      expect(view.visible().map((cell) => cell.text)).toEqual(["b"]);
     } finally {
-      globalThis.requestAnimationFrame = origRaf;
-      globalThis.cancelAnimationFrame = origCaf;
+      view.dispose();
     }
   });
 });
