@@ -19,9 +19,9 @@ try {
     },
   });
   const debug = Bun.listen({ hostname: "127.0.0.1", port: inspector, socket: { data() {} } });
-  process.once("SIGTERM", () => {
+  process.once("SIGTERM", async () => {
     debug.stop(true);
-    server.stop(true);
+    await server.stop(true);
     process.exit(0);
   });
   console.log(`Ready on http://127.0.0.1:${server.port}`);

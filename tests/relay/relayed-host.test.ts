@@ -210,7 +210,7 @@ describe("startRelayedHost", () => {
           // A stage that does not hold ends on the SIGTERM alone, so it gets no GO: its fixture may already have exited,
           // and a write to it would fail with EPIPE (#2725). Its stdin stays open, so it must end without any input.
           if (resumes) {
-            fixture.stdin.write("GO\n");
+            await fixture.stdin.write("GO\n");
             await fixture.stdin.flush();
           }
           await fixture.exited;

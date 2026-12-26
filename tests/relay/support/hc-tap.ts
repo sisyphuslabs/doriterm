@@ -18,7 +18,7 @@ const hc = Bun.spawn([real, ...args], { stdin: "pipe", stdout: "pipe", stderr: "
 void (async () => {
   for await (const chunk of Bun.stdin.stream()) {
     appendFileSync(`${base}.in`, chunk);
-    hc.stdin.write(chunk);
+    await hc.stdin.write(chunk);
     await hc.stdin.flush();
   }
   await hc.stdin.end();
@@ -26,7 +26,7 @@ void (async () => {
 const stdout = Bun.stdout.writer();
 for await (const chunk of hc.stdout) {
   appendFileSync(`${base}.out`, chunk);
-  stdout.write(chunk);
+  await stdout.write(chunk);
   await stdout.flush();
 }
 process.exit(await hc.exited);
