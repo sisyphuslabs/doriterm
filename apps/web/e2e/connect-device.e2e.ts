@@ -3,6 +3,7 @@
 import type { Page } from "@playwright/test";
 import { switchConnectTab } from "./connect-tabs.ts";
 import { expect, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
 
 test("Connect a device opens on a phone or browser invite: a QR and an https link that opens Join this mesh", async ({
@@ -44,6 +45,31 @@ for (const width of [390, 320] as const) {
     ).toBe(true);
     await dialog.evaluate((element) => element.scrollTo(0, element.scrollHeight));
     await expect(dialog.getByRole("button", { name: "Done" })).toBeInViewport();
+  });
+}
+
+// #3265: on a phone the sheet stands on the screen's bottom edge, so one that grows as the invite arrives moves its tabs.
+for (const width of [390, 320] as const) {
+  test(`at ${width} a tab pressed while the invite arrives stays under the finger, and switches`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const socket = await routeHcSocket(page);
+    await page.goto("/settings#machines");
+    const connect = page.getByRole("button", { name: "Connect a device" }).first();
+    await expect(connect).toBeVisible({ timeout: 60_000 });
+    const invite = socket.hold("doc.set");
+    await connect.click();
+    const dialog = page.getByRole("dialog", { name: "Connect a device" });
+    const tab = dialog.getByRole("button", { name: "Computer", exact: true });
+    await expect(dialog.getByText("Opening an invite")).toBeVisible();
+    // The sheet is still sliding in: hover waits until the tab stands still.
+    await tab.hover();
+    const before = await tab.boundingBox();
+    await page.mouse.down();
+    invite();
+    await expect(dialog.getByRole("img", { name: "Invite QR code" })).toBeVisible({ timeout: 20_000 });
+    expect(await tab.boundingBox()).toEqual(before);
+    await page.mouse.up();
+    await expect(dialog.getByLabel("Join command")).toBeVisible({ timeout: 20_000 });
   });
 }
 
