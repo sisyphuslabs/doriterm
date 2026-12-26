@@ -1,6 +1,12 @@
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
+import { installFirstFrame } from "./first-frame.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
+
+declare global {
+  interface Window {
+    firstDomFrame?: DomFrame;
+  }
+}
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -32,7 +38,7 @@ test("the live rows' colors have no canvas under a WebGL frame, and are on it in
     const gpuGrid = root.querySelector(".term-grid");
     const canvas = root.querySelector<HTMLCanvasElement>("canvas.term-cell-canvas");
     if (gpuGrid === null || canvas === null) throw new Error("the terminal has no grid or color canvas");
-    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+    window.sampleFirstFrame(
       () => !gpuGrid.classList.contains("term-gpu-active"),
       () => {
         const row = [...root.querySelectorAll<HTMLElement>(".term-row:not(.term-scrollback-row)")].find((each) =>
@@ -45,15 +51,16 @@ test("the live rows' colors have no canvas under a WebGL frame, and are on it in
           const y = Math.floor(row.offsetTop - Number.parseFloat(canvas.style.top) + row.offsetHeight / 2);
           pixel = [...(canvas.getContext("2d")?.getImageData(x, y, 1, 1).data ?? [])].slice(0, 3);
         }
-        Reflect.set(window, "__domFrame", { width: canvas.width, height: canvas.height, pixel });
+        window.firstDomFrame = { width: canvas.width, height: canvas.height, pixel };
       },
     );
   });
   await terminal.hover();
   // A wheel into the history hands the frame to the DOM.
   await page.mouse.wheel(0, -60);
-  const sampled = await page.waitForFunction(() => Reflect.get(window, "__domFrame") as DomFrame | undefined);
-  const first = (await sampled.jsonValue()) as DomFrame;
+  const sampled = await page.waitForFunction(() => window.firstDomFrame);
+  const first = await sampled.jsonValue();
+  if (first === undefined) throw new Error("missing first frame sample");
   expect(first.width).toBeGreaterThan(0);
   expect(first.height).toBeGreaterThan(0);
   expect(first.pixel).toEqual([200, 30, 30]);
