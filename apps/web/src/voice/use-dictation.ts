@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { voiceBlocked } from "../settings/voice-support.ts";
+import { voiceBlocked } from "./voice-support.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { DictationHandle, DictationState } from "./dictation.ts";
 import type { Unavailable } from "./recognizer.ts";

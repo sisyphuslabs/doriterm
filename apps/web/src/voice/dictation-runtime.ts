@@ -1,4 +1,4 @@
-import { voiceBlocked } from "../settings/voice-support.ts";
+import { voiceBlocked } from "./voice-support.ts";
 import { desktopDictation, desktopRecognizer } from "./desktop-recognizer.ts";
 import { Dictation, type DictationOptions } from "./dictation.ts";
 import { microphoneCapture } from "./microphone-capture.ts";

@@ -343,12 +343,6 @@
   "apps/web/src/viewer/phone-viewer-screen.tsx": {
     "eslint/no-restricted-imports": 1
   },
-  "apps/web/src/voice/dictation-runtime.ts": {
-    "eslint/no-restricted-imports": 1
-  },
-  "apps/web/src/voice/use-dictation.ts": {
-    "eslint/no-restricted-imports": 1
-  },
   "apps/web/src/voice/voice-dock.tsx": {
     "eslint/no-restricted-imports": 1
   },
