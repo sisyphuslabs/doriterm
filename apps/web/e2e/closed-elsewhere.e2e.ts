@@ -4,9 +4,12 @@ import type { Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
 import { expect, pressNewTab, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
-import { paneOf, type SeedSpace, seedSpaces } from "./layout-doc.ts";
-import { hcOn } from "./machine-switch.ts";
+import { clearLayouts, paneOf, type SeedSpace, seedLayout, seedSpaces } from "./layout-doc.ts";
+import { DEMO_MACHINE, MACHINE_ENV, MACHINE_NAME, viaCommand } from "./machine.ts";
+import { hcOn, machineRow, machineState, STATE_BOUND_MS } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
+import { readSavedEnv } from "./saved-env.ts";
+import { rows } from "./sidebar-measure.ts";
 import { tabs } from "./tab-strip.ts";
 
 endOwnTerminals();
@@ -131,4 +134,65 @@ test("a program that ends by itself hands the keyboard on at once, and nothing i
   await page.keyboard.type("ef");
   await expect(paneOf(page, at.next)).toContainText("$ ef");
   await expect(notice(page)).not.toContainText("The terminal in view");
+});
+
+test.describe("the device of the terminal leaves the workspace", () => {
+  const there: string[] = [];
+  test.afterEach(() => {
+    // Added back as the e2e host first did, so the next spec finds it.
+    if (machineState() === undefined) {
+      const via = viaCommand(readSavedEnv(MACHINE_ENV).env, DEMO_MACHINE);
+      hcOn("host", ["machine", "add", "--via", via, "--name", MACHINE_NAME]);
+    }
+    clearLayouts();
+    for (const address of there.splice(0)) hcOn("machine", ["kill", address]);
+  });
+
+  /** The keyboard is in the device's terminal, with `ab` typed there; another terminal waits on this machine. */
+  async function typingThere(page: Page): Promise<string> {
+    const [next, local] = [startShell("host", "next-to-it"), startShell("machine", "typed-in")];
+    there.push(local);
+    seed([{ id: "tb-next", name: "", terminal: next }]);
+    seedLayout([{ id: "tb-here", root: [{ pane: "p-here", terminal: local }] }], "/tmp", MACHINE_NAME);
+    await page.goto("/");
+    await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
+    const device = page
+      .getByRole("region", { name: "Spaces" })
+      .getByRole("region", { name: MACHINE_NAME, exact: true });
+    await rows(device).filter({ hasText: "tmp" }).click();
+    const here = `${MACHINE_NAME}/${local}`;
+    await expect(paneOf(page, here)).toContainText("$", { timeout: 15_000 });
+    await input(page, here).focus();
+    await page.keyboard.type("ab");
+    await expect(paneOf(page, here)).toContainText("$ ab");
+    return next;
+  }
+
+  test("keys typed as it leaves are not sent to the next terminal, and the person is told", async ({ page }) => {
+    const next = await typingThere(page);
+    hcOn("host", ["machine", "rm", MACHINE_NAME]);
+    const typeOn = async (): Promise<boolean> => {
+      await page.keyboard.press("c");
+      return paneOf(page, next).isVisible();
+    };
+    await expect.poll(typeOn, { intervals: [50], timeout: STATE_BOUND_MS }).toBe(true);
+    await page.keyboard.press("d");
+    await expect(notice(page)).toContainText("The device of the terminal in view left this workspace");
+    await expect(notice(page)).toContainText("What you typed was not sent");
+    await expect(input(page, next)).toBeFocused();
+    await page.keyboard.type("ef");
+    await expect(paneOf(page, next)).toContainText("$ ef");
+  });
+
+  test("removed on this screen, it hands the keyboard on at once, and nothing is said", async ({ page }) => {
+    const next = await typingThere(page);
+    await page.locator("[data-machine-row]", { has: machineRow(page) }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: `Remove ${MACHINE_NAME}…` }).click();
+    const dialog = page.getByRole("dialog", { name: `Remove ${MACHINE_NAME}?` });
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(input(page, next)).toBeFocused();
+    await page.keyboard.type("ef");
+    await expect(paneOf(page, next)).toContainText("$ ef");
+    await expect(notice(page)).not.toContainText("The device of the terminal in view");
+  });
 });
