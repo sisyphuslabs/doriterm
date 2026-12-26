@@ -36,7 +36,7 @@ jobs:
           "$exe" --version
           curl -fsSL https://releases.herdr.dev/core/0.1.22/herdr-core-windows-x86_64.zip -o "$RUNNER_TEMP/hc.zip"
           echo "37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9 *$RUNNER_TEMP/hc.zip" | sha256sum --check --strict
-          mkdir -p "$RUNNER_TEMP/hc" && cd "$RUNNER_TEMP/hc" && tar -xf "$(cygpath -w "$RUNNER_TEMP/hc.zip")" 2>/dev/null || unzip -q "$RUNNER_TEMP/hc.zip" -d "$RUNNER_TEMP/hc"
+          pwsh -NoProfile -Command "Expand-Archive -Path '$(cygpath -w "$RUNNER_TEMP/hc.zip")' -DestinationPath '$(cygpath -w "$RUNNER_TEMP/hc")'"
           cd "$GITHUB_WORKSPACE"
           hc=$(find "$RUNNER_TEMP/hc" -name 'herdr-core.exe' | head -1)
           echo "core: $hc"
