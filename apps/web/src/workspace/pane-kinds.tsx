@@ -19,6 +19,7 @@ import type { ReactNode } from "react";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { BrowserPane } from "../browser/browser-pane.tsx";
 import { shownAddress } from "../browser/browser-bridge.ts";
+import { typedProps } from "../browser/browser-route.ts";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
@@ -188,11 +189,11 @@ const browser: PaneKind = {
       id={`${ctx.tab}/${ctx.pane}`}
       core={ctx.connection.hello.core.id}
       url={text(ctx.props, "url") ?? ""}
-      via={text(ctx.props, "via")}
-      home={text(ctx.props, "core")}
+      via={text(ctx.props, "via") || null}
+      home={text(ctx.props, "core") || null}
       zoom={readBrowserZoom(ctx.props?.["zoom"])}
       shown={ctx.shown}
-      onNavigated={(url) => setProps(ctx)({ url })}
+      onNavigated={(url, home) => setProps(ctx)(typedProps(ctx.props, url, home))}
       onZoom={(factor) => setProps(ctx)({ zoom: factor })}
       {...(ctx.focus === undefined ? {} : { onFocus: ctx.focus })}
       grant={ctx.grant}
