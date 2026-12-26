@@ -1,5 +1,5 @@
 // Ported from interfere-inc/landmines 0.1.0 (MIT, Copyright (c) 2026 Interfere, Inc.),
-// packages/landmines/src/rules/no-fixed-sleep.ts. Detection is unchanged; the upstream per-file
+// packages/landmines/src/rules/no-fixed-sleep.ts. Fake timers are scoped to their test or hook. The upstream per-file
 // allowlist option is dropped because this repo pins per-file counts in the lint ratchet.
 export type Node = {
   readonly type: string;
@@ -14,35 +14,38 @@ type RuleContext = {
 const testCallees = new Set(["test", "it", "beforeEach", "afterEach", "beforeAll", "afterAll"]);
 const timerModules = new Set(["node:timers/promises", "timers/promises"]);
 
-const isMember = (node: Node, object: string, property: string): boolean =>
-  node.type === "MemberExpression" &&
+const isMember = (node: Node | undefined, object: string, property: string): boolean =>
+  node?.type === "MemberExpression" &&
   child(node, "object")?.type === "Identifier" &&
   child(node, "object")?.["name"] === object &&
   child(node, "property")?.type === "Identifier" &&
   node["computed"] !== true &&
   child(node, "property")?.["name"] === property;
 
-const isSetTimeout = (node: Node): boolean =>
-  (node.type === "Identifier" && node["name"] === "setTimeout") ||
+const isSetTimeout = (node: Node | undefined): boolean =>
+  (node?.type === "Identifier" && node["name"] === "setTimeout") ||
   isMember(node, "globalThis", "setTimeout") ||
   isMember(node, "window", "setTimeout");
 
 const isNode = (value: unknown): value is Node =>
   typeof value === "object" && value !== null && typeof Reflect.get(value, "type") === "string";
 
+const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
 const child = (node: Node, key: string): Node | undefined => {
   const value = node[key];
   return isNode(value) ? value : undefined;
 };
 
-const calleeRoot = (node: Node): string | undefined => {
-  if (node.type === "CallExpression") return calleeRoot(child(node, "callee") as Node);
-  if (node.type === "MemberExpression") return calleeRoot(child(node, "object") as Node);
-  if (node.type === "TaggedTemplateExpression") return calleeRoot(child(node, "tag") as Node);
-  return node.type === "Identifier" ? (node["name"] as string) : undefined;
+const calleeRoot = (node: Node | undefined): string | undefined => {
+  if (!node) return undefined;
+  if (node.type === "CallExpression") return calleeRoot(child(node, "callee"));
+  if (node.type === "MemberExpression") return calleeRoot(child(node, "object"));
+  if (node.type === "TaggedTemplateExpression") return calleeRoot(child(node, "tag"));
+  return node.type === "Identifier" && typeof node["name"] === "string" ? node["name"] : undefined;
 };
 
-const inTestBody = (node: Node): boolean => {
+const testBody = (node: Node): Node | undefined => {
   let current = child(node, "parent");
 
   while (
@@ -56,13 +59,15 @@ const inTestBody = (node: Node): boolean => {
 
   const call = current === undefined ? undefined : child(current, "parent");
 
-  return call?.type === "CallExpression" && testCallees.has(calleeRoot(child(call, "callee") as Node) ?? "");
+  return call?.type === "CallExpression" && testCallees.has(calleeRoot(child(call, "callee")) ?? "")
+    ? current
+    : undefined;
 };
 
 const scheduled = (body: Node | undefined): Node | null => {
   if (body?.type !== "BlockStatement") return body ?? null;
 
-  const statements = Array.isArray(body["body"]) ? (body["body"] as unknown[]) : [];
+  const statements = list(body["body"]);
   const [statement, ...rest] = statements;
 
   return isNode(statement) && statement.type === "ExpressionStatement" && rest.length === 0
@@ -71,33 +76,30 @@ const scheduled = (body: Node | undefined): Node | null => {
 };
 
 const resolvesAfterTimeout = (node: Node): boolean => {
-  const [executor] = Array.isArray(node["arguments"]) ? (node["arguments"] as unknown[]) : [];
+  const [executor] = list(node["arguments"]);
 
   if (!isNode(executor) || (executor.type !== "ArrowFunctionExpression" && executor.type !== "FunctionExpression")) {
     return false;
   }
 
-  const [resolve] = Array.isArray(executor["params"]) ? (executor["params"] as unknown[]) : [];
+  const [resolve] = list(executor["params"]);
 
   if (!isNode(resolve) || resolve.type !== "Identifier") return false;
 
   const call = scheduled(child(executor, "body"));
 
-  if (call?.type !== "CallExpression" || !isSetTimeout(child(call, "callee") as Node)) return false;
+  if (call?.type !== "CallExpression" || !isSetTimeout(child(call, "callee"))) return false;
 
-  const [handler] = Array.isArray(call["arguments"]) ? (call["arguments"] as unknown[]) : [];
+  const [handler] = list(call["arguments"]);
 
   if (isNode(handler) && handler.type === "Identifier") {
     return handler["name"] === resolve["name"];
   }
 
-  return (
-    isNode(handler) &&
-    handler.type === "ArrowFunctionExpression" &&
-    child(handler, "body")?.type === "CallExpression" &&
-    child(child(handler, "body") as Node, "callee")?.type === "Identifier" &&
-    child(child(handler, "body") as Node, "callee")?.["name"] === resolve["name"]
-  );
+  if (!isNode(handler) || handler.type !== "ArrowFunctionExpression") return false;
+  const body = child(handler, "body");
+  const callee = body?.type === "CallExpression" ? child(body, "callee") : undefined;
+  return callee?.type === "Identifier" && callee["name"] === resolve["name"];
 };
 
 const noFixedSleep = {
@@ -113,9 +115,10 @@ const noFixedSleep = {
   },
   create: (context: RuleContext) => {
     const timers = new Set<string>();
-    let fakeTimers = false;
+    const fakeTimers = new WeakSet<Node>();
 
-    const isSleep = (node: Node): boolean => {
+    const isSleep = (node: Node | undefined): boolean => {
+      if (!node) return false;
       if (node.type === "NewExpression") {
         return (
           child(node, "callee")?.type === "Identifier" &&
@@ -126,9 +129,9 @@ const noFixedSleep = {
 
       if (node.type !== "CallExpression") return false;
 
-      const callee = child(node, "callee") as Node;
+      const callee = child(node, "callee");
       return (
-        (callee.type === "Identifier" && timers.has(callee["name"] as string)) ||
+        (callee?.type === "Identifier" && typeof callee["name"] === "string" && timers.has(callee["name"])) ||
         isMember(callee, "scheduler", "wait") ||
         isMember(callee, "Bun", "sleep")
       );
@@ -139,7 +142,7 @@ const noFixedSleep = {
         const source = child(node, "source");
         if (source === undefined || !timerModules.has(String(source["value"]))) return;
 
-        const specifiers = Array.isArray(node["specifiers"]) ? (node["specifiers"] as unknown[]) : [];
+        const specifiers = list(node["specifiers"]);
         for (const specifier of specifiers) {
           if (
             isNode(specifier) &&
@@ -152,10 +155,18 @@ const noFixedSleep = {
         }
       },
       CallExpression: (node: Node) => {
-        if (isMember(child(node, "callee") as Node, "vi", "useFakeTimers")) fakeTimers = true;
+        const callee = child(node, "callee");
+        const fake = isMember(callee, "vi", "useFakeTimers");
+        if (!fake && !isMember(callee, "vi", "useRealTimers")) return;
+        const body = testBody(node);
+        if (body === undefined) return;
+        if (fake) fakeTimers.add(body);
+        else fakeTimers.delete(body);
       },
       AwaitExpression: (node: Node) => {
-        if (!fakeTimers && isSleep(child(node, "argument") as Node) && inTestBody(node)) {
+        if (!isSleep(child(node, "argument"))) return;
+        const body = testBody(node);
+        if (body !== undefined && !fakeTimers.has(body)) {
           context.report({ node, messageId: "sleep" });
         }
       },

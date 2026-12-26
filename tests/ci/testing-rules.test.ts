@@ -29,6 +29,15 @@ describe("no-fixed-sleep through the ratchet lint configuration", () => {
     ],
     ["scheduler.wait in a hook", "beforeEach(async () => { await scheduler.wait(10); });"],
     ["Bun.sleep", "test('x', async () => { await Bun.sleep(100); });"],
+    [
+      "a real sleep in a sibling test after fake timers",
+      "test('one', () => { vi.useFakeTimers(); }); test('two', async () => { await scheduler.wait(1); });",
+    ],
+    [
+      "a real sleep after restoring timers",
+      "test('x', async () => { vi.useFakeTimers(); vi.useRealTimers(); await scheduler.wait(1); });",
+    ],
+    ["a tagged test table", "test.each`value`('x', async () => { await scheduler.wait(1); });"],
     ["test.each modifier", "test.each([1])('x %s', async () => { await scheduler.wait(1); });"],
     ["test.concurrent modifier", "test.concurrent('x', async () => { await scheduler.wait(1); });"],
     [
