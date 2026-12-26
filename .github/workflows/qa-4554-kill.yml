@@ -1,0 +1,71 @@
+name: QA 4554 forced end of the published app
+
+# Temporary, never merged (#4554): the published app is ended by force and started again at once, fifteen times in a row,
+# with the last release before #5209 beside it.
+on:
+  push:
+    branches: [qa/4554-force-kill]
+permissions:
+  contents: read
+jobs:
+  kill:
+    name: ${{ matrix.os.name }}, v${{ matrix.version }}
+    runs-on: ${{ matrix.os.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        version: [0.1.157, 0.1.151]
+        os:
+          - { name: Windows x64, runner: windows-2025, file: Doriterm-VERSION-x64-setup.exe }
+          - { name: Linux x64, runner: ubuntu-24.04, file: Doriterm_VERSION_amd64.deb }
+          - { name: macOS arm64, runner: macos-15, file: Doriterm-VERSION-arm64-mac.zip }
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    env:
+      FILE: ${{ matrix.os.file }}
+      VERSION: ${{ matrix.version }}
+      RUNNER_LABEL: ${{ matrix.os.name }}
+      RELEASES: https://github.com/sisyphuslabs/doriterm/releases/download
+      DORIFACE_RELAY_TRAFFIC: test
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - name: Install the release
+        run: |
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          setup="${FILE/VERSION/$VERSION}"
+          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$VERSION/$setup"
+          curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$VERSION/SHA256SUMS.txt" | grep " [ *]$setup$" > sum.txt
+          if [ "$RUNNER_OS" = macOS ]; then shasum -a 256 --check sum.txt; else sha256sum --check sum.txt; fi
+          case "$RUNNER_OS" in
+            Windows)
+              "./$setup" /S
+              for _ in $(seq 1 300); do
+                app=$(find "$LOCALAPPDATA/Programs" -maxdepth 3 -name Doriterm.exe 2>/dev/null | head -1)
+                [ -n "$app" ] && break
+                sleep 2
+              done
+              test -n "$app"; sleep 8; app=$(cygpath -w "$app") ;;
+            Linux)
+              sudo apt-get update -q && sudo apt-get install -yq "./$setup" xvfb
+              app=/opt/Doriterm/Doriterm ;;
+            macOS)
+              ditto -xk "$setup" . && app="$PWD/Doriterm.app/Contents/MacOS/Doriterm"; test -x "$app" ;;
+          esac
+          echo "APP=$app" >> "$GITHUB_ENV"
+      - name: End it by force, fifteen times
+        run: |
+          [ "$RUNNER_OS" = Windows ] || export SHELL=/bin/bash
+          x=""; [ "$RUNNER_OS" = Linux ] && x="xvfb-run --auto-servernum"
+          $x bun scripts/update-check/zz-kill.ts "$APP"
