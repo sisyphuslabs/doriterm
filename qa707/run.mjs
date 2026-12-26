@@ -6,7 +6,7 @@ import { js, server } from "./page.mjs";
 // Temporary, never merged (#707): a paired app of before the key lock is updated in place, in an iOS simulator.
 const { OUT, UDID, OLD_APP, NEW_APP, STATE } = process.env;
 const APP = "dev.omo.doriface";
-const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: 90_000 });
+const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: 300_000 });
 const host = (...a) =>
   execFileSync("bun", ["apps/host/src/cli.ts", ...a, "--state-dir", STATE], { encoding: "utf8", timeout: 60_000 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,7 +62,6 @@ const pair = async () => {
     .find((line) => line.startsWith("https://web.example/pair#"));
   await js('localStorage.setItem("doriface.relayTraffic", "test"); return true;');
   await press("Decline all", 8_000).catch(() => undefined);
-  await press("Paste invite", 8_000).catch(() => undefined);
   // The field keeps its own value, so it is written as typing does: through the element's setter, then an input event.
   await until("the invite field", 40_000, () =>
     js(
@@ -102,10 +101,12 @@ const step = async (name, run) => {
 };
 simctl("spawn", UDID, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", "1");
 simctl("spawn", UDID, "notifyutil", "-p", "com.apple.BiometricKit.enrollmentChanged");
+// The first install and start in a fresh simulator take minutes; they are not part of what is tried.
+simctl("install", UDID, OLD_APP);
+await launch();
+say("0 the simulator is warm", { page: (await words()).slice(0, 60) });
 let old;
 await step("1 the app of before pairs", async () => {
-  simctl("install", UDID, OLD_APP);
-  await launch();
   old = await pair();
   return { devices: devices(), stored: await stored() };
 });
