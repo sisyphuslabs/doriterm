@@ -300,6 +300,30 @@ describe("a dial that remembers the last winner on this network", () => {
     expect(fallback.toSorted()).toEqual(["", "2053", "8443"]);
   });
 
+  test("cancelling while the remembered socket is opening opens no other and counts no fallback", async () => {
+    const silent = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+    const memory = createDialMemory();
+    memory.remember("https://relay.example", 1);
+    const cancelled = new AbortController();
+    const sockets: WebSocket[] = [];
+    const dialing = connectRelayClient({
+      dialMemory: memory,
+      relayUrl: "https://relay.example",
+      hostId,
+      createSocket: () => {
+        const socket = new WebSocket(`ws://127.0.0.1:${silent.port}/`);
+        sockets.push(socket);
+        return socket;
+      },
+      signal: cancelled.signal,
+    });
+    cancelled.abort(new Error("the person changed the settings"));
+    await expect(dialing).rejects.toThrow("the person changed the settings");
+    silent.stop(true);
+    expect(sockets).toHaveLength(1);
+    expect(memory.takeFallbacks()).toBe(0);
+  });
+
   test("a network change, or a winner a day old, races again", async () => {
     const relay = started(fakeRelay({}));
     let now = 0;
