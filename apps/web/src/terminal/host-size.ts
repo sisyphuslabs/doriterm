@@ -228,7 +228,10 @@ export class HostSize {
    */
   shown(stream: SizedStream | null, view: ViewGrid): void {
     this.#view = view;
-    fitGrid(view);
+    if (this.#touch && !this.#watching && this.#followingPty) {
+      this.#setFollowing(false);
+      this.#withMatchingPty(() => fitOwnBox(view));
+    } else fitGrid(view);
     if (!this.#watching) this.resize(stream, view.cols, view.rows);
   }
 
@@ -308,12 +311,14 @@ export class HostSize {
     this.#view = view;
     if (stream === null) return;
     this.#sent = size;
+    const matched = this.#given.findIndex((given) => given.cols === size.cols && given.rows === size.rows);
     if (this.#touch) {
-      if (!this.#watching) return;
+      // A phone in use draws its own grid while it leads; once another viewer took the size it follows, as one that only
+      // watches does, until it is used again (#2976).
+      if (!this.#watching && !this.#followingPty && (leads ?? matched >= 0)) return;
     } else if (!this.#background && this.#focused && !this.#followingPty) {
       return;
     }
-    const matched = this.#given.findIndex((given) => given.cols === size.cols && given.rows === size.rows);
     this.#leads = leads ?? matched >= 0;
     // The core may say this view leads at a size it has not given yet (its preference applied on taking control).
     const mine = this.#leads ? Math.max(matched, 0) : matched;
