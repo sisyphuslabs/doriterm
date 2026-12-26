@@ -81,6 +81,11 @@ test("Enter starts a new line in the field and sends nothing; Send sends the who
   await expect(field(page)).toHaveValue("echo first\necho second");
   expect(await value(page)).not.toContain("first");
   await key(page, "Send").click();
+  // The shell is not in bracketed paste mode, so a multi-line draft waits for the person's Paste before it runs
+  // (#2773, Option A): the dialog is expected, and Return follows only once they confirm.
+  const dialog = page.getByRole("dialog", { name: "Paste 2 lines?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Paste" }).click();
   await expect(terminal).toContainText("second", { timeout: 15_000 });
   await expect(terminal).toContainText("first");
   await expect(field(page)).toHaveValue("");

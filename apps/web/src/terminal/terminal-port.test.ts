@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TerminalHandle } from "@wterm/react";
-import { askingForKeyboard, portOf } from "./terminal-port.ts";
+import { askingForKeyboard, dispatchPaste, portOf, takeAfterPaste } from "./terminal-port.ts";
 
 /** A terminal whose field still holds a composing syllable, recording what reaches the program in order. */
 function composing(syllable: string) {
@@ -98,5 +98,35 @@ describe("the terminal port", () => {
     const { port, order } = composing("");
     port.pasteFiles([new File([], "shot.png")]);
     expect(order).toEqual(["files:shot.png"]);
+  });
+});
+
+describe("what waits on a paste (#2773)", () => {
+  test("a paste nobody holds has reached the program as its dispatch ends, so what waits on it runs then", () => {
+    const order: string[] = [];
+    const target = new EventTarget();
+    target.addEventListener("paste", () => void order.push("pasted"));
+    dispatchPaste(target, new Event("paste"), () => void order.push("after"));
+    expect(order).toEqual(["pasted", "after"]);
+  });
+
+  test("a listener that holds the paste takes what waits on it, to run once it lets the paste through", () => {
+    const order: string[] = [];
+    const target = new EventTarget();
+    const held: ((() => void) | undefined)[] = [];
+    target.addEventListener("paste", (event) => void held.push(takeAfterPaste(event)));
+    dispatchPaste(target, new Event("paste"), () => void order.push("after"));
+    expect(order).toEqual([]);
+    expect(held).toHaveLength(1);
+    held[0]?.();
+    expect(order).toEqual(["after"]);
+  });
+
+  test("a paste with nothing waiting on it gives a holder nothing to run", () => {
+    const target = new EventTarget();
+    const taken: unknown[] = [];
+    target.addEventListener("paste", (event) => void taken.push(takeAfterPaste(event)));
+    dispatchPaste(target, new Event("paste"));
+    expect(taken).toEqual([undefined]);
   });
 });

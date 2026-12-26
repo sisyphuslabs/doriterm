@@ -11,6 +11,7 @@ import type { HostPlatform } from "../terminal/keys.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { InputBox } from "./input-box.tsx";
 import { machineOf, type Session, terminalTitle } from "./model.ts";
+import { sendDraft } from "./send-draft.ts";
 import { useRideMotion } from "./use-ride-motion.ts";
 import { useShown } from "./use-shown.ts";
 import type { StickyKeys } from "./use-sticky-keys.ts";
@@ -257,7 +258,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
                 accessory={mic}
                 className="w-full"
                 draftKey={current}
-                onSend={(text) => port.current?.send(`${text}\r`)}
+                onSend={(text) => sendDraft(port.current, text, () => cardField.current?.focus())}
               />
             </div>
           ) : null}

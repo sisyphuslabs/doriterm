@@ -3,7 +3,7 @@ import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef, 
 import { Button, cn } from "@doriface/ui";
 
 export interface InputBoxProps {
-  /** Writes the text and presses Return: one line for the program, as the field shows it. */
+  /** Writes the draft and presses Return: one prompt for the program, its lines together as the field shows them. */
   readonly onSend: (text: string) => void;
   /** Whose draft the field shows: an unsent line is kept per terminal while the keyboard is down. */
   readonly draftKey: string;
@@ -26,7 +26,7 @@ const MAX_HEIGHT_PX = 5 * 22 + 22;
 
 /**
  * The phone's line into the terminal (#666): a text field takes what is typed, so the phone's own keyboard does the
- * input method, autocorrect and Hangul composition in a real field, and Send writes the line and presses Return. The
+ * input method, autocorrect and Hangul composition in a real field, and Send writes the draft and presses Return. The
  * field sends nothing before Send, which is the difference from typing in the terminal itself; Enter only starts a new
  * line (#2766). It wraps and grows, so the whole draft is in view while it is written (#949). On the phone it lives in
  * the input card over the keys row, which its toggle opens (#2778): one slim line with the mic and Send inline.
