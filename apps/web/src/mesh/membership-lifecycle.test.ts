@@ -9,7 +9,8 @@ import { abandonJoin } from "./join-claim.ts";
 import { joinedStore, meshFixture } from "./mesh-fixture.test-support.ts";
 import { currentRecord } from "./mesh-record.ts";
 import type { Enrollment } from "./membership-list.ts";
-import { forgetMembership, sweep } from "./membership-lifecycle.ts";
+import { forgetMembership, retireKeyless, sweep } from "./membership-lifecycle.ts";
+import { readStorageMark } from "../storage/storage-mark.ts";
 
 const signKey = (storage: KeyValueStore, slot: string) =>
   storage.get(slot === DEFAULT_SLOT ? "mesh-sign-key" : `mesh-identity/${slot}/mesh-sign-key`);
@@ -119,5 +120,24 @@ describe("forgetting one mesh", () => {
     await joinedStore(storage, meshFixture(), "third");
     await forgetMembership("third", storage);
     expect((await loadPushRoute(storage))?.mode).toBe("relay");
+  });
+});
+
+const markOf = (storage: KeyValueStore) =>
+  readStorageMark("tab", () => Promise.resolve(Response.json({ paired: true, container: "tab" })), storage);
+
+describe("a mesh whose keys are missing from this device (#5238)", () => {
+  test("the last one is dropped, and the next screen can say that Doriterm did it", async () => {
+    const storage = await inSecondOnly();
+    await storage.put("mesh-identity/second/mesh-sign-key", undefined);
+    expect(await retireKeyless(storage)).toEqual([]);
+    expect((await currentRecord(storage)).memberships).toEqual([]);
+    expect(await markOf(storage)).toEqual({ kind: "removed" });
+  });
+
+  test("nothing is noted while the keys are there", async () => {
+    const storage = await inSecondOnly();
+    expect(await retireKeyless(storage)).toHaveLength(1);
+    expect(await markOf(storage)).toMatchObject({ kind: "cleared" });
   });
 });
