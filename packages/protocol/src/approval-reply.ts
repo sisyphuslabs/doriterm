@@ -96,9 +96,9 @@ export function replyShown(shown: ScreenPrompt, now: ScreenPrompt, reply: Prompt
 }
 
 /** ↓ or ↑ from the cursor's row to `target`, in the order the rows are drawn; undefined without a cursor on screen. */
-function reach(prompt: ScreenPrompt, target: string): string[] | undefined {
+function reach(prompt: ScreenPrompt, target: string, cursor = prompt.cursor): string[] | undefined {
   const ids = prompt.options.map((option) => option.id);
-  const from = prompt.cursor === undefined ? -1 : ids.indexOf(prompt.cursor);
+  const from = cursor === undefined ? -1 : ids.indexOf(cursor);
   const to = ids.indexOf(target);
   if (from === -1 || to === -1) return undefined;
   return Array.from({ length: Math.abs(to - from) }, () => (to > from ? "down" : "up"));
@@ -111,6 +111,9 @@ function reach(prompt: ScreenPrompt, target: string): string[] | undefined {
  */
 export function replyKeys(now: ScreenPrompt, reply: PromptReply): readonly string[] | undefined {
   if (!replyFits(now, reply)) return undefined;
+  if (now.typing && reply.kind !== "cancel") {
+    return reply.kind === "text" && reply.option === now.cursor ? [] : undefined;
+  }
   switch (reply.kind) {
     case "option":
     case "text": {
@@ -121,9 +124,19 @@ export function replyKeys(now: ScreenPrompt, reply: PromptReply): readonly strin
     }
     case "checked": {
       const wanted = new Set(reply.options);
-      const toggles = now.options
-        .filter((option) => option.checked !== undefined && option.checked !== wanted.has(option.id))
-        .flatMap((option) => option.keys);
+      const toggles: string[] = [];
+      let cursor = now.cursor;
+      for (const option of now.options) {
+        if (option.checked === undefined || option.checked === wanted.has(option.id)) continue;
+        if (option.keys.length > 0) {
+          toggles.push(...option.keys);
+          continue;
+        }
+        const moves = reach(now, option.id, cursor);
+        if (moves === undefined || option.open.length === 0) return undefined;
+        toggles.push(...moves, ...option.open);
+        cursor = option.id;
+      }
       return now.submit === undefined ? undefined : [...toggles, now.submit];
     }
     case "cancel":
