@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { controlSocketPathLimit, controlSocketPathProblem } from "@doriface/host/control-socket-path";
+import { controlSocketPathLimit } from "@doriface/host/control-socket-path";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,37 +96,20 @@ describe("startOwnHost: the host of an app that is paired with its own computer 
     await expect(broken.ask(loadHostIdentity(broken.dir).hostId)).rejects.toThrow("hc-binary-missing");
   });
 
-  test("a state folder whose socket path is too long names the same limit and remedy as the host log (#5390)", async () => {
+  test("a state folder with a long path is no reason not to start this computer's host (#3246)", async () => {
     const limit = controlSocketPathLimit();
     if (limit === undefined) return;
     const long = stateDirWithSocketLength(limit + 1);
     dirs.push(long.base);
     const { hostId } = loadHostIdentity(long.dir);
-    let starts = 0;
-    const host = {
-      stateDir: () => long.dir,
-      startWithoutOffer: () => {
-        starts += 1;
-        return Promise.resolve(endpoint);
-      },
-    };
-    const problem = controlSocketPathProblem(long.dir);
-    if (problem === undefined) throw new Error("expected a socket path problem");
-    const failure = await startOwnHost(
-      [hostId],
-      host,
-      () => false,
-      () => undefined,
-    ).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(failure).toBeInstanceOf(LocalHostStartError);
-    if (failure instanceof LocalHostStartError) {
-      expect(failure.failure.code).toBe("state-path-too-long");
-      expect(failure.failure.message).toBe(problem.cause);
-      expect(failure.failure.details).toBe(problem.message);
-    }
-    expect(starts).toBe(0);
+    const host = { stateDir: () => long.dir, startWithoutOffer: () => Promise.resolve(endpoint) };
+    expect(
+      await startOwnHost(
+        [hostId],
+        host,
+        () => false,
+        () => undefined,
+      ),
+    ).toEqual({ ...endpoint, hostId });
   });
 });

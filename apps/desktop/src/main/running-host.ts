@@ -1,5 +1,5 @@
 import { connect } from "node:net";
-import { controlSocketPath, controlSocketPathProblem } from "@doriface/host/control-socket-path";
+import { controlSocketPath } from "@doriface/host/control-socket-path";
 import type { PairOffer } from "../shared/bridge.ts";
 import { pairOfferAnswer } from "./pair-offer.ts";
 
@@ -13,20 +13,24 @@ export type RunningHostReply =
   | { readonly kind: "unavailable"; readonly reason: string };
 
 /**
- * Sends one control request line to a `doriface-host` already listening on `<stateDir>/host.sock` (peer-uid guarded,
- * mode 0600 inside the 0700 state dir). Returns `no-host` only when no live listener accepts the connection, so stale
- * sockets and absent services fall through to starting the bundled host while live host refusals stay reported. A state
- * folder whose socket path is longer than the system accepts is `unavailable` with the shared limit and remedy (#5390).
+ * Sends one control request line to a `doriface-host` already listening for this state dir (peer-uid guarded, mode 0600
+ * inside a 0700 dir). Returns `no-host` only when no live listener accepts the connection, so stale
+ * sockets and absent services fall through to starting the bundled host while live host refusals stay reported. A
+ * short socket folder that is not this user's own is `unavailable` (#3246).
  */
 export function requestRunningHost(
   stateDir: string,
   request: Readonly<Record<string, unknown>>,
   timeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
 ): Promise<RunningHostReply> {
-  const problem = controlSocketPathProblem(stateDir);
-  if (problem !== undefined) return Promise.resolve({ kind: "unavailable", reason: problem.message });
+  let path: string;
+  try {
+    path = controlSocketPath(stateDir);
+  } catch (error) {
+    return Promise.resolve({ kind: "unavailable", reason: error instanceof Error ? error.message : String(error) });
+  }
   return new Promise((resolve) => {
-    const socket = connect(controlSocketPath(stateDir));
+    const socket = connect(path);
     let text = "";
     let connected = false;
     let settled = false;

@@ -1,36 +1,51 @@
-import { describe, expect, test } from "bun:test";
-import { controlSocketPathLimit, controlSocketPathProblem } from "./control-socket-path.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, rmSync, statSync } from "node:fs";
+import {
+  controlSocketPath,
+  controlSocketPathLimit,
+  openSocketDir,
+  shortSocketBase,
+  socketDir,
+} from "./control-socket-path.ts";
 
 const stateDirAt = (socketLength: number): string => `/${"a".repeat(socketLength - "/host.sock".length - 1)}`;
+const made: string[] = [];
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
-describe("the control socket path limit", () => {
-  test("macOS allows 104 characters for the socket in the state folder; 105 names the limit and the remedy", () => {
-    expect(controlSocketPathLimit("darwin")).toBe(104);
-    expect(controlSocketPathProblem(stateDirAt(104), "darwin")).toBeUndefined();
-    const over = controlSocketPathProblem(stateDirAt(105), "darwin");
-    expect(over?.length).toBe(105);
-    expect(over?.limit).toBe(104);
-    expect(over?.cause).toBe(
-      "The folder for this computer's state has too long a path (105 characters; macOS allows 104 for the socket in it).",
-    );
-    expect(over?.remedy).toBe("Set DORIFACE_HOST_STATE_DIR to a shorter one.");
-    expect(over?.message).toBe(`${over?.cause} ${over?.remedy}`);
-  });
+describe("where a host keeps its sockets (#3246)", () => {
+  for (const [platform, limit] of [
+    ["darwin", 104],
+    ["linux", 107],
+  ] as const) {
+    test(`${platform} accepts a socket path of ${limit} bytes: up to it they stay in the state folder, past it they do not`, () => {
+      expect(controlSocketPathLimit(platform)).toBe(limit);
+      expect(socketDir(stateDirAt(limit), platform)).toBe(stateDirAt(limit));
+      const short = socketDir(stateDirAt(limit + 1), platform);
+      expect(short.startsWith(`${shortSocketBase()}/`)).toBe(true);
+      expect(`${short}/host.sock`.length).toBeLessThanOrEqual(limit);
+      // The same place for everyone who asks, and one of its own for each state folder.
+      expect(socketDir(stateDirAt(limit + 1), platform)).toBe(short);
+      expect(socketDir(stateDirAt(limit + 2), platform)).not.toBe(short);
+    });
+  }
 
-  test("Linux allows 107 characters for the socket; 108 names Linux, 107 and the remedy", () => {
-    expect(controlSocketPathLimit("linux")).toBe(107);
-    expect(controlSocketPathProblem(stateDirAt(107), "linux")).toBeUndefined();
-    const over = controlSocketPathProblem(stateDirAt(108), "linux");
-    expect(over?.length).toBe(108);
-    expect(over?.limit).toBe(107);
-    expect(over?.cause).toBe(
-      "The folder for this computer's state has too long a path (108 characters; Linux allows 107 for the socket in it).",
-    );
-    expect(over?.remedy).toBe("Set DORIFACE_HOST_STATE_DIR to a shorter one.");
-  });
-
-  test("Windows uses a named pipe, so the Unix socket path limit is not applied there", () => {
+  test("Windows uses a named pipe, so the sockets' place never depends on the path's length there", () => {
     expect(controlSocketPathLimit("win32")).toBeUndefined();
-    expect(controlSocketPathProblem(stateDirAt(300), "win32")).toBeUndefined();
+    expect(socketDir(stateDirAt(300), "win32")).toBe(stateDirAt(300));
   });
+
+  test.skipIf(process.platform === "win32")(
+    "the short folder is this user's alone, and one open to others is not used",
+    () => {
+      const stateDir = `/${"b".repeat(200)}-${process.pid}`;
+      const dir = openSocketDir(stateDir);
+      made.push(dir);
+      expect([shortSocketBase(), dir].map((each) => statSync(each).mode & 0o777)).toEqual([0o700, 0o700]);
+      chmodSync(dir, 0o755);
+      expect(() => controlSocketPath(stateDir)).toThrow("must be a folder of this user, closed to others (mode 0700)");
+      expect(() => openSocketDir(stateDir)).toThrow("must be a folder of this user");
+    },
+  );
 });

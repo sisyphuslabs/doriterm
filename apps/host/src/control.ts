@@ -1,6 +1,6 @@
 import type { Socket, UnixSocketListener } from "bun";
 import { chmodSync, rmSync, statSync } from "node:fs";
-import { controlSocketPath } from "./control-socket-path.ts";
+import { closeSocketDir, controlSocketPath, openSocketDir } from "./control-socket-path.ts";
 import { type ControlRequest, parseRequest } from "./control-requests.ts";
 import { InMeshRefused } from "./mesh/in-mesh-refused.ts";
 import { hostPeerCheck, type PeerCheck } from "./peer-credentials.ts";
@@ -92,6 +92,7 @@ export function listenControl(
   { peer = hostPeerCheck(), log = (line) => console.error(line) }: ControlOptions = {},
 ): ControlListener {
   requirePrivateDir(stateDir);
+  openSocketDir(stateDir);
   const unix = controlSocketPath(stateDir);
   rmSync(unix, { force: true });
   const reply = (socket: Socket<ConnectionState>, value: unknown): void =>
@@ -194,6 +195,7 @@ export function listenControl(
     stop() {
       listener.stop(true);
       rmSync(unix, { force: true });
+      closeSocketDir(stateDir);
     },
   };
 }

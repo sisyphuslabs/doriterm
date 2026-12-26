@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "./auth.ts";
-import { controlSocketPathLimit, controlSocketPathProblem } from "./control-socket-path.ts";
+import { controlIsLive, requestControl } from "./control.ts";
+import { controlSocketPathLimit, socketDir } from "./control-socket-path.ts";
 import { type HostOptions, startHost } from "./host.ts";
 import { LOOPBACK_OWNER, SubscriptionStore } from "./push/subscriptions.ts";
 import { parseStartupErrorLine, STARTUP_EXIT_CODES } from "./startup-error.ts";
@@ -107,40 +108,30 @@ describe("the control socket", () => {
     }
   });
 
-  test("a host starting with a socket path over the limit logs the same message the app gives (#5390)", async () => {
+  test("a host whose state folder has too long a path for a socket starts, answers its commands and stops (#3246)", async () => {
     const limit = controlSocketPathLimit();
     if (limit === undefined) return;
-    const at = stateDirWithSocketLength(limit);
-    const over = stateDirWithSocketLength(limit + 1);
+    const over = stateDirWithSocketLength(limit + 90);
+    const sockets = socketDir(over.dir);
     try {
       await inScratch("dh-sockpath", async (core) => {
-        const atLimitLogs: string[] = [];
         const host = await startHost({
           listen: { hostname: "127.0.0.1", port: 0 },
           token: generateToken(),
           ...core,
-          stateDir: at.dir,
-          log: (line) => atLimitLogs.push(line),
-        });
-        await host.stop();
-        expect(atLimitLogs.some((line) => line.includes("too long a path"))).toBe(false);
-
-        const overLogs: string[] = [];
-        const started: Awaited<ReturnType<typeof startHost>> | Error = await startHost({
-          listen: { hostname: "127.0.0.1", port: 0 },
-          token: generateToken(),
-          ...core,
           stateDir: over.dir,
-          log: (line) => overLogs.push(line),
-        }).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
-        if (!(started instanceof Error)) await started.stop();
-        const problem = controlSocketPathProblem(over.dir);
-        if (problem === undefined) throw new Error("expected a socket path problem");
-        expect(overLogs).toContain(problem.message);
+          log: () => {},
+        });
+        expect(sockets).not.toBe(over.dir);
+        expect(await controlIsLive(over.dir)).toBe(true);
+        expect(await requestControl(over.dir, { op: "pair-state" })).toEqual({ state: "none" });
+        await host.stop();
+        expect(await controlIsLive(over.dir)).toBe(false);
+        expect(existsSync(sockets)).toBe(false);
       });
     } finally {
-      rmSync(at.base, { recursive: true, force: true });
       rmSync(over.base, { recursive: true, force: true });
+      rmSync(sockets, { recursive: true, force: true });
     }
   });
 });
