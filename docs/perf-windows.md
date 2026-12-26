@@ -19,6 +19,17 @@ Per runner, all in one job on one VM:
 | Render bench       | `render-in-app.ts`                           | the render bench (#670) inside the app at 1/15/50 panes (1/15 on Windows, below): frame p95, main-thread busy, long tasks, hidden-tab busy, drawn MiB/s, heap                                                                                                                                                      |
 | Text at each scale | `text-at-scale.ts`                           | with a fixed sample (Hangul, CJK, box drawing, SGR styles) printed in the restored terminal at 100 / 125 / 150 / 175%: a screenshot, the cell and row size in device pixels, how far any row starts off the device pixel grid, and the platform faces that drew each sample line (DirectWrite's choice on Windows) |
 
+### Comparing PTY output
+
+Keep the shell flood for historical comparisons. Windows `type` and Linux `cat` can write the same file in very different
+chunks. Two additional runs use the same Bun writer on each OS, with 79-byte and 65,536-byte writes. Each subtracts
+a run that starts the writer and reads the same file without writing it. The requested size limits each write. The PTY may
+split or combine writes on read. Compare like sizes across systems. A difference between producers
+on the same build does not measure an application speedup.
+
+To repeat the bulk run, pass `--write-bytes 65536 --out pty-write-65536.json` to `apps/host/scripts/pty-probe.ts`.
+The shell and controlled runs keep separate flood and echo results in the report.
+
 Each display scale is first set for real (`dpi.ps1`: the Settings app's logical DPI override, read back from a
 per-monitor-aware process). Where the runner does not take it, the app is launched with
 `--force-device-scale-factor` and the table says so.
