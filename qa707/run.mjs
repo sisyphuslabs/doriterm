@@ -42,7 +42,10 @@ const press = (name, limit = 60_000) =>
   );
 const launch = async () => {
   simctl("launch", UDID, APP);
-  await until("page", 90_000, () => js('return document.readyState === "complete";'));
+  // Before the app's own page there is an empty one, and that one already calls itself complete.
+  await until("the app's page", 240_000, () =>
+    js('return location.protocol === "capacitor:" && document.body.innerText.trim().length > 20;'),
+  );
   await sleep(3000);
 };
 const stop = async () => {
