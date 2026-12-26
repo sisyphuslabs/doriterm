@@ -46,10 +46,8 @@ function lineOver(link: ReturnType<typeof spawnHcLink> | HcPipe): Line {
   };
 }
 
-const KINDS = [
-  ["a host's own line", (hc: string) => lineOver(spawnHcLink({ hc }))],
-  ["a client's pipe", (hc: string) => lineOver(new HcPipe({ hc, log: () => undefined }))],
-] as const;
+const hostLine = (hc: string): Line => lineOver(spawnHcLink({ hc }));
+const clientPipe = (hc: string): Line => lineOver(new HcPipe({ hc, log: () => undefined }));
 
 /** Ends the child before this process can have read that it is gone, as a core that dies between two pastes does. */
 function die(pid: number): void {
@@ -74,16 +72,23 @@ async function escaping(run: () => Promise<void>): Promise<readonly unknown[]> {
 }
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
-/** The stream keeps 100 bytes back and hands 200,000 over at once; 3,000,000 still wait when the line closes. */
+/**
+ * The stream keeps 100 bytes back and hands 200,000 over at once; 3,000,000 still wait when the line closes. A client's
+ * pipe has one case: it always waited for its small writes and for one still waiting as it closes, so those two passed
+ * before #5194 as well.
+ */
 const CASES = [
-  ["a small write", 100, false],
-  ["a large write", 200_000, false],
-  ["a close while a large write is still waiting", 3_000_000, true],
+  ["a small write to a host's own line", hostLine, 100, false],
+  ["a large write to a host's own line", hostLine, 200_000, false],
+  ["the close of a host's own line while a large write is still waiting", hostLine, 3_000_000, true],
+  ["a large write to a client's pipe", clientPipe, 200_000, false],
 ] as const;
 
-describe.skipIf(process.platform === "win32").each(KINDS)("the core behind %s ends", (_kind, open) => {
-  test.each(CASES)("during %s: only that connection closes, the others stay open", async (_case, size, closing) => {
+describe.skipIf(process.platform === "win32")("a core ends", () => {
+  test.each(CASES)("during %s: only that connection closes, another stays open", async (_case, open, size, closing) => {
     const dying = open(DEAF);
+    // Another connection is a child of its own and shares only this process with the dying one, so a second real core would
+    // show nothing more; dying-core.hc.test.ts has the real one.
     const other = open(ECHO);
     await other.send(bytes("before"));
     expect(await other.next()).toBe("before");
