@@ -54,7 +54,7 @@ export interface Tap {
 }
 
 interface Conn {
-  up: Socket<undefined> | undefined;
+  up: Socket | undefined;
   head: string;
   headDone: boolean;
   target: string | undefined;
@@ -99,7 +99,10 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
     port: 0,
     socket: {
       open(socket) {
-        if (cut) return void socket.end();
+        if (cut) {
+          socket.end();
+          return;
+        }
         const conn: Conn = {
           up: undefined,
           head: "",

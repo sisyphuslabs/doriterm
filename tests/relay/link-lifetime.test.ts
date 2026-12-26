@@ -171,7 +171,7 @@ describe("a client session's hc connect child (#424)", () => {
     "survives the client's socket dropping with no close handshake, and ends once the resume window passes",
     async () => {
       const { child } = await openSession();
-      const ws = sockets.client.at(-1) as (WebSocket & { terminate?: () => void }) | undefined;
+      const ws = sockets.client.at(-1);
       if (ws?.terminate === undefined) throw new Error("this runtime's WebSocket has no terminate()");
       const detached = nextHostLog("session detached");
       ws.terminate();

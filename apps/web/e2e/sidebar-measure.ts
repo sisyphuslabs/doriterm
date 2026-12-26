@@ -80,7 +80,7 @@ export const showAges = async (page: Page): Promise<void> => {
     class Ahead extends Real {
       constructor(...args: ConstructorParameters<DateConstructor> | []) {
         if (args.length === 0) super(Real.now() + ahead);
-        else super(...(args as ConstructorParameters<DateConstructor>));
+        else super(...args);
       }
       static override now(): number {
         return Real.now() + ahead;

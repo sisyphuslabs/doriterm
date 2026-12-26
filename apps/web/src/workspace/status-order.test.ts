@@ -23,7 +23,7 @@ const terminal = (address: string, state: AgentStatus, fields: Partial<Terminal>
   screen: "exact",
   state: "live",
   reported: true,
-  status: { state } as unknown as NonNullable<Terminal["status"]>,
+  status: { state },
   ...fields,
 });
 

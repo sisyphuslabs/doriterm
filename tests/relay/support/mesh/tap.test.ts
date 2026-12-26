@@ -12,8 +12,8 @@ function closeFrame(code: number): Uint8Array {
 }
 
 /** A raw upstream that hands each connection to the test by the request line the tap forwarded. */
-function upstream(): { port: number; accepted(path: string): Promise<Socket<undefined>>; stop(): void } {
-  const waiting = new Map<string, PromiseWithResolvers<Socket<undefined>>>();
+function upstream(): { port: number; accepted(path: string): Promise<Socket>; stop(): void } {
+  const waiting = new Map<string, PromiseWithResolvers<Socket>>();
   const slot = (path: string) => waiting.get(path) ?? waiting.set(path, Promise.withResolvers()).get(path);
   const server = Bun.listen({
     hostname: "127.0.0.1",

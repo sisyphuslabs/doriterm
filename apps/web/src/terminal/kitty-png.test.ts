@@ -143,8 +143,8 @@ describe("Kitty PNG commands become raw RGBA (#280)", () => {
     let copied = 0;
     const { set, slice } = Uint8Array.prototype;
     spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array, source, offset) {
-      copied += (source as ArrayLike<number>).length;
-      set.call(this, source as ArrayLike<number>, offset);
+      copied += source.length;
+      set.call(this, source, offset);
     });
     spyOn(Uint8Array.prototype, "slice").mockImplementation(function (this: Uint8Array, start, end) {
       const part = slice.call(this, start, end);

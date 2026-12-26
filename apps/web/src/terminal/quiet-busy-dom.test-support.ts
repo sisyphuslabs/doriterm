@@ -249,7 +249,7 @@ export function mountQuietBusyEnv(
     timers.delete(Number(id));
   }) as unknown as typeof clearTimeout;
   const mediaListeners = new Map<string, Set<() => void>>();
-  globalThis.matchMedia = ((query: string) =>
+  globalThis.matchMedia = (query: string) =>
     ({
       matches: query.includes("prefers-reduced-motion") ? Boolean(opts.reducedMotion) : false,
       addEventListener: (_type: string, fn: () => void) => {
@@ -260,7 +260,7 @@ export function mountQuietBusyEnv(
       removeEventListener: (_type: string, fn: () => void) => {
         mediaListeners.get(query)?.delete(fn);
       },
-    }) as unknown as MediaQueryList) as typeof matchMedia;
+    }) as unknown as MediaQueryList;
 
   Object.assign(globalThis, {
     IS_REACT_ACT_ENVIRONMENT: true,

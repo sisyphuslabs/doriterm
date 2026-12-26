@@ -30,12 +30,12 @@ let root: Root;
 
 beforeEach(() => {
   page = Object.assign(new EventTarget(), {
-    visibilityState: "visible" as DocumentVisibilityState,
+    visibilityState: "visible",
     focused: true,
     hasFocus(this: PageStub) {
       return this.focused;
     },
-  });
+  } satisfies Pick<PageStub, "visibilityState" | "focused" | "hasFocus">);
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: page });
   root = createRoot(container);
 });

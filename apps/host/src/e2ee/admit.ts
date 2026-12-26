@@ -46,7 +46,7 @@ export function admitPairing(
   devices: DeviceStore,
   clientStatic: Uint8Array,
   name: string,
-  mesh?: AuthorizeIndex | undefined,
+  mesh?: AuthorizeIndex,
   policy: PlanPolicy = OPEN_POLICY,
 ): Admission {
   if (!claim.complete()) return USED;

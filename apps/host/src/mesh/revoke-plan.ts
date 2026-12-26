@@ -75,7 +75,7 @@ export function planRevoke(
   compromised: boolean,
   cache: ViewCache = new ViewCache(),
   /** Who may answer an undecidable revoke: machines only, since a client never votes (design of #942, section 8). */
-  machines?: ReadonlySet<string> | undefined,
+  machines?: ReadonlySet<string>,
 ): RevokePlan {
   const key = findMember(view, ref);
   if (key === undefined)

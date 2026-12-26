@@ -41,7 +41,7 @@ class FakeMove {
   cancelled = false;
   #end: () => void = () => {};
   #fail: (reason: Error) => void = () => {};
-  constructor(target: FakeElement, drawn: string, { fill = "none" as FillMode } = {}) {
+  constructor(target: FakeElement, drawn: string, { fill = "none" }: { fill?: FillMode } = {}) {
     target.drawn.set("transform", drawn);
     this.effect = new FakeEffect(target, [{ transform: "translateX(0px)" }, { transform: "none" }], fill);
     this.finished = new Promise<void>((resolve, reject) => {
@@ -118,10 +118,10 @@ describe("MotionTarget", () => {
         order.push(`write ${name}`);
         setProperty(property, value);
       };
-      const { get } = element.drawn;
+      const get = element.drawn.get.bind(element.drawn);
       element.drawn.get = (key: string) => {
         order.push(`read ${name}`);
-        return get.call(element.drawn, key);
+        return get(key);
       };
       return element;
     };

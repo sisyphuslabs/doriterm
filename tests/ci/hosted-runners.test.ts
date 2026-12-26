@@ -216,7 +216,7 @@ test("the pending list names only jobs that still hold a key, so a moved job can
 // E2B or Blacksmith machine, whatever the repository variables say and whatever a job's needs report. Each job a fork's
 // ready pull request reaches is evaluated with every variable and every output of its needs set to "on" and "true".
 const HOSTED = /^(?:ubuntu|macos|windows)-[\w.-]+$/;
-const answering = (value: Value): Value => new Proxy({}, { get: () => value }) as Value;
+const answering = (value: Value): Value => new Proxy({}, { get: () => value });
 function forkRunners(job: Job): Value[] {
   const needs = typeof job.needs === "string" ? [job.needs] : (job.needs ?? []);
   const contexts = (matrix: Value): Record<string, Value> => ({

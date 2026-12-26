@@ -72,18 +72,29 @@ export class FakeFeed {
 
 const ACCEPTED: NoticeAnswer = { accepted: true };
 
+interface RigOptions {
+  saved?: string | null;
+  supported?: boolean;
+  answer?: NoticeAnswer;
+  authorization?: NoticeAuthorization;
+  terminals?: readonly Terminal[];
+  failing?: number;
+  hostName?: string;
+  /** The connection's hc calls a notice makes to name its terminal; none: every call fails, and notices say nothing. */
+  call?: (method: string, params: { readonly terminal?: unknown }) => Promise<unknown>;
+}
+
 /** A DesktopNotices over a fake bridge, feed, clock and scheduler; `failing` subscribes throw before one succeeds. */
 export function rig({
-  saved = null as string | null,
+  saved = null,
   supported = true,
   answer = ACCEPTED,
-  authorization = "unknown" as NoticeAuthorization,
-  terminals = [] as Terminal[],
+  authorization = "unknown",
+  terminals = [],
   failing = 0,
   hostName = "",
-  /** The connection's hc calls a notice makes to name its terminal; none: every call fails, and notices say nothing. */
-  call = undefined as ((method: string, params: { readonly terminal?: unknown }) => Promise<unknown>) | undefined,
-} = {}) {
+  call,
+}: RigOptions = {}) {
   const feeds: FakeFeed[] = [];
   let subscribes = 0;
   const live: Pick<HcConnection, "subscribe" | "closed" | "hello" | "call"> = {

@@ -426,19 +426,18 @@ describe("keepMounts: a document tab that takes over a terminal shown alone keep
   });
 });
 
-const loose = (address: string, cwd: string, fields: Partial<Terminal> = {}): Terminal =>
-  ({
-    address,
-    argv: ["sh"],
-    cols: 80,
-    rows: 24,
-    created_ms: 0,
-    cwd,
-    labels: {},
-    screen: "exact",
-    state: "live",
-    ...fields,
-  }) as Terminal;
+const loose = (address: string, cwd: string, fields: Partial<Terminal> = {}): Terminal => ({
+  address,
+  argv: ["sh"],
+  cols: 80,
+  rows: 24,
+  created_ms: 0,
+  cwd,
+  labels: {},
+  screen: "exact",
+  state: "live",
+  ...fields,
+});
 const ids = (): ((prefix: "tb" | "p" | "spc") => string) => {
   let n = 0;
   return (prefix) => `${prefix}${(n += 1)}`;

@@ -11,7 +11,7 @@ export function undecidableFrom(
   subjects: readonly string[],
   cache: ViewCache,
   /** The members that may witness: machines. A client never dials and never votes (design of #942, section 8). */
-  mayWitness?: ReadonlySet<string> | undefined,
+  mayWitness?: ReadonlySet<string>,
 ): ReadonlyMap<string, readonly string[]> {
   const own = witnessPool(records, self, subjects, cache);
   const empty = subjects.filter((subject) => (own.get(subject) ?? []).length === 0);

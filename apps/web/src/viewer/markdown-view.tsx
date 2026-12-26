@@ -27,7 +27,7 @@ function copyButton(contents: string): HTMLButtonElement {
 }
 
 /** Each fenced block's code drawn by Pierre in our colours with line numbers, under Words' header naming its language. */
-function highlightFences(root: HTMLElement): readonly PierreFile<undefined, undefined>[] {
+function highlightFences(root: HTMLElement): readonly PierreFile[] {
   const fences = [...root.querySelectorAll<HTMLElement>('[data-markdown="code-block"]')].filter(
     (block) => block.querySelector("svg") === null,
   );
@@ -39,7 +39,7 @@ function highlightFences(root: HTMLElement): readonly PierreFile<undefined, unde
     if (pre === null) block.append(holder);
     else pre.replaceWith(holder);
     block.querySelector('[data-markdown="code-header"]')?.append(copyButton(contents));
-    const view = new PierreFile<undefined, undefined>({ ...CODE_OPTIONS, disableLineNumbers: false });
+    const view = new PierreFile<undefined>({ ...CODE_OPTIONS, disableLineNumbers: false });
     const lang = fenceLanguage(block.dataset["language"]);
     view.render({ file: { name: "snippet", contents, lang }, containerWrapper: holder });
     return view;
@@ -113,14 +113,14 @@ export default function MarkdownView({
   }, [text]);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (html === null) return;
+    if (html === null) return undefined;
     const links = ref.current?.querySelectorAll("a");
     links?.forEach((link) => link.addEventListener("click", onLink));
     return () => links?.forEach((link) => link.removeEventListener("click", onLink));
   }, [html]);
   useEffect(() => {
     const root = ref.current;
-    if (root === null || html === null) return;
+    if (root === null || html === null) return undefined;
     const views = highlightFences(root);
     const release = loadImages(root, path, readImage);
     return () => {

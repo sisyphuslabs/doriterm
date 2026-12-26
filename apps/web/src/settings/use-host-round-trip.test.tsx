@@ -22,7 +22,7 @@ let page: EventTarget & { visibilityState: DocumentVisibilityState };
 const saved = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
-  page = Object.assign(new EventTarget(), { visibilityState: "visible" as DocumentVisibilityState });
+  page = Object.assign(new EventTarget(), { visibilityState: "visible" } satisfies Pick<Document, "visibilityState">);
   const globals = { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: page };
   for (const [key, value] of Object.entries(globals)) {
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));

@@ -29,7 +29,7 @@ export interface ConnectionForm {
    */
   commit<K extends keyof ConnectionSettings>(field: K, value: ConnectionSettings[K]): void;
   /** A field the person leaves: saved only if what was typed differs from that store's settings now (#2023). */
-  leave<K extends keyof ConnectionSettings>(field: K): void;
+  leave(field: keyof ConnectionSettings): void;
 }
 
 /** The Advanced form's state, apart from its markup, so a test can mount it and save a field after another pick (#1169). */
@@ -40,7 +40,7 @@ export function useConnectionForm(store: ConnectionFormStore = connectionStore):
   };
   const commit = <K extends keyof ConnectionSettings>(field: K, value: ConnectionSettings[K]): void => {
     change(field, value);
-    store.edit({ [field]: value } as Partial<ConnectionSettings>);
+    store.edit({ [field]: value });
   };
   return {
     draft,

@@ -93,7 +93,7 @@ async function countSockets(page: Page): Promise<void> {
     Reflect.set(window, "__hcSockets", sockets);
     window.WebSocket = new Proxy(window.WebSocket, {
       construct(target, args: ConstructorParameters<typeof WebSocket>) {
-        const socket = Reflect.construct(target, args) as WebSocket;
+        const socket = Reflect.construct(target, args);
         if (!String(args[0]).includes("/v1/hc")) return socket;
         sockets.live += 1;
         socket.addEventListener("close", () => {
