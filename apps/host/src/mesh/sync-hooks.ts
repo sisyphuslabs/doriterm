@@ -8,7 +8,7 @@ import type { MeshHooks } from "./host-hooks.ts";
 import type { SyncFacts } from "./live-facts.ts";
 import type { PendingJoinFact } from "./status-sources.ts";
 
-/** The part of `HostSync` the mesh commands drive: its gossip and runtime once sync runs, starting it, stopping it. */
+/** The part of `HostSync` the mesh commands drive: its gossip and runtime once sync runs, starting it, ending it. */
 export interface SyncHandle {
   readonly gossip: Gossip | undefined;
   readonly runtime:
@@ -18,7 +18,8 @@ export interface SyncHandle {
       }
     | undefined;
   changed(): void;
-  stop(): void | Promise<void>;
+  /** Ends the running mesh after a leave; a later join starts the next one. */
+  leave(): void | Promise<void>;
   /** Whether every machine member reads the format a client admission needs; see `MeshHooks.formatReady`. */
   formatReady(records?: readonly Signed[], view?: View): Readiness;
   /** The running mesh's live facts. */
@@ -70,7 +71,7 @@ export function syncHooks(sync: SyncHandle, clock: Clock, pending: () => readonl
         const kept = await runtime.reconciler.remaining();
         if (kept.length > 0) throw new Error(`${kept.map((name) => JSON.stringify(name)).join(", ")} still in herdr`);
       } finally {
-        await sync.stop();
+        await sync.leave();
       }
     },
     live: () => ({ ...sync.live(), pending: pending() }),

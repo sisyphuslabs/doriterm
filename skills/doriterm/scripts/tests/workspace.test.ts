@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { hasCode, isKind } from "../src/errors.ts";
-import { list } from "../src/json.ts";
+import { list, rawOf, type Raw } from "../src/json.ts";
 import { workspaceApi } from "../src/workspace.ts";
 import { depsFor, fakeCore, renameTabIn, shape, space, tab } from "./support/fake-core.ts";
 import { scratchDir } from "./support/scratch.ts";
@@ -156,6 +156,13 @@ describe("finished lanes", () => {
   });
 });
 
+/** A tab after the person opened a PDF beside what it showed. */
+const withPdf = (one: Raw): Raw => {
+  const root = rawOf(one["root"]);
+  const pdf = { id: "p-pdf", type: "block", content: { mod: "doriterm.pdf" } };
+  return { ...one, root: { ...root, children: [...list(root, "children"), pdf] } };
+};
+
 describe("undo and redo", () => {
   test("undo puts the document back exactly, tab order included; redo applies the change again", async () => {
     const core = lanes();
@@ -205,6 +212,31 @@ describe("undo and redo", () => {
       notes: [expect.stringContaining("t1"), expect.stringContaining("passed over")],
     });
     expect(core.value()).toEqual(moved);
+  });
+
+  test("undo of a show leaves the tab when a person added a pane to it since", async () => {
+    const core = lanes();
+    const workspace = workspaceApi(depsFor(core), NO_CONFIG);
+    await workspace.hide("t1");
+    await workspace.show("t1", "docs-dori");
+    core.edit((value) => ({
+      ...value,
+      spaces: list(value, "spaces").map((each) => {
+        const one = rawOf(each);
+        return one["name"] === "docs-dori"
+          ? { ...one, tabs: list(one, "tabs").map((entry) => withPdf(rawOf(entry))) }
+          : one;
+      }),
+    }));
+    const edited = core.value();
+
+    const change = await workspace.undo();
+
+    expect(core.value()).toEqual(edited);
+    expect(change).toMatchObject({
+      written: false,
+      skipped: [expect.stringContaining("changed since"), expect.stringContaining("holds tabs")],
+    });
   });
 
   test("a dry run of undo reports the steps and leaves the change undoable", async () => {

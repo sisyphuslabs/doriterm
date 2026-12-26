@@ -31,6 +31,7 @@ test("select marks whole lines in the viewer's props, and copy returns them read
   await viewer.select(code.pane, { startLine: 2, endLine: 3 });
   expect((await viewer.state(code.pane)).props["selection"]).toEqual({ startLine: 2, endLine: 3 });
   expect(await viewer.copy(code.pane)).toBe("two\nthree");
+  expect((await viewer.select(code.pane, { startLine: 2, endLine: 3 })).written).toBe(false);
   expect(reads.at(-1)).toMatchObject({ path: "/srv/a.txt", on: "box" });
   expect(await viewer.copy(code.pane, { startLine: 4, endLine: 4 })).toBe("four");
   await viewer.select(code.pane, null);

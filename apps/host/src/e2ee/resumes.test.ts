@@ -3,7 +3,7 @@ import { memoryLinkPair } from "@doriface/crypto/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { E2eeTransport } from "./accept.ts";
 import {
-  bytes,
+  typed,
   cleanupResumeHosts,
   dropped,
   flush,
@@ -23,7 +23,7 @@ describe("an hc session whose link drops", () => {
     async (transport) => {
       const h = host();
       const { client, clientEnd, hostEnd, received } = await h.connect(transport);
-      client.send(bytes("one\n"));
+      client.send(typed("one\n"));
       await flush();
       expect(texts(received)).toEqual(["one\n"]);
       clientEnd.end(dropped());
@@ -32,11 +32,11 @@ describe("an hc session whose link drops", () => {
       expect(h.children.length).toBe(1);
       expect(h.children[0]?.state.closed).toBe(false);
       expect(client.detached).toBe(true);
-      client.send(bytes("two\n"));
+      client.send(typed("two\n"));
       const again = h.redial(transport);
       await client.resume(again.clientEnd);
       await again.served;
-      client.send(bytes("three\n"));
+      client.send(typed("three\n"));
       await flush();
       expect(texts(received)).toEqual(["one\n", "two\n", "three\n"]);
       expect(h.children.length).toBe(1);
@@ -55,23 +55,47 @@ describe("an hc session whose link drops", () => {
       return Promise.reject(new Error("the uplink is closed"));
     });
     const { client, clientEnd, hostEnd, received } = session;
-    client.send(bytes("one\n"));
+    client.send(typed("one\n"));
     await flush();
     drop = () => {
       clientEnd.end(dropped());
       hostEnd.end(dropped());
     };
-    client.send(bytes("two\n"));
+    client.send(typed("two\n"));
     await flush();
     expect(drop).toBeUndefined();
     expect(h.children[0]?.state.closed).toBe(false);
     const again = h.redial();
     await client.resume(again.clientEnd);
     await again.served;
-    client.send(bytes("three\n"));
+    client.send(typed("three\n"));
     await flush();
     expect(texts(received).join("")).toBe("one\ntwo\nthree\n");
     expect(h.children.length).toBe(1);
+  });
+
+  test("a client that must not send the rest any more: what stands before it reaches the hc connect, which then ends", async () => {
+    const h = host();
+    const { client, clientEnd, hostEnd } = await h.connect();
+    const child = h.children[0];
+    const before = child?.state.received ?? 0;
+    clientEnd.end(dropped());
+    hostEnd.end(dropped());
+    await flush();
+    const until = client.counters.sent + 1;
+    client.allowResume({ endsAt: () => until });
+    client.send(typed("a paste\n"));
+    client.send(typed("a key typed too long ago\n"));
+    // As on a socket, what was sent before a close arrives before it.
+    const [nextClient, nextHost] = memoryLinkPair(true);
+    const served = h.gateway.serveE2ee(wireOf(nextHost), { kind: "relay" });
+    await expect(client.resume(nextClient)).rejects.toMatchObject({ code: CloseCode.ResumeRefused });
+    await served;
+    await flush();
+    expect((child?.state.received ?? 0) - before).toBe(typed("a paste\n").byteLength);
+    expect(child?.state.closed).toBe(true);
+    // Not kept for a resume: nothing of it can arrive later.
+    expect(h.logs.filter((line) => line.startsWith("session detached"))).toHaveLength(1);
   });
 
   test("ends, hc connect with it, once the resume window passed; a resume after that is refused with 4413", async () => {
@@ -110,7 +134,7 @@ describe("an hc session whose link drops", () => {
     await again.served;
     await flush();
     expect(hostEnd.closeCode).toBe(1000);
-    client.send(bytes("after\n"));
+    client.send(typed("after\n"));
     await flush();
     expect(texts(received)).toEqual(["after\n"]);
     expect(h.children.length).toBe(2);

@@ -135,9 +135,12 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     switchTo("drop");
     await expect.poll(machineState, { timeout: 5_000 }).toBe("unreachable");
     const status = page.getByRole("status").filter({ hasText: `Reconnecting to ${MACHINE_NAME}` });
+    const bar = page.getByRole("contentinfo");
+    // The machine list says at once that it reconnects; the bar says so later, but no longer that it is connected (#5314).
+    await expect(bar).not.toContainText("Connected", { timeout: ACTION_GRACE_MS / 2 });
+    await expect(status).toHaveCount(0);
     await expect(status.first()).toBeVisible({ timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
     await capture(page, "reconnecting-desktop");
-    const bar = page.getByRole("contentinfo");
     await expect(bar).not.toContainText("Connected");
     // Past the grace the one item says why in its tooltip, with nothing to press, while hc keeps redialing (#2033): no
     // warning is raised (#1686), and the machine reads offline only once its redial grace is over (#904).

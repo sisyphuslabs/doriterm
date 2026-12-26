@@ -1,5 +1,12 @@
 export { type Admission, admission, countSessions, type SessionClass, type SessionCounts } from "./admission.ts";
-export { BACKOFF_MAX_MS, BACKOFF_MIN_MS, backoffDelay, JITTER_FRACTION, jittered } from "./backoff.ts";
+export {
+  BACKOFF_MAX_MS,
+  BACKOFF_MIN_MS,
+  backoffDelay,
+  JITTER_FRACTION,
+  jittered,
+  SLOWEST_REDIAL_MS,
+} from "./backoff.ts";
 export { isHostFull } from "./host-full.ts";
 export {
   clientSocketCount,

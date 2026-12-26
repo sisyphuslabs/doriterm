@@ -11,7 +11,7 @@ import { REACH_LABEL, reachOf } from "./reach.ts";
 export type NameOf = (hostId: string) => string;
 
 const LINE_LABEL: Readonly<Record<MeshMemberStatus["line"], string>> = {
-  self: "this host",
+  self: "this app is connected to it",
   connected: "connected",
   connecting: "connecting",
   unreachable: "unreachable",
@@ -171,7 +171,9 @@ export function MemberRow({ member, nameOf, now, revoke = null, onRevoked = () =
         </>
       }
       control={
-        disconnect !== null ? <DisconnectMachineButton name={name} revoke={disconnect} onDone={onRevoked} /> : null
+        disconnect !== null ? (
+          <DisconnectMachineButton name={name} member={member.hostId} revoke={disconnect} onDone={onRevoked} />
+        ) : null
       }
     />
   );

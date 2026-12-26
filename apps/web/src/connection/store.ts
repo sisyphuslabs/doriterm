@@ -16,6 +16,7 @@ import { helloName } from "./hello-name.ts";
 import { closeCodeOf, isFinal } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
 import { reconnectDelay } from "./reconnect-delay.ts";
+import { DialPlace } from "./relay-dial-budget.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
 import {
   type ConnectionSettings,
@@ -34,7 +35,6 @@ import {
   watchReconnectVisibility,
 } from "./visibility-watch.ts";
 import { resumeOnWake, unprovenLinks } from "./wake.ts";
-import { ActedCheck } from "./acted-check.ts";
 import { WakeProbe, type WakeProbing } from "./wake-probe.ts";
 
 /** How a live link ended: the close code its socket gave, and whether this client closed it itself (a wake check). */
@@ -125,7 +125,7 @@ export class ConnectionStore {
   /** A paused retry already woke on this tick, so a same-tick `resumeOnWake` does not abort it. */
   #wokeThisTick = false;
   /** Whether this store is the workspace's selected machine (true by default for standalone stores). */
-  #selected = true;
+  readonly #place = new DialPlace();
   /** Unreachable-host streak and link stability between attempts (redial-streak.ts, doriterm#4095). */
   readonly #streak = new RedialStreak();
   /** Offline retry timer is paused because the page is hidden; wakes immediately (0 ms) on return. */
@@ -141,8 +141,6 @@ export class ConnectionStore {
   readonly #save: Saver;
   /** A wake's check on the open link: a socket the page slept on can be half-open (#653), and input must not go into it. */
   readonly #wake: WakeProbe;
-  /** Asks the open link when nothing answers what a person did: a laptop that left its Wi-Fi fires no page event. */
-  readonly #quiet: ActedCheck;
   /** The open connection's session resume, when its path has a session to carry on (contract v1.11). */
   #resume: ResumeWiring | null = null;
   readonly #links: typeof unprovenLinks;
@@ -172,7 +170,6 @@ export class ConnectionStore {
     this.#wake = new WakeProbe(probing);
     this.#links = probing.links ?? unprovenLinks;
     this.#now = now;
-    this.#quiet = new ActedCheck((connection) => this.#askQuiet(connection), now);
     this.#sight = sight;
     this.#random = random;
   }
@@ -245,13 +242,12 @@ export class ConnectionStore {
 
   /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
   setSelected(selected: boolean): void {
-    this.#selected = selected;
+    this.#place.set(selected);
     if (selected) this.#streak.startOver();
   }
 
   stop(): void {
     this.#wake.stop();
-    this.#quiet.stop();
     this.#resume?.stop();
     this.#resume = null;
     this.#closedFor = null;
@@ -271,6 +267,7 @@ export class ConnectionStore {
     const relayFirst = this.#relayFirst;
     this.#relayFirst = false;
     const options: OpenOptions = {
+      place: this.#place,
       ...(relayFirst ? { skipDirect: true } : {}),
       // Initial fresh connect keeps best-of-3 for lowest latency; retries and post-4404 probes open 1 socket.
       ...(attempt > 0 || this.#streak.singleSocket ? { bestOf: 1 } : {}),
@@ -391,7 +388,7 @@ export class ConnectionStore {
 
   #delayFor(attempt: number, hostOffline: boolean): number {
     const offlineStreak = this.#streak.streak;
-    return reconnectDelay({ attempt, hostOffline, selected: this.#selected, offlineStreak, random: this.#random });
+    return reconnectDelay({ attempt, hostOffline, selected: this.#place.inView, offlineStreak, random: this.#random });
   }
 
   /** No network to try on: keep the waiting state and its countdown, and dial nothing (#636). */
@@ -589,25 +586,6 @@ export class ConnectionStore {
   }
 
   /**
-   * A person typed into `connection` or asked it for something. Only a link whose session can be carried on is watched: a
-   * wrong guess then costs a resume, not the connection, and the others stay on this computer or have only the heartbeat.
-   */
-  acted(connection: HcConnection): void {
-    if (this.#watches(connection)) this.#quiet.acted(connection);
-  }
-
-  #askQuiet(connection: HcConnection): void {
-    if (this.#watches(connection)) this.#probe(connection);
-  }
-
-  #watches(connection: HcConnection): boolean {
-    const state = this.#state;
-    return (
-      state.phase === "open" && state.connection === connection && this.#resume !== null && !this.#resume.resumer.active
-    );
-  }
-
-  /**
    * Checks the open link (see WakeProbe): the open state says so while the check is out, and a check that goes unanswered
    * closes the link, so the drop reconnects as any other drop does.
    */
@@ -619,12 +597,11 @@ export class ConnectionStore {
         if (state.phase === "open" && state.connection === connection) this.#set({ ...state, proving });
       },
       (reason) => {
-        if (this.#state.phase !== "open" || this.#state.connection !== connection) return false;
+        if (this.#state.phase !== "open" || this.#state.connection !== connection) return;
         // A session that can be carried on takes the loss and dials again; any other link is closed and reconnected.
-        if (this.#resume?.lost(reason) === true) return true;
+        if (this.#resume?.lost(reason) === true) return;
         this.#closedFor = reason;
         connection.close();
-        return false;
       },
     );
   }

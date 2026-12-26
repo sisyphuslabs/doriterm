@@ -6,9 +6,11 @@ export interface SpaceClosing {
   readonly ask: (id: string) => void;
   /** Why space `id` cannot be closed now (its layout takes no edits), or null when it can: the menu offers it disabled. */
   readonly refusal: (id: string) => string | null;
+  /** That reason and what happens next, for the menu that offers Rename and Close disabled (`spaceWaiting`). */
+  readonly waiting: (id: string) => string | null;
 }
 
-const NOT_PROVIDED: SpaceClosing = { ask: () => undefined, refusal: () => null };
+const NOT_PROVIDED: SpaceClosing = { ask: () => undefined, refusal: () => null, waiting: () => null };
 
 export const SpaceCloseContext = createContext<SpaceClosing>(NOT_PROVIDED);
 

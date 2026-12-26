@@ -30,6 +30,14 @@ export interface SecureLink extends ByteLink, SessionInfo {
   flush?(): void;
 }
 
+export interface ResumeOptions {
+  /**
+   * Asked as the peer has said that it opened the records before `received`: the number of the first one from there on
+   * that must not be sent any more, such as a key typed too long ago, or null. With a number the session is not carried on.
+   */
+  readonly endsAt?: (received: number) => number | null;
+}
+
 /**
  * The session `secureLink` establishes, which outlives the link it runs on (contract v1.11 "Session resume"): once
  * `allowResume` was called, a link that drops detaches the session instead of closing it, and `resume` (the initiator)
@@ -49,7 +57,7 @@ export interface SecureSession extends SecureLink {
   readonly counters: RecordCounters;
   readonly resumeKeys: ResumeKeys;
   /** From now on a link that drops detaches the session for a resume; without this call it closes it, as before. */
-  allowResume(): void;
+  allowResume(options?: ResumeOptions): void;
   onDetached(listener: (reason: Error) => void): Unsubscribe;
   /** Runs `listener` with each new link the session is carried on over, right after it is bound. */
   onLink(listener: (link: ByteLink) => void): Unsubscribe;
@@ -111,6 +119,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
   #bound: readonly Unsubscribe[] = [];
   #attached: PromiseWithResolvers<void> | undefined;
   #resumable = false;
+  #resumeOptions: ResumeOptions = {};
   #sent = 0;
   /** `#sent` when the session last detached: records numbered from here on were never on a link the peer read. */
   #detachedAt = 0;
@@ -188,8 +197,13 @@ export class SecuredLink implements SecureSession, ResumableSession {
     this.#resumeGeneration = Math.max(this.#resumeGeneration, generation);
   }
 
-  allowResume(): void {
+  allowResume(options: ResumeOptions = {}): void {
     this.#resumable = true;
+    this.#resumeOptions = options;
+  }
+
+  endsAt(sequence: number): number | null {
+    return this.#resumeOptions.endsAt?.(sequence) ?? null;
   }
 
   onDetached(listener: (reason: Error) => void): Unsubscribe {

@@ -53,12 +53,16 @@ describe("box.stats", () => {
     expect(stats.bun).toBe(Bun.version);
   });
 
-  test("a docker daemon that never answers leaves only containers undefined", async () => {
+  test.each([
+    ["never answers", "exec tail -f /dev/null"],
+    ["ignores the signal to end", "trap '' TERM; while :; do tail -f /dev/null; done"],
+    ["is a script whose child goes on", "tail -f /dev/null & wait"],
+  ])("a docker that %s leaves only containers undefined", async (_, docker) => {
     const core = localCore();
     const bin = scratchDir();
     // This sleep ends at once, so the probe's limit is up while docker still runs.
     await Promise.all(
-      Object.entries({ docker: "exec tail -f /dev/null", sleep: "exit 0" }).map(([name, body]) =>
+      Object.entries({ docker, sleep: "exit 0" }).map(([name, body]) =>
         writeFile(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 }),
       ),
     );

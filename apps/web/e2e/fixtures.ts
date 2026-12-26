@@ -211,8 +211,10 @@ export async function laidOutBox(locator: Locator): Promise<Box> {
  * Terminal item starts it; the phone header's starts it at once.
  */
 export async function pressNewTab(button: Locator, options: { readonly timeout?: number } = {}): Promise<void> {
+  // Read before the press: a phone leaves the screen with the button at once, and a read after it waits for good (#5316).
+  const opensMenu = (await button.getAttribute("aria-haspopup", options)) === "menu";
   await button.click(options);
-  if ((await button.getAttribute("aria-haspopup")) === "menu") {
+  if (opensMenu) {
     await button
       .page()
       .getByRole("menuitem", { name: /^Terminal/ })

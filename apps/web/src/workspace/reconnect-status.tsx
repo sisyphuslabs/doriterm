@@ -3,12 +3,14 @@ import { Cable, Globe, WifiOff } from "lucide-react";
 import type { HcConnection } from "@doriface/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DirectReason } from "../connection/direct-attempt.ts";
+import { useCutOff } from "../roster/line-wait.ts";
 import { directPathAvailable } from "../connection/direct-switch.ts";
 import { hostFailure } from "../connection/host-failure.ts";
 import { type ConnectionNotice, reconnectingLabel, reconnectingTo, showsConnected } from "./connection-notices.ts";
 import { heldOffline } from "../connection/settings.ts";
 import { connectionStore, useConnection } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
+import { useHold } from "../terminal/typing-state.ts";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
 import { machineOf } from "./model.ts";
 import { HostDownHelp } from "./host-down-help.tsx";
@@ -119,14 +121,15 @@ function useCurrentNotice(): ConnectionNotice | null {
 
 /**
  * The added machine the terminal in view runs on, while its line is down: keys typed meanwhile wait for it (HeldInput,
- * #1489). Said beside the terminal, in the status bar or the phone's line, never drawn over its output (#2464).
+ * #1489), unless its input is held (`held`): then nothing typed is sent, and nothing says that it will be (#5286). Said beside the terminal, in the status bar or the phone's line, never drawn over its output (#2464).
  */
-const machineNotice = (away: MachineAway, why: string | null): ConnectionNotice => {
+export const machineNotice = (away: MachineAway, why: string | null, held: boolean): ConnectionNotice => {
+  const promise = held ? "" : " Your typing will be sent.";
   if (away.offline) {
-    const detail = `Offline. Reconnects to ${away.machine} when the network is back. Your typing will be sent.`;
+    const detail = `Offline. Reconnects to ${away.machine} when the network is back.${promise}`;
     return { label: "Offline", detail, offline: true };
   }
-  const sentence = `Reconnecting to ${away.machine}. Your typing will be sent.`;
+  const sentence = `Reconnecting to ${away.machine}.${promise}`;
   return { label: sentence, detail: why ?? sentence, offline: false };
 };
 
@@ -176,8 +179,13 @@ export function ReconnectStatus() {
  * The status bar item while the focused terminal's machine line is down (useMachineLine names that machine); past the
  * grace its tooltip says why it is not back yet (`why`, machine-down.tsx), while hc keeps redialing by itself.
  */
-export function MachineLineStatus({ away, why }: { readonly away: MachineAway; readonly why: string | null }) {
-  const notice = machineNotice(away, why);
+export function MachineLineStatus(props: {
+  readonly away: MachineAway;
+  readonly why: string | null;
+  /** The terminal in view. */
+  readonly address: string;
+}) {
+  const notice = machineNotice(props.away, props.why, useHold(props.address) !== null);
   return (
     <span role="status" className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>
@@ -201,12 +209,14 @@ export function MachineOfflineStatus({ machine }: { readonly machine: string }) 
 
 /**
  * The bar's quiet baseline while the session is open and nothing is wrong (#1456): a change to Reconnecting or Offline
- * then reads against it. Exactly one connection item shows at a time, since this one gives way to ReconnectStatus.
+ * then reads against it. At most one connection item shows at a time: this one goes when the line looks down (#5135), and
+ * ReconnectStatus comes once the outage has lasted its 10 s.
  */
 export function ConnectedStatus() {
   const state = useConnection();
   const notice = useConnectionNotice();
-  if (!showsConnected(state.phase, notice)) return null;
+  const cutOff = useCutOff();
+  if (cutOff !== null || !showsConnected(state.phase, notice)) return null;
   return (
     <span data-connected className="flex shrink-0">
       <StatusBarItem icon={<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-online" />}>

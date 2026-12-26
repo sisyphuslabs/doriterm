@@ -14,7 +14,16 @@ type Job = {
 type Workflow = { on: { push?: { branches?: string[] }; pull_request?: unknown }; jobs: Record<string, Job> };
 
 const ROOT = join(import.meta.dir, "..", "..");
-const ci = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
+const workflow = (file: string): Workflow =>
+  Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", file), "utf8")) as Workflow;
+const ci = workflow("ci.yml");
+// ci.yml says when the Windows job runs; its own workflow says where (#1886).
+Object.assign(ci.jobs, {
+  "windows-private-state": {
+    ...workflow("windows-private-state.yml").jobs["windows-private-state"],
+    ...ci.jobs["windows-private-state"],
+  },
+});
 const builder = JSON.parse(readFileSync(join(ROOT, "apps", "desktop", "electron-builder.json"), "utf8")) as {
   productName: string;
   executableName?: string;

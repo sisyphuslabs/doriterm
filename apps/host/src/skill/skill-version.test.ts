@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HOST_VERSION } from "../host-types.ts";
 import { BUNDLED_SKILLS } from "../commands/skill.ts";
-import { frontmatterVersion, SOURCE_VERSION, stampVersion } from "./skill-version.ts";
+import { SOURCE_VERSION, stampVersion } from "./skill-version.ts";
 
 const frontmatter = (text: string): unknown => Bun.YAML.parse(/^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "");
 
@@ -13,15 +13,13 @@ describe("a skill's version in its SKILL.md", () => {
   ])("%s: stamped, the body and the other fields kept", (_, text) => {
     const stamped = stampVersion(text, "0.1.37");
 
-    expect(frontmatterVersion(stamped)).toBe("0.1.37");
-    expect(frontmatter(stamped)).toMatchObject({ name: "x" });
+    expect(frontmatter(stamped)).toMatchObject({ name: "x", metadata: { version: "0.1.37" } });
     expect(stamped.endsWith("body\n")).toBe(true);
     expect(stampVersion(stamped, "0.1.37")).toBe(stamped);
   });
 
-  test("a file without frontmatter is left as it is, and reads no version", () => {
+  test("a file without frontmatter is left as it is", () => {
     expect(stampVersion("just text\n", "0.1.37")).toBe("just text\n");
-    expect(frontmatterVersion("just text\n")).toBeUndefined();
   });
 
   test("every skill the host carries says the host's version, still parses, and leaves its tests behind", () => {

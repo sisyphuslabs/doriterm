@@ -8,7 +8,7 @@ import type { BrowserContext } from "@playwright/test";
 
 export const TELEMETRY_PREFERENCES_KEY = "doriface.telemetry.preferences.v1";
 
-const DECLINED_PREFERENCES = JSON.stringify({
+export const DECLINED_PREFERENCES = JSON.stringify({
   consent: "declined",
   analyticsEnabled: false,
   crashReportingEnabled: false,

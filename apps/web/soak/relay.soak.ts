@@ -20,6 +20,9 @@ const BURST_EVERY = 20;
 /** Every this many minutes, the reporter's case: the link drops and Settings is visited and left at once. */
 const DROP_EVERY_MS = Number(process.env["SOAK_DROP_EVERY_MIN"] ?? 5) * 60_000;
 const DROP_CODE = 4000;
+/** How the host closes a dial from a device it does not take in (CloseCode.UnknownDevice), and how soon at the latest. */
+const UNKNOWN_DEVICE = 4401;
+const REFUSED_ASK_MS = 5_000;
 /** A person's pause between words: the soak is about a session over time, not throughput. */
 const PACE_MS = 500;
 
@@ -27,10 +30,20 @@ interface SocketEvent {
   readonly kind: string;
   readonly type: "open" | "close";
   readonly at: number;
+  /** For a close: how long the socket had been open. */
+  readonly livedMs?: number;
   readonly code?: number;
   readonly reason?: string;
   readonly clean?: boolean;
 }
+
+/**
+ * A page paired with a host that is in no mesh asks it again and again to be taken in, each time on a connection of its
+ * own (roster-refresh.ts, ADMIT_RETRY_MS). The host refuses it at once: that is no break of a line in use. What such a
+ * connection is for is encrypted, so here it is only set apart; refusals.ts holds each against the host's own log.
+ */
+const isRefusedAsk = ({ code, livedMs }: SocketEvent): boolean =>
+  code === UNKNOWN_DEVICE && livedMs !== undefined && livedMs < REFUSED_ASK_MS;
 
 interface Probe {
   readonly token: string;
@@ -71,12 +84,17 @@ function trackSockets(): void {
       const kind = kindOf(String(url));
       this.addEventListener("open", () => open.add(this));
       this.addEventListener("close", () => open.delete(this));
-      this.addEventListener("open", () => events.push({ kind, type: "open", at: performance.now() }));
+      let openedAt = Number.NaN;
+      this.addEventListener("open", () => {
+        openedAt = performance.now();
+        events.push({ kind, type: "open", at: openedAt });
+      });
       this.addEventListener("close", (event) =>
         events.push({
           kind,
           type: "close",
           at: performance.now(),
+          livedMs: performance.now() - openedAt,
           code: event.code,
           reason: event.reason,
           clean: event.wasClean,
@@ -200,6 +218,8 @@ const summary = (values: readonly number[]) => {
 
 async function pairAndOpen(page: Page, link: string): Promise<Locator> {
   await page.goto(`/pair${new URL(link).hash}`);
+  // A new browser is asked about usage data first; nothing behind that question can be pressed.
+  await page.getByRole("button", { name: "Decline all" }).click({ timeout: 60_000 });
   await page.getByRole("button", { name: "They match" }).click({ timeout: 60_000 });
   await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 120_000 });
   await page
@@ -207,6 +227,7 @@ async function pairAndOpen(page: Page, link: string): Promise<Locator> {
     .or(page.getByRole("button", { name: "Open terminals" }))
     .click();
   await page.getByRole("button", { name: "New tab", exact: true }).click({ timeout: 120_000 });
+  await page.getByRole("menuitem", { name: /^Terminal/ }).click();
   const terminal = page.locator("[data-terminal]").last();
   await terminal.getByRole("textbox").focus();
   // Whatever the host's prompt looks like, the shell is ready once it runs a command.
@@ -312,8 +333,11 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
 
   const sockets = await page.evaluate(() => Reflect.get(window, "__soakSockets") as SocketEvent[]);
   const during = sockets.filter((event) => event.at >= startedAt);
-  const closes = during
-    .filter((event) => event.type === "close" && event.code !== DROP_CODE)
+  const ended = during.filter((event) => event.type === "close" && event.code !== DROP_CODE);
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+  const refusedAsks = ended.filter(isRefusedAsk).map(({ at }) => new Date(timeOrigin + at).toISOString());
+  const closes = ended
+    .filter((event) => !isRefusedAsk(event))
     .map(({ kind, code, reason, clean, at }) => ({
       kind,
       code,
@@ -335,6 +359,7 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
     sockets: {
       opensDuringSoak: opens.map(({ kind, at }) => ({ kind, atS: Math.round((at - startedAt) / 1000) })),
       closes,
+      refusedAsks,
     },
     visibility: (
       await page.evaluate(() => Reflect.get(window, "__soakVisibility") as { at: number; state: string }[])

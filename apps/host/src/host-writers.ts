@@ -80,7 +80,10 @@ export function coreWriters({
   let git: GitFactsPublisher | undefined;
   let meshDoc: MeshStatusPublisher | undefined;
   let offers: MeshOfferService | undefined;
-  const skill = options.skill === undefined ? undefined : skillHooks(options.skill, () => info?.refresh(), options.log);
+  const skill =
+    options.skill === undefined
+      ? undefined
+      : skillHooks(options.skill, () => info?.refresh(), options.log, options.skillTimer);
   if (options.skillAtStart === "update") void skill?.refreshOutdated();
   // A one-line join command (Connect a device > Computer, #668, #2949): a client asks for a mesh offer through a core document, and the host answers it.
   const meshOffer = async ({ client, own }: { readonly client: boolean; readonly own: boolean }) => {
@@ -125,7 +128,12 @@ export function coreWriters({
     () => meshDoc?.stop(),
     () => pids(meshDoc?.kill()),
   );
+  let stopping = false;
+  // A waiting join is on every client at once, not at the next tick: the person beside it waits to compare its code.
+  e2ee?.hostMesh.pending.onChange(() => void meshDoc?.tick());
   const start = (): void => {
+    // A relay client can still arrive while the host stops: a writer it started would never be stopped.
+    if (stopping) return;
     info ??= publishHostInfo(core, options.platform ?? process.platform, options.log, undefined, skill?.status);
     git ??= publishGitFacts(core, options.log);
     meshDoc ??=
@@ -180,7 +188,10 @@ export function coreWriters({
     meshStatusSettled: () => meshDoc?.settled() ?? Promise.resolve(),
     /** Publishes the status now rather than at the next tick: a client must not read a gone uplink as up for 10 s. */
     meshStatusChanged: (): void => void meshDoc?.tick(),
-    stopMeshDoc: () => stopWriter(meshDoc),
-    stopOthers: () => Promise.all([stopWriter(info), stopWriter(git), stopWriter(offers)]),
+    stopMeshDoc: () => {
+      stopping = true;
+      return stopWriter(meshDoc);
+    },
+    stopOthers: () => Promise.all([stopWriter(info), stopWriter(git), stopWriter(offers), skill?.stop()]),
   };
 }

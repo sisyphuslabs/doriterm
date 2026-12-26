@@ -1,13 +1,5 @@
-import {
-  commit,
-  snapshot,
-  spaceNamed,
-  type Change,
-  type Deps,
-  type Plan,
-  type Snapshot,
-} from "./commit.ts";
-import { readDoc, spaceFor, tabFor, viewOf } from "./doc.ts";
+import { commit, snapshot, type Change, type Deps, type Plan, type Snapshot } from "./commit.ts";
+import { readDoc, tabFor, viewOf } from "./doc.ts";
 import { DoritermError, NEXT_STEP } from "./errors.ts";
 import { loadConfig, planOrganize, planSyncNames } from "./organize.ts";
 import { tabNameOf } from "./project.ts";
@@ -26,9 +18,8 @@ import { AT, checked, PLACED } from "./workspace-options.ts";
 import { openFolder, type OpenAt } from "./workspace-open.ts";
 import { paneCalls } from "./workspace-panes.ts";
 import {
-  LIST_TERMINALS,
+  liveTerminal,
   localOf,
-  missing,
   movableTab,
   notOurs,
   ownedTab,
@@ -36,7 +27,7 @@ import {
   wordsOf,
   type Target,
 } from "./targets.ts";
-import { destination, needSpace } from "./space-lookup.ts";
+import { destination, needSpace, newSpace, spaceOf } from "./space-lookup.ts";
 import { report } from "./space-report.ts";
 import { listing, type Listing } from "./terminals.ts";
 
@@ -92,13 +83,13 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
       run(checked("ensureSpace", given, [...PLACED, "folder"]), `create space ${name}`, (snap) => {
         const ordered = placed(given);
         const anchor = (other: string) => needSpace(snap, other).id;
-        const existing = spaceNamed(snap, name);
+        const existing = spaceOf(snap, name);
         if (existing !== undefined) {
           return ordered
             ? { ops: spaceMove(snap, existing.id, given, anchor), notes: [] }
             : NOTHING;
         }
-        const space = spaceFor(name, given.folder);
+        const space = newSpace(snap, name, given.folder);
         const slot = ordered ? { at: spaceSlot(snap, given, anchor) } : {};
         return { ops: [{ kind: "space.add", space, ...slot }], notes: [] };
       }),
@@ -125,10 +116,7 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
       );
       return pending.run((snap, [target]) => {
         const local = target === undefined ? terminal : localOf(snap, target);
-        const live = snap.terminals.get(local);
-        if (live === undefined) {
-          throw missing(`no terminal ${local} on ${pending.at.machine}`, LIST_TERMINALS);
-        }
+        const live = liveTerminal(snap, local, pending.at.machine);
         const why = notOurs(snap, [local]);
         if (why !== undefined) {
           throw new DoritermError(
@@ -138,10 +126,19 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
           );
         }
         const into = destination(snap, space);
-        const shown = snap.spaces
-          .find((candidate) => candidate.id === into.id)
-          ?.tabs.some((tab) => tab.terminals.includes(local));
-        if (shown === true) return { ops: [], notes: [`${terminal} is already shown in ${space}`] };
+        const showing = snap.spaces.filter((each) =>
+          each.tabs.some((tab) => tab.terminals.includes(local)),
+        );
+        if (showing.some((each) => each.id === into.id))
+          return { ops: [], notes: [`${terminal} is already shown in ${space}`] };
+        const [elsewhere] = showing;
+        if (elsewhere !== undefined) {
+          throw new DoritermError(
+            "usage",
+            `${terminal} is already shown in ${elsewhere.name || "an unnamed space"}`,
+            `move it with dt.workspace.move(["${terminal}"], "${space}", { create: true })`,
+          );
+        }
         const tab = tabFor(given.name ?? tabNameOf(live) ?? local, local);
         const slot = placed(given)
           ? { at: tabSlot(snap, into.id, given, tabIn(snap, into.id)) }
@@ -201,11 +198,12 @@ export const workspaceApi = (deps: Deps, configPath: string) => {
           notes: [],
         };
       }),
-    renameSpace: async (from: string, to: string, at: At = {}) =>
-      run(checked("renameSpace", at, AT), `rename space ${from} to ${to}`, (snap) => {
-        const space = needSpace(snap, from);
+    renameSpace: async (target: string, to: string, at: At = {}) =>
+      run(checked("renameSpace", at, AT), `rename space ${target} to ${to}`, (snap) => {
+        const space = needSpace(snap, target);
+        const from = space.name;
         if (from === to) return NOTHING;
-        if (spaceNamed(snap, to) !== undefined) {
+        if (spaceOf(snap, to) !== undefined) {
           throw new DoritermError(
             "ambiguous",
             `a space named '${to}' already exists`,

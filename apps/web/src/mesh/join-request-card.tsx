@@ -3,13 +3,14 @@ import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, cn } from "@doriface/ui";
 import { Bot, Monitor, Smartphone, X } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useWidthTier } from "../layout/width-tier.ts";
 import { formatAge } from "../workspace/model.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { refusalText, settledText } from "./join-answer-text.ts";
 import { pendingAnswer } from "./groups.ts";
 import { holderOf, type JoinRequest } from "./mesh-reader.ts";
+import { shownName } from "./shown-name.ts";
 import { useJoinAnswer } from "./use-join-answer.ts";
 import { useMesh } from "./use-mesh.ts";
 
@@ -23,9 +24,19 @@ const GRANTS: Readonly<Record<JoinRequest["join"]["kind"], string>> = {
 const TITLES: Readonly<Record<JoinRequest["join"]["kind"], (name: string) => string>> = {
   client: (name) => `${name} wants to join`,
   machine: (name) => `${name} wants to join`,
-  agent: (name) => `The agent ${name} wants to connect`,
+  // Its own free words, unlike a mesh name: quoted, so they cannot pass for ours.
+  agent: (name) => `The agent "${shownName(name)}" wants to connect`,
 };
 const ICONS = { client: Smartphone, machine: Monitor, agent: Bot } as const;
+
+/** The live region draws again only when its words change, not on every render of the card that holds it. */
+const LiveAnnounced = memo(function LiveAnnounced({ text }: { readonly text: string }) {
+  return (
+    <p aria-live="polite" aria-atomic="true" className="sr-only" data-join-request-live>
+      {text}
+    </p>
+  );
+});
 
 /**
  * The card never takes focus from a terminal, but a person may tab or click into it; when it leaves (answered, Not now)
@@ -103,7 +114,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
   const settled =
     state === "open" || state === "expired" ? null : (
       <p className="text-prose" data-mesh-answer={state}>
-        {settledText(state, join.name, holder)}
+        {settledText(state, join, holder)}
       </p>
     );
   return (
@@ -172,11 +183,7 @@ export function JoinRequestCard({ connection }: { readonly connection: HcConnect
   const first = waiting[0];
   // Mounted, empty, before any card, so a screen reader announces a card arriving without moving focus to it.
   const announced = first === undefined ? "" : TITLES[first.join.kind](first.join.name);
-  const live = (
-    <p aria-live="polite" aria-atomic="true" className="sr-only" data-join-request-live>
-      {announced}
-    </p>
-  );
+  const live = <LiveAnnounced text={announced} />;
   if (!onWorkspace) return null;
   if (first === undefined) return live;
   return (

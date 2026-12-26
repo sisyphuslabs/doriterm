@@ -154,7 +154,7 @@ export function landsAfter(
 
 /** What to save when a pane leaves a split tab for a new tab of its own, and that new tab and pane. */
 export interface PaneToTabWrite {
-  readonly doc: JsonObject;
+  readonly doc: JsonObject | null;
   readonly tab: string;
   readonly pane: string;
 }

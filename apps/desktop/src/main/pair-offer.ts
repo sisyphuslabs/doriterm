@@ -84,8 +84,10 @@ function pairOffer(value: unknown): Extract<PairOfferAnswer, { state: "pending" 
   if (slot !== "pending" && slot !== "registered" && slot !== "unavailable") return undefined;
   // A host from before #700 sends no phone link; the dialog's QR code then encodes `link`.
   if (phoneLink !== undefined && typeof phoneLink !== "string") return undefined;
+  const mcp: unknown = Reflect.get(value, "mcp");
+  if (mcp !== undefined && !(Array.isArray(mcp) && mcp.every((scope) => typeof scope === "string"))) return undefined;
   const offer: PairOffer = { code, link, opens, hostId, fingerprint, expiresAt, slot, codeUsable };
-  return phoneLink === undefined ? offer : { ...offer, phoneLink };
+  return { ...offer, ...(phoneLink === undefined ? {} : { phoneLink }), ...(mcp === undefined ? {} : { mcp }) };
 }
 
 /** `false` refuses the answer; `null` is a device the host did not name (a pairing it cannot attribute). */

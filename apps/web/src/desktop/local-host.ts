@@ -74,13 +74,24 @@ async function bootOnRelay(
   const saved = target.settings;
   target.restoring();
   // A membership that cannot be read says so on its own (`restoreMembership`).
-  const known = saved.hostId === "" ? await savedMachines().catch(() => []) : [saved.hostId];
+  const named = saved.hostId !== "";
+  const known = named ? [saved.hostId] : await savedMachines().catch(() => []);
+  // This computer can be a machine of the mesh the app reaches through another one (#5262). Its host starts beside that
+  // connection, which waits for nothing here; the shell logs a start that fails, and the machine then reads offline.
+  const startBeside = async (): Promise<void> => {
+    const others = (await savedMachines()).filter((hostId) => hostId !== saved.hostId);
+    if (others.length > 0) await startOwnHost(others);
+  };
   if (target.settings !== saved) return;
   if (known.length === 0) return target.start();
   try {
     const own = await startOwnHost(known);
     if (target.settings !== saved) return;
-    if (own === null || saved.members.some(({ hostId }) => hostId !== own.hostId)) return target.start();
+    if (own === null || saved.members.some(({ hostId }) => hostId !== own.hostId)) {
+      target.start();
+      if (own === null && named) void startBeside().catch(() => undefined);
+      return;
+    }
     const { hostId, url, token } = own;
     target.update({ ...saved, mode: "loopback", loopbackUrl: url, token, hostId, hostKey: "", directUrl: "" });
   } catch (cause) {

@@ -69,7 +69,7 @@ test("go to line, scroll and wrap are props the viewer follows, and undo takes o
   expect((await viewer.state(image.pane)).props["scroll"]).toEqual({ x: 10, y: 300 });
 });
 
-test("a PDF finds by itself; a line in an image, or line 0, is refused", async () => {
+test("a PDF finds by itself; a line in an image, line 0 or a scroll without end is refused", async () => {
   const { viewer } = window();
   const pdf = await viewer.open("/srv/spec.pdf");
   const image = await viewer.open("/srv/a.png");
@@ -77,6 +77,9 @@ test("a PDF finds by itself; a line in an image, or line 0, is refused", async (
   expect((await viewer.state(pdf.pane)).props["find"]).toBe("scope");
   await expect(viewer.gotoLine(image.pane, 3)).rejects.toMatchObject({ code: "unsupported" });
   await expect(viewer.gotoLine(pdf.pane, 0)).rejects.toMatchObject({ code: "usage" });
+  await expect(viewer.scrollTo(image.pane, { x: Infinity, y: 0 })).rejects.toMatchObject({
+    code: "usage",
+  });
   await expect(viewer.wrap(pdf.pane, true)).rejects.toMatchObject({ code: "unsupported" });
 });
 

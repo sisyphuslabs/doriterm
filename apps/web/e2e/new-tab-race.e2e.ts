@@ -22,6 +22,8 @@ test("a New tab whose terminal the feed lists only after a machine.list read sti
     return socket.received().filter((frame) => frame.includes('"result"') && ids.has(idOf(frame)));
   };
   const answers = (method: string): number => answersTo(method).length;
+  // The first terminal is shown as soon as the feed lists it, which can be before its own terminal.run has answered.
+  await expect.poll(() => answers("terminal.run"), { timeout: 15_000 }).toBe(1);
   const started = answers("terminal.run");
   // The feed (events.subscribe's channel) falls behind the RPC answers, as on a loaded host: its events, heartbeats and
   // resyncs wait, in order, while terminal.run and machine.list answer.

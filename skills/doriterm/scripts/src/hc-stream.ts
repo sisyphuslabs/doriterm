@@ -199,6 +199,8 @@ export const openStream = async (
   const result = await reply.promise
     .catch((error: unknown) => {
       stop(socket);
+      // Nothing was written yet: a core that is stuck must not keep this process alive.
+      socket.terminate();
       throw error;
     })
     .finally(() => clearTimeout(timer));

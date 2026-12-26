@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { buildPairingDeepLink, buildPairingUrl, hostIdOf } from "@doriface/crypto";
 import { machineInvite, meshJoinHandler, requestMeshJoin } from "../src/main/mesh-join.ts";
-import type { MeshJoinAnswer } from "../src/shared/mesh-join.ts";
+import { isMeshJoinAnswer, type MeshJoinAnswer } from "../src/shared/mesh-join.ts";
 
 const ORIGIN = "app://doriface";
 const app = { senderFrame: { url: `${ORIGIN}/` }, sender: { id: 7 } };
@@ -96,6 +96,38 @@ describe("requestMeshJoin", () => {
       joined: { meshId: "mesh-1", hostId: "self" },
     });
     expect(seen).toEqual([{ path: "/v1/mesh/join", auth: "Bearer t0k", body: { link: MACHINE, name: "win-laptop" } }]);
+  });
+
+  test("an already-member answer carries its already flag and leave command, which an older host omits", async () => {
+    const leave = "doriface-host mesh leave --state-dir '/x'";
+    const current = serve(() =>
+      Response.json({ meshId: "mesh-1", hostId: "self", withdrewOffer: false, already: true, leave }),
+    );
+    const answer = await requestMeshJoin(current, MACHINE, undefined);
+    expect(answer).toEqual({ joined: { meshId: "mesh-1", hostId: "self" }, already: true, leave });
+    expect(isMeshJoinAnswer(answer)).toBe(true);
+    const older = serve(() => Response.json({ meshId: "mesh-1", hostId: "self", withdrewOffer: false, already: true }));
+    expect(await requestMeshJoin(older, MACHINE, undefined)).toEqual({
+      joined: { meshId: "mesh-1", hostId: "self" },
+      already: true,
+    });
+    expect(isMeshJoinAnswer({ joined: { meshId: "mesh-1", hostId: "self" }, already: "yes" })).toBe(false);
+    expect(isMeshJoinAnswer({ joined: { meshId: "mesh-1", hostId: "self" }, already: true, leave: 1 })).toBe(false);
+  });
+
+  test("a refusal's leave command comes through as data, checked as a string at the boundary", async () => {
+    const leave = "doriface-host mesh leave --state-dir '/x'";
+    const reason = "this host is in mesh m1 already: run mesh leave first";
+    const refused = serve(() => Response.json({ error: reason, leave }, { status: 409 }));
+    const answer = await requestMeshJoin(refused, MACHINE, undefined);
+    expect(answer).toEqual({ refused: "failed", reason, leave });
+    expect(isMeshJoinAnswer(answer)).toBe(true);
+    const older = serve(() => Response.json({ error: reason }, { status: 409 }));
+    expect(await requestMeshJoin(older, MACHINE, undefined)).toEqual({ refused: "failed", reason });
+    const wrong = serve(() => Response.json({ error: reason, leave: 7 }, { status: 409 }));
+    expect(await requestMeshJoin(wrong, MACHINE, undefined)).toEqual({ refused: "failed", reason });
+    expect(isMeshJoinAnswer({ refused: "failed", reason, leave })).toBe(true);
+    expect(isMeshJoinAnswer({ refused: "failed", reason, leave: 7 })).toBe(false);
   });
 
   test("the host's refusal, an older host and an unreachable one each come back as a reason", async () => {

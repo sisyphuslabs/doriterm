@@ -12,7 +12,10 @@ import { expect } from "./fixtures.ts";
 export async function startMouseTracking(page: Page, terminal: Locator): Promise<void> {
   await page.keyboard.type("printf 'alpha %s gamma\\n' beta; printf 'delta %s zeta\\n' epsilon\r");
   await expect(terminal).toContainText("delta epsilon zeta", { timeout: 15_000 });
-  await page.keyboard.type("printf '\\033[?1003h\\033[?1006h'; stty -icanon -echo min 1 time 0; echo READY; cat -v\r");
+  // Printed from parts too: a READY in the command's own echo would end the wait before the program runs.
+  await page.keyboard.type(
+    "printf '\\033[?1003h\\033[?1006h'; stty -icanon -echo min 1 time 0; echo REA''DY; cat -v\r",
+  );
   await expect(terminal).toContainText("READY", { timeout: 15_000 });
 }
 

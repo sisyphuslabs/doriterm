@@ -15,6 +15,7 @@ import { pause, waitForHost, waitSeconds } from "./wait-host.ts";
 import { defaultStateDir } from "../state/files.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { type PendingPairing, PairingStore, pendingFromWire } from "../state/pairing.ts";
+import { type Scope, scopesOf } from "../state/scopes.ts";
 import { pairingArtifact, type PairingArtifact, phonePairingLink } from "../pair-link.ts";
 
 export const PAIR_USAGE = `usage: doriface-host pair [options]
@@ -24,6 +25,9 @@ export const PAIR_USAGE = `usage: doriface-host pair [options]
   --relay <url>       the relay the device dials (default ${DEFAULT_RELAY_URL})
   --state-dir <dir>   the host's state (default $DORIFACE_HOST_STATE_DIR, else $XDG_STATE_HOME/doriface-host)
   --no-qr             print no QR code
+  --mcp <scopes>      pair an assistant for MCP only, and say what it may do: read (terminals and state, always
+                      included), files (read files), act (type, run commands, write files), mesh (manage the mesh);
+                      several with commas
   --wait-host <secs>  wait up to <secs> for the running host (a service still starting) and fail if none answers`;
 
 /**
@@ -53,9 +57,15 @@ async function waitForSlot(
 }
 
 /** Asks the running host to open the pairing (it registers the relay slot first); without one, writes it directly. */
-async function openOffer(stateDir: string): Promise<PendingPairing> {
-  const answer = await requestControl(stateDir, { op: "pair" });
-  return answer === undefined ? new PairingStore(stateDir).offer() : pendingFromWire(answer);
+async function openOffer(stateDir: string, mcp: readonly Scope[] | undefined): Promise<PendingPairing> {
+  const answer = await requestControl(stateDir, { op: "pair", mcp });
+  if (answer === undefined)
+    return new PairingStore(stateDir).offer(undefined, undefined, undefined, undefined, undefined, mcp);
+  const offer = pendingFromWire(answer);
+  // A host started before --mcp existed answers with an ordinary offer: its link is not shown, so nobody pairs on it.
+  if (mcp !== undefined && offer.mcp === undefined)
+    throw new Error("the running host is older than this command: restart it, then pair again");
+  return offer;
 }
 
 const SLOT_NOTES = {
@@ -85,6 +95,7 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
       "state-dir": { type: "string" },
       "no-qr": { type: "boolean", default: false },
       "wait-host": { type: "string" },
+      mcp: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -92,12 +103,13 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
   const webOrigin = values["web-origin"];
   if (webOrigin !== undefined) pairingWebOrigin(webOrigin);
   relayWebSocketUrl(values.relay);
+  const mcp = values.mcp === undefined ? undefined : scopesOf(values.mcp.split(","));
   const wait = values["wait-host"] === undefined ? undefined : waitSeconds(values["wait-host"]);
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const deadline = wait === undefined ? undefined : Date.now() + wait * 1000;
   if (deadline !== undefined) await waitForHost(stateDir, deadline, out);
   const identity = loadHostIdentity(stateDir);
-  const opened = await openOffer(stateDir);
+  const opened = await openOffer(stateDir, mcp);
   const offer = deadline === undefined ? opened : await waitForSlot(stateDir, opened, deadline, out);
   const target = {
     hostId: identity.hostId,
@@ -107,13 +119,16 @@ export async function pairCommand(args: readonly string[], out: (text: string) =
     relayUrl: values.relay,
   };
   const artifact = pairingArtifact(target, webOrigin);
-  const ways = values["no-qr"] ? "or type the code" : "scan the QR code with a phone, or type the code";
+  const noQr = values["no-qr"] || mcp !== undefined;
+  const ways = noQr ? "or type the code" : "scan the QR code with a phone, or type the code";
+  const how =
+    mcp === undefined
+      ? `${opensWith(artifact.opens)} on the device you want to pair, ${ways}.`
+      : `On the assistant's computer, run doriface-host connect --mcp with this link in quotes. It may: ${mcp.join(", ")}.`;
   const lines = [
-    `${opensWith(artifact.opens)} on the device you want to pair, ${ways}. It works once, for ${PAIRING_TTL_MS / 60_000} minutes.`,
+    `${how} It works once, for ${PAIRING_TTL_MS / 60_000} minutes.`,
     "",
-    ...(values["no-qr"]
-      ? []
-      : [renderUnicodeCompact(phonePairingLink(target, webOrigin), { ecc: "L", border: 2 }), ""]),
+    ...(noQr ? [] : [renderUnicodeCompact(phonePairingLink(target, webOrigin), { ecc: "L", border: 2 }), ""]),
     artifact.url,
     "",
     `code        ${formatPairingCode(offer.code)}${SLOT_NOTES[offer.slot]}`,

@@ -1,52 +1,15 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { encodeFrame, type Frame, FrameDecoder, FrameKind, RPC_CHANNEL } from "@doriface/protocol";
+import { encodeFrame, type Frame, FrameKind, RPC_CHANNEL } from "@doriface/protocol";
 import { attachAfterRun } from "./attach-after-run.ts";
-import type { DataHandler, Link } from "./link.ts";
+import type { Link } from "./link.ts";
 import { type RunStarted, runTokens, TOKEN_VAR } from "./resume/run-tokens.ts";
+import { FakeCore } from "./testing/fake-core.ts";
 import { HELLO } from "./testing/hc-session.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const HELLO_REPLY = encoder.encode('{"jsonrpc":"2.0","id":0,"result":{"framed":true}}\n');
 const NAME = "opened-0a1b2c3d4e5f";
-
-/** A core that keeps every byte it is sent, and sends what it is told to. */
-class FakeCore implements Link {
-  readonly sent: Uint8Array[] = [];
-  #handler: DataHandler | undefined;
-
-  send(bytes: Uint8Array): Promise<void> {
-    this.sent.push(bytes.slice());
-    return Promise.resolve();
-  }
-
-  onData(handler: DataHandler): void {
-    this.#handler = handler;
-  }
-
-  onClose(): void {}
-
-  close(): void {}
-
-  async reply(bytes: Uint8Array): Promise<void> {
-    await this.#handler?.(bytes);
-  }
-
-  get sentBytes(): number {
-    return this.sent.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-  }
-
-  /** The frames sent after the hello line, decoded as hc reads them. */
-  frames(): Frame[] {
-    const all = new Uint8Array(this.sentBytes);
-    let at = 0;
-    for (const chunk of this.sent) {
-      all.set(chunk, at);
-      at += chunk.byteLength;
-    }
-    return new FrameDecoder().push(all.subarray(HELLO.byteLength));
-  }
-}
 
 const rpc = (id: number, method: string, params: object): Uint8Array =>
   encodeFrame(RPC_CHANNEL, FrameKind.Data, encoder.encode(JSON.stringify({ jsonrpc: "2.0", id, method, params })));

@@ -9,6 +9,11 @@ import {
 import { useEffect, useState } from "react";
 import { useRoster } from "../roster/use-roster.ts";
 
+/** Two uplinks are the same shown value when every field is equal; a fresh parse of the same document is equal. */
+const sameUplink = (a: MeshUplink | undefined, b: MeshUplink | undefined): boolean =>
+  a === b ||
+  (a !== undefined && b !== undefined && a.state === b.state && a.since === b.since && a.reason === b.reason);
+
 /**
  * This core's host's relay uplink, from the mesh status it publishes: undefined until read, and while the host is in no
  * mesh or keeps no uplink. Read when the roster opens, on every change to this core's status document and after a gap
@@ -31,9 +36,17 @@ export function useMeshUplink(connection: HcConnection, replacement: boolean): M
     const read = (): void => {
       asked += 1;
       const mine = asked;
-      // A read that fails keeps what the last one said; the next doc event or gap reads it again.
+      // A read that fails keeps what the last one said; the next doc event or gap reads it again. A read of the same
+      // uplink publishes nothing, so the bar is not drawn again for a document that changed nothing it shows.
       void current().then(
-        (uplink) => (live && mine === asked ? setReadFrom({ connection, uplink }) : undefined),
+        (uplink) => {
+          if (!live || mine !== asked) return undefined;
+          setReadFrom((shown) => {
+            const shownUplink = shown?.connection === connection ? shown.uplink : undefined;
+            return sameUplink(shownUplink, uplink) ? shown : { connection, uplink };
+          });
+          return undefined;
+        },
         () => undefined,
       );
     };

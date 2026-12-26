@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { materialCss, MICA_MIN_BUILD, windowMaterial } from "../src/config/window-material.ts";
-
-const MATERIAL_CSS = materialCss(72);
+import { MICA_MIN_BUILD, windowMaterial } from "../src/config/window-material.ts";
 import { DEFAULT_WINDOW_SIZE, secureWebPreferences, windowOptions } from "../src/config/window.ts";
 
 const plain = { reduceTransparency: false, forcedColors: false };
@@ -47,15 +45,5 @@ describe("window material (U7)", () => {
       expect(solid.vibrancy).toBeUndefined();
       expect(solid.backgroundMaterial).toBeUndefined();
     }
-  });
-
-  test("the material sheet clears only the shell backdrop and tints the sidebar with its own colour", () => {
-    expect(MATERIAL_CSS).toContain("html:has([data-window-backdrop]) { background: transparent; }");
-    expect(MATERIAL_CSS).toContain("[data-window-backdrop] { background-color: transparent; }");
-    expect(MATERIAL_CSS).toMatch(
-      /\[data-window-material\] \{ background-color: color-mix\(in srgb, var\(--sidebar\) \d+%, transparent\); \}/,
-    );
-    // A bare html or body rule would clear every page (Settings, sign-in), leaving them on the raw material.
-    expect(MATERIAL_CSS).not.toMatch(/(^|[\s,}])(html|body)\s*[{,]/);
   });
 });

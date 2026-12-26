@@ -321,7 +321,8 @@ stops. `bun run check` does not need it. `bun run relay:dev` serves that relay l
 Pull requests into `dev` are gated by `Check`, `Relay e2e` and `Web e2e`. [CONTRIBUTING.md](CONTRIBUTING.md) covers what each
 one runs, and what a pull request from a fork does about `Relay e2e`, which needs a secret that forks never receive. The
 platform jobs (`Desktop`, `Desktop (macOS)`, `Windows private state` on both architectures) run after the merge, on the push
-to `dev`, and never on a pull request. `Install (Linux) and wasm provenance` runs on every event. On a push to `dev` and the
+to `dev`, and never on a pull request. A maintainer can run the Windows job alone on any commit before its merge
+([windows-private-state.yml](.github/workflows/windows-private-state.yml)). `Install (Linux) and wasm provenance` runs on every event. On a push to `dev` and the
 nightly run, the Linux jobs run on single-job runners in E2B sandboxes ([e2b-runners.yml](.github/workflows/e2b-runners.yml),
 [#3257](https://github.com/sisyphuslabs/doriterm/issues/3257)). A re-run, a manual run off `dev` and a pull request a team
 member opens from this repository run the jobs that build and test on InstaBox machines instead; a pull request from a fork or an outside author, and

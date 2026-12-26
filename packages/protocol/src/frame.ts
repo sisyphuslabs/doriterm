@@ -35,7 +35,6 @@ export const FrameKind = {
    */
   SizeControl: 7,
 } as const;
-export type KnownFrameKind = (typeof FrameKind)[keyof typeof FrameKind];
 
 export interface Frame {
   readonly channel: number;

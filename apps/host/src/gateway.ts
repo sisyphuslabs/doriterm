@@ -20,11 +20,12 @@ import { acceptE2ee, type E2eeTransport } from "./e2ee/accept.ts";
 import { meshPeer, type Peer } from "./e2ee/authorize.ts";
 import { firstLineRefusal, gateHello } from "./e2ee/first-line.ts";
 import { type E2eeWire, plaintextLink, WsByteLink } from "./e2ee/links.ts";
-import { helloOnly } from "./e2ee/pairing-session.ts";
+import { helloAlone, helloOnly } from "./e2ee/pairing-session.ts";
 import { PeekedWire } from "./e2ee/peeked-wire.ts";
 import { ResumableSessions } from "./e2ee/resumes.ts";
 import { classOfSession } from "./e2ee/session-class.ts";
 import { withoutFirstLine } from "./e2ee/speculative-hello.ts";
+import { withoutLateInput } from "./late-input/late-input.ts";
 import type { Link } from "./link.ts";
 import type { AuthorizeIndex } from "./mesh/authorize-index.ts";
 import { mountOwnerRoutes } from "./owner-routes.ts";
@@ -111,7 +112,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     maxOutputBytes?: number,
     audited?: { readonly caller: AuditCaller; readonly via: string },
   ): void => {
-    let pipe: ChildLink;
+    let pipe: ChildLink | undefined;
     try {
       const idleWindow = audited?.via === "relay" ? relayIdleWindow : undefined;
       pipe = options.openPipe(maxOutputBytes === undefined && !idleWindow ? undefined : { maxOutputBytes, idleWindow });
@@ -120,13 +121,17 @@ export function createGateway(options: GatewayOptions): Gateway {
       closeClient(1011, "hc connect failed to start");
       return;
     }
+    if (pipe === undefined) return closeClient(1001, "host shutting down");
     const exited = pipe.exited.finally(() => children.delete(exited));
     children.add(exited);
     const core = attachAfterRun(pipe, options.runTokens?.(), options.home);
     const sink = options.audit;
     void bridge(
       link,
-      sink === undefined || audited === undefined ? core : auditedLink(core, { ...audited, sink }),
+      withoutLateInput(
+        sink === undefined || audited === undefined ? core : auditedLink(core, { ...audited, sink }),
+        log,
+      ),
       (error) => log(`connection closed: ${String(error)}`),
     );
   };
@@ -193,6 +198,17 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     if (secure.stream === "mcp") return serveMcp(secure);
     if (secure.stream === "attached") return serveAttached(secure);
+    if (
+      secure.kind !== SessionKind.Session &&
+      e2ee.devices.scopes(base64urlEncode(secure.remoteStatic)) !== undefined
+    ) {
+      const refuse = (): void => secure.close(CloseCode.UnknownDevice, "this device is paired for MCP only");
+      const alone = helloAlone(plaintextLink(secure, wire), refuse);
+      return pipeTo(
+        helloOnly(alone, () => secure.close(1000, "paired for MCP")),
+        (code, reason) => secure.close(code, reason),
+      );
+    }
     // A pairing session is not gated by authorize's session limit, yet the new device keeps it as its workspace.
     const room =
       secure.kind === SessionKind.Session ? undefined : requireWithin(e2ee.policy, "sessions", e2ee.sessions.count());

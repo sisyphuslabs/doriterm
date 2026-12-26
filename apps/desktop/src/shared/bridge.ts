@@ -277,6 +277,8 @@ export interface PairOffer {
   readonly slot: "pending" | "registered" | "unavailable";
   /** False once the code was used up or has no relay slot. */
   readonly codeUsable: boolean;
+  /** Set when the offer pairs a device for MCP only: the scopes its sessions hold. */
+  readonly mcp?: readonly string[];
 }
 
 export interface PairedDevice {

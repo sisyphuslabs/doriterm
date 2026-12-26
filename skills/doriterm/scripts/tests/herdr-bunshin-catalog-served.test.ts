@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { EXECUTOR_OPS, NATIVE_OPS, servedOps } from "../src/bunshin/catalog.ts";
 import { BunshinSessionError, CapabilityUnavailableError } from "../src/bunshin/errors.ts";
 import type { FakeOp } from "./support/fake-endpoint.ts";
-import { boxWith, caught, invokes } from "./support/fake-endpoint.ts";
+import { boxWith, caught, invokes, SHELL } from "./support/fake-endpoint.ts";
 import { localCore } from "./support/local-core.ts";
 
 const INVOKED = NATIVE_OPS.filter((entry) => entry.exposure === "invoke").map((entry) => entry.op);
@@ -10,6 +10,7 @@ const INVOKED = NATIVE_OPS.filter((entry) => entry.exposure === "invoke").map((e
 const answering: Readonly<Record<string, FakeOp>> = Object.fromEntries([
   ...servedOps(true).map((op): [string, FakeOp] => [op, () => ({ answered: op })]),
   ["agent.restart", () => ({ scheduledInMs: 1000, pid: 7 })],
+  ["shell", () => SHELL],
 ]);
 
 const isDirectRefusal = (error: unknown, op: string): boolean =>

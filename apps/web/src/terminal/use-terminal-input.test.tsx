@@ -6,7 +6,8 @@ import { act, startTransition, use } from "react";
 import { createRoot } from "react-dom/client";
 import { FakeCore } from "../../../../packages/client/src/testing/fake-core.ts";
 import { HELLO_REPLY_LINE } from "../../../../packages/client/src/testing/fixtures.ts";
-import { useTerminalInput } from "./use-terminal-input.ts";
+import type { WTerm } from "@wterm/react";
+import { type TerminalInputPath, useTerminalInput } from "./use-terminal-input.ts";
 
 beforeAll(() => {
   GlobalRegistrator.register();
@@ -73,6 +74,62 @@ test("a key queued during a suspended switch sizes and predicts only on the visi
     await act(async () => switching.resolve());
     button.click();
     expect(calls).toEqual(["size t1", "predict t1", "size t2", "predict t2"]);
+  } finally {
+    await act(async () => root.unmount());
+    connection.close();
+  }
+});
+
+test("what the renderer hands over is told apart: keys, pastes in either event, mouse reports and answers", async () => {
+  const core = new FakeCore();
+  const opening = HcConnection.open(core.client);
+  await core.waitHello();
+  core.push(`${HELLO_REPLY_LINE}\n`);
+  const connection = await opening;
+  const element = document.createElement("div");
+  const field = element.appendChild(document.createElement("textarea"));
+  const wt = { element, takeComposition: () => "" } as unknown as WTerm;
+  const root = createRoot(document.createElement("div"));
+  let path: TerminalInputPath | undefined;
+  function Terminal() {
+    path = useTerminalInput({
+      address: "t1",
+      connection,
+      handle: { current: null },
+      wt,
+      stream: { current: null },
+      typesComposition: false,
+      transformInput: undefined,
+    });
+    return null;
+  }
+  // The renderer hands over both through one callback, inside the event that brought them.
+  field.addEventListener("mousedown", () => path?.typedInto("\u001b[<0;3;4M"));
+  for (const type of ["keydown", "paste", "input"]) field.addEventListener(type, () => path?.typedInto(type));
+  try {
+    await act(async () =>
+      root.render(
+        <ToastProvider>
+          <Terminal />
+        </ToastProvider>,
+      ),
+    );
+    field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "a" }));
+    field.dispatchEvent(new Event("paste", { bubbles: true }));
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    path?.pasted("confirmed");
+    field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    path?.answered("answer");
+    expect(path?.pending.current.map(({ kind }) => kind)).toEqual([
+      "key",
+      "paste",
+      "paste",
+      "key",
+      "paste",
+      "pointer",
+      "answer",
+    ]);
   } finally {
     await act(async () => root.unmount());
     connection.close();

@@ -10,7 +10,6 @@ import {
   MenuSeparator,
   Notice,
   Popover,
-  SheetPanel,
   Skeleton,
   ToastViewport,
   useToastManager,
@@ -65,16 +64,6 @@ export function OverlaySpecimens() {
                 </>
               }
             />
-          </Cell>
-          <Cell label="sheet panel" className="w-full">
-            <div className="w-full max-w-sm">
-              <SheetPanel title="Agent actions">
-                <div className="flex flex-col gap-2">
-                  <Button variant="secondary">Open terminal</Button>
-                  <Button variant="ghost">Pin to top</Button>
-                </div>
-              </SheetPanel>
-            </div>
           </Cell>
           <Cell label="command palette" className="md:col-span-2">
             <CommandPalette commands={COMMANDS.slice(0, 5)} />

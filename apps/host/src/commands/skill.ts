@@ -5,6 +5,7 @@ import { requestControl } from "../control.ts";
 import { installSkill, NoBundledSkill, type SkillBundle, uninstallSkill } from "../skill/agent-skill.ts";
 // The one module that imports the bundle: Bun 1.4.4 leaves a macro call unreplaced in a module two others import.
 import { BUNDLED_FOR_AGENTS, BUNDLED_SKILL, BUNDLED_SKILLS } from "../skill/bundled.ts";
+import type { OmoSessionProbe } from "../skill/omo-sessions.ts";
 import { type AgentSkill, agentSkill } from "../skill/skill-host.ts";
 import { bundleTargets, skillTargets } from "../skill/skill-targets.ts";
 import { forgetSkillDirs, managedTargets, recordSkillDirs } from "../skill/skill-dirs.ts";
@@ -36,6 +37,7 @@ export const hostAgentSkill = (
   stateDir?: string,
   home: string = homedir(),
   bundles: readonly SkillBundle[] = BUNDLED_FOR_AGENTS,
+  probe: Partial<OmoSessionProbe> = {},
 ): AgentSkill =>
   agentSkill(
     bundles,
@@ -43,6 +45,7 @@ export const hostAgentSkill = (
       bundleTargets(bundle, home, () => (stateDir === undefined ? skillTargets(home) : managedTargets(home, stateDir))),
     () => new Date(),
     stateDir === undefined ? memoryUpdateStore() : fileUpdateStore(stateDir),
+    probe,
   );
 
 export interface SkillCommandEnv {
@@ -152,6 +155,7 @@ export async function skillCommand(
             unchanged: "already current",
             edited: "left alone: it was changed by hand since it was installed",
             foreign: "left alone: a skill this host did not write is there",
+            waiting: "waits until no omo session is open",
           }),
         );
         if (values.dir.length > 0) recordSkillDirs(stateDir, targets);

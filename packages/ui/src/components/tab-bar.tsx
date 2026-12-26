@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/cn.ts";
+import type { Waiting } from "../lib/waiting.ts";
 import { useTabActions } from "./tab-actions.ts";
 import { type TabDragOut, useTabDrag } from "./tab-drag.ts";
 import { DropCaret, DropIndicator, DropSlot, type TabDropSlot } from "./tab-drop.tsx";
@@ -48,8 +49,8 @@ export interface TabBarProps {
   /** "Close tabs to the right" and "Close other tabs" from a tab's menu; neither closes a pinned tab (#1561). */
   readonly onCloseSet?: (id: string, which: "right" | "others") => void;
   readonly onNew?: () => void;
-  /** New tab cannot start a terminal now (the space's machine is not reachable): it stays in place, disabled. */
-  readonly newDisabled?: boolean;
+  /** New tab cannot start a terminal now (the line to its machine is down): it stays in place and says why. */
+  readonly newWaiting?: Waiting | null;
   /** herdr-app's new menu: given, the strip's New tab button opens it (#466 item 7); else the button is `onNew`. */
   readonly newMenu?: ReactNode;
   /** Asks for a tab's name: a double-click on it, as herdr-app's strip, and Rename tab in its menu. */
@@ -89,7 +90,7 @@ export function TabBar({
   onPin,
   onCloseSet,
   onNew,
-  newDisabled = false,
+  newWaiting = null,
   newMenu,
   onRename,
   onMove,
@@ -272,7 +273,7 @@ export function TabBar({
         </div>
       </div>
 
-      <TabNewButton onNew={onNew} disabled={newDisabled} menu={newMenu} keys={newTabKeys} />
+      <TabNewButton onNew={onNew} waiting={newWaiting} menu={newMenu} keys={newTabKeys} />
       {overflowing ? <TabOverflowMenu tabs={tabs} activeId={activeId} onSelect={onSelect} /> : null}
       <div aria-hidden className="flex-1 self-stretch" />
       <MoveAnnouncement tabs={tabs} moved={moved} />

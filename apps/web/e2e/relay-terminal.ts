@@ -54,9 +54,6 @@ export class RelayLink {
   #toPage = 0;
   #opened = 0;
   #refusing = false;
-  #upBytesPerMs = Number.POSITIVE_INFINITY;
-  readonly #quiet = new Set<WebSocketRoute>();
-  readonly #stalled = new Map<WebSocketRoute, (() => void)[]>();
   readonly #live = new Map<WebSocketRoute, WebSocket>();
 
   /** Frames the relay has sent toward the page so far, counted as they arrive (each reaches the page later). */
@@ -67,42 +64,6 @@ export class RelayLink {
   /** How many relay client sockets the page has opened. */
   opened(): number {
     return this.#opened;
-  }
-
-  /** Carries what the page sends at most this fast from now on, as a slow uplink does. */
-  uplink(bitsPerSecond: number): void {
-    this.#upBytesPerMs = bitsPerSecond / 8_000;
-  }
-
-  /**
-   * Every socket open now goes dead without a close, both ways, as when a laptop leaves its Wi-Fi; one opened later works.
-   * With `stall` nothing is lost: what is sent waits until the returned release.
-   */
-  silence({ stall = false } = {}): () => void {
-    const sockets = [...this.#live.keys()];
-    for (const socket of sockets)
-      if (stall) this.#stalled.set(socket, []);
-      else this.#quiet.add(socket);
-    return () => {
-      for (const socket of sockets) {
-        this.#quiet.delete(socket);
-        const waiting = this.#stalled.get(socket) ?? [];
-        this.#stalled.delete(socket);
-        for (const deliver of waiting) deliver();
-      }
-    };
-  }
-
-  /** @internal Called by delayRelaySockets: how long `bytes` keep the uplink busy. */
-  upMs(bytes: number): number {
-    return bytes / this.#upBytesPerMs;
-  }
-
-  /** @internal Called by delayRelaySockets: delivers one frame of `socket`, unless the line is silent. */
-  pass(socket: WebSocketRoute, deliver: () => void): void {
-    const waiting = this.#stalled.get(socket);
-    if (waiting !== undefined) waiting.push(deliver);
-    else if (!this.#quiet.has(socket)) deliver();
   }
 
   /** While on, every relay client socket the page opens is closed at once, as when the network is gone. */
@@ -159,7 +120,7 @@ export async function delayRelaySockets(
    * clock, so a frame scheduled later in the same tick with a delay a millisecond shorter fires first, and the end-to-end
    * encrypted link refuses a reordered record.
    */
-  const oneWay = (): ((deliver: () => void, busyMs?: number) => void) => {
+  const oneWay = (): ((deliver: () => void) => void) => {
     const queue: { readonly due: number; readonly deliver: () => void }[] = [];
     let lastDue = 0;
     let armed = false;
@@ -168,8 +129,8 @@ export async function delayRelaySockets(
       armed = queue[0] !== undefined;
       if (queue[0] !== undefined) setTimeout(drain, Math.max(0, queue[0].due - Date.now()));
     };
-    return (deliver, busyMs = 0) => {
-      lastDue = Math.max(Date.now() + rttMs / 2 + Math.random() * jitterMs, lastDue) + busyMs;
+    return (deliver) => {
+      lastDue = Math.max(Date.now() + rttMs / 2 + Math.random() * jitterMs, lastDue);
       queue.push({ due: lastDue, deliver });
       if (!armed) {
         armed = true;
@@ -187,7 +148,6 @@ export async function delayRelaySockets(
     const relay = new WebSocket(`${base}${target.pathname}${target.search}`);
     relay.binaryType = "arraybuffer";
     link?.carry(socket, relay);
-    const pass = (deliver: () => void): void => (link === undefined ? deliver() : link.pass(socket, deliver));
     const toRelay = oneWay();
     const toPage = oneWay();
     const early: (string | Uint8Array<ArrayBuffer>)[] = [];
@@ -196,16 +156,15 @@ export async function delayRelaySockets(
     });
     socket.onMessage((message) => {
       const frame = typeof message === "string" ? message : Uint8Array.from(message);
-      const send = (): void => {
+      toRelay(() => {
         if (relay.readyState === WebSocket.OPEN) relay.send(frame);
         else if (relay.readyState === WebSocket.CONNECTING) early.push(frame);
-      };
-      toRelay(() => pass(send), link?.upMs(frame.length) ?? 0);
+      });
     });
     relay.addEventListener("message", (event: MessageEvent<string | ArrayBuffer>) => {
       const frame = typeof event.data === "string" ? event.data : Buffer.from(event.data);
       link?.received();
-      toPage(() => pass(() => socket.send(frame)));
+      toPage(() => socket.send(frame));
     });
     relay.addEventListener("close", (event) => {
       toPage(() => void socket.close({ code: event.code, reason: event.reason }));

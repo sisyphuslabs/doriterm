@@ -10,7 +10,7 @@ import { renderUnicodeCompact } from "uqr";
 import { parseTarget } from "../connect/target.ts";
 import { controlIsLive, requestControl } from "../control.ts";
 import { readHcCore } from "../mesh/hc-core.ts";
-import { joinMesh } from "../mesh/join-dial.ts";
+import { alreadyJoined, joinMesh, meshLeaveCommand } from "../mesh/join-dial.ts";
 import { linkInFile } from "../mesh/link-file.ts";
 import { openReadOnlyRelayPasses } from "../relay/relay-passes.ts";
 import { resolveRelayTraffic } from "../relay/traffic.ts";
@@ -178,10 +178,13 @@ async function join(args: readonly string[], out: (text: string) => void, log: (
   if (await controlIsLive(stateDir)) {
     const joined = await requestControl(stateDir, { op: "mesh-join", ...request }, confirm);
     const meshId = isRecord(joined) ? joined["meshId"] : undefined;
+    if (isRecord(joined) && joined["already"] === true) return out(alreadyReport(String(meshId), stateDir));
     return out(joinedReport(String(meshId), isRecord(joined) && joined["withdrewOffer"] === true, true));
   }
-  const core = await readHcCore({ hc: values.hc, session: values.session });
   const identity = loadHostIdentity(stateDir);
+  const already = alreadyJoined({ stateDir, identity, target, log });
+  if (already !== undefined) return out(alreadyReport(already.meshId, stateDir));
+  const core = await readHcCore({ hc: values.hc, session: values.session });
   const joined = await joinMesh({
     stateDir,
     identity,
@@ -201,6 +204,14 @@ async function join(args: readonly string[], out: (text: string) => void, log: (
   joined.secure.close();
   out(joinedReport(joined.meshId, joined.withdrewOffer, false));
 }
+
+/**
+ * What `mesh join` prints for an invite into the mesh this host is in: nothing was left to do, so it succeeds. The
+ * local view may be stale after a disconnect while offline, so it names the way to leave and join again (#5263).
+ */
+export const alreadyReport = (meshId: string, stateDir: string): string =>
+  `already in mesh ${meshId}; nothing changed\n` +
+  `If this computer was disconnected from that mesh, run mesh leave, then join again: ${meshLeaveCommand(stateDir)}\n`;
 
 /** What a finished `mesh join` prints, through the running host or without one. */
 export const joinedReport = (meshId: string, withdrewOffer: boolean, running: boolean): string =>

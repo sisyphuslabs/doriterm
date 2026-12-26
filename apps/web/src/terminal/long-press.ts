@@ -33,6 +33,7 @@ export interface Word {
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 function textNodes(row: HTMLElement): Text[] {
   const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -125,6 +126,22 @@ const before = (a: Caret, b: Caret): boolean => {
   if (a.row === b.row) return a.index < b.index;
   return (a.row.compareDocumentPosition(b.row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 };
+
+/**
+ * The edge of a character that `at` is nearest to, as a browser places a caret for a mouse drag: before the character
+ * under the point, or after it once the point is past its middle. An emoji or a wide character is one character here.
+ */
+export function edgeAt(terminal: Element, at: Point): Caret | null {
+  const caret = caretAt(terminal, at);
+  if (caret === null) return null;
+  const { row } = caret;
+  const character = graphemes.segment(wholeText(row)).containing(caret.index);
+  if (character === undefined) return caret;
+  const start = { row, index: character.index };
+  const end = { row, index: character.index + character.segment.length };
+  const box = rangeOf(terminal.ownerDocument, start, end)?.getBoundingClientRect();
+  return box !== undefined && at.x > box.left + box.width / 2 ? end : start;
+}
 
 /**
  * The word under `at`: the word a text field would select there, its punctuation left out, and one character when it

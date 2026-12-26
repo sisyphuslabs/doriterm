@@ -70,6 +70,7 @@ export async function startLastLineSampler(terminal: Locator, before: "show" | "
     probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
     document.body.appendChild(probe);
     const samples: number[] = [];
+    Reflect.set(window, "__lastLinesSampled", false);
     let frame = 0;
     let on = true;
     const sample = (): void => {
@@ -77,6 +78,7 @@ export async function startLastLineSampler(terminal: Locator, before: "show" | "
       for (const row of element.querySelectorAll(".term-grid .term-row:not(.term-scrollback-row)"))
         for (const match of (row.textContent ?? "").matchAll(/line-(\d+)/g)) last = Math.max(last, Number(match[1]));
       samples.push(last);
+      Reflect.set(window, "__lastLinesSampled", true);
     };
     new ResizeObserver(() => {
       if (on) sample();
@@ -99,9 +101,14 @@ export async function startLastLineSampler(terminal: Locator, before: "show" | "
   }, before);
 }
 
-/** Stops the sampler and returns one highest line number per painted frame. */
-export const sampledFrames = (page: Page): Promise<number[]> =>
-  page.evaluate(() => (Reflect.get(window, "__lastLines") as () => number[])());
+/**
+ * Stops the sampler and returns one highest line number per painted frame, at least one: what a spec waited for can be
+ * in the page before the first frame after the sampler's start was painted.
+ */
+export async function sampledFrames(page: Page): Promise<number[]> {
+  await page.waitForFunction(() => Reflect.get(window, "__lastLinesSampled") === true);
+  return page.evaluate(() => (Reflect.get(window, "__lastLines") as () => number[])());
+}
 
 /** Tells the page it has gone to the background, the way a phone leaving the app does. */
 export const hide = (page: Page): Promise<void> =>

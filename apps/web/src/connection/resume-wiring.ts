@@ -1,5 +1,7 @@
+import { hostClocks } from "./host-clock.ts";
 import { trackSessionResumed } from "../telemetry/track.ts";
 import type { OpenConnection } from "./connect.ts";
+import { SessionInput, sessionInput } from "./session-input.ts";
 import { SessionResumer } from "./session-resume.ts";
 import type { ReconnectSight } from "./visibility-watch.ts";
 import type { UnprovenLinks } from "./wake.ts";
@@ -16,6 +18,11 @@ export interface ResumeWiringHooks {
   readonly sight?: ReconnectSight | undefined;
 }
 
+/** A line silent for longer is given up long before (HEARTBEAT_TIMEOUT_MS): no answer later than this is waited for. */
+const STALL_MAX_MS = 120_000;
+/** At waking, how long the answer to a question behind input may take to be read before it counts as missing. */
+const WAKE_GRACE_MS = 5_000;
+
 /** A connection's session resume, as the store drives it: starts on a detach, is kicked by a wake, stops with the connection. */
 export interface ResumeWiring {
   readonly resumer: SessionResumer;
@@ -30,25 +37,72 @@ export interface ResumeWiring {
  */
 export function wireResume(opened: OpenConnection, hooks: ResumeWiringHooks): ResumeWiring | null {
   const { session, connection } = opened;
-  if (session === undefined) return null;
+  // Behind input for another machine that machine's core has to answer, not its host: any document will do but the clock.
+  const ask = async (queued = false, machine?: string): Promise<unknown> => {
+    const options = { timeoutMs: STALL_MAX_MS, wakeGraceMs: WAKE_GRACE_MS, queued };
+    return machine === undefined
+      ? connection.call("server.status", {}, options)
+      : connection.call("doc.get", { name: "doriface-host", on: machine }, options);
+  };
+  const uploading = (): boolean => connection.uploading;
+  if (session === undefined) {
+    // Nothing says afterwards which records arrived, so the doubt is kept short: this path ends on the computer itself.
+    const local = new SessionInput(() => 0, ask, uploading, true);
+    sessionInput.set(connection, local);
+    connection.raw.onFrame(() => local.heard());
+    return null;
+  }
+  let breaks = 0;
+  /**
+   * What waited goes to the same streams, behind one answer of the core. A program that ended meanwhile is told before
+   * that answer, so what was typed for it still waits by then instead of going to a stream the core has closed (#5183).
+   */
+  const afterAnswer = async (): Promise<void> => {
+    const since = breaks;
+    const { inputs } = input;
+    const answered = await connection.call("server.status", {}, { timeoutMs: STALL_MAX_MS }).then(
+      () => true,
+      () => false,
+    );
+    if (since !== breaks) return;
+    if (answered) input.breakOver(inputs);
+    hooks.links.settle(connection, answered);
+  };
   const resumer = new SessionResumer(session, {
     resuming: (on) => {
+      breaks += 1;
       if (on) hooks.links.start(connection);
       hooks.resuming(on);
-      // Carried on: what waited is written to the same stream. Given up: what waited goes to the next connection's stream.
-      // The session is detached still then, and closed only after this: written into it now, input would go with it.
-      if (!on) hooks.links.settle(connection, !session.secure.closed && !session.secure.detached);
+      if (on) return;
+      // Given up: what waited goes to the next connection's stream. The session is detached still then, and closed only
+      // after this: written into it now, input would go with it.
+      if (session.secure.closed || session.secure.detached) hooks.links.settle(connection, false);
+      else void afterAnswer();
     },
     carried: () => {
       connection.carriedOn();
+      input.lineBack();
+      hostClocks.carriedOn(connection);
       trackSessionResumed(opened.path);
     },
     failed: hooks.failed,
     log: hooks.log,
     sight: hooks.sight,
   });
-  session.secure.allowResume();
-  const unsubscribe = session.secure.onDetached((reason) => resumer.start(reason));
+  const input = new SessionInput(
+    () => session.secure.counters.sent,
+    ask,
+    uploading,
+    false,
+    (machine, long) => hostClocks.movesAgain(connection, machine, long),
+  );
+  sessionInput.set(connection, input);
+  connection.raw.onFrame(() => input.heard());
+  session.secure.allowResume({ endsAt: input.endsAt });
+  const unsubscribe = session.secure.onDetached((reason) => {
+    input.lineLost();
+    resumer.start(reason);
+  });
   return {
     resumer,
     lost: (reason) => session.secure.lost(reason),

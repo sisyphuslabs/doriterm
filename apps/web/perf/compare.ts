@@ -19,6 +19,7 @@ export const METRICS = [
   "keyP95Ms",
   "echoP50Ms",
   "echoP95Ms",
+  "readyMs",
 ] as const;
 export type Metric = (typeof METRICS)[number];
 

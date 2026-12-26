@@ -1,7 +1,8 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
+import { type HcConnection, HcTimeoutError } from "@doriface/client";
 import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -20,13 +21,15 @@ afterEach(() => jest.useRealTimers());
 
 /**
  * An open connection whose calls the spec answers one at a time; an unanswered call ends as the real client ends it,
- * with the reason its signal is aborted with.
+ * with HcTimeoutError at its deadline. `deadlines` is every call's timeoutMs, in order.
  */
 function core() {
+  const deadlines: (number | undefined)[] = [];
   const answers: (() => void)[] = [];
   const listeners: ((error?: Error) => void)[] = [];
   let closed = false;
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "" } },
     get closed() {
       return closed;
@@ -37,14 +40,18 @@ function core() {
       closed = true;
       for (const listener of listeners) listener(undefined);
     },
-    call: (_method: string, _params: unknown, options: { readonly signal?: AbortSignal } = {}) =>
-      new Promise((resolve, reject) => {
+    call: (method: string, _params: unknown, options: { readonly timeoutMs?: number } = {}) => {
+      deadlines.push(options.timeoutMs);
+      return new Promise((resolve, reject) => {
         answers.push(() => resolve([]));
-        options.signal?.addEventListener("abort", () => reject(options.signal?.reason));
-      }),
+        const after = options.timeoutMs ?? 0;
+        setTimeout(() => reject(new HcTimeoutError(method, after)), after);
+      });
+    },
   };
   return {
     connection: connection as unknown as HcConnection,
+    deadlines,
     answer: () => answers.shift()?.(),
     closed: () => closed,
   };
@@ -67,26 +74,22 @@ async function openOn(live: ReturnType<typeof core>, srtt: number | undefined) {
   return store;
 }
 
-/** How long after a wake each of these links, whose core never answers, is dropped, to 100 ms. */
-async function dropsAfter(lives: readonly ReturnType<typeof core>[]): Promise<readonly number[]> {
-  const at = lives.map(() => 0);
-  for (let ms = 100; ms <= 12_000; ms += 100) {
-    jest.advanceTimersByTime(100);
-    await turns(); // oxlint-disable-line no-await-in-loop -- one step of the clock after another
-    for (const [index, live] of lives.entries()) if (live.closed() && at[index] === 0) at[index] = ms;
-  }
-  return at;
+/** The deadline a wake's check gets on a link whose smoothed round trip is `srtt`. */
+async function deadlineFor(srtt: number | undefined): Promise<(number | undefined)[]> {
+  const live = core();
+  const store = await openOn(live, srtt);
+  store.retryNow();
+  await turns();
+  live.answer();
+  await turns();
+  store.stop();
+  return live.deadlines;
 }
 
 test("a wake's check waits four smoothed round trips and 500 ms, from 1.5 s to 10 s, and 10 s with no sample (#1370)", async () => {
   jest.useFakeTimers();
-  const lives = [250, 1_000, 5_000, undefined].map((srtt) => ({ srtt, live: core() }));
-  const stores = await Promise.all(lives.map(({ live, srtt }) => openOn(live, srtt)));
-  for (const store of stores) store.retryNow();
-  await turns();
-  const dropped = dropsAfter(lives.map(({ live }) => live));
-  for (const store of stores) store.subscribe(() => store.state.phase === "failed" && store.stop());
-  expect(await dropped).toEqual([1_500, 4_500, 10_000, 10_000]);
+  const deadlines = (await Promise.all([250, 1_000, 5_000, undefined].map(deadlineFor))).flat();
+  expect(deadlines).toEqual([1_500, 4_500, 10_000, 10_000]);
 });
 
 test("the app's store sizes a wake's check by the connection's own measured round trip, not a fixed 10 s (#2853)", async () => {
@@ -98,8 +101,8 @@ test("the app's store sizes a wake's check by the connection's own measured roun
   await turns();
   store.retryNow();
   await turns();
-  store.subscribe(() => store.state.phase === "failed" && store.stop());
-  expect(await dropsAfter([live])).toEqual([1_500]);
+  expect(live.deadlines).toEqual([1_500]);
+  store.stop();
 });
 
 test("over a 250 ms relay a link that does not answer the wake is dropped at 1.5 s, not 10 s (#1370)", async () => {

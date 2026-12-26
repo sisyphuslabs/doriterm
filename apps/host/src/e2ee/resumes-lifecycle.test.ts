@@ -1,6 +1,6 @@
 import { CloseCode } from "@doriface/crypto";
 import { afterEach, describe, expect, test } from "bun:test";
-import { bytes, cleanupResumeHosts, dropped, flush, resumeHost, texts } from "../testing/resume-harness.ts";
+import { cleanupResumeHosts, dropped, flush, resumeHost, texts, typed } from "../testing/resume-harness.ts";
 import { MAX_DETACHED_SESSIONS } from "./resumes.ts";
 
 afterEach(cleanupResumeHosts);
@@ -14,7 +14,7 @@ describe("the hc connect behind a session that waits for its client", () => {
     for (let at = 0; at <= MAX_DETACHED_SESSIONS; at += 1) {
       // oxlint-disable-next-line no-await-in-loop -- sessions open one after another, each with its own hc connect
       const client = await h.connect();
-      client.client.send(bytes(`hello ${at}\n`));
+      client.client.send(typed(`hello ${at}\n`));
       clients.push(client);
     }
     await flush();
@@ -55,7 +55,7 @@ describe("the hc connect behind a session that waits for its client", () => {
   test("a session dropped and resumed five times keeps one hc connect, which exits when the session ends", async () => {
     const h = resumeHost();
     const { client, clientEnd, hostEnd, received } = await h.connect();
-    client.send(bytes("0\n"));
+    client.send(typed("0\n"));
     await flush();
     let ends = { clientEnd, hostEnd };
     for (let round = 1; round <= 5; round += 1) {
@@ -68,7 +68,7 @@ describe("the hc connect behind a session that waits for its client", () => {
       await client.resume(again.clientEnd);
       // oxlint-disable-next-line no-await-in-loop -- the host binds the new link before the next line
       await again.served;
-      client.send(bytes(`${round}\n`));
+      client.send(typed(`${round}\n`));
       // oxlint-disable-next-line no-await-in-loop -- the echo arrives before the next drop
       await flush();
       ends = { clientEnd: again.clientEnd, hostEnd: again.hostEnd };

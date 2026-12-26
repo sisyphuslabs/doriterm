@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ControlRequest, listenControl } from "../control.ts";
-import { joinedReport, meshJoinCommand, OFFER_WITHDRAWN_NOTICE } from "./mesh-join.ts";
+import { alreadyReport, joinedReport, meshJoinCommand, OFFER_WITHDRAWN_NOTICE } from "./mesh-join.ts";
 
 const key = (byte: number): string => base64urlEncode(new Uint8Array(32).fill(byte));
 const LINK = `doriface://pair#h=${hostIdOf(new Uint8Array(32).fill(2))}&k=${key(1)}&s=${key(2)}&p=${key(3)}&r=wss%3A%2F%2Frelay.example&m=1`;
@@ -105,4 +105,22 @@ test("mesh join --from-file joins with the file's first line, whatever follows i
   expect(
     asked.filter((request) => request.op === "mesh-join").map((request) => Reflect.get(request, "target")),
   ).toEqual([LINK]);
+});
+
+test("an invite into the mesh this host is in already is a success that says so (#5263)", async () => {
+  const said: string[] = [];
+  await joinWith([LINK, "--yes"], { meshId: "m1", already: true }, (text) => void said.push(text));
+  expect(said.join("")).toStartWith("already in mesh m1; nothing changed\n");
+  expect(said.join("")).toContain(
+    "If this computer was disconnected from that mesh, run mesh leave, then join again: doriface-host mesh leave --state-dir '",
+  );
+});
+
+test("the already-joined report names the leave step and the full command path (#5263)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dh-mesh-leave-"));
+  dirs.push(dir);
+  expect(alreadyReport("m1", dir)).toBe(
+    "already in mesh m1; nothing changed\n" +
+      `If this computer was disconnected from that mesh, run mesh leave, then join again: doriface-host mesh leave --state-dir '${dir}'\n`,
+  );
 });

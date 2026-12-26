@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 import { useConnectionSettings } from "../connection/store.ts";
 import type { HcConnection } from "@doriface/client";
@@ -374,6 +375,7 @@ function SessionHeader({
     screen;
   const attachedName = useMachineName(connection);
   const { full, back, toggleSplit } = split;
+  const splitWaiting = useLines().of(machineOf(terminal.address) ?? null);
   const { browsing, setBrowsing, ended, offline, title } = session;
   const { voice, mic, untyped } = speech;
   // The session sheet's rows from this screen: Read-only for a touch terminal that takes typing (browse-mode.ts), and
@@ -400,7 +402,7 @@ function SessionHeader({
         onOpen={onOpen}
         connection={offline ? undefined : connection}
         panes={panes.length}
-        split={<SplitButton split={panes.length > 1} full={full} onClick={toggleSplit} />}
+        split={<SplitButton split={panes.length > 1} full={full} waiting={splitWaiting} onClick={toggleSplit} />}
         action={
           <>
             {place === null ? null : (

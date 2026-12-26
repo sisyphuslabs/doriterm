@@ -37,6 +37,7 @@ export class PendingJoins {
   readonly #waiting = new Map<string, Waiting>();
   readonly #watchers = new Set<(join: PendingJoin) => void>();
   readonly #admitted = new Set<(join: AdmittedJoin) => void>();
+  readonly #changed = new Set<() => void>();
   #autoUntil = 0;
 
   /** Approves every join until `until` (the `--auto` offer's expiry); 0 turns it off. */
@@ -59,7 +60,13 @@ export class PendingJoins {
     const watchers = [...this.#watchers];
     this.#watchers.clear();
     for (const watcher of watchers) watcher(join);
+    this.#change();
     return decided.promise;
+  }
+
+  /** Calls `listener` after each change of what waits here: a join asked, confirmed or decided. */
+  onChange(listener: () => void): void {
+    this.#changed.add(listener);
   }
 
   /** Calls `listener` after each admission is persisted; returns the unsubscribe. */
@@ -110,6 +117,7 @@ export class PendingJoins {
     }
     waiting.join = { ...waiting.join, joinerConfirmed: true };
     if (waiting.approved) this.#settle(nonce, "approved");
+    else this.#change();
     return true;
   }
 
@@ -152,6 +160,11 @@ export class PendingJoins {
     this.#waiting.delete(nonce);
     clearTimeout(waiting.timer);
     waiting.decided.resolve(decision);
+    this.#change();
     return true;
+  }
+
+  #change(): void {
+    for (const listener of this.#changed) listener();
   }
 }

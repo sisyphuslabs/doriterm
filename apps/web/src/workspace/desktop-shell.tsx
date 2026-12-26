@@ -1,6 +1,15 @@
 import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
-import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type WorkspaceTab } from "@doriface/ui";
+import {
+  cn,
+  IconButton,
+  Menu,
+  MenuItem,
+  NeedsYouPill,
+  useToastManager,
+  type WorkspaceTab,
+  type Waiting,
+} from "@doriface/ui";
 import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
 import { registerChangesTab } from "../changes/register.tsx";
 import { FILES_TAB } from "../files/files-tab.tsx";
@@ -22,13 +31,14 @@ import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
 import { VoiceDock } from "../voice/voice-dock.tsx";
 import { nextNeedingYou, waitingBesides } from "./attention.ts";
-import { machineOf, type Session, tabTitleKey } from "./model.ts";
+import { machineOf, type ListedSpace, type Session, tabTitleKey } from "./model.ts";
 import { NewTabMenu } from "./new-tab-menu.tsx";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { LayoutUnread } from "./layout-unread.tsx";
 import { NoTerminal } from "./no-terminal.tsx";
+import { EmptySpace } from "./empty-space.tsx";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { usePaneSends } from "./pane-sends.ts";
 import { SplitPanes } from "./split-panes.tsx";
@@ -82,12 +92,14 @@ export interface DesktopShellProps {
   /** False until the core has listed its terminals; the count would read 0 until then. */
   readonly loaded: boolean;
   readonly layout: Layout;
+  /** The space with no tab, when the person picked one: the empty workspace starts a shell in it (#5378). */
+  readonly selectedSpace?: ListedSpace | undefined;
   /** Every space in the order the sidebar lists them (`spaceKey`s), for the space keys. */
   readonly spaceKeys: readonly string[];
   readonly onSelectSpace: (key: string) => void;
   readonly onNew: () => void;
-  /** New tab cannot start a terminal now (its machine is unreachable or its layout takes no edits). */
-  readonly newDisabled: boolean;
+  /** What New tab and the splits wait for: the line to the machine in view; null while they can run. */
+  readonly newWaiting: Waiting | null;
   /** Starts an hc template (an agent) as a new tab, from the New tab menu. */
   readonly onNewAgent: (template: string) => void;
   readonly onNewSpace: () => void;
@@ -130,6 +142,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onEnd,
     onPalette,
     onSession,
+    selectedSpace,
   } = props;
   const toasts = useToastManager();
   const [sidebar, setSidebar] = useSidebarShown();
@@ -197,7 +210,7 @@ export function DesktopShell(props: DesktopShellProps) {
     }
   };
   const toggleInspector = (): void => {
-    if (inspector === null) return;
+    if (inspector === null || inspector.refused()) return;
     if (medium && !inspectorOpen) closeDrawer();
     inspector.toggle();
   };
@@ -299,17 +312,20 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const splitRightKeys = useActionKeys("pane.split:right");
   const splitDownKeys = useActionKeys("pane.split:down");
-  const cannotSplit = focusedTerminal === undefined || layout.active?.readOnly != null;
+  const splitWaiting = focusedTerminal === undefined ? null : props.newWaiting;
+  const cannotSplit = focusedTerminal === undefined || (splitWaiting === null && layout.active?.readOnly != null);
   const split = medium ? (
     <Menu
       align="end"
       disabled={cannotSplit}
-      trigger={<IconButton label="Split pane" icon={<Columns2 />} disabled={cannotSplit} />}
+      refuse={splitWaiting === null ? undefined : () => onSplit("row")}
+      trigger={<IconButton label="Split pane" icon={<Columns2 />} disabled={cannotSplit} waiting={splitWaiting} />}
     >
       <MenuItem
         icon={<Columns2 />}
         {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("row")}
       >
         Split right
@@ -318,6 +334,7 @@ export function DesktopShell(props: DesktopShellProps) {
         icon={<Rows2 />}
         {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("column")}
       >
         Split down
@@ -330,6 +347,7 @@ export function DesktopShell(props: DesktopShellProps) {
         {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
         icon={<Columns2 />}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("row")}
       />
       <IconButton
@@ -337,6 +355,7 @@ export function DesktopShell(props: DesktopShellProps) {
         {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
         icon={<Rows2 />}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("column")}
       />
     </>
@@ -400,6 +419,7 @@ export function DesktopShell(props: DesktopShellProps) {
             live={terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address)}
             ids={ids}
             onNew={onNew}
+            waiting={props.newWaiting}
           />
           {shown ? (
             // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
@@ -497,7 +517,7 @@ export function DesktopShell(props: DesktopShellProps) {
               }
               onCloseSet={(key, which) => onCloseTabs(layout.closeSetOf(key, which))}
               onNew={onNew}
-              newDisabled={props.newDisabled}
+              newWaiting={props.newWaiting}
               newMenu={
                 <NewTabMenu
                   connection={connection}
@@ -545,7 +565,8 @@ export function DesktopShell(props: DesktopShellProps) {
                       aria-expanded={inspectorOpen}
                       {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
                       icon={<PanelRight />}
-                      disabled={inspector.readOnly !== null}
+                      disabled={inspector.waiting === null && inspector.readOnly !== null}
+                      waiting={inspector.waiting}
                       onClick={toggleInspector}
                     />
                   )}
@@ -559,10 +580,16 @@ export function DesktopShell(props: DesktopShellProps) {
             <UpdateBannerSlot />
             {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
             <main id={TERMINAL_TARGET} className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {layout.tabs.length > 0 ? null : layout.unread !== null ? (
-                <LayoutUnread reason={layout.unread} />
-              ) : nothingOpen ? (
-                <NoTerminal onNew={onNew} />
+              {layout.active === null && selectedSpace !== undefined ? (
+                <EmptySpace space={selectedSpace} onNew={onNew} />
+              ) : layout.unread.length > 0 ? (
+                <LayoutUnread
+                  unread={layout.unread}
+                  standalone={layout.tabs.length === 0}
+                  delayed={layout.tabs.length > 0}
+                />
+              ) : layout.tabs.length > 0 ? null : nothingOpen ? (
+                <NoTerminal onNew={onNew} waiting={props.newWaiting} />
               ) : (
                 <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
               )}

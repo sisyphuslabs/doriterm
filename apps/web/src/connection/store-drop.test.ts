@@ -5,6 +5,7 @@ import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { ConnectionState } from "./store.ts";
 import { LinkCloseError } from "./ws-link.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -28,6 +29,7 @@ function live(): { readonly connection: HcConnection; readonly drop: (error?: Er
     for (const listener of listeners) listener(error);
   };
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "" } },
     onClose: (listener: (error?: Error) => void) => (listeners.push(listener), () => undefined),
     close: () => drop(undefined),

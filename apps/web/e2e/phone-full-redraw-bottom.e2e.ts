@@ -17,7 +17,7 @@ test("a synchronized redraw of the whole transcript keeps a phone's view at the 
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
   const field = terminal.getByRole("textbox");
   await field.focus();
-  await page.keyboard.type(`${TRANSCRIPT}; echo first-done\r`);
+  await page.keyboard.type(`${TRANSCRIPT}; echo first-'done'\r`);
   await expect(terminal.locator(".term-row", { hasText: "first-done" }).last()).toBeAttached({ timeout: 30_000 });
   await expect(page.locator("[data-jump-to-bottom]")).toHaveCount(0);
 

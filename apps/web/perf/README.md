@@ -17,6 +17,7 @@ Each `*.perf.ts` test wraps one interaction in `measure(page, name, action)` and
 | `inpDelayMs`, `inpProcessingMs`, `inpPresentationMs` | INP split into input delay, handlers and the wait for paint (they sum to `inpMs`) | all that report it |
 | `longFrames`                                         | long animation frames (LoAF; frames over 50 ms where LoAF is missing)             | all                |
 | `blockingMs`                                         | LoAF blocking time: frame time past 50 ms during which input waited               | Chromium (LoAF)    |
+| `readyMs`                                            | a wait's length: navigation to prompt, or connection drop to typed output         | all                |
 | `heapMB`                                             | JS heap after a full garbage collection                                           | Chromium           |
 
 Each run's JSON also keeps `attribution` (#3459 M4): the INP interaction's event and target with the scripts of the
@@ -27,7 +28,8 @@ has an Attribution table: per build and scenario, the slowest round's INP and th
 Profiles: `chromium-phone` (393x852 @3x, touch, 4x CPU throttle, `PERF_THROTTLE` changes it) and `webkit-phone` (same size, 1x).
 
 Scenarios: `agents-fling`, `settings-{Keybindings,Terminal,Appearance,Machines}-scroll`, `agent-open`, `agent-back`,
-`edge-swipe-back` (Chromium), `space-tab-open`, `terminal-open`, `jump-open`, `keybar-hscroll`, `keybar-taps`.
+`edge-swipe-back` (Chromium), `space-tab-open`, `terminal-open`, `jump-open`, `keybar-hscroll`, `keybar-taps`, `cold-load`,
+`reconnect`.
 
 ## Running
 
@@ -48,6 +50,19 @@ PERF_VIDEO=1 bun run perf --build candidate=dist --rounds 1 --grep agents-fling
 median per-round difference passes `floor`, that is `max(ratio x base, base + floor)` round by round; with no round on
 both sides, the two medians. The verdict table shows those paired statistics, its pair count and both thresholds, beside
 the descriptive medians (#4587).
+
+## Two commits on every ranked path
+
+```sh
+# from apps/web, on a Linux machine with nothing else to do; about three hours. --short runs one round of each step.
+bun run perf:commits --before 83c4eaa61 --after origin/dev --out /tmp/perf-commits
+```
+
+`perf/commits/run.ts` builds both commits, then measures cold load, reconnect, the phone scenarios, the render bench,
+desktop launch and memory, the host's round trip and an idle workspace, in rounds of `before`, `after` and `after`
+again. `report.md` has one line per path. A difference counts when at least five of six rounds agree and it
+is more than twice the usual one between the two equal builds (`commits/verdict.ts`); `rounds.jsonl` holds each attempt's time,
+load and what ran beside it. The same tests measure both commits, and both pages run against this checkout's host.
 
 ## In CI
 

@@ -16,11 +16,13 @@ export const writeFinalSnapshot = (
   session: string,
   handleId: string,
   final: FinalState,
+  start?: string,
 ): void => {
   const paths = ptyPaths(roots, session);
   mkdirSync(paths.snapshotsDir, { recursive: true, mode: 0o700 });
   const body = {
     version: SNAPSHOT_VERSION,
+    start,
     handleId,
     lifecycle: final.lifecycle,
     head: b64(final.view.head),
@@ -63,18 +65,23 @@ const lifecycleFrom = (value: unknown): TerminalLifecycle | undefined => {
 const corrupt = (path: string): TerminalInvokeError =>
   new TerminalInvokeError("terminal_error", `final snapshot ${path} is unreadable`);
 
-/** Answers a frame from the snapshot a finished session left; it is final, so nothing is waited for. */
+/**
+ * Answers a frame from the snapshot a finished session left; it is final, so nothing is waited for.
+ * With `start`, the snapshot of another start is no snapshot.
+ */
 export const readFinalFrame = (
   roots: Roots,
   session: string,
   request: FrameRequest,
-): TerminalFrame => {
+  start?: string,
+): TerminalFrame | undefined => {
   if (request.until !== undefined && request.until.length === 0) {
     throw new TerminalInvokeError("malformed_input", INVALID_LIFECYCLE_OPTIONS);
   }
   const path = ptyPaths(roots, session).snapshot;
   const raw = parseJson(readFileSync(path, "utf8"));
   if (!isRaw(raw) || raw["version"] !== SNAPSHOT_VERSION) throw corrupt(path);
+  if (start !== undefined && raw["start"] !== start) return undefined;
   const lifecycle = lifecycleFrom(raw["lifecycle"]);
   const handleId = text(raw, "handleId");
   const head = text(raw, "head");

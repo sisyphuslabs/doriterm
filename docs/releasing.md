@@ -16,6 +16,10 @@ as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes th
 `SHA256SUMS.txt.sig` to the draft), publishes it, and then runs the `Mirror to get.doriterm.com` job. Publish waits for
 the sign job and refuses a draft without `SHA256SUMS.txt.sig`, so no release is ever public unsigned (#2297); install.sh
 refuses a release from v0.1.18 on that has no signature. If the sign job fails, re-run it; the draft stays a draft.
+Before any re-run, look at what the new attempt starts: `Draft release` replaces every file of the draft.
+
+Write what a release says into the changelog before the tag. An edit of a draft through the API must send `tag_name` along:
+without it GitHub takes the tag's name off the draft (#5267).
 
 The mirror job:
 

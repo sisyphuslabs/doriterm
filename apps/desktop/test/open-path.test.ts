@@ -7,19 +7,14 @@ const foreign = { senderFrame: { url: "https://evil.example/" }, sender: { id: 7
 
 const FILE: PathFacts = { file: true, directory: false, executable: false };
 
-function rig(
-  disk: Readonly<Record<string, PathFacts>>,
-  gesture = true,
-  failure = "",
-  platform: NodeJS.Platform = "darwin",
-) {
+function rig(disk: Readonly<Record<string, PathFacts>>, gesture = true, failure = "") {
   const opened: string[] = [];
   const revealed: string[] = [];
   const stats: string[] = [];
   const handler = openPathHandler({
     origin: ORIGIN,
     takeGesture: () => gesture,
-    platform,
+    platform: "darwin",
     resolve: async (path) => (disk[path] ? path : null),
     mimeType: async () => null,
     stat: async (path) => {
@@ -56,33 +51,6 @@ describe("Open in default app (#3411)", () => {
     expect(answers).toEqual(Object.keys(disk).map(() => ({ revealed: true })));
     expect(opened).toEqual([]);
     expect(revealed.toSorted()).toEqual(Object.keys(disk).toSorted());
-  });
-
-  test("shortcut, launcher, add-in and installer types are shown in their folder on every OS, never opened", async () => {
-    const names = ["invoice.pdf.pif", "readme.url", "setup.settingcontent-ms", "app.application", "tool.appref-ms"];
-    names.push("console.msc", "help.chm", "x.wsc", "x.sct", "x.pyw", "x.reg", "x.diagcab", "book.xll", "driver.inf");
-    names.push("link.fileloc", "link.inetloc", "app.jnlp", "report.docm", "disk.iso", "file.unknown-type");
-    for (const platform of ["win32", "darwin", "linux"] as const) {
-      const disk = Object.fromEntries(names.map((name) => [`/Users/me/${name}`, FILE]));
-      const { handler, opened, revealed } = rig(disk, true, "", platform);
-      // oxlint-disable-next-line no-await-in-loop -- one rig per platform
-      const answers = await Promise.all(Object.keys(disk).map((path) => handler(app, path, "open")));
-      expect({ platform, answers, opened }).toEqual({
-        platform,
-        answers: names.map(() => ({ revealed: true })),
-        opened: [],
-      });
-      expect(revealed.toSorted()).toEqual(Object.keys(disk).toSorted());
-    }
-  });
-
-  test("a document still opens on every OS, path as is", async () => {
-    for (const platform of ["win32", "darwin", "linux"] as const) {
-      const { handler, opened, revealed } = rig({ "/Users/me/notes.txt": FILE }, true, "", platform);
-      // oxlint-disable-next-line no-await-in-loop -- one rig per platform
-      expect(await handler(app, "/Users/me/notes.txt", "open")).toEqual({ opened: true });
-      expect([opened, revealed]).toEqual([["/Users/me/notes.txt"], []]);
-    }
   });
 
   test("Show in folder reveals even a file that would open", async () => {

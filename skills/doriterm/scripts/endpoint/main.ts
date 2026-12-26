@@ -8,10 +8,14 @@ import { localHandlers } from "./handlers.ts";
 import { UnsafeStateRootError } from "./owned-paths.ts";
 import { endpointPaths } from "./paths.ts";
 import { runPty } from "./pty/main.ts";
+import { treeUsed } from "./tree-update.ts";
 import { startWorker } from "./worker.ts";
 
 // The worker bounds every wait by CALL_WAIT_MAX_MS; past that and a margin it is not answering.
 const CALL_BUDGET_MS = CALL_WAIT_MAX_MS + 30_000;
+
+// An installed tree is `endpoint/tree/<hash16>/`, holding this folder beside `src/`.
+const TREE = resolve(import.meta.dir, "..");
 
 const usage = (): never => {
   console.error(
@@ -21,6 +25,7 @@ const usage = (): never => {
 };
 
 const call = async (): Promise<void> => {
+  treeUsed(TREE, realClock);
   const line = (await Bun.stdin.text()).split("\n")[0] ?? "";
   const paths = endpointPaths(process.env, homedir());
   const reply = await callWorker(paths.socket, line, realClock, CALL_BUDGET_MS);
@@ -38,8 +43,7 @@ const serve = async (args: readonly string[]): Promise<void> => {
   const worker = await startWorker({
     paths,
     machineId,
-    // An installed tree is `endpoint/tree/<hash16>/`, holding this folder beside `src/`.
-    tree: basename(resolve(import.meta.dir, "..")),
+    tree: basename(TREE),
     clock: realClock,
     handlers: localHandlers({
       env: process.env,

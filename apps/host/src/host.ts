@@ -1,6 +1,7 @@
 import { homedir, hostname as machineName } from "node:os";
 import { fingerprintOf } from "@doriface/crypto";
 import { controlIsLive } from "./control.ts";
+import { controlSocketPathProblem } from "./control-socket-path.ts";
 import { lanUrlsFor } from "./lan-urls.ts";
 import { coreWatches } from "./core-watches.ts";
 import { createGateway } from "./gateway.ts";
@@ -11,7 +12,7 @@ import { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import { HcPipe, readHcVersion } from "./hc-pipe.ts";
 import { openHostControl } from "./host-control.ts";
 import { e2eeDeps } from "./host-e2ee.ts";
-import { coreWriters } from "./host-writers.ts";
+import { coreWriters, stopWriter } from "./host-writers.ts";
 import { retireLock } from "./host-lock.ts";
 import { type Host, HOST_VERSION, type HostOptions } from "./host-types.ts";
 import { listenError, StartupError } from "./startup-error.ts";
@@ -36,6 +37,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
   if (options.lanListen !== undefined && options.stateDir === undefined) {
     throw new Error("a LAN listener serves only /v1/e2ee, which needs a state dir");
   }
+  const socketProblem = options.stateDir === undefined ? undefined : controlSocketPathProblem(options.stateDir);
+  if (socketProblem !== undefined) options.log(socketProblem.message);
   if (options.stateDir !== undefined && (await controlIsLive(options.stateDir))) {
     const message = `another doriface-host is already running on ${options.stateDir}`;
     throw new StartupError("already-running", message, { path: options.stateDir });
@@ -150,11 +153,14 @@ async function serve(
     uplinkStatus: () => uplink?.status,
     started,
   });
+  // Set from the first moment of a stop. A relay client can still come, or finish its handshake, until the uplink ends;
+  // an hc connect started for it could bring the core back.
+  let stopping: Promise<void> | undefined;
   // An early hello is answered only once a client has been admitted and the host's own services run (#1271): before
   // that, an `hc connect` could start the session's core, and nothing a replayed message 1 reaches may start anything.
   const speculative = new SpeculativeHello({
     spawn: () =>
-      !writers.started()
+      !writers.started() || stopping !== undefined
         ? undefined
         : new HcPipe({ hc: options.hc, session: options.session, env: options.env, log: options.log }),
   });
@@ -182,6 +188,7 @@ async function serve(
     runTokens: watches.runTokens,
     home: options.env?.["HOME"] ?? homedir(),
     openPipe: (pipeOptions) => {
+      if (stopping !== undefined) return undefined;
       watches.ensure();
       writers.start();
       return new HcPipe({
@@ -276,7 +283,6 @@ async function serve(
   });
   const boundPort = server.port ?? port;
   const base = `ws://${formatHost(hostname)}:${boundPort}`;
-  let stopping: Promise<void> | undefined;
   return {
     url: `${base}/v1/hc`,
     port: boundPort,
@@ -297,12 +303,16 @@ async function serve(
     meshOffersReady: writers.meshOffersReady,
     events: hostTelemetry?.events,
     stop() {
-      // First: a state change from now on must start nothing (a writer's hc connect would bring the core back).
+      // First: no client gets in from now on. One that reconnects as its socket closes would start an hc connect, which
+      // can bring the core back. Sockets already open stay until the gateway closes them.
+      void server.stop();
+      void lanServer?.stop();
+      // A state change from now on must start nothing either.
       stopWatch?.();
       stopRevocations?.();
       stopTelemetry?.();
       usage?.stop();
-      const pushStopped = push?.stop();
+      const pushStopped = stopWriter(push);
       e2ee?.slots.stop();
       control?.stop();
       stopping ??= Promise.resolve(writers.stopMeshDoc())

@@ -4,7 +4,7 @@ import { Button, CopyBlock, DialogPanel, QrCode, Spinner, cn, type DialogPanelPr
 import { sampleQrModules } from "../data.ts";
 import { BoardFrame } from "./frames.tsx";
 
-const CONNECT_COMMAND = "doriface-host connect '<link>'";
+const CONNECT_COMMAND = "doriface-host connect --mcp '<link>'";
 const MCP_CONFIG_JSON =
   '{ "mcpServers": { "doriterm": { "command": "doriface-host", "args": ["connect", "--mcp", "5k2n…q7ra"] } } }';
 

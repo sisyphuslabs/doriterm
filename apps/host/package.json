@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./control-socket-path": "./src/control-socket-path.ts",
     "./hc-keep-current": "./src/hc-keep-current.ts",
     "./hc-install": "./src/hc-install.ts",
     "./state-dir": "./src/state/files.ts",

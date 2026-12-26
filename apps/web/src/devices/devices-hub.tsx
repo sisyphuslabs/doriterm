@@ -6,8 +6,9 @@ import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-dev
 import { guardedLocalStorage } from "../storage/guarded.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { useHostInfoOf } from "../workspace/host-facts.ts";
+import { useCutOff } from "../roster/line-wait.ts";
 import { useMachinesContext } from "../roster/use-machines.ts";
-import { LiveTerminalsContext } from "../workspace/use-shown.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
 import { machineCounts } from "./machine-counts.ts";
 import { useMachineCounts } from "./use-machine-counts.ts";
@@ -76,9 +77,10 @@ export function DevicesHub({
   );
   const counts = useMachineCounts(machines.entries, counted);
   const hostOf = useHostInfoOf();
+  const cutOff = useCutOff();
   const rows = useMemo(
-    () => machineRows(machines.entries, machines.views, counts, now, hostOf),
-    [machines, counts, now, hostOf],
+    () => machineRows(machines.entries, machines.views, counts, now, hostOf, cutOff),
+    [machines, counts, now, hostOf, cutOff],
   );
   const devices = useMemo(
     () => (paired.view.kind === "listed" ? deviceRows(paired.view.devices, now) : []),

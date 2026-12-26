@@ -86,6 +86,8 @@ export type Exchange = {
   readonly unix: string;
   readonly request: Raw;
   readonly budgetMs: number;
+  /** Aborting it closes the connection and rejects with the signal's reason. */
+  readonly signal?: AbortSignal | undefined;
   readonly settle: (line: Raw) => { readonly value: unknown } | Error | undefined;
   readonly unreachable: (error: DoritermError) => DoritermError;
   readonly closed: (detail: string) => DoritermError;
@@ -93,6 +95,8 @@ export type Exchange = {
 };
 
 export const exchange = async (call: Exchange): Promise<unknown> => {
+  const { signal } = call;
+  signal?.throwIfAborted();
   const wire = wireLine(call.request);
   const answer = Promise.withResolvers<unknown>();
   const line = await openLines(
@@ -108,10 +112,15 @@ export const exchange = async (call: Exchange): Promise<unknown> => {
   });
   const ms = Math.min(Math.max(call.budgetMs, 0), MAX_TIMER_MS);
   const timer = setTimeout(() => answer.reject(call.timedOut(ms)), ms);
-  line.send(wire);
+  const abort = (): void => answer.reject(signal?.reason);
+  signal?.addEventListener("abort", abort, { once: true });
   try {
+    // It may have aborted while the socket opened, before there was a listener.
+    if (signal?.aborted === true) abort();
+    else line.send(wire);
     return await answer.promise;
   } finally {
+    signal?.removeEventListener("abort", abort);
     clearTimeout(timer);
     line.close();
   }

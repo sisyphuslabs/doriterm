@@ -32,6 +32,8 @@ export type LaneTask = {
   readonly state?: TaskState;
 };
 
+/** The `*-dori` space a lane was started for; `workspace` and `space` say where it is shown now. */
+export const WANTED_SPACE_LABEL = "dori.space";
 export const TASK_STATE_LABEL = "dori.task-state";
 
 const isTaskState = (given: string): given is TaskState =>

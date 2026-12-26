@@ -60,6 +60,8 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
   /** When each record's owner was first seen gone. */
   const gone = new Map<string, number>();
   let open: HcConnection | undefined;
+  /** The connection of a watch still opening, from the moment it sorts the stored terminals (see `restore`). */
+  let restoring: HcConnection | undefined;
   let watching: Promise<HcConnection | undefined> | undefined;
   let child: KillableLink | undefined;
   let childOpen = false;
@@ -120,11 +122,15 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
 
   /** Sorts every stored terminal against the core: watch the live ones, relaunch the lost ones, drop the ended ones. */
   const restore = async (connection: HcConnection): Promise<void> => {
+    // The stored terminals are read before the core is asked for its own: one started from here on may be missing from
+    // that list without being lost, so `started` watches it over this connection instead (#5008).
+    const stored = store.addresses();
+    restoring = connection;
     const listed = new Map(
       (await connection.call("terminal.list", { all: true })).terminals.map((each) => [each.address, each]),
     );
     await Promise.all(
-      store.addresses().map(async (address) => {
+      stored.map(async (address) => {
         const terminal = listed.get(address);
         if (terminal?.state === "live") return observe(connection, terminal);
         if (terminal !== undefined && FINAL.has(terminal.reason ?? "")) return forget(address);
@@ -199,8 +205,13 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
       open = undefined;
       streams.clear();
       const attempt: Promise<HcConnection | undefined> = watch().then(
-        (connection) => (open = connection),
+        (connection) => {
+          open = connection;
+          restoring = undefined;
+          return connection;
+        },
         (error: unknown) => {
+          restoring = undefined;
           if (!stopped) log(`resume: not watching the core: ${String(error)}`);
           if (watching === attempt) watching = undefined;
           return undefined;
@@ -218,7 +229,7 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
   };
 
   const started = (run: RunStarted): void => {
-    const connection = open;
+    const connection = restoring ?? open;
     if (connection === undefined || connection.closed) {
       store.track(run.address, run);
       return void ensure();

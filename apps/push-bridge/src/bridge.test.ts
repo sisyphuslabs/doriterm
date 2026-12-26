@@ -5,6 +5,7 @@ import type { VapidKey } from "@doriface/host/push/web-push";
 import { decryptPushBody, receiverKeys, type ReceiverKeys } from "@doriface/host/testing/push-receiver";
 import { describe, expect, test } from "bun:test";
 import { type BridgeConfig, createBridge, type TokenLimiter, tokenKey } from "./bridge.ts";
+import { FcmSender } from "./senders.ts";
 import { limiterOf } from "./worker.ts";
 
 const ORIGIN = "https://push-doriface.omo.dev";
@@ -39,13 +40,14 @@ interface Sent {
 }
 
 /** APNs, Google's token endpoint and FCM, answering with what each test sets; every request is recorded. */
-function upstream(answer: (url: string) => Response = () => new Response(null, { status: 200 })) {
+function upstream(answer: (url: string, headers: Headers) => Response = () => new Response(null, { status: 200 })) {
   const sent: Sent[] = [];
   const fetch: PushFetch = async (url, init) => {
-    sent.push({ url, headers: new Headers(init.headers), body: await new Response(init.body).text() });
+    const headers = new Headers(init.headers);
+    sent.push({ url, headers, body: await new Response(init.body).text() });
     if (url === "https://oauth2.googleapis.com/token")
       return Response.json({ access_token: "ya29.test", expires_in: 3600, token_type: "Bearer" });
-    return answer(url);
+    return answer(url, headers);
   };
   return { sent, fetch };
 }
@@ -408,7 +410,7 @@ test("every notice kind forwards a payload of one length, so APNs and FCM cannot
 });
 
 /** One bridge whose clock the test moves, and the host signing on that same clock. */
-async function clockedBridge(answer?: (url: string) => Response) {
+async function clockedBridge(answer?: (url: string, headers: Headers) => Response) {
   let at = NOW;
   const { sent, fetch } = upstream(answer);
   const bridge = createBridge(await config(), { fetch, now: () => at });
@@ -485,6 +487,31 @@ describe("provider tokens: reuse, expiry and renewal (#717 review)", () => {
     expect(await send(`${ORIGIN}/v1/fcm/${FCM_TOKEN}`, NOW)).toEqual({ delivery: "sent", status: 201 });
     expect(sent.filter((request) => request.url === "https://oauth2.googleapis.com/token")).toHaveLength(2);
     expect(sends).toBe(2);
+  });
+
+  test("pushes that arrive together after the FCM token lapsed share one new grant", async () => {
+    const { sent, fetch } = upstream();
+    const { fcm } = await config();
+    if (fcm === undefined) throw new Error("the test config has FCM credentials");
+    const sender = new FcmSender(fcm, fetch);
+    const push = { token: FCM_TOKEN, body: Uint8Array.of(1), ttl: 60, urgent: true };
+    await sender.send(push, NOW);
+    await Promise.all(Array.from({ length: 5 }, () => sender.send(push, NOW + 60 * MINUTE)));
+    expect(authOf(sent, "https://fcm.googleapis.com/")).toHaveLength(6);
+    expect(sent.filter((request) => request.url === "https://oauth2.googleapis.com/token")).toHaveLength(2);
+  });
+
+  test("pushes refused together for one APNs provider token share its replacement", async () => {
+    let refused: string | null = null;
+    const { sent, send } = await clockedBridge((_url, headers) => {
+      refused ??= headers.get("authorization");
+      return headers.get("authorization") === refused
+        ? Response.json({ reason: "ExpiredProviderToken" }, { status: 403 })
+        : new Response(null, { status: 200 });
+    });
+    const results = await Promise.all(Array.from({ length: 5 }, () => send(`${ORIGIN}/v1/apns/${APNS_TOKEN}`, NOW)));
+    expect(results.map(({ status }) => status)).toEqual([201, 201, 201, 201, 201]);
+    expect(new Set(authOf(sent, "https://api.push.apple.com/")).size).toBe(2);
   });
 
   test("an FCM 404 without UNREGISTERED (a wrong project) is a failure, so the host keeps the subscription", async () => {

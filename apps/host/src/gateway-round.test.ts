@@ -1,5 +1,6 @@
 import { generateX25519, type SecureSession } from "@doriface/crypto";
 import { CodedCloseError, memoryLinkPair } from "@doriface/crypto/testing";
+import { encodeFrame, FrameKind } from "@doriface/protocol";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,9 +81,10 @@ describe("members' sessions and the mesh's round", () => {
     const session = await dial(setup, member.identity.noise, founder, CLIENT);
     await setup.pipe.reached;
     starts();
-    session.send("typed\n");
+    const typed = new TextDecoder().decode(encodeFrame(1, FrameKind.Data, new TextEncoder().encode("typed\n")));
+    session.send(typed);
     await settle();
-    expect(setup.pipe.text()).toBe(`${CLIENT}typed\n`);
+    expect(setup.pipe.text()).toBe(CLIENT + typed);
   });
 
   test("a client that dropped alone comes back at once: no round runs while the host stayed connected", async () => {

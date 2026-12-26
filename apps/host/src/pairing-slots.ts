@@ -1,5 +1,6 @@
 import { pairingSlotOf } from "@doriface/crypto";
 import { codeRetired, type PairingStore, type PendingPairing } from "./state/pairing.ts";
+import type { Scope } from "./state/scopes.ts";
 
 /**
  * The relay side of typed-code pairing: the host uplink's PAIR_SLOT control frame (type 4, payload = the 3 ASCII slot
@@ -68,10 +69,11 @@ export class PairingSlots {
     ttlMs?: number,
     scope?: string,
     before: () => void = () => {},
+    mcp?: readonly Scope[],
   ): Promise<PendingPairing> {
     const opened = this.#opening.then(() => {
       before();
-      return this.#open(mesh, agent, ttlMs, scope);
+      return this.#open(mesh, agent, ttlMs, scope, mcp);
     });
     this.#opening = opened.then(
       () => undefined,
@@ -80,8 +82,14 @@ export class PairingSlots {
     return opened;
   }
 
-  async #open(mesh: boolean, agent: boolean, ttlMs: number | undefined, scope?: string): Promise<PendingPairing> {
-    const offer = this.#store.offer(Date.now(), mesh, agent, ttlMs, scope);
+  async #open(
+    mesh: boolean,
+    agent: boolean,
+    ttlMs: number | undefined,
+    scope?: string,
+    mcp?: readonly Scope[],
+  ): Promise<PendingPairing> {
+    const offer = this.#store.offer(Date.now(), mesh, agent, ttlMs, scope, mcp);
     this.sync();
     await this.#running;
     return this.#store.read() ?? offer;

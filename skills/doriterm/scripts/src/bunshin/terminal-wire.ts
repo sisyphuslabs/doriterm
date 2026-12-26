@@ -66,13 +66,6 @@ export type TerminalResult = {
   readonly elapsedMs?: number;
 };
 
-export type TerminalKillResult = {
-  readonly handleId: string;
-  readonly state: "task-failed";
-  readonly reason: "killed";
-  readonly lifecycle?: TerminalLifecycle;
-};
-
 export type TerminalExecArgs = {
   readonly cmd: string;
   readonly workdir?: string;
@@ -198,15 +191,4 @@ export const parseTerminalResult = (value: unknown, label: string): TerminalResu
     ...(startedAtMs === undefined ? {} : { startedAtMs }),
     ...(elapsedMs === undefined ? {} : { elapsedMs }),
   };
-};
-
-export const parseTerminalKill = (value: unknown, label: string): TerminalKillResult => {
-  const raw = isRaw(value) ? value : {};
-  const handleId = text(raw, "handleId");
-  const state = text(raw, "state");
-  const reason = text(raw, "reason");
-  if (handleId === undefined || state !== "task-failed" || reason !== "killed")
-    throw new TerminalFrameError(label);
-  const lifecycle = parseTerminalLifecycle(raw["lifecycle"]);
-  return { handleId, state, reason, ...(lifecycle === undefined ? {} : { lifecycle }) };
 };

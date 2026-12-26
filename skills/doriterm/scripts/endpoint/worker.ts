@@ -8,7 +8,7 @@ import type { Clock } from "./clock.ts";
 import { dispatcher, type Answer } from "./dispatch.ts";
 import { withDoctor } from "./doctor.ts";
 import { openEventLog } from "./events-log.ts";
-import { jobPublisher, withMessageEvents } from "./events-publish.ts";
+import { jobPublisher, withMessageEvents, type Announced } from "./events-publish.ts";
 import { eventsReader } from "./events-read.ts";
 import type { Handlers } from "./handlers.ts";
 import { ledger } from "./ledger.ts";
@@ -26,6 +26,10 @@ import { revocationsAt } from "./tokens/revocations.ts";
 import { pruneTrees, treeWatch } from "./tree-update.ts";
 
 const PROBE_MS = 2000;
+const PRUNE_EVERY_MS = 3_600_000;
+
+/** Tells a failure nobody waits for on the worker's terminal; Bun's reportError would end the worker. */
+const tell = (error: unknown): void => console.error(error);
 
 export type WorkerOptions = {
   readonly paths: EndpointPaths;
@@ -110,37 +114,55 @@ export const startWorker = async (options: WorkerOptions): Promise<Worker | unde
   await tokens.ready;
   const artifacts = artifactStore(paths.state, clock.now);
   artifacts.sweep();
-  const log = openEventLog(paths.store, clock);
+  const opened = openEventLog(paths.store, clock);
+  // What an event tells of has happened by then: one the log cannot take changes no answer.
+  const log: Announced = {
+    append: (...event) => {
+      try {
+        opened.append(...event);
+      } catch (error) {
+        tell(error);
+      }
+    },
+  };
   const publishJob = jobPublisher(store, log, options.machineId);
-  const events = eventsReader(log, clock);
+  const events = eventsReader(opened, clock);
   let check = (): void => {};
   const book = ledger({
     store,
     artifacts,
     clock,
     machineId: options.machineId,
+    tell,
     onSettled: (rowId) => {
       publishJob(rowId);
       check();
     },
   });
-  book.recover();
+  book.recover().forEach(publishJob);
   book.purge();
   pruneTrees(owned, options.tree, clock);
+  let stopped = false;
   // Final pty snapshots outlive their recorders; a day after the last change they go.
   const roots = { state: paths.state, sockets: paths.sockets };
-  void pruneSnapshots(roots, clock, recorderDial(roots, clock)).catch(reportError);
-  let stopped = false;
+  let cancelPrune = (): void => {};
+  const prune = (): void => {
+    if (stopped) return;
+    void pruneSnapshots(roots, clock, recorderDial(roots, clock)).catch(tell);
+    cancelPrune = clock.after(PRUNE_EVERY_MS, prune);
+  };
+  prune();
   let answering = 0;
   const stop = (code: number): void => {
     if (stopped) return;
     stopped = true;
     watch.stop();
+    cancelPrune();
     // The path goes before the listener stops, so a client never finds it refusing (#59).
     owned.remove(socket);
     server.stop();
     revocations.close();
-    log.close();
+    opened.close();
     store.close();
     options.leave(code);
   };

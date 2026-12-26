@@ -9,7 +9,7 @@ import { requestControl } from "./control.ts";
 import { type Host, startHost } from "./host.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { MeshStore } from "./state/mesh.ts";
-import { MESH_FILE } from "./state/mesh-file.ts";
+import { MESH_FILE } from "./state/files.ts";
 import { spawnHcLink } from "./mesh/hc-machines.ts";
 import { createHcSession, type HcSession } from "./testing/hc-session.ts";
 
