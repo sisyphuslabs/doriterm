@@ -181,7 +181,7 @@ test.describe("four panes with long histories at a pixel ratio of 2", () => {
       // oxlint-disable-next-line no-await-in-loop -- one pane's keyboard at a time
       await pane.getByRole("textbox").focus();
       // oxlint-disable-next-line no-await-in-loop -- as above
-      await page.keyboard.insertText(`clear; seq 1 2000; printf '\\e[?25lplaced-${index}\\n'; sleep 600`);
+      await page.keyboard.insertText(`clear; seq 1 2000; printf '\\e[?25lplaced-%s\\n' ${index}; sleep 600`);
       // oxlint-disable-next-line no-await-in-loop -- as above
       await page.keyboard.press("Enter");
     }

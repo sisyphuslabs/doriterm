@@ -36,6 +36,8 @@ export interface Tap {
   cut(): void;
   /** Refuses (and closes) this host's dials to these hosts only: a partition between groups, uplinks kept. */
   block(hostIds: readonly string[]): void;
+  /** This host's dials to `hostId` wait at the tap, unanswered, until the returned function is called. */
+  hold(hostId: string): () => void;
   /** Ends `cut` and `block`. */
   heal(): void;
   /**
@@ -43,6 +45,11 @@ export interface Tap {
    * slept and woke behind a NAT mapping that expired, where neither side's bytes, FIN or RST reach the other.
    */
   stall(): void;
+  /**
+   * This host's open connections to `hostId` go silent both ways until the returned function is called; then everything
+   * sent meanwhile arrives, in order: a line that stalls and recovers by itself. New connections pass.
+   */
+  pause(hostId: string): () => void;
   stop(): void;
 }
 
@@ -57,7 +64,15 @@ interface Conn {
   queue: Uint8Array[];
   closes: CloseFrameReader;
   stalled: boolean;
+  /** What waits for a paused connection to go on (`Tap.pause`); undefined while it is not paused. */
+  paused: (() => void)[] | undefined;
 }
+
+/** Runs `step` now, or in its turn once the connection goes on. */
+const inTurn = (conn: Conn, step: () => void): void => {
+  if (conn.paused === undefined) step();
+  else conn.paused.push(step);
+};
 
 export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap {
   const conns = new Set<Socket<Conn>>();
@@ -72,6 +87,7 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
   let forwarded = 0;
   let cut = false;
   let blocked = new Set<string>();
+  const holds = new Map<string, (() => void)[]>();
   const refused = (conn: Conn): boolean => cut || (conn.target !== undefined && blocked.has(conn.target));
   const forward = (conn: Conn, bytes: Uint8Array): void => {
     forwarded += bytes.length;
@@ -94,6 +110,7 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
           queue: [],
           closes: new CloseFrameReader(),
           stalled: false,
+          paused: undefined,
         };
         socket.data = conn;
         conns.add(socket);
@@ -109,10 +126,11 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
               const seen = conn.closes.codes.length;
               conn.closes.feed(bytes);
               closeCodes.push(...conn.closes.codes.slice(seen));
-              socket.write(bytes);
+              const kept = conn.paused === undefined ? bytes : bytes.slice();
+              inTurn(conn, () => void socket.write(kept));
             },
-            close: () => (conn.stalled ? undefined : void socket.end()),
-            error: () => (conn.stalled ? undefined : void socket.end()),
+            close: () => (conn.stalled ? undefined : inTurn(conn, () => void socket.end())),
+            error: () => (conn.stalled ? undefined : inTurn(conn, () => void socket.end())),
           },
         }).then(
           (up) => {
@@ -127,7 +145,10 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
       data(socket, bytes) {
         const conn = socket.data;
         if (conn.stalled) return;
-        if (conn.headDone) return forward(conn, bytes);
+        if (conn.headDone) {
+          const kept = conn.paused === undefined ? bytes : bytes.slice();
+          return inTurn(conn, () => forward(conn, kept));
+        }
         // The IP header goes in right after the request line, before the first header.
         conn.head += Buffer.from(bytes).toString("latin1");
         const end = conn.head.indexOf(CRLF);
@@ -139,13 +160,17 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
         if (conn.target !== undefined) dialed.push(conn.target);
         if (refused(conn)) return void socket.end();
         const source = ip === undefined ? "" : `cf-connecting-ip: ${ip}${CRLF}`;
-        forward(conn, Buffer.from(`${line}${source}${conn.head.slice(line.length)}`, "latin1"));
+        const head = Buffer.from(`${line}${source}${conn.head.slice(line.length)}`, "latin1");
         conn.head = "";
+        // A client sends nothing more before its upgrade is answered, so the head is all there is to hold.
+        const held = conn.target === undefined ? undefined : holds.get(conn.target);
+        if (held === undefined) forward(conn, head);
+        else held.push(() => forward(conn, head));
       },
       close(socket) {
         conns.delete(socket);
         const conn = socket.data;
-        if (!conn.stalled) conn.up?.end();
+        if (!conn.stalled) inTurn(conn, () => void conn.up?.end());
         if (conn.uplink && conn.status.startsWith(UPGRADED)) uplinkEnds.push(conn.closes.codes.at(-1) ?? null);
         changed();
       },
@@ -177,12 +202,31 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
       blocked = new Set(hostIds);
       endRefused();
     },
+    hold(hostId) {
+      const held: (() => void)[] = [];
+      holds.set(hostId, held);
+      return () => {
+        holds.delete(hostId);
+        for (const release of held.splice(0)) release();
+      };
+    },
     heal() {
       cut = false;
       blocked = new Set();
     },
     stall() {
       for (const socket of conns) socket.data.stalled = true;
+    },
+    pause(hostId) {
+      const paused = [...conns].map((socket) => socket.data).filter((conn) => conn.target === hostId);
+      for (const conn of paused) conn.paused ??= [];
+      return () => {
+        for (const conn of paused) {
+          const waiting = conn.paused ?? [];
+          conn.paused = undefined;
+          for (const step of waiting) step();
+        }
+      };
     },
     stop() {
       cut = true;

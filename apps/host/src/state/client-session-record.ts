@@ -1,7 +1,7 @@
 import { AuthorizeIndex } from "../mesh/authorize-index.ts";
-import { writePrivateJson } from "./files.ts";
+import { MESH_FILE, writePrivateJson } from "./files.ts";
 import { withStateLock } from "./lock.ts";
-import { MESH_FILE, type MeshFile, meshFileJson } from "./mesh-file.ts";
+import { type MeshFile, meshFileJson } from "./mesh-file.ts";
 
 const CLIENT_SESSION_WRITE_INTERVAL_MS = 5 * 60_000;
 

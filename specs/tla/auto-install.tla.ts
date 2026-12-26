@@ -1,11 +1,13 @@
 // AutoInstall (apps/desktop/src/main/auto-install.ts): a staged release waits for the computer to sit unused, warns,
 // then restarts into it unless someone came back. The launch first settles whether this release failed to take on an
 // earlier automatic restart. idle counts whole steps nobody used the computer: AWAY_MS is two steps and the countdown
-// one. The poll asks only whether it reached two, so a countdown starts from two. elapsed counts the steps since the
+// one. A refusal by the system, of this restart or of one asked for by hand, leaves the app running and ends the wait: that
+// release has failed too. The poll asks only whether it reached two, so a countdown starts from two. elapsed counts the steps since the
 // warning: the countdown timer never runs early and may run a step late (App Nap, sleep). The switch and the attempt record are
 // files, and a write can fail. timer: 0 none, 1 an idle poll, 2 the countdown; live counts the timers still armed.
 let launched = false;
-let failed = false;
+// The attempt on record: 0 none, 1 made and not yet known to have failed, 2 failed.
+let attempt = 0;
 let enabled = false;
 let staged = false;
 let waiting = false;
@@ -19,10 +21,11 @@ let writable = true;
 let unrecordedRestart = false;
 let inputSinceCountdown = false;
 let installing = false;
-let installs = 0;
-let autoInstalls = 0;
+let underWay = 0;
+let restartedAfterFailure = false;
 let restartedAfterInput = false;
 
+const mayInstall = () => enabled && attempt !== 2;
 const cancel = () => {
   if (current) {
     live -= 1;
@@ -55,7 +58,7 @@ const fire = () => {
 export const launchAfterFailure = () => {
   if (!launched) {
     launched = true;
-    failed = true;
+    attempt = 2;
   }
 };
 export const launchClean = () => {
@@ -65,7 +68,7 @@ export const launchClean = () => {
 export const stage = () => {
   if (launched && !staged) {
     staged = true;
-    waiting = enabled && !failed;
+    waiting = mayInstall();
     wait();
   }
 };
@@ -73,7 +76,7 @@ export const stage = () => {
 export const turnOn = () => {
   if (launched) {
     enabled = true;
-    if (staged && !failed && !waiting) {
+    if (staged && mayInstall() && !waiting) {
       waiting = true;
       wait();
     }
@@ -89,12 +92,22 @@ export const turnOff = () => {
 export const diskFills = () => {
   writable = false;
 };
-// Restart to update or quitting installs the same release by hand.
+// Restart to update installs the same release by hand, one that failed before included.
 export const installByHand = () => {
   if (staged && !installing) {
+    // A release that failed before stays marked.
+    if (attempt !== 2) attempt = 1;
     installing = true;
-    installs += 1;
+    underWay += 1;
   }
+};
+// onRefused records the failure, then has the wait end.
+export const refused = () => {
+  if (underWay === 0) return;
+  underWay -= 1;
+  installing = false;
+  if (attempt !== 0) attempt = 2;
+  if (!mayInstall()) stop();
 };
 export const timePasses = () => {
   if (!launched) return;
@@ -115,7 +128,7 @@ export const input = () => {
 export const poll = () => {
   if (live > 0 && timer === 1) {
     fire();
-    if (!waiting || !enabled) stop();
+    if (!waiting || !mayInstall()) stop();
     else if (idle < 2) wait();
     else {
       counting = true;
@@ -132,13 +145,14 @@ export const countdownEnds = () => {
   if (live > 0 && timer === 2 && elapsed >= 1) {
     fire();
     counting = false;
-    if (!enabled) stop();
+    if (!mayInstall()) stop();
     else if (idle < 3) wait();
     else if (!writable) stop();
     else if (staged && !installing) {
+      if (attempt === 2) restartedAfterFailure = true;
+      attempt = 1;
       installing = true;
-      installs += 1;
-      autoInstalls += 1;
+      underWay += 1;
       if (inputSinceCountdown) restartedAfterInput = true;
       if (!writable) unrecordedRestart = true;
     } else stop();
@@ -147,7 +161,9 @@ export const countdownEnds = () => {
 
 export const atMostOneTimer = () => live <= 1;
 export const noTimerWhileOffOrUnstaged = () => live === 0 || (enabled && staged);
-export const failedReleaseNeverRestartsAlone = () => !failed || autoInstalls === 0;
+export const failedReleaseNeverRestartsAlone = () => !restartedAfterFailure;
+export const everyInstallUnderWayIsOnRecord = () => (underWay === 0 ? attempt !== 1 : attempt !== 0);
+export const nothingWaitsForAFailedRelease = () => attempt !== 2 || (live === 0 && !waiting && !counting);
 export const inputDuringCountdownPostpones = () => !restartedAfterInput;
-export const installsAtMostOnce = () => installs <= 1;
+export const oneInstallAtATime = () => underWay <= 1;
 export const everyAutomaticRestartIsRecorded = () => !unrecordedRestart;

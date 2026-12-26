@@ -1,3 +1,5 @@
+import { ghosttyWasmUrl } from "@doriface/ghostty-wasm";
+import { GhosttyCore } from "@wterm/ghostty";
 import { describe, expect, test } from "bun:test";
 import { type CellSource, linkAt, openableLink, showsOtherTarget, urlsIn } from "./links.ts";
 
@@ -168,5 +170,30 @@ describe("linkAt", () => {
   test("a plain URL whose text is its target shows no other target", () => {
     const link = linkAt(screen(["https://e.com"], 20), { row: 0, col: 0 });
     expect(link === null ? null : showsOtherTarget(link)).toBe(false);
+  });
+});
+
+describe("links after characters outside the basic plane", () => {
+  // Text spans count UTF-16 units and cells count code points: an emoji is two of one and one of the other.
+  test.each([
+    ["\u{1f389} https://a.dev/x ok", { href: "https://a.dev/x", text: "https://a.dev/x" }, 3, 18],
+    ["\u{1f389}\u{1f389} src/a.ts:12 ok", { path: "src/a.ts", line: 12, text: "src/a.ts:12" }, 5, 16],
+    [
+      "\u{1f389} \u001b]8;;https://a.dev/\u001b\\https://a.dev/\u001b]8;;\u001b\\ ok",
+      { text: "https://a.dev/" },
+      3,
+      17,
+    ],
+  ])("%j is a link on its own cells only", async (written, link, start, end) => {
+    const core = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
+    try {
+      core.init(60, 1);
+      core.writeString(written);
+      for (const col of [start, end - 1])
+        expect(linkAt(core, { row: 0, col })).toMatchObject({ ...link, runs: [{ row: 0, start, end }] });
+      for (const col of [start - 1, end]) expect(linkAt(core, { row: 0, col })).toBeNull();
+    } finally {
+      core.dispose();
+    }
   });
 });

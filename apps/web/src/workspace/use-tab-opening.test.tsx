@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { JsonObject } from "@doriface/protocol";
-import { panesOf, tabsOf } from "@doriface/protocol/layout";
+import type { JsonObject, Terminal } from "@doriface/protocol";
+import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
 import { tabKey } from "../layout/view.ts";
 import { act, type SetStateAction, startTransition, use } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -117,6 +117,34 @@ describe("useTabOpening (#2470 review)", () => {
     expect(seen.shown).toEqual([
       { key: tabKey(null, last?.id ?? ""), pane: last === undefined ? null : (panesOf(last.root)[0]?.id ?? null) },
     ]);
+  });
+
+  test("a second terminal started before the first one's tab was saved goes into the first one's space (#5426)", async () => {
+    const seen = fresh();
+    const first = { address: "t1", name: "t1", state: "live", cwd: "" } as Terminal;
+    // The press sees the first terminal alone; its tab is saved before the second one's run answers.
+    const active = buildTabs([layoutOf(null, true, seen)], [first])[0] ?? null;
+    expect(active?.transient).toBe(true);
+    const saved: JsonObject = {
+      spaces: [
+        {
+          id: "spc",
+          folder: "",
+          tabs: [
+            {
+              id: "A",
+              name: "",
+              root: { id: "A", type: "row", children: [{ id: "p-A", type: "block", content: { terminal: "t1" } }] },
+            },
+          ],
+        },
+      ],
+    };
+    const { openTerminal } = await opening(layoutOf(saved, true, seen), seen, active);
+    await act(async () => openTerminal("t2", false, active?.spaceKey));
+    const spaces = docSpaces(seen.written[0] ?? {});
+    expect(spaces.map((space) => space.id)).toEqual(["spc"]);
+    expect(spaces[0]?.tabs).toHaveLength(2);
   });
 
   test("a terminal opened on a writable machine is written as a new tab holding it, and that tab is shown", async () => {

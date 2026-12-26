@@ -4,11 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "./auth.ts";
+import { controlSocketPathLimit, controlSocketPathProblem } from "./control-socket-path.ts";
 import { type HostOptions, startHost } from "./host.ts";
 import { LOOPBACK_OWNER, SubscriptionStore } from "./push/subscriptions.ts";
-import { parseStartupErrorLine } from "./startup-error.ts";
+import { parseStartupErrorLine, STARTUP_EXIT_CODES } from "./startup-error.ts";
 import { createHcSession } from "./testing/hc-session.ts";
 import { silentHc } from "./testing/silent-hc.ts";
+import { stateDirWithSocketLength } from "./testing/socket-path.ts";
 import { openWsClient } from "./testing/ws-client.ts";
 
 const CLI = join(import.meta.dir, "cli.ts");
@@ -102,6 +104,43 @@ describe("the control socket", () => {
       });
     } finally {
       rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a host starting with a socket path over the limit logs the same message the app gives (#5390)", async () => {
+    const limit = controlSocketPathLimit();
+    if (limit === undefined) return;
+    const at = stateDirWithSocketLength(limit);
+    const over = stateDirWithSocketLength(limit + 1);
+    try {
+      await inScratch("dh-sockpath", async (core) => {
+        const atLimitLogs: string[] = [];
+        const host = await startHost({
+          listen: { hostname: "127.0.0.1", port: 0 },
+          token: generateToken(),
+          ...core,
+          stateDir: at.dir,
+          log: (line) => atLimitLogs.push(line),
+        });
+        await host.stop();
+        expect(atLimitLogs.some((line) => line.includes("too long a path"))).toBe(false);
+
+        const overLogs: string[] = [];
+        const started: Awaited<ReturnType<typeof startHost>> | Error = await startHost({
+          listen: { hostname: "127.0.0.1", port: 0 },
+          token: generateToken(),
+          ...core,
+          stateDir: over.dir,
+          log: (line) => overLogs.push(line),
+        }).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+        if (!(started instanceof Error)) await started.stop();
+        const problem = controlSocketPathProblem(over.dir);
+        if (problem === undefined) throw new Error("expected a socket path problem");
+        expect(overLogs).toContain(problem.message);
+      });
+    } finally {
+      rmSync(at.base, { recursive: true, force: true });
+      rmSync(over.base, { recursive: true, force: true });
     }
   });
 });
@@ -435,6 +474,36 @@ describe("cli", () => {
       rmSync(stateDir, { recursive: true, force: true });
     }
   });
+
+  // Only Linux reads the parent's name, from /proc. The preload gives this process a parent whose name is under a file, so
+  // the read fails with ENOTDIR: not one of the errors that mean "no service manager".
+  test.skipIf(process.platform !== "linux")(
+    "a service check that fails is a startup error, not a refused command line",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "dh-service-check-"));
+      try {
+        const preload = join(dir, "parent.js");
+        writeFileSync(preload, 'Object.defineProperty(process, "ppid", { value: "self/status" });\n');
+        const args = ["--listen", "127.0.0.1:0", "--hc", join(dir, "no-hc"), "--state-dir", join(dir, "state")];
+        const proc = Bun.spawn([process.execPath, "--preload", preload, CLI, ...args, "--no-relay"], {
+          env: { ...process.env, INVOCATION_ID: "a1", SYSTEMD_EXEC_PID: undefined },
+          stdout: "ignore",
+          stderr: "pipe",
+        });
+        const stderr = await new Response(proc.stderr).text();
+        const report = stderr
+          .split("\n")
+          .map(parseStartupErrorLine)
+          .find((line) => line !== undefined);
+        expect(await proc.exited).toBe(STARTUP_EXIT_CODES["startup-failed"]);
+        expect(report?.code).toBe("startup-failed");
+        expect(report?.message).toContain("ENOTDIR");
+        expect(stderr).not.toContain("usage:");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   test("a malformed devices command fails without touching the state dir", async () => {
     const parent = mkdtempSync(join(tmpdir(), "dh-cli-"));

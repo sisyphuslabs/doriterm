@@ -26,6 +26,16 @@ export const readBoolean = when((value): value is boolean => typeof value === "b
 /** A hostId or meshId: 16 bytes in lowercase base32, 26 characters. */
 export const readId = when((value): value is string => isString(value) && /^[a-z2-7]{26}$/.test(value));
 export const readName = when((value): value is string => isString(value) && isMeshName(value));
+/** The name a device gives itself as it pairs: 1 to 64 characters on one line, by the rule its handshake is held to
+ * (`deviceName` in `packages/crypto`, which knows nothing of this package; shown-name.test.ts holds both together). */
+export const readDeviceName = when(
+  (value): value is string =>
+    isString(value) &&
+    value.trim() !== "" &&
+    value.length <= 64 &&
+    value.isWellFormed() &&
+    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value),
+);
 /** A Noise key fingerprint as `fingerprint` prints it: 10 groups of 4 uppercase hex digits. */
 export const readFingerprint = when(
   (value): value is string => isString(value) && /^([0-9A-F]{4} ){9}[0-9A-F]{4}$/.test(value),

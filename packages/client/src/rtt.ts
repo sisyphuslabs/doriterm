@@ -19,6 +19,8 @@ export class RttEstimator {
   #rttvar = 0;
   #samples = 0;
   #estimate: RttEstimate | undefined;
+  /** Calls sent before this were out during an outage. */
+  #from = Number.NEGATIVE_INFINITY;
 
   constructor(now: () => number = () => performance.now()) {
     this.#now = now;
@@ -31,6 +33,7 @@ export class RttEstimator {
 
   /** One call the core answered, with a success or an error reply: a timeout, an abort or a dropped link never samples. */
   sample(sentAt: number): void {
+    if (sentAt < this.#from) return;
     const roundTrip = this.#now() - sentAt;
     if (this.#samples === 0) {
       this.#srtt = roundTrip;
@@ -41,6 +44,11 @@ export class RttEstimator {
     }
     this.#samples += 1;
     this.#estimate = { srtt: this.#srtt, rttvar: this.#rttvar, samples: this.#samples };
+  }
+
+  /** The session goes on over a new socket: what was sent before it took the outage's time, not the line's. */
+  carriedOn(): void {
+    this.#from = this.#now();
   }
 
   /** The latest sample, or `undefined` until the first one. */

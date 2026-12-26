@@ -11,6 +11,7 @@ import {
 } from "./command-frame.ts";
 import { advance, cursorAt, windowOf, type Cursor } from "./command-output.ts";
 import { CommandHandleLostError, CommandKilledError } from "./errors.ts";
+import { inTurns } from "./in-turn.ts";
 import { abortReason, untilAborted, type Remote } from "./remote.ts";
 import { waitLimitMs } from "./wait-limit.ts";
 import type {
@@ -56,15 +57,11 @@ export const commandHandle = (
   const statusCursor = cursorAt();
   let latest: Frame | undefined = spawned ? startFrame : undefined;
   let cachedStatus: CommandStatus | undefined;
+  let statusEnd: CommandStatus | undefined;
   let killed = false;
   let final: Seen | undefined;
-  let turn: Promise<unknown> = Promise.resolve();
   // One read-and-advance at a time: an older read landing last would hand out text again.
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = turn.then(work, work);
-    turn = next.catch(() => undefined);
-    return next;
-  };
+  const inTurn = inTurns();
   // hc takes fractions of a second; a terminal our own kill removed is not lost but killed.
   const waitSlice = (seconds: number) =>
     untilAborted(
@@ -124,15 +121,15 @@ export const commandHandle = (
       return frame;
     });
 
-  // As bunshin: once the latest read is final, status() answers it again without reading.
+  // As bunshin: once status() has answered the end, it answers that again without reading.
+  let answered = "";
   const read = async (): Promise<CommandStatus> => {
-    if (cachedStatus !== undefined) return cachedStatus;
-    if (latest !== undefined && ended(latest.seen.state)) {
-      statusCursor.delivered = latest.delivered;
-      statusCursor.position = latest.position;
-      return statusOf(latest, statusCursor.omitted);
-    }
-    return statusOf(await observe(statusCursor), statusCursor.omitted);
+    const known = cachedStatus ?? statusEnd;
+    if (known !== undefined) return known;
+    const status = statusOf(await observe(statusCursor), statusCursor.omitted);
+    answered = status.output;
+    if (ended(status.state)) statusEnd = status;
+    return status;
   };
   const status = async (): Promise<CommandStatus> => {
     refuse();
@@ -232,13 +229,20 @@ export const commandHandle = (
     },
     kill: async (): Promise<void> => {
       refuse();
+      if (cachedStatus !== undefined) return;
       await guard("kill");
       await hc.terminal.kill(target).catch((error: unknown) => {
         if (!hasCode(error, "not_found") && !hasCode(error, "finished")) throw error;
       });
       killed = true;
-      await settle(await look());
-      cachedStatus = killedStatus(latest ?? startFrame, statusCursor.omitted);
+      const seen = await look();
+      await settle(seen);
+      if (cachedStatus !== undefined) return;
+      // As bunshin, what status() answered last, and with it what it has not answered yet.
+      const output = answered + advance(statusCursor, seen.text, seen.whole);
+      const { delivered, position } = statusCursor;
+      const last = { ...(latest ?? startFrame), output, delivered, position };
+      cachedStatus = killedStatus(last, statusCursor.omitted);
     },
   };
   // `read` is status() without the refusal: for the frame that closes a tool call the machine

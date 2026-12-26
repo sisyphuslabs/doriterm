@@ -15,10 +15,11 @@ import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
 import type { PendingPairing } from "../state/pairing.ts";
+import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
 import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import { serveJoin } from "./invite.ts";
-import { joinMesh } from "./join-dial.ts";
+import { alreadyJoined, joinMesh, meshLeaveCommand } from "./join-dial.ts";
 import { INVITER_EXPECTS, MeshLines } from "./lines.ts";
 import type { CounterFloor } from "./merge.ts";
 import { PendingJoins } from "./pending-joins.ts";
@@ -71,6 +72,10 @@ export interface MeshJoined {
   readonly meshId: string;
   readonly hostId: string;
   readonly withdrewOffer: boolean;
+  /** This host was in that mesh before the request, which changed nothing. */
+  readonly already?: true;
+  /** The host's own command that leaves that mesh, sent with `already` so the app can show it (#5262). */
+  readonly leave?: string;
 }
 
 export interface MeshJoinRequest {
@@ -174,9 +179,9 @@ export class HostMesh {
 
   /**
    * Opens a mesh offer (replacing any pending offer, whose pending joins expire with it); with `auto`, its joins are
-   * admitted without asking.
+   * admitted without asking. `check` throws when the offer pending by then must stay.
    */
-  async pair(auto: boolean, ttlMs?: number, scope?: string): Promise<PendingPairing> {
+  async pair(auto: boolean, ttlMs?: number, scope?: string, check?: () => void): Promise<PendingPairing> {
     if (ttlMs !== undefined && (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > PAIRING_TTL_MS))
       throw new Error(`mesh invite ttl must be between 1 and ${PAIRING_TTL_MS} milliseconds`);
     if (scope !== undefined && (scope.length === 0 || scope.length > 128))
@@ -184,9 +189,11 @@ export class HostMesh {
     this.#refuseLocalOnly();
     const unreadable = this.#options.mesh.unreadable();
     if (unreadable !== undefined) throw new JoinRefused(unreadable);
-    this.pending.expireAll();
-    this.resumes.clear();
-    const offer = await this.#options.slots.open(true, false, ttlMs, scope);
+    const offer = await this.#options.slots.open(true, false, ttlMs, scope, () => {
+      check?.();
+      this.pending.expireAll();
+      this.resumes.clear();
+    });
     this.#offerExpiresAt = offer.expiresAt;
     this.pending.setAuto(auto ? offer.expiresAt : 0);
     return offer;
@@ -194,15 +201,23 @@ export class HostMesh {
 
   /**
    * Opens a device offer, which replaces any mesh offer: that offer's pending joins expire with it. An agent offer's
-   * device waits for an owner's approval before it is stored (#2939).
+   * device waits for an owner's approval before it is stored (#2939), and opens MCP only. `mcp` says what a device paired for
+   * MCP may do; an agent offer without it gives the default.
    */
-  pairDevice(agent = false, ttlMs?: number): Promise<PendingPairing> {
+  pairDevice(agent = false, ttlMs?: number, mcp?: readonly Scope[]): Promise<PendingPairing> {
     this.#refuseLocalOnly();
     this.pending.expireAll();
     // The device offer replaces the mesh offer, and an --auto window ends with the offer it was opened for (#2993).
     this.pending.setAuto(0);
     this.resumes.clear();
-    return this.#options.slots.open(false, agent, ttlMs);
+    return this.#options.slots.open(
+      false,
+      agent,
+      ttlMs,
+      undefined,
+      undefined,
+      mcp ?? (agent ? DEFAULT_SCOPES : undefined),
+    );
   }
 
   /** A `mesh join` withdrew this host's mesh offer: its pending joins expire with it and its relay slot is released. */
@@ -250,7 +265,11 @@ export class HostMesh {
   }
 
   /** `mesh join` run by this host: refusals, the pairing handshake with the host key, the welcome, then it stays up. */
-  join(request: MeshJoinRequest, confirm?: (code: string) => Promise<boolean>): Promise<MeshJoined> {
+  async join(request: MeshJoinRequest, confirm?: (code: string) => Promise<boolean>): Promise<MeshJoined> {
+    const { stateDir, identity, log } = this.#options;
+    const already = alreadyJoined({ stateDir, identity, log, target: parseTarget(request.target) });
+    if (already !== undefined)
+      return { ...already, withdrewOffer: false, already: true, leave: meshLeaveCommand(stateDir) };
     const members = (): number | undefined => meshMemberCount(this.#options.mesh);
     return recordMeshAction(this.#options.events, "join", () => this.#join(request, confirm), members);
   }

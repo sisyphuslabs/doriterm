@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type SecureLink, SessionKind } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RelayProofs } from "@doriface/relay-client";
@@ -9,6 +9,7 @@ import { viewOf } from "@doriface/mesh";
 import { MeshStore } from "../state/mesh.ts";
 import { CLIENT_ADMISSION_FORMAT, READY } from "./format-readiness.ts";
 import { HostSync } from "./host-sync.ts";
+import { ROUND_MACHINES } from "./round.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
 import { meshOf, type Peer, peer, storeOf } from "./testing/mesh-peers.ts";
 
@@ -93,21 +94,68 @@ describe("a join's kept session (section 4.4, M-D1)", () => {
 });
 
 describe("this host's own uplink returning (section 5.1)", () => {
-  test("after a drop of more than 2 minutes the host sweeps with a member; after a short one it does not", async () => {
+  test("after a start and after every drop, however short, the host asks each member before its round is over", async () => {
     const { a, clock, dialed, sync } = hostSyncAtB();
+    expect(sync.round.running).toBe(true);
     sync.changed();
+    await clock.advance(1);
+    for (const downMs of [0, 200, 60_000, 121_000]) {
+      const before = dialed.length;
+      sync.uplinkDropped();
+      // oxlint-disable-next-line no-await-in-loop -- one drop after the other
+      await clock.advance(downMs);
+      sync.uplinkAnswered();
+      expect(sync.round.running).toBe(true);
+      // oxlint-disable-next-line no-await-in-loop -- one drop after the other
+      await clock.advance(100);
+      expect(dialed.slice(before).filter((url) => url.includes(a.hostId))).toHaveLength(1);
+      expect(sync.round.running).toBe(false);
+    }
+    await sync.stop();
+  });
+});
+
+describe("a host that leaves its mesh and joins another without a restart (#5263)", () => {
+  test("the next mesh runs, with none of the first one's session", async () => {
+    const [b, dir] = [peer("b"), mkdtempSync(join(tmpdir(), "dh-leave-join-"))];
+    const store = new MeshStore(dir, { log: () => undefined, durable: false });
+    const own = { name: b.name, hcId: b.machine.hcId };
+    const { sync, logs } = hostSyncOver(b, store, undefined, dir);
+    const started = () => logs.filter((line) => line.startsWith("mesh: sync started"));
+    store.found(b.machine.identity, own);
+    sync.changed();
+    const first = sync.runtime;
+    rmSync(join(dir, "mesh.json"));
+    await sync.leave();
+    expect(sync.runtime).toBeUndefined();
+    store.found(b.machine.identity, own);
+    sync.changed();
+    expect(sync.runtime).not.toBe(first);
+    expect(started()).toHaveLength(2);
+    expect(started()[1]).toBe(`mesh: sync started for mesh ${store.read()?.meshId}`);
+    await sync.stop();
+  });
+});
+
+describe("a member's sync session (section 8.2)", () => {
+  test("is its presence when no round runs", async () => {
+    const members = Array.from({ length: ROUND_MACHINES + 1 }, (_, index) => peer(`m${index}`));
+    const [host, other] = members;
+    if (host === undefined || other === undefined) throw new Error("two machines");
+    const { clock, dialed, sync } = hostSyncOver(host, storeOf(host, meshOf(members).records));
+    expect(sync.round.running).toBe(false);
+    sync.changed();
+    await clock.advance(1);
+    const before = dialed.length;
     sync.uplinkDropped();
-    await clock.advance(60_000);
-    const beforeShort = dialed.length;
+    await clock.advance(200);
     sync.uplinkAnswered();
     await clock.advance(1);
-    expect(dialed.length).toBe(beforeShort);
-    sync.uplinkDropped();
-    await clock.advance(121_000);
-    const beforeAnswer = dialed.length;
-    sync.uplinkAnswered();
-    await clock.advance(1);
-    expect(dialed.slice(beforeAnswer).some((url) => url.includes(a.hostId))).toBe(true);
+    expect(sync.round.running).toBe(false);
+    expect(dialed).toHaveLength(before);
+    sync.runtime?.presence(other.signPub, "mesh");
+    const line = await sync.runtime?.policy.acquire(other.signPub, "line");
+    expect(line?.ok).toBe(true);
     await sync.stop();
   });
 });

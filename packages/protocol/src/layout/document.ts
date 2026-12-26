@@ -24,7 +24,12 @@ const textOrMissing = (value: JsonValue | undefined): boolean => value === undef
 const list = (value: JsonValue | undefined): readonly JsonValue[] | null =>
   value === undefined ? [] : Array.isArray(value) ? value : null;
 
-/** herdr-app's own reading rules (`src/mirror.rs`): missing fields default, a wrong one makes the whole document unreadable. */
+/**
+ * herdr-app's own reading rules (`src/mirror.rs`): missing fields default, a wrong one makes the whole document unreadable.
+ * A `name` or `folder` that is not text is the one exception (#5378): it is a label, never content, and one such value
+ * stored by a bad call must not hide every space of the machine. It reads as missing, and stays as stored until a rename
+ * replaces it. A non-text `id`, `tabs` that is not a list, a non-object entry and an unreadable node stay unreadable.
+ */
 export function readDocument(value: JsonValue): ReadDocument {
   if (value === null) return { kind: "empty" };
   if (!isJsonObject(value)) return unreadable("the document is not an object");
@@ -32,13 +37,12 @@ export function readDocument(value: JsonValue): ReadDocument {
   if (spaces === null) return unreadable("spaces is not a list");
   for (const space of spaces) {
     if (!isJsonObject(space)) return unreadable("a space is not an object");
-    if (!["id", "name", "folder"].every((key) => textOrMissing(space[key])))
-      return unreadable("a space field is not text");
+    if (!textOrMissing(space["id"])) return unreadable("a space field is not text");
     const tabs = list(space["tabs"]);
     if (tabs === null) return unreadable("a space's tabs is not a list");
     for (const tab of tabs) {
       if (!isJsonObject(tab)) return unreadable("a tab is not an object");
-      if (!textOrMissing(tab["id"]) || !textOrMissing(tab["name"])) return unreadable("a tab field is not text");
+      if (!textOrMissing(tab["id"])) return unreadable("a tab field is not text");
       const problem = tab["root"] === undefined ? null : problemIn(tab["root"]);
       if (problem !== null) return unreadable(problem);
     }
@@ -58,6 +62,53 @@ function tabsIn(space: JsonObject): readonly JsonObject[] {
   const tabs = space["tabs"];
   return Array.isArray(tabs) ? tabs.filter(isJsonObject) : [];
 }
+
+/** The document's spaces as stored, unknown entries included: an edit carries every one it cannot read along untouched (#5378). */
+function rawSpaces(doc: JsonObject): readonly JsonValue[] {
+  const spaces = doc["spaces"];
+  return Array.isArray(spaces) ? spaces : [];
+}
+
+/** A space's tabs as stored; null when it stores something that is not a list, which no edit may overwrite. */
+function storedTabs(space: JsonObject): readonly JsonValue[] | null {
+  const tabs = space["tabs"];
+  if (tabs === undefined) return [];
+  return Array.isArray(tabs) ? tabs : null;
+}
+
+/** `raw` with the new tab written at its place in the shown order; entries that are not objects keep their order. */
+function writeAddedTab(raw: readonly JsonValue[], placed: readonly JsonObject[], added: JsonObject): JsonValue[] {
+  const originals = raw.filter(isJsonObject);
+  if (originals.length === placed.length - 1 && raw.length === originals.length) return [...placed];
+  const ordered = placed.filter((each) => each !== added);
+  const slot = placed.indexOf(added);
+  const out: JsonValue[] = [];
+  let next = 0;
+  let wrote = false;
+  for (const entry of raw) {
+    if (!isJsonObject(entry)) {
+      out.push(entry);
+      continue;
+    }
+    if (!wrote && next === slot) {
+      out.push(added);
+      wrote = true;
+    }
+    out.push(ordered[next] ?? entry);
+    next += 1;
+  }
+  if (!wrote) out.push(added);
+  return out;
+}
+
+/** `raw` with its tab objects laid out in `ordered` order, in the slots the tab objects occupied before. */
+function reorderTabs(raw: readonly JsonValue[], ordered: readonly JsonObject[]): JsonValue[] {
+  let next = 0;
+  return raw.map((entry) => (isJsonObject(entry) ? (ordered[next++] ?? entry) : entry));
+}
+
+/** `raw` with its space objects laid out in `ordered` order, in the slots the space objects occupied before. */
+const reorderSpaces = reorderTabs;
 
 const NO_PINS: ReadonlySet<string> = new Set();
 
@@ -80,11 +131,12 @@ export function tabsOf(doc: JsonObject, pins: ReadonlySet<string> = NO_PINS): re
  */
 export function editTab(doc: JsonObject, tabId: string, edit: (root: Node) => Node | null): JsonObject | null {
   let edited: JsonObject | null = null;
-  const spaces = spacesOf(doc).map((space) => {
-    const tabs = tabsIn(space);
-    const index = tabs.findIndex((tab) => text(tab["id"]) === tabId);
-    const tab = tabs[index];
-    if (tab === undefined || edited !== null) return space;
+  const spaces = rawSpaces(doc).map((space) => {
+    if (!isJsonObject(space) || edited !== null) return space;
+    const tabs = storedTabs(space);
+    const index = tabs === null ? -1 : tabs.findIndex((tab) => isJsonObject(tab) && text(tab["id"]) === tabId);
+    const tab = tabs === null || index < 0 ? undefined : tabs[index];
+    if (tabs === null || index < 0 || !isJsonObject(tab)) return space;
     const root = edit(isJsonObject(tab["root"]) ? tab["root"] : EMPTY_ROOT);
     if (root === null) return space;
     edited = { ...space, tabs: tabs.with(index, { ...tab, root }) };
@@ -103,20 +155,23 @@ export function addTab(
   tab: JsonObject,
   after?: string,
   pins: ReadonlySet<string> = NO_PINS,
-): JsonObject {
-  const spaces = doc === null ? [] : spacesOf(doc);
-  const at = spaces.findIndex((each) => text(each["id"]) === space.id);
+): JsonObject | null {
+  const spaces = doc === null ? [] : rawSpaces(doc);
+  const at = spaces.findIndex((each) => isJsonObject(each) && text(each["id"]) === space.id);
   const existing = spaces[at];
-  if (existing === undefined) {
+  if (!isJsonObject(existing)) {
     return { ...doc, spaces: [...spaces, { folder: space.folder, id: space.id, name: space.name ?? "", tabs: [tab] }] };
   }
+  const stored = storedTabs(existing);
+  if (stored === null) return null;
   const tabs = pinnedFirst(tabsIn(existing), pins);
   const before = after === undefined ? -1 : tabs.findIndex((each) => text(each["id"]) === after);
   // A new tab opened from a pinned one lands after the last pinned tab, never between pinned tabs (#1561).
   const pinnedEnd = tabs.filter((each) => pins.has(text(each["id"]))).length;
   const slot = before === -1 ? tabs.length : Math.max(before + 1, pinnedEnd);
   const placed = tabs.toSpliced(slot, 0, tab);
-  return { ...doc, spaces: spaces.with(at, { ...existing, tabs: placed }) };
+  const nextTabs = writeAddedTab(stored, placed, tab);
+  return { ...doc, spaces: spaces.with(at, { ...existing, tabs: nextTabs }) };
 }
 
 export interface NewSpace {
@@ -148,10 +203,10 @@ export function docSpaces(doc: JsonObject): readonly DocSpace[] {
  * gone or already has that name, so nothing is written. Every other space and the space's own fields stay as read.
  */
 export function renameSpace(doc: JsonObject, spaceId: string, name: string): JsonObject | null {
-  const spaces = spacesOf(doc);
-  const at = spaces.findIndex((space) => text(space["id"]) === spaceId);
+  const spaces = rawSpaces(doc);
+  const at = spaces.findIndex((space) => isJsonObject(space) && text(space["id"]) === spaceId);
   const space = spaces[at];
-  if (space === undefined || text(space["name"]) === name) return null;
+  if (!isJsonObject(space) || text(space["name"]) === name) return null;
   return { ...doc, spaces: spaces.with(at, { ...space, name }) };
 }
 
@@ -160,15 +215,16 @@ export function renameSpace(doc: JsonObject, spaceId: string, name: string): Jso
  * when the tab is gone or already has that name, so nothing is written. Every other tab and the tab's own fields stay.
  */
 export function renameTab(doc: JsonObject, tabId: string, name: string): JsonObject | null {
-  const spaces = spacesOf(doc);
-  const at = spaces.findIndex((space) => tabsIn(space).some((tab) => text(tab["id"]) === tabId));
+  const spaces = rawSpaces(doc);
+  const at = spaces.findIndex((space) => isJsonObject(space) && tabsIn(space).some((tab) => text(tab["id"]) === tabId));
   const space = spaces[at];
-  if (space === undefined) return null;
-  const tabs = tabsIn(space);
-  const index = tabs.findIndex((tab) => text(tab["id"]) === tabId);
-  const tab = tabs[index];
-  if (tab === undefined || text(tab["name"]) === name) return null;
-  return { ...doc, spaces: spaces.with(at, { ...space, tabs: tabs.with(index, { ...tab, name }) }) };
+  if (!isJsonObject(space)) return null;
+  const stored = storedTabs(space);
+  if (stored === null) return null;
+  const index = stored.findIndex((tab) => isJsonObject(tab) && text(tab["id"]) === tabId);
+  const tab = stored[index];
+  if (!isJsonObject(tab) || text(tab["name"]) === name) return null;
+  return { ...doc, spaces: spaces.with(at, { ...space, tabs: stored.with(index, { ...tab, name }) }) };
 }
 
 /**
@@ -183,7 +239,7 @@ export function moveSpace(doc: JsonObject, spaceId: string, to: number): JsonObj
   const moving = spaces[from];
   if (moving === undefined || target === from) return null;
   const placed = spaces.toSpliced(from, 1).toSpliced(target, 0, moving);
-  return { ...doc, spaces: placed };
+  return { ...doc, spaces: reorderSpaces(rawSpaces(doc), placed) };
 }
 
 /**
@@ -196,10 +252,12 @@ export function moveTab(
   to: number,
   pins: ReadonlySet<string> = NO_PINS,
 ): JsonObject | null {
-  const spaces = spacesOf(doc);
-  const at = spaces.findIndex((space) => tabsIn(space).some((tab) => text(tab["id"]) === tabId));
+  const spaces = rawSpaces(doc);
+  const at = spaces.findIndex((space) => isJsonObject(space) && tabsIn(space).some((tab) => text(tab["id"]) === tabId));
   const space = spaces[at];
-  if (space === undefined) return null;
+  if (!isJsonObject(space)) return null;
+  const stored = storedTabs(space);
+  if (stored === null) return null;
   // In the order the strip shows, pinned first, which the move writes back (#1916).
   const tabs = pinnedFirst(tabsIn(space), pins);
   const from = tabs.findIndex((tab) => text(tab["id"]) === tabId);
@@ -209,7 +267,7 @@ export function moveTab(
   const target = Math.max(first, Math.min(last, to));
   if (target === from) return null;
   const placed = tabs.toSpliced(from, 1).toSpliced(target, 0, moving);
-  return { ...doc, spaces: spaces.with(at, { ...space, tabs: placed }) };
+  return { ...doc, spaces: spaces.with(at, { ...space, tabs: reorderTabs(stored, placed) }) };
 }
 
 /**
@@ -223,38 +281,56 @@ export function moveTabToSpace(
   spaceId: string,
   pins: ReadonlySet<string> = NO_PINS,
 ): JsonObject | null {
-  const spaces = spacesOf(doc);
-  const from = spaces.findIndex((space) => tabsIn(space).some((tab) => text(tab["id"]) === tabId));
-  const to = spaces.findIndex((space) => text(space["id"]) === spaceId);
+  const spaces = rawSpaces(doc);
+  const from = spaces.findIndex(
+    (space) => isJsonObject(space) && tabsIn(space).some((tab) => text(tab["id"]) === tabId),
+  );
+  const to = spaces.findIndex((space) => isJsonObject(space) && text(space["id"]) === spaceId);
   const source = spaces[from];
   const target = spaces[to];
-  const moving = source === undefined ? undefined : tabsIn(source).find((tab) => text(tab["id"]) === tabId);
-  if (source === undefined || target === undefined || moving === undefined || from === to) return null;
-  const there = tabsIn(target);
+  if (!isJsonObject(source) || !isJsonObject(target) || from === to) return null;
+  const storedFrom = storedTabs(source);
+  const storedTo = storedTabs(target);
+  if (storedFrom === null || storedTo === null) return null;
+  const moving = tabsIn(source).find((tab) => text(tab["id"]) === tabId);
+  if (moving === undefined) return null;
+  const there = pinnedFirst(tabsIn(target), pins);
   const slot = pins.has(tabId) ? there.filter((tab) => pins.has(text(tab["id"]))).length : there.length;
-  const placed = spaces.with(to, { ...target, tabs: there.toSpliced(slot, 0, moving) });
-  const left = tabsIn(source).filter((tab) => tab !== moving);
-  const next = left.length === 0 ? placed.filter((_, at) => at !== from) : placed.with(from, { ...source, tabs: left });
+  const placed = there.toSpliced(slot, 0, moving);
+  const nextTo = writeAddedTab(storedTo, placed, moving);
+  const left = storedFrom.filter((entry) => entry !== moving);
+  const next = spaces.flatMap((space, index) => {
+    if (index === to) return [{ ...target, tabs: nextTo }];
+    if (index !== from) return [space];
+    return left.length === 0 ? [] : [{ ...source, tabs: left }];
+  });
   return { ...doc, spaces: next };
 }
 
-/** The document without a tab; a space left with no tab goes too, as herdr-app's `remove_tab` does. */
+/**
+ * The document without a tab; a space left with no tab goes too, as herdr-app's `remove_tab` does. Only the first tab
+ * with that id goes: another stored with the same id, or with none, stays (#5388).
+ */
 export function removeTab(doc: JsonObject, tabId: string): JsonObject | null {
-  const spaces = spacesOf(doc);
-  const at = spaces.findIndex((space) => tabsIn(space).some((tab) => text(tab["id"]) === tabId));
+  const spaces = rawSpaces(doc);
+  const at = spaces.findIndex((space) => isJsonObject(space) && tabsIn(space).some((tab) => text(tab["id"]) === tabId));
   const space = spaces[at];
-  if (space === undefined) return null;
-  const tabs = tabsIn(space).filter((tab) => text(tab["id"]) !== tabId);
+  if (!isJsonObject(space)) return null;
+  const stored = storedTabs(space);
+  if (stored === null) return null;
+  const closing = tabsIn(space).find((tab) => text(tab["id"]) === tabId);
+  const tabs = stored.filter((entry) => entry !== closing);
   const next = tabs.length === 0 ? spaces.filter((_, index) => index !== at) : spaces.with(at, { ...space, tabs });
   return { ...doc, spaces: next };
 }
 
 /**
  * The document without space `spaceId` and every tab in it, as herdr-app's `remove_space` takes a whole space away; null
- * when the space is gone already, so nothing is written. Every other space is the object that was read.
+ * when the space is gone already, so nothing is written. Every other space is the object that was read, also one stored
+ * with the same id, or with none: only the first space with that id goes (#5388).
  */
 export function removeSpace(doc: JsonObject, spaceId: string): JsonObject | null {
-  const spaces = spacesOf(doc);
-  const kept = spaces.filter((space) => text(space["id"]) !== spaceId);
-  return kept.length === spaces.length ? null : { ...doc, spaces: kept };
+  const spaces = rawSpaces(doc);
+  const at = spaces.findIndex((space) => isJsonObject(space) && text(space["id"]) === spaceId);
+  return at === -1 ? null : { ...doc, spaces: spaces.toSpliced(at, 1) };
 }

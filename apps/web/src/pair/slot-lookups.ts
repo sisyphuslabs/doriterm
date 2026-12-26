@@ -4,13 +4,19 @@ import { lookupSlot, offerFromSlot, type SlotAnswer } from "./lookup.ts";
 
 type Lookup = (slot: string, relayUrl: string) => Promise<SlotAnswer>;
 
+/** The schemes of a pairing link: the web app's `<origin>/pair#…` and the desktop app's `doriface://pair#…`. */
+const SCHEMES = ["http://", "https://", "doriface://"];
+
 /**
  * Whether `text` can still be the start of a link typed by hand: `h`, `ht`, `htt`, `http` and `https` read as code
- * characters, so their slot is not asked for until a further character rules the link out (#1281).
+ * characters, and so do `dor` and the first letters of most hosts, so their slot is not asked for until a further
+ * character rules the link out. With a scheme that is the scheme (#1281); without one it is the host this app is served
+ * from, which a hand-typed `<host>/pair#…` starts with (#1817).
  */
-const linkPrefix = (text: string): boolean => {
+const linkPrefix = (text: string, webHost: string): boolean => {
   const typed = text.trim().toLowerCase();
-  return ["http://", "https://"].some((scheme) => scheme.startsWith(typed));
+  const starts = webHost === "" ? SCHEMES : [...SCHEMES, webHost.toLowerCase()];
+  return starts.some((start) => start.startsWith(typed));
 };
 
 interface Asked {
@@ -45,12 +51,15 @@ const asksAgain = (asked: Asked): boolean => {
 export class SlotLookups {
   readonly #relayUrl: string;
   readonly #lookup: Lookup;
+  readonly #webHost: string;
   readonly #asked = new Map<string, Asked>();
   #previous = "";
 
-  constructor(relayUrl: string, lookup: Lookup = lookupSlot) {
+  /** `webHost` is the host this app's own pairing links name (`location.host`); empty where there is none. */
+  constructor(relayUrl: string, lookup: Lookup = lookupSlot, webHost: string = globalThis.location?.host ?? "") {
     this.#relayUrl = relayUrl;
     this.#lookup = lookup;
+    this.#webHost = webHost;
   }
 
   /**
@@ -62,7 +71,7 @@ export class SlotLookups {
     const forward = characters.startsWith(this.#previous);
     this.#previous = characters;
     const slot = typedSlot(text);
-    if (forward && slot !== null && !linkPrefix(text) && !this.#asked.has(slot)) this.#ask(slot);
+    if (forward && slot !== null && !linkPrefix(text, this.#webHost) && !this.#asked.has(slot)) this.#ask(slot);
   }
 
   /**

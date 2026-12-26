@@ -1,8 +1,11 @@
 import type { PushClientLine, PushHostLine } from "@doriface/protocol";
+import { deadlineAfter, exchangeWithin } from "./over-push.ts";
 import { loadPushRoute, openPushLink, type PushRoute } from "./push-route.ts";
 import { PushStreamClient } from "./push-stream-client.ts";
 
 const REOPEN_MS = 5_000;
+/** Room for the slowest exchange that still succeeds: 10 s to connect, 10 s to shake hands, 10 s to deliver a test notice. */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * The app's push stream to its host. It stays open only while this device shows a pane focused and visible, so the
@@ -10,6 +13,7 @@ const REOPEN_MS = 5_000;
  */
 export class PushChannel {
   readonly #open: (route: PushRoute) => Promise<PushStreamClient>;
+  readonly #requestTimeoutMs: number;
   #client: PushStreamClient | undefined;
   /** The route `#client` was opened on: a request for another host never reuses it. */
   #clientRoute = "";
@@ -21,23 +25,27 @@ export class PushChannel {
   #focus: string | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(open = async (route: PushRoute) => new PushStreamClient(await openPushLink(route))) {
+  constructor(
+    open = async (route: PushRoute) => new PushStreamClient(await openPushLink(route)),
+    requestTimeoutMs = REQUEST_TIMEOUT_MS,
+  ) {
     this.#open = open;
+    this.#requestTimeoutMs = requestTimeoutMs;
   }
 
   /**
    * One request on a stream of its own, used and closed: a connection change resets the stream that follows its path
    * (#446 §3), and that reset must never drop a request the page is waiting on, such as the unsubscribe a host this
-   * device is leaving needs (#446 §2).
+   * device is leaving needs (#446 §2). It fails once the host has not answered in time, so what waits behind it goes on.
    */
   async requestOnce(line: PushClientLine, route?: PushRoute): Promise<PushHostLine> {
     const reached = route ?? (await loadPushRoute());
     if (reached === undefined) throw new Error("notifications are off on this device");
-    const client = await this.#open(reached);
+    const deadline = deadlineAfter(this.#requestTimeoutMs);
     try {
-      return await client.request(line);
+      return await exchangeWithin(() => this.#open(reached), line, deadline.expired);
     } finally {
-      client.close();
+      deadline.cancel();
     }
   }
 
@@ -51,23 +59,36 @@ export class PushChannel {
       if (client !== undefined) this.#drop(client);
       return;
     }
+    this.present();
+  }
+
+  /** Tells the host the pane in view again: the connection is back, or notifications moved to another host. */
+  present(): void {
     void this.#present();
   }
 
   async #present(): Promise<void> {
+    const generation = this.#generation;
     const route = await loadPushRoute().catch(() => undefined);
-    if (route === undefined || this.#focus === null) return;
+    if (route === undefined || this.#focus === null || generation !== this.#generation) return;
     try {
       const client = await this.#connect(route);
-      if (this.#focus !== null) client.tell({ t: "focus", terminal: this.#focus });
+      if (this.#focus === null) this.#drop(client);
+      else client.tell({ t: "focus", terminal: this.#focus });
     } catch {
-      this.#timer = setTimeout(() => void this.#present(), REOPEN_MS);
+      if (generation === this.#generation) this.#presentLater();
     }
   }
 
-  /** Closes the stream, e.g. when the connection moved to another host; the next request opens a fresh one. */
+  #presentLater(): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.present(), REOPEN_MS);
+  }
+
+  /** Closes the stream, e.g. when the connection dropped or moved to another host; `present` opens a fresh one. */
   reset(): void {
     this.#generation += 1;
+    clearTimeout(this.#timer);
     this.#opening = undefined;
     this.#openingRoute = undefined;
     const client = this.#client;
@@ -89,6 +110,8 @@ export class PushChannel {
         }
         this.#client = opened;
         this.#clientRoute = key;
+        // The host closed it, not `#drop`: the pane still in view is told on a new one.
+        void opened.ended.then(() => this.#hostClosed(opened));
         return opened;
       })
       .finally(() => {
@@ -100,6 +123,12 @@ export class PushChannel {
     this.#opening = started;
     this.#openingRoute = key;
     return started;
+  }
+
+  #hostClosed(client: PushStreamClient): void {
+    if (this.#client !== client) return;
+    this.#client = undefined;
+    this.#presentLater();
   }
 
   #drop(client: PushStreamClient): void {

@@ -151,23 +151,28 @@ function countedDetail(count: Partial<Pick<ShownCount, "spaces" | "terminals">> 
   return parts.length === 0 ? COUNTING : parts.join(" · ");
 }
 
-/** Machine rows in the order the sidebar lists them (`entries`), this machine first. */
+/**
+ * Machine rows in the order the sidebar lists them (`entries`), this machine first. `cutOff` says why this page reaches
+ * no machine now: each then reads connecting, with that reason, and Open still shows the space this page holds.
+ */
 export function machineRows(
   entries: readonly MachineEntry[],
   views: readonly MachineView[],
   counts: ReadonlyMap<string | null, Pick<ShownCount, "spaces" | "terminals" | "first">>,
   now: number,
   hostOf: (machine: string | null) => HostInfo | undefined = () => undefined,
+  cutOff: string | null = null,
 ): MachineRow[] {
   return entries.map((entry) => {
     const machine = entry.local ? null : entry.name;
     const view = entry.local ? undefined : views.find((each) => each.name === entry.name);
-    const state = machineStateOf(entry.state);
+    const heard = machineStateOf(entry.state);
+    const state = cutOff === null ? heard : "connecting";
     const count = counts.get(machine);
     const load = loadOf(view);
     const why = view?.why ?? null;
     const problem =
-      state === "connected" || why === null || why === ""
+      cutOff !== null || state === "connected" || why === null || why === ""
         ? undefined
         : describeProblem({
             why,
@@ -179,11 +184,13 @@ export function machineRows(
             ],
           });
     const detail =
-      state === "connected"
-        ? countedDetail(count, load)
-        : state === "unreachable" && problem !== undefined
-          ? problem.summary
-          : DETAIL_BY_STATE[state];
+      cutOff !== null
+        ? cutOff
+        : state === "connected"
+          ? countedDetail(count, load)
+          : state === "unreachable" && problem !== undefined
+            ? problem.summary
+            : DETAIL_BY_STATE[state];
     return {
       id: entry.id,
       machine,
@@ -192,7 +199,7 @@ export function machineRows(
       state,
       subline: sublineOf(entry, view, hostOf(machine), state, now),
       detail,
-      action: ACTION_OF[state],
+      action: ACTION_OF[heard],
       space: count?.first,
       route: routeOf(entry, view),
       terminals: count?.terminals,
@@ -203,12 +210,15 @@ export function machineRows(
   });
 }
 
-/** The sidebar entry's count: the machines that answer now, out of all listed. */
-export function reachableMachines(entries: readonly MachineEntry[]): {
+/** The sidebar entry's count: the machines that answer now, out of all listed; none while this page is cut off. */
+export function reachableMachines(
+  entries: readonly MachineEntry[],
+  cutOff: string | null,
+): {
   readonly value: number;
   readonly spoken: string;
 } {
-  const value = entries.filter((entry) => entry.state === "connected").length;
+  const value = cutOff === null ? entries.filter((entry) => entry.state === "connected").length : 0;
   return { value, spoken: `${value} of ${entries.length} machines reachable` };
 }
 

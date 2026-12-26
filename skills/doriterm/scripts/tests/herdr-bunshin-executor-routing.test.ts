@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CapabilityUnavailableError, direct, HubTransportError } from "../src/bunshin/errors.ts";
@@ -36,6 +36,24 @@ describe("onRequest", () => {
     expect(reports).toEqual(["listener broke"]);
     expect(endpoint.requests.length).toBe(3);
   });
+});
+
+test("an onRequest that throws is a warning when no reportError is given", async () => {
+  const warned = spyOn(process, "emitWarning").mockImplementation(() => undefined);
+  try {
+    const { box } = await boxWith({ shell: () => SHELL }, 2, {
+      onRequest: () => {
+        throw new Error("listener broke");
+      },
+    });
+
+    expect((await box.exec("x")).stdout).toBe("remote\n");
+    expect(warned.mock.calls.map(([warning]) => String(warning))).toEqual([
+      "Error: listener broke",
+    ]);
+  } finally {
+    warned.mockRestore();
+  }
 });
 
 describe("where the executor is not used", () => {

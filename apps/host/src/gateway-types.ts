@@ -30,7 +30,7 @@ export interface GatewayOptions {
   readonly hcVersion: string;
   /** Names besides IP literals and localhost that a token-free HTTP read may carry in Host: this machine's own names. */
   readonly hostNames: ReadonlySet<string>;
-  readonly openPipe: (options?: OpenPipeOptions) => ChildLink;
+  readonly openPipe: (options?: OpenPipeOptions) => ChildLink | undefined;
   /** The OSC 7577 token hook each client connection's runs go through; unset while program resume is off. */
   readonly runTokens?: (() => RunTokens) | undefined;
   /** Where a new terminal that names no folder starts (#3040): the user's home on this machine. */
@@ -50,6 +50,8 @@ export interface GatewayOptions {
         readonly attachedStream?: MeshStreamHandler;
         /** Every authenticated session, so a member's hc line counts as its presence (section 8.2). */
         readonly meshPresence?: MeshStreamHandler;
+        /** Members' sessions wait for the mesh's round after a start or a return (Round). */
+        readonly meshRound?: { readonly running: boolean; readonly over: () => Promise<void> };
       })
     | undefined;
   /** Answers an early hello before key confirmation, within its own budget (#1271); absent, every hello waits. */

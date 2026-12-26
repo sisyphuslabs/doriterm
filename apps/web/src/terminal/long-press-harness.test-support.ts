@@ -188,13 +188,13 @@ export interface LongPressTerminal {
 }
 
 /**
- * One terminal with the word "hello" under the point the harness presses, and a count of the events a listener on its
+ * One terminal with `text`'s third character (the word "hello") under the point the harness presses, and a count of the events a listener on its
  * element, document or window answered: a fresh terminal has no listeners, and the hook's own effect is what gives it
  * the pointerdown, touchstart and pointerup ones.
  */
-export function longPressTerminal(): LongPressTerminal {
+export function longPressTerminal(text = "hello world"): LongPressTerminal {
   const document = new FakeDocument();
-  const row = new FakeRow(document, "hello world");
+  const row = new FakeRow(document, text);
   const element = new FakeElement(document, [row]);
   const window = new FakeTarget();
   const previousWindow = globalThis.window;

@@ -42,6 +42,11 @@
 /build.json
   ! Cache-Control
   Cache-Control: no-cache
+# What this deploy serves under /assets/, the files of earlier builds included; the next deploy reads it
+# (.github/scripts/keep-assets.ts).
+/kept-assets.json
+  ! Cache-Control
+  Cache-Control: no-cache
 
 /.well-known/ai-catalog.json
   Content-Type: application/ai-catalog+json

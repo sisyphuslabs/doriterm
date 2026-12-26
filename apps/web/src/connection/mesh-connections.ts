@@ -3,7 +3,7 @@ import type { ConnectionState } from "./store.ts";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import type { LocalHostStarter } from "./store.ts";
 import type { ConnectionSettings, MemberTarget, Saver } from "./settings.ts";
-import { lockRelay, normalizeSettings, saveSettings } from "./settings.ts";
+import { lockRelay, normalizeSettings, savedMembers, saveSettings } from "./settings.ts";
 import { placeInAddress } from "./place-in-address.ts";
 import { sameTarget, scopedSettings, shownSettings } from "./member-scope.ts";
 import { pageHidden, type ReconnectSight } from "./visibility-watch.ts";
@@ -31,6 +31,11 @@ export interface MemberConnection {
   setSelected?(selected: boolean): void;
 }
 
+/** One change to the paired machines, made on this window's own list and on the one storage holds. */
+type RosterEdit = (members: readonly MemberTarget[]) => readonly MemberTarget[];
+
+const unchanged: RosterEdit = (members) => members;
+
 export type StoreFactory = (settings: ConnectionSettings, save: Saver) => MemberConnection;
 
 /** One member and the connection this app holds to it, which is independent of every other member's. */
@@ -57,6 +62,8 @@ const UNSET: ConnectionState = { phase: "unconfigured" };
  */
 export class MeshConnections {
   #settings: ConnectionSettings;
+  /** Whether storage held this window's last write; when it did not, only `#settings` has this window's machines. */
+  #kept = true;
   #view: readonly MemberTarget[] = [];
   #selection: string | undefined;
   /**
@@ -159,7 +166,7 @@ export class MeshConnections {
 
   /** Takes new settings and keeps the roster: an edit to how this app dials, not a choice of what it dials. */
   update(settings: ConnectionSettings): void {
-    this.#apply(settings);
+    this.#apply(settings, () => settings.members);
   }
 
   /**
@@ -167,7 +174,7 @@ export class MeshConnections {
    * the shown machine and the roster move on their own meanwhile, and a stale copy would restore them (#1006).
    */
   edit(fields: Partial<ConnectionSettings>): void {
-    this.#apply({ ...this.#settings, ...fields });
+    this.#apply({ ...this.#settings, ...fields }, unchanged);
   }
 
   /**
@@ -179,28 +186,25 @@ export class MeshConnections {
   pair(settings: ConnectionSettings, opened?: OpenConnection): void {
     // The name belongs to the host that said it (#496), so the machine just paired starts without one and its own hello
     // fills it in.
-    const roster = [
-      ...this.#settings.members.filter((member) => member.hostId !== settings.hostId),
-      {
-        hostId: settings.hostId,
-        hostName: "",
-        hostKey: settings.hostKey,
-        directUrl: settings.directUrl,
-      },
-    ];
+    const paired: MemberTarget = {
+      hostId: settings.hostId,
+      hostName: "",
+      hostKey: settings.hostKey,
+      directUrl: settings.directUrl,
+    };
+    const added: RosterEdit = (members) => [...members.filter((member) => member.hostId !== paired.hostId), paired];
     // The store runs on the relay this build may dial (#452); a session the pairing proved on another relay is not one it
     // could carry on after a drop, so it is closed and the machine dialled once on its own relay instead (#3458).
     const carried = lockRelay(settings).relayUrl === settings.relayUrl ? opened : undefined;
     if (carried === undefined) opened?.connection.close();
-    this.#apply({ ...settings, hostName: "", members: roster }, carried);
+    this.#apply({ ...settings, hostName: "", members: this.#settings.members }, added, carried);
   }
 
   /** `opened` is a session to the selected member that pairing already proved: its store runs on it instead of dialing. */
-  #apply(settings: ConnectionSettings, opened?: OpenConnection): void {
+  #apply(settings: ConnectionSettings, roster: RosterEdit, opened?: OpenConnection): void {
     this.#selection = undefined;
     this.#standIn = undefined;
-    this.#settings = normalizeSettings(settings);
-    saveSettings(this.#settings);
+    this.#save(settings, roster);
     // A settings change is the app asking to dial with them, which is how the boot path replaces a stale saved port. Members that
     // already dialled are left alone; one that was stopped (by `restoring()`) is dialled again, which is the boot case where the
     // endpoint never changed and nothing else would start it (review of #994).
@@ -208,6 +212,16 @@ export class MeshConnections {
     this.#sync(opened);
     this.#startAll();
     this.#notify();
+  }
+
+  /**
+   * Takes `settings` with `roster` made on them, and saves them with `roster` made on the machines storage holds now:
+   * another open window may have paired one since this window read them, and a write from here must not unpair it.
+   */
+  #save(settings: ConnectionSettings, roster: RosterEdit = unchanged): void {
+    const saved = this.#kept ? savedMembers() : null;
+    this.#settings = normalizeSettings({ ...settings, members: roster(settings.members) });
+    this.#kept = saveSettings({ ...this.#settings, members: saved === null ? this.#settings.members : roster(saved) });
   }
 
   /** Shows another member's connection without touching any connection: the others stay open while this app looks elsewhere. */
@@ -232,14 +246,13 @@ export class MeshConnections {
       return;
     }
     this.#selection = undefined;
-    this.#settings = {
+    this.#save({
       ...this.#settings,
       hostId: target.hostId,
       hostName: target.hostName,
       hostKey: target.hostKey,
       directUrl: target.directUrl,
-    };
-    saveSettings(this.#settings);
+    });
     this.#syncSelection();
     this.#wakeIfOffline(hostId);
     this.#notify();
@@ -480,8 +493,7 @@ export class MeshConnections {
       this.#settings.mode === "loopback" &&
       (loopbackUrl !== this.#settings.loopbackUrl || token !== this.#settings.token)
     ) {
-      this.#settings = { ...this.#settings, loopbackUrl, token };
-      saveSettings(this.#settings);
+      this.#save({ ...this.#settings, loopbackUrl, token });
     }
     this.#adoptName(hostId, store);
     if (this.#standIn !== undefined && this.#chosen()?.state.phase === "open") {
@@ -521,10 +533,10 @@ export class MeshConnections {
     if (target === undefined || name === "" || name === target.hostName) return;
     const renamed: MemberTarget = { ...target, hostName: name };
     this.#targets.set(hostId, renamed);
-    const members = this.#settings.members.map((member) => (member.hostId === hostId ? renamed : member));
     const selected = this.#settings.hostId === hostId ? { hostName: name } : {};
-    this.#settings = normalizeSettings({ ...this.#settings, ...selected, members });
-    saveSettings(this.#settings);
+    this.#save({ ...this.#settings, ...selected }, (members) =>
+      members.map((member) => (member.hostId === hostId ? { ...member, hostName: name } : member)),
+    );
   }
 
   #refresh(): void {

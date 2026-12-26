@@ -9,6 +9,7 @@ import {
   moveTabToSpace,
   readDocument,
   removeSpace,
+  removeTab,
   renameSpace,
   renameTab,
   tabsOf,
@@ -214,7 +215,7 @@ describe("spaces and their tabs' order (#404)", () => {
       ["a1", "a2", "a3", "n"],
     ]);
     const made = addTab(two, { id: "spc-h", folder: "", name: "Home" }, tab("h1"));
-    expect(docSpaces(made).at(-1)).toEqual({ id: "spc-h", name: "Home", folder: "", tabs: ["h1"] });
+    expect(docSpaces(made ?? {}).at(-1)).toEqual({ id: "spc-h", name: "Home", folder: "", tabs: ["h1"] });
   });
 
   test("a move reorders only its own space's tabs, clamps, and writes nothing when it changes nothing", () => {
@@ -263,6 +264,35 @@ describe("spaces and their tabs' order (#404)", () => {
     const spaces = closed?.["spaces"];
     expect(Array.isArray(spaces) ? spaces[0] : null).toBe(Array.isArray(two["spaces"]) ? two["spaces"][1] : null);
     expect(removeSpace(two, "gone")).toBeNull();
+  });
+});
+
+/** Each space's stored `tabs`, as written. */
+const tabsOfSpaces = (doc: JsonObject | null): JsonValue[] =>
+  Array.isArray(doc?.["spaces"])
+    ? doc["spaces"].map((space) => (isJsonObject(space) ? (space["tabs"] ?? null) : null))
+    : [];
+
+describe("closing one entry of several with the same id, or with none (#5388)", () => {
+  test("a closed tab takes no other tab with it", () => {
+    const one = { name: "one", root: terminalBlock("p1", "t1") };
+    const other = { name: "other", root: terminalBlock("p2", "t2") };
+    const doc: JsonObject = { spaces: [{ id: "s", name: "s", tabs: [one, other] }] };
+    expect(tabsOfSpaces(removeTab(doc, ""))).toEqual([[other]]);
+    const twin = { id: "a", name: "twin", root: terminalBlock("p3", "t3") };
+    const twice: JsonObject = { spaces: [{ id: "s", name: "s", tabs: [{ id: "a", name: "first" }, twin] }] };
+    expect(tabsOfSpaces(removeTab(twice, "a"))).toEqual([[twin]]);
+  });
+
+  test("a closed space takes no other space with it", () => {
+    const first = { name: "first", tabs: [] };
+    const second = { name: "second", tabs: [] };
+    const doc: JsonObject = { spaces: [first, second] };
+    const closed = removeSpace(doc, "");
+    expect(closed?.["spaces"]).toEqual([second]);
+    expect(Array.isArray(closed?.["spaces"]) ? closed["spaces"][0] : null).toBe(second);
+    const twin = { id: "s", name: "twin", tabs: [] };
+    expect(removeSpace({ spaces: [{ id: "s", name: "first", tabs: [] }, twin] }, "s")?.["spaces"]).toEqual([twin]);
   });
 });
 
@@ -334,5 +364,188 @@ describe("moveTabToSpace", () => {
     expect(moveTabToSpace(two, "a1", "sa")).toBeNull();
     expect(moveTabToSpace(two, "gone", "sb")).toBeNull();
     expect(moveTabToSpace(two, "a1", "gone")).toBeNull();
+  });
+});
+
+/** The options object an SDK call stored where a space's name belonged, on two machines (#5378). */
+const BAD_NAME: JsonObject = { name: "Lanes", on: "local", space: "Lanes" };
+
+/** The shape of the real document: three good spaces with tabs, a bad space without tabs and one with a tab. */
+const REAL: JsonObject = {
+  spaces: [
+    { folder: "/home/me", id: "spce1369084a", name: "", tabs: [] },
+    { folder: "", id: "sp-good-1", name: "Lanes", tabs: [tab("g1")] },
+    { folder: "", id: "sp-good-2", name: "Standing", tabs: [tab("g2")] },
+    { folder: "", id: "sp-good-3", name: "To Close", tabs: [tab("g3")] },
+    { folder: "", id: "sp-bad-empty", name: BAD_NAME, tabs: [] },
+    {
+      folder: 42,
+      id: "sp-bad-full",
+      name: BAD_NAME,
+      tabs: [{ id: "bt", name: BAD_NAME, root: { children: [], id: "bt", type: "row" } }],
+    },
+  ],
+};
+
+describe("a name or folder that is not text (#5378)", () => {
+  test("reads as missing on a space with tabs or without and on a tab, leaving every space listed", () => {
+    expect(readDocument(REAL).kind).toBe("ok");
+    const doc = ok(REAL);
+    expect(docSpaces(doc)).toEqual([
+      { id: "spce1369084a", name: "", folder: "/home/me", tabs: [] },
+      { id: "sp-good-1", name: "Lanes", folder: "", tabs: ["g1"] },
+      { id: "sp-good-2", name: "Standing", folder: "", tabs: ["g2"] },
+      { id: "sp-good-3", name: "To Close", folder: "", tabs: ["g3"] },
+      { id: "sp-bad-empty", name: "", folder: "", tabs: [] },
+      { id: "sp-bad-full", name: "", folder: "", tabs: ["bt"] },
+    ]);
+    expect(tabsOf(doc).map((each) => [each.id, each.name])).toEqual([
+      ["g1", ""],
+      ["g2", ""],
+      ["g3", ""],
+      ["bt", ""],
+    ]);
+  });
+
+  test("an edit that does not rename keeps the stored value, and a rename replaces it with text", () => {
+    const doc = ok(REAL);
+    const added = addTab(doc, { id: "sp-bad-full", folder: "" }, tab("t2"));
+    expect(at(added, "spaces", 5, "name")).toEqual(BAD_NAME);
+    expect(at(added, "spaces", 5, "folder")).toBe(42);
+    const renamed = renameSpace(doc, "sp-bad-full", "Fixed");
+    expect(at(renamed ?? {}, "spaces", 5, "name")).toBe("Fixed");
+    expect(at(renamed ?? {}, "spaces", 5, "folder")).toBe(42);
+    // The bad name read as "": a rename to that same empty text writes nothing.
+    expect(renameSpace(doc, "sp-bad-empty", "")).toBeNull();
+    const tabRenamed = renameTab(doc, "bt", "build");
+    expect(tabsOf(tabRenamed ?? {})[3]?.name).toBe("build");
+  });
+
+  test("an id that is not text, tabs that are not a list, a bad tab or a bad tree stay unreadable", () => {
+    expect(readDocument({ spaces: [{ folder: "", id: 7, name: "", tabs: [] }] })).toEqual({
+      kind: "unreadable",
+      reason: "a space field is not text",
+    });
+    expect(readDocument({ spaces: [{ folder: "", id: "s", name: "", tabs: {} }] })).toEqual({
+      kind: "unreadable",
+      reason: "a space's tabs is not a list",
+    });
+    expect(readDocument({ spaces: [{ folder: "", id: "s", name: "", tabs: [{ id: 7, name: "" }] }] })).toEqual({
+      kind: "unreadable",
+      reason: "a tab field is not text",
+    });
+    expect(
+      readDocument({
+        spaces: [
+          {
+            folder: "",
+            id: "s",
+            name: "",
+            tabs: [{ id: "t", name: "", root: { id: "t", type: "grid", children: [] } }],
+          },
+        ],
+      }),
+    ).toEqual({ kind: "unreadable", reason: 'a layout node of type "grid"' });
+  });
+});
+
+const spacesOfEdit = (edited: JsonObject | null): readonly JsonValue[] => {
+  const spaces = edited?.["spaces"];
+  if (!Array.isArray(spaces)) throw new Error("no spaces");
+  return spaces;
+};
+
+describe("entries an edit cannot show survive it untouched (#5378)", () => {
+  const notSpace: JsonValue = "a space that is not an object";
+  const notTab: JsonValue = "a tab that is not an object";
+  const badTree: JsonObject = { id: "tb-bad", name: "", root: { id: "tb-bad", type: "grid", children: [] } };
+  const notList: JsonObject = { folder: "", id: "sp-broken", name: "broken", tabs: "nope" };
+  const doc: JsonObject = {
+    note: "kept",
+    spaces: [
+      { folder: "", id: "sp-a", name: "alpha", tabs: [{ ...tab("a1"), name: "" }, notTab, badTree] },
+      notSpace,
+      notList,
+      { folder: "", id: "sp-b", name: "beta", tabs: [tab("b1")] },
+    ],
+  };
+
+  test("a tab opened beside a pinned one lands right after it in the shown order, never after the unpinned ones (#1561)", () => {
+    const pinned: JsonObject = {
+      spaces: [{ folder: "", id: "sa", name: "alpha", tabs: [tab("t0"), tab("t1")] }],
+    };
+    const added = addTab(pinned, { id: "sa", folder: "" }, tab("NEW"), "t1", new Set(["t1"]));
+    expect(tabsOf(added ?? {}, new Set(["t1"])).map((each) => each.id)).toEqual(["t1", "NEW", "t0"]);
+    const other: JsonObject = {
+      spaces: [
+        { folder: "", id: "sa", name: "a", tabs: [tab("x0"), tab("x1")] },
+        { folder: "", id: "sb", name: "b", tabs: [tab("t0"), tab("t1")] },
+      ],
+    };
+    const moved = moveTabToSpace(other, "x1", "sb", new Set(["t1", "x1"]));
+    expect(tabsOf(moved ?? {}, new Set(["t1", "x1"])).map((each) => each.id)).toEqual(["x0", "t1", "x1", "t0"]);
+    expect(docSpaces(moved ?? {})[1]?.tabs).toEqual(["t1", "x1", "t0"]);
+  });
+
+  test("moving a tab leaves every other tab whose id matches or is missing (#5378 review)", () => {
+    const idless: JsonObject = {
+      spaces: [
+        { folder: "", id: "sa", name: "a", tabs: [{ name: "one" }, { name: "two" }] },
+        { folder: "", id: "sb", name: "b", tabs: [] },
+      ],
+    };
+    const moved = moveTabToSpace(idless, "", "sb");
+    expect(tabsOf(moved ?? {}).filter((each) => each.space === "sa")).toHaveLength(1);
+    expect(tabsOf(moved ?? {}).filter((each) => each.space === "sb")).toHaveLength(1);
+    const twins: JsonObject = {
+      spaces: [
+        {
+          folder: "",
+          id: "sa",
+          name: "a",
+          tabs: [
+            { ...tab("dup"), name: "one" },
+            { ...tab("dup"), name: "two" },
+          ],
+        },
+        { folder: "", id: "sb", name: "b", tabs: [] },
+      ],
+    };
+    const told = moveTabToSpace(twins, "dup", "sb");
+    expect(
+      tabsOf(told ?? {})
+        .filter((each) => each.space === "sa")
+        .map((each) => each.name),
+    ).toEqual(["two"]);
+    expect(
+      tabsOf(told ?? {})
+        .filter((each) => each.space === "sb")
+        .map((each) => each.name),
+    ).toEqual(["one"]);
+  });
+
+  test("the document's unknown entries survive every edit untouched (#5378)", () => {
+    const spaces = spacesOfEdit(renameTab(doc, "a1", "renamed"));
+    expect(spaces[1]).toBe(notSpace);
+    expect(spaces[2]).toBe(notList);
+    const tabs = isJsonObject(spaces[0]) ? spaces[0]["tabs"] : undefined;
+    expect(Array.isArray(tabs) ? tabs[1] : null).toBe(notTab);
+    expect(JSON.stringify(Array.isArray(tabs) ? tabs[2] : null)).toBe(JSON.stringify(badTree));
+    expect(spacesOfEdit(renameSpace(doc, "sp-b", "beta renamed"))[1]).toBe(notSpace);
+  });
+
+  test("adding, moving, removing and space edits keep them too, and never overwrite a non-list tabs", () => {
+    const added = spacesOfEdit(addTab(doc, { id: "sp-a", folder: "" }, tab("a2")));
+    expect(added[1]).toBe(notSpace);
+    expect(JSON.stringify(added[0])).toContain(JSON.stringify(notTab));
+    expect(JSON.stringify(added[0])).toContain(JSON.stringify(badTree));
+    expect(JSON.stringify(spacesOfEdit(moveTab(doc, "a1", 1))[0])).toContain(JSON.stringify(notTab));
+    expect(addTab(doc, { id: "sp-broken", folder: "" }, tab("x"))).toBeNull();
+    expect(JSON.stringify(spacesOfEdit(removeTab(doc, "a1"))[0])).toContain(JSON.stringify(notTab));
+    expect(spacesOfEdit(removeSpace(doc, "sp-a"))[0]).toBe(notSpace);
+    const moved = spacesOfEdit(moveSpace(doc, "sp-b", 0));
+    expect(moved).toHaveLength(4);
+    expect(moved[1]).toBe(notSpace);
+    expect(moved.some((each) => each === notList)).toBe(true);
   });
 });

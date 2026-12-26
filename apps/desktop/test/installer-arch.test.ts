@@ -92,6 +92,8 @@ function run(payloads: readonly Payload[], machine: Machine, silent: boolean): O
     }
     if (!running() || /^\w+:$/.test(line)) continue;
     if (word === "Push" || word === "Pop") continue;
+    // Runs once the machine is accepted; installer-space.test.ts holds it.
+    if (line === "!insertmacro doritermCheckSpace") continue;
     if (word === "StrCpy") {
       const set = /^(\$\w+) "(.*)"$/.exec(arg);
       if (!set) throw new Error(`unmodelled StrCpy ${arg}`);

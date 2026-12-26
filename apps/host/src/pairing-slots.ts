@@ -1,5 +1,6 @@
 import { pairingSlotOf } from "@doriface/crypto";
 import { codeRetired, type PairingStore, type PendingPairing } from "./state/pairing.ts";
+import type { Scope } from "./state/scopes.ts";
 
 /**
  * The relay side of typed-code pairing: the host uplink's PAIR_SLOT control frame (type 4, payload = the 3 ASCII slot
@@ -59,10 +60,21 @@ export class PairingSlots {
 
   /**
    * Opens a new offer (replacing any pending one) and resolves once its slot is settled with the relay. Opens run one
-   * after another, so no caller is handed a code that a concurrent open is still drawing or registering.
+   * after another, so no caller is handed a code that a concurrent open is still drawing or registering. `before` runs
+   * right before the offer is replaced, so it sees the one that is; when it throws, that one stays.
    */
-  open(mesh = false, agent = false, ttlMs?: number, scope?: string): Promise<PendingPairing> {
-    const opened = this.#opening.then(() => this.#open(mesh, agent, ttlMs, scope));
+  open(
+    mesh = false,
+    agent = false,
+    ttlMs?: number,
+    scope?: string,
+    before: () => void = () => {},
+    mcp?: readonly Scope[],
+  ): Promise<PendingPairing> {
+    const opened = this.#opening.then(() => {
+      before();
+      return this.#open(mesh, agent, ttlMs, scope, mcp);
+    });
     this.#opening = opened.then(
       () => undefined,
       () => undefined,
@@ -70,8 +82,14 @@ export class PairingSlots {
     return opened;
   }
 
-  async #open(mesh: boolean, agent: boolean, ttlMs: number | undefined, scope?: string): Promise<PendingPairing> {
-    const offer = this.#store.offer(Date.now(), mesh, agent, ttlMs, scope);
+  async #open(
+    mesh: boolean,
+    agent: boolean,
+    ttlMs: number | undefined,
+    scope?: string,
+    mcp?: readonly Scope[],
+  ): Promise<PendingPairing> {
+    const offer = this.#store.offer(Date.now(), mesh, agent, ttlMs, scope, mcp);
     this.sync();
     await this.#running;
     return this.#store.read() ?? offer;

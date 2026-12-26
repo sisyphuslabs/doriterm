@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { descends, processFacts, processStarts } from "./process-facts.ts";
+import { descends, processFacts, processRunning, processStartedAtMs, processStarts } from "./process-facts.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "resume-facts-")));
 const children: { kill(): void }[] = [];
@@ -22,6 +22,33 @@ async function family(cwd: string): Promise<{ readonly parent: number; readonly 
   children.push({ kill: () => process.kill(child) });
   return { parent: shell.pid, child };
 }
+
+describe("platform start and liveness probes when a command cannot start", () => {
+  test("processStartedAtMs answers undefined when ps or powershell cannot be started", async () => {
+    const missing = join(scratch, "no-such-command");
+    expect(await processStartedAtMs(process.pid, "darwin", { ps: missing })).toBeUndefined();
+    expect(await processStartedAtMs(process.pid, "win32", { powershell: missing })).toBeUndefined();
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "processRunning reads ps's state, exit code and empty output, and a ps that cannot start reads as running",
+    async () => {
+      const gone = Bun.spawn(["true"]);
+      await gone.exited;
+      const script = (name: string, body: string): string => {
+        const path = join(scratch, name);
+        writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+        return path;
+      };
+      expect(await processRunning(process.pid, "darwin")).toBe(true);
+      expect(await processRunning(gone.pid, "darwin")).toBe(false);
+      expect(await processRunning(process.pid, "darwin", { ps: script("ps-zombie", "echo Z") })).toBe(false);
+      expect(await processRunning(process.pid, "darwin", { ps: script("ps-exit", "echo S; exit 1") })).toBe(false);
+      expect(await processRunning(process.pid, "darwin", { ps: script("ps-empty", "exit 0") })).toBe(false);
+      expect(await processRunning(process.pid, "darwin", { ps: join(scratch, "no-such-ps") })).toBe(true);
+    },
+  );
+});
 
 describe.skipIf(process.platform === "win32")("processFacts", () => {
   test("reads a live process's user, parent, start and working directory", async () => {

@@ -7,7 +7,7 @@ import { attemptDirect, DIRECT_BUDGET_MS, DirectFailure, type DirectReason, open
 import { directBudgetProbe } from "./direct-budget-probe.ts";
 import { canForwardPlainWs, openForwardedLink } from "./direct-forward.ts";
 import { DIRECT_PATH_ENABLED } from "./direct-switch.ts";
-import { type DialBudget, relayUpgrades } from "./relay-dial-budget.ts";
+import { type DialPlace, relayUpgrades } from "./relay-dial-budget.ts";
 import { BROWSER_DEPS, type RelayDeps } from "./relay-deps.ts";
 import { resolveRelayTraffic } from "./relay-traffic.ts";
 import { DeviceNotPairedError, openSessionOn } from "./session-open.ts";
@@ -67,6 +67,8 @@ export interface OpenOptions {
    * HostOffline so offline probes never open 3 simultaneous sockets).
    */
   readonly bestOf?: number | undefined;
+  /** Whether the machine is in view, for this attempt's dial and every resume of its session (#5381). */
+  readonly place?: DialPlace | undefined;
 }
 
 /** This page's access: a secure context refuses plain `ws://` to another machine unless the shell forwards it (#449). */
@@ -167,7 +169,7 @@ async function openHostPaths(
   const direct = await openDirect(settings, signal, deps, options, suite);
   if ("connection" in direct) return { connection: direct.connection, path: "direct", session: direct.session };
   signal?.throwIfAborted();
-  const relayed = await openRelaySession(settings, deps, signal, options.bestOf, suite);
+  const relayed = await openRelaySession(settings, deps, signal, options, suite);
   const helloSent = earlyAllowed(suite);
   const connection = await HcConnection.open(relayed, { helloSent, ...(signal === undefined ? {} : { signal }) });
   return {
@@ -176,7 +178,7 @@ async function openHostPaths(
     // A resume carries a session on, so it needs no race for the nearest socket: one socket, one upgrade of the budget.
     session: {
       secure: relayed,
-      redial: (again) => dialRelay(settings, again, deps.dials ?? relayUpgrades, 1, deps.createSocket),
+      redial: (again) => dialRelay(settings, again, deps, { bestOf: 1, place: options.place }),
     },
     ...(direct.reason === undefined ? {} : { directReason: direct.reason }),
   };
@@ -271,7 +273,7 @@ function directFailureReason(error: unknown): DirectReason {
 }
 
 /**
- * A relay socket to the host: the session's first (the nearest of up to 3), and each one a resume carries it on over
+ * A relay socket to the host: the session's first (the first to open of up to 3), and each one a resume carries it on over
  * (`bestOf` 1: one socket, since the relay charges every socket of an unproven dial to the page's source, #2928 review).
  * Every dial first takes its sockets from the page's upgrade budget, so fresh connects and resumes together stay under
  * the relay's per-source limit (#2933 review).
@@ -279,9 +281,8 @@ function directFailureReason(error: unknown): DirectReason {
 async function dialRelay(
   settings: ConnectionSettings,
   signal: AbortSignal | undefined,
-  dials: DialBudget,
-  bestOf?: number,
-  createSocket?: RelayDeps["createSocket"],
+  { dials = relayUpgrades, createSocket }: RelayDeps,
+  { bestOf, place }: Pick<OpenOptions, "bestOf" | "place">,
 ): Promise<ByteLink> {
   const traffic = resolveRelayTraffic();
   const options = {
@@ -292,21 +293,16 @@ async function dialRelay(
     ...(traffic === undefined ? {} : { traffic }),
     ...(createSocket === undefined ? {} : { createSocket }),
   };
-  await dials.acquire(clientSocketCount(options), signal);
-  return connectRelayClient(options);
+  await dials.acquire(clientSocketCount(options), signal, { relayUrl: settings.relayUrl, place });
+  return dials.watch(settings.relayUrl, connectRelayClient(options), signal);
 }
 
 async function openRelaySession(
   settings: ConnectionSettings,
   deps: RelayDeps,
   signal: AbortSignal | undefined,
-  bestOf: number | undefined,
+  options: OpenOptions,
   suite: ClientSuite,
 ): Promise<SecureSession> {
-  return openSessionOn(
-    await dialRelay(settings, signal, deps.dials ?? relayUpgrades, bestOf, deps.createSocket),
-    settings,
-    deps,
-    suite,
-  );
+  return openSessionOn(await dialRelay(settings, signal, deps, options), settings, deps, suite);
 }

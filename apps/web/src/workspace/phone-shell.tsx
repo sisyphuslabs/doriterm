@@ -65,10 +65,11 @@ export function PhoneShell(props: PhoneShellProps) {
               onSection={props.onSection}
               onOpen={onOpen}
               onNew={onNew}
-              newDisabled={props.newDisabled}
+              newWaiting={props.newWaiting}
               onPalette={onPalette}
               query={query}
               onQuery={setQuery}
+              unread={props.layout.unread}
             />
           )}
         </TabPanel>

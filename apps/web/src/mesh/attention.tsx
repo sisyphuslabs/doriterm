@@ -4,6 +4,7 @@ import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
 import { type Disagreement, approvalConsequence, pendingAnswer } from "./groups.ts";
 import { refusalText, settledText } from "./join-answer-text.ts";
+import { shownName } from "./shown-name.ts";
 import { logFullText } from "./log-capacity.ts";
 import { LogFillingBanner } from "./log-filling.tsx";
 import { Command, type NameOf } from "./mesh-rows.tsx";
@@ -24,7 +25,7 @@ export interface ExpiredJoinRowProps {
 export function ExpiredJoinRow({ join, holder, now }: ExpiredJoinRowProps) {
   return (
     <SettingRow
-      title={`${join.name} asked to join`}
+      title={join.kind === "agent" ? `"${shownName(join.name)}" asked to join` : `${join.name} asked to join`}
       description={`through ${holder}; its offer ended ${formatAge(Date.parse(join.expiresAt), now)} ago`}
       control={
         <span data-row-value className={rowValueClass} data-mesh-answer="expired">
@@ -62,7 +63,7 @@ export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRow
   if (state === "expired") return <ExpiredJoinRow join={join} holder={holder} now={now} />;
   return (
     <SettingRow
-      title={`Approve "${join.name}" (${JOIN_KINDS[join.kind]})?`}
+      title={`Approve "${shownName(join.name)}" (${JOIN_KINDS[join.kind]})?`}
       description={
         <>
           <span className="block">{`through ${holder}, offer open for ${formatAge(0, left)} more`}</span>
@@ -85,7 +86,10 @@ export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRow
           )}
           <details className="mt-2">
             <summary>Details</summary>
-            <Fingerprint label={`${join.name}'s key`} value={join.fingerprint.replaceAll(" ", "")} />
+            <Fingerprint
+              label={join.kind === "agent" ? "This agent's key" : `${join.name}'s key`}
+              value={join.fingerprint.replaceAll(" ", "")}
+            />
           </details>
           {shownFailure === undefined ? null : (
             <span className="mt-1 block text-status-blocked-text">{shownFailure}</span>
@@ -121,7 +125,7 @@ export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRow
             className={cn("inline-flex min-h-(--control) items-center", rowValueClass)}
             data-mesh-answer={state}
           >
-            {settledText(state, join.name, holder)}
+            {settledText(state, join, holder)}
           </span>
         )
       }

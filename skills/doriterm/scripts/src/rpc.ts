@@ -11,7 +11,8 @@ import { isRaw, rawOf, text, type Raw } from "./json.ts";
 import { exchange } from "./lines.ts";
 
 export type { HcOptions, HcWhere } from "./hc-socket.ts";
-export type Rpc = (method: string, params?: Raw) => Promise<unknown>;
+/** Aborting `signal` hangs up on hc, which ends an exec whose caller has gone. */
+export type Rpc = (method: string, params?: Raw, signal?: AbortSignal) => Promise<unknown>;
 
 export const LOCAL = "local";
 
@@ -86,6 +87,10 @@ const BARE_SCHEMA = /^see `hc schema`\.?$/;
 // the message tells a machine that answers apart from one that is gone (herdr-core exec.rs).
 const EXEC_SLOTS_FULL = /\b\d+ execs are running already\b/;
 
+// It refuses a send to a program that is just starting, before it types, with that same kind; its hint
+// says that nothing was typed.
+const STILL_STARTING = /^nothing was typed\b/;
+
 export const replyError = (method: string, error: Raw): DoritermError => {
   const data = rawOf(error["data"]);
   const hint = text(data, "hint");
@@ -98,6 +103,18 @@ export const replyError = (method: string, error: Raw): DoritermError => {
       "the machine answers, but every exec slot is taken until one ends: read with files.read, " +
         "run with spawn and wait with term.wait, which take no slot; retry the exec after one ends",
     );
+  }
+  if (kind === "unavailable" && hint !== undefined && STILL_STARTING.test(hint)) {
+    return new DoritermError(
+      "still_starting",
+      `hc ${method}: ${message}`,
+      "nothing was typed; wait for what the program prints when it is ready, " +
+        "term.wait({ output }), then send again, with the same key if it had one",
+    );
+  }
+  // hc's own hint is a command line, which a script has no use for.
+  if (kind === "not_text") {
+    return coreError(kind, `hc ${method}: ${message}`, "files.readBytes(path) reads its bytes");
   }
   return coreError(
     kind,
@@ -116,7 +133,7 @@ export const hcUnreachable = (error: DoritermError): DoritermError =>
   );
 
 export const hcRpc = (options: HcOptions = {}, where: HcWhere = processWhere()): Rpc => {
-  return async (method, params = {}) => {
+  return async (method, params = {}, signal) => {
     let read: HcConfig | undefined;
     const config = (): HcConfig => (read ??= hcConfig(where));
     const seconds = replySeconds(method, params, () => config().waitTimeout);
@@ -124,6 +141,7 @@ export const hcRpc = (options: HcOptions = {}, where: HcWhere = processWhere()):
       unix: hcSocketPath(options, where, config),
       request: { jsonrpc: "2.0", id: 1, method, params: sendable(params) },
       budgetMs: (seconds + MARGIN_SECONDS) * 1000,
+      signal,
       settle: (reply) => answerOf(method, reply),
       unreachable: hcUnreachable,
       closed: (detail) =>

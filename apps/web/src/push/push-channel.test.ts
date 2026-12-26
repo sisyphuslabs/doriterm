@@ -29,7 +29,7 @@ class Stream {
   }
 }
 
-function channel(): {
+function channel(timeoutMs?: number): {
   readonly channel: PushChannel;
   readonly slots: PromiseWithResolvers<Stream>[];
   readonly dialling: PromiseWithResolvers<void>;
@@ -43,7 +43,7 @@ function channel(): {
     const stream = new Stream();
     slot.resolve(stream);
     return stream as unknown as PushStreamClient;
-  });
+  }, timeoutMs);
   return { channel: made, slots, dialling };
 }
 
@@ -81,4 +81,14 @@ test("every request gets its own stream, and finishing one leaves the others alo
   expect(two.sent).toEqual([{ t: "hello" }]);
   expect(one.closed).toBe(true);
   expect(two.closed).toBe(true);
+});
+
+test("a request to a host that takes the line and never answers fails at the deadline, and its stream is closed", async () => {
+  const { channel: made, slots, dialling } = channel(20);
+  dialling.resolve();
+  const answer = made.requestOnce(LINE, ROUTE);
+  await expect(answer).rejects.toThrow("the host did not answer");
+  const stream = await slots[0]?.promise;
+  expect(stream?.sent).toEqual([LINE]);
+  expect(stream?.closed).toBe(true);
 });

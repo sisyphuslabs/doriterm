@@ -1,7 +1,7 @@
 // A herdr-bunshin machine handle in the unified dialect (#24, section 4): every file call under
 // `files`, `spawn` that also takes an argv, and the frequent wrong guesses refused.
 import { BOX_NAMESPACE_GUESSES, boxGuesses, FILES_GUESSES } from "../dialect/box-names.ts";
-import { applyEdits, editsOf, type Edit } from "../dialect/edits.ts";
+import { editsOf, type Edit } from "../dialect/edits.ts";
 import {
   DELETE_SCRIPT,
   deleted,
@@ -72,8 +72,7 @@ const filesOf = (ops: FileOps, exec: MachineCalls["exec"]) => {
     /** Each oldText must occur exactly once unless replaceAll is true. All edits apply or none. */
     edit: async (path: string, given: Edit | readonly Edit[]): Promise<FileWritten> => {
       const edits = editsOf(fail, given);
-      const after = applyEdits(fail, path, await ops.readText(farPath(fail, path)), edits);
-      const done = await ops.write(path, after);
+      const done = await ops.edit(farPath(fail, path), edits);
       return { path: done.path, bytes: done.bytesWritten };
     },
     list: async (path: string): Promise<readonly FileEntry[]> =>

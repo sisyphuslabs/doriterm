@@ -1,6 +1,6 @@
 // #2670: a phone opening a terminal a desktop already shows does not size the pty down to the phone. A view that only
 // watches never sizes the host (D1, host-size.ts); the device a person types on does, so the desktop keeps its columns.
-import type { Browser, Locator, Page } from "@playwright/test";
+import type { Browser, BrowserContextOptions, Locator, Page } from "@playwright/test";
 import { endAgent, startIdleShell } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
@@ -11,16 +11,15 @@ import { fakeSoftKeyboard } from "./phone-key-bar.ts";
 test.use({ serviceWorkers: "block" });
 
 /**
- * A phone on the e2e core for the length of `run`: its own context, a phone viewport, and a soft keyboard that only a
- * press raises. The context is closed however `run` or the phone's setup ends, so no page or session outlives the test.
+ * A second viewer on the e2e core for the length of `run`, in its own context. The context is closed however `run` or
+ * the viewer's setup ends, so no page or session outlives the test.
  */
-async function withPhone(browser: Browser, run: (phone: Page) => Promise<void>): Promise<void> {
-  const context = await browser.newContext({
-    serviceWorkers: "block",
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true,
-  });
+async function withViewer(
+  browser: Browser,
+  options: BrowserContextOptions,
+  run: (viewer: Page) => Promise<void>,
+): Promise<void> {
+  const context = await browser.newContext({ serviceWorkers: "block", ...options });
   try {
     const settings = {
       mode: "loopback",
@@ -34,12 +33,35 @@ async function withPhone(browser: Browser, run: (phone: Page) => Promise<void>):
       (value) => localStorage.setItem("doriface.connection", value),
       JSON.stringify(settings),
     );
-    const phone = await context.newPage();
-    await fakeSoftKeyboard(phone);
-    await run(phone);
+    await run(await context.newPage());
   } finally {
     await context.close();
   }
+}
+
+/** A phone: a phone viewport, and a soft keyboard that only a press raises. */
+const withPhone = (browser: Browser, run: (phone: Page) => Promise<void>): Promise<void> =>
+  withViewer(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, async (phone) => {
+    await fakeSoftKeyboard(phone);
+    await run(phone);
+  });
+
+/** A wide browser window behind another one, until `use`. Headless Chromium keeps every page focused, so it is told. */
+const withUnusedBrowser = (browser: Browser, run: (behind: Page) => Promise<void>): Promise<void> =>
+  withViewer(browser, { viewport: { width: 1920, height: 944 } }, async (behind) => {
+    await behind.addInitScript(() =>
+      Object.defineProperty(Document.prototype, "hasFocus", { value: () => Reflect.get(window, "inUse") === true }),
+    );
+    await run(behind);
+  });
+
+/** Someone comes to the browser window behind and presses into its terminal. */
+async function use(behind: Page, terminal: Locator): Promise<void> {
+  await behind.evaluate(() => {
+    Reflect.set(window, "inUse", true);
+    window.dispatchEvent(new Event("focus"));
+  });
+  await terminal.click();
 }
 
 test("a phone opening the terminal a desktop watches leaves the desktop's columns their own width (#2670)", async ({
@@ -114,6 +136,74 @@ test("a phone alone on a terminal no device has sized gives it the phone's own g
           { timeout: 10_000 },
         )
         .toBe(true);
+    });
+  } finally {
+    endAgent("host", address);
+  }
+});
+
+test("a browser nobody uses that loads the same terminal leaves its size to the app on screen (#4794)", async ({
+  page,
+  browser,
+}) => {
+  const address = startIdleShell("host", "unused-browser");
+  try {
+    seedSpaces([
+      {
+        id: "spc-unused-browser",
+        name: "unused-browser",
+        folder: "",
+        tabs: [{ id: "tb-unused-browser", name: "", terminal: address }],
+      },
+    ]);
+    await page.goto("/");
+    const desktop = page.locator(`[data-terminal="${address}"]`);
+    await expect(desktop).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => sizesAgree(address, desktop), { timeout: 15_000 }).toBe("agree");
+    const own = await gridSize(desktop);
+    // The keyboard is elsewhere in the app, as after a press in the sidebar: its pane then follows another viewer's size.
+    await desktop.getByRole("textbox").blur();
+
+    await withUnusedBrowser(browser, async (behind) => {
+      const other = behind.locator(`[data-terminal="${address}"]`);
+      await behind.goto("/");
+      // Once it draws at the app's grid its attach is answered, and any size of its own would have gone with that attach.
+      await expect(other).toBeVisible({ timeout: 20_000 });
+      await expect.poll(() => gridSize(other), { timeout: 15_000 }).toBe(own);
+      expect(coreSize(address)).toBe(own);
+      expect(await gridSize(desktop)).toBe(own);
+      await expect(page.locator("[data-pty-fit-scale]")).toHaveCount(0);
+
+      // Once someone uses it, the terminal is that browser's to size.
+      await use(behind, other);
+      await expect
+        .poll(async () => coreSize(address) !== own && (await sizesAgree(address, other)), { timeout: 15_000 })
+        .toBe("agree");
+    });
+  } finally {
+    endAgent("host", address);
+  }
+});
+
+test("a browser nobody uses gives a terminal no other viewer is on its own grid (#4794)", async ({ browser }) => {
+  const address = startIdleShell("host", "unused-alone");
+  try {
+    seedSpaces([
+      {
+        id: "spc-unused-alone",
+        name: "unused-alone",
+        folder: "",
+        tabs: [{ id: "tb-unused-alone", name: "", terminal: address }],
+      },
+    ]);
+    const headless = coreSize(address);
+    await withUnusedBrowser(browser, async (behind) => {
+      const terminal = behind.locator(`[data-terminal="${address}"]`);
+      await behind.goto("/");
+      await expect(terminal).toBeVisible({ timeout: 20_000 });
+      await expect
+        .poll(async () => coreSize(address) !== headless && (await sizesAgree(address, terminal)), { timeout: 15_000 })
+        .toBe("agree");
     });
   } finally {
     endAgent("host", address);

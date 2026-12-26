@@ -1,5 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { goesEnded } from "./session-actions.ts";
 
 type Listed = Pick<Terminal, "address" | "state" | "pid" | "created_ms">;
 
@@ -90,7 +91,9 @@ export function useDropOnce(
   useEffect(() => once.listed(terminals), [once, terminals]);
   const dropEnded = useCallback(
     (address: string): void => {
-      if (once.take(address, inDocument(address))) drop(address);
+      if (!once.take(address, inDocument(address))) return;
+      goesEnded(address);
+      drop(address);
     },
     [drop, inDocument, once],
   );

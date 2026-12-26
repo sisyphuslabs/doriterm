@@ -76,6 +76,7 @@
                   "@doriface/host/**",
                   "@doriface/push-bridge",
                   "@doriface/push-bridge/**",
+                  "!@doriface/host/control-socket-path",
                   "!@doriface/host/hc-install",
                   "!@doriface/host/hc-keep-current",
                   "!@doriface/host/state-dir"

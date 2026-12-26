@@ -8,6 +8,7 @@ import {
   oneOfOrUnknown,
   type Reader,
   readBoolean,
+  readDeviceName,
   readCount,
   readFingerprint,
   readId,
@@ -153,7 +154,7 @@ const readNotice = objectOf<MeshNotice>({
 });
 const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed">>({
   nonce: readString,
-  name: readName,
+  name: readDeviceName,
   hostId: readId,
   fingerprint: readFingerprint,
   expiresAt: readTime,
@@ -162,6 +163,8 @@ const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed
 const readPending: Reader<MeshPendingJoin> = (value) => {
   const base = readPendingBase(value);
   if (base === undefined || !isJsonObject(value)) return undefined;
+  // An assistant calls itself what its computer is called; a machine or a browser joins under a mesh name.
+  if (base.kind !== "agent" && readName(base.name) === undefined) return undefined;
   const code = value["code"];
   const joinerConfirmed = value["joinerConfirmed"];
   if (code !== undefined && (typeof code !== "string" || !/^\d{3} \d{3}$/.test(code))) return undefined;
@@ -172,19 +175,13 @@ const readPending: Reader<MeshPendingJoin> = (value) => {
     ...(joinerConfirmed === undefined ? {} : { joinerConfirmed }),
   };
 };
-const PENDING_KINDS: readonly MeshPendingJoin["kind"][] = ["machine", "client", "agent"];
 /**
  * Approving a join grants what its kind says, so a join of a kind a newer host added is left out: this reader could not
- * say what approving it grants (#1139). Any other entry is read as it is.
+ * say what approving it grants (#1139). So is one that cannot be read: it must not hide the others or the mesh.
  */
 const readPendingList: Reader<readonly MeshPendingJoin[]> = (value) =>
   Array.isArray(value)
-    ? listOf(readPending)(
-        value.filter((join: unknown) => {
-          const kind = isJsonObject(join) ? join["kind"] : undefined;
-          return typeof kind !== "string" || PENDING_KINDS.some((known) => known === kind);
-        }),
-      )
+    ? value.map((join: unknown) => readPending(join)).filter((join) => join !== undefined)
     : undefined;
 const readBudget = objectOf<MeshBudget>({ waiting: readCount, halvedUntil: nullable(readTime) });
 

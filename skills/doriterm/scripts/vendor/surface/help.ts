@@ -1,7 +1,7 @@
 // The text `--help` prints: the overview of a surface or a group, one operation's flags, and the
 // `mcp` command. It is built from the surface definition and the caller's label, and the command
 // line prints it through its redactor like everything else.
-import { kebab, propertiesOf, typeLabel } from "./flags.ts";
+import { kebab, propertiesOf, reservedFlags } from "./flags.ts";
 import { toolName } from "./mcp.ts";
 import {
   isOp,
@@ -9,6 +9,7 @@ import {
   type Ops,
   type SurfaceDefinition,
 } from "./surface.ts";
+import { typeLabel } from "./values.ts";
 
 const firstLine = (text: string): string => text.split("\n")[0] ?? "";
 
@@ -59,14 +60,15 @@ export const opHelp = (
   path: readonly string[],
   op: AnyOp,
 ): string => {
-  const flags = propertiesOf(op.input.json).map((each) => {
+  const properties = propertiesOf(op.input.json);
+  const flags = properties.map((each) => {
     const said =
       typeof each.schema["description"] === "string"
         ? each.schema["description"]
         : "";
     const secret =
       each.schema["writeOnly"] === true ? "(secret: --input only) " : "";
-    return `  --${`${each.flag} <${typeLabel(each.schema)}>`.padEnd(34)} ${each.required ? "(required) " : ""}${secret}${firstLine(said)}`;
+    return `  --${`${each.flag} <${typeLabel(each.schema, op.input.json)}>`.padEnd(34)} ${each.required ? "(required) " : ""}${secret}${firstLine(said)}`;
   });
   const hints = Object.entries(op.annotations ?? {})
     .filter(([, on]) => on)
@@ -75,7 +77,9 @@ export const opHelp = (
     `${cli} ${command(path)}: ${op.description}`,
     "",
     ...(flags.length === 0 ? ["takes no input"] : ["flags:", ...flags]),
-    "  --json <object>, --input <file|->    the whole input as JSON; flags override its fields",
+    ...reservedFlags(properties).map(
+      ({ usage, says }) => `  ${usage.padEnd(36)} ${says}`,
+    ),
     "",
     `mcp tool: ${toolName(path)}${hints.length === 0 ? "" : ` (${hints.join(", ")})`}`,
   ].join("\n");

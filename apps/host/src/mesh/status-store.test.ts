@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashOf, signRecord, ViewCache, viewOf } from "@doriface/mesh";
@@ -8,7 +8,7 @@ import { machine, MeshFixture, signPubOf } from "../testing/mesh-history.ts";
 import { planRevoke } from "./revoke-plan.ts";
 import { IDLE_MESH_HOOKS } from "./host-hooks.ts";
 import { meshStatus } from "./status.ts";
-import { meshSourcesOf, storedMeshStatus } from "./status-store.ts";
+import { meshSourcesOf, recordFactsOf, storedMeshStatus } from "./status-store.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -39,11 +39,78 @@ describe("mesh status and the revoke plan build every engine through the call's 
     const view = viewOf(file.records, cache);
     cache.engines = 0;
     const self = signPubOf(f);
-    meshStatus(meshSourcesOf(file, view, self, IDLE_MESH_HOOKS.live(), cache), new Date());
+    meshStatus(meshSourcesOf(file, recordFactsOf(file.records, self, cache), self, IDLE_MESH_HOOKS.live()), new Date());
     expect(cache.engines).toBeGreaterThan(0);
     cache.engines = 0;
     planRevoke(file.records, view, self, "a", true, cache);
     expect(cache.engines).toBeGreaterThan(0);
+  });
+});
+
+const read = ({ f, mesh }: ReturnType<typeof meshAtF>) => {
+  const status = storedMeshStatus(mesh.store, f.identity, IDLE_MESH_HOOKS);
+  if (status === undefined) throw new Error("no mesh");
+  return status;
+};
+const names = (host: ReturnType<typeof meshAtF>) =>
+  read(host)
+    .members.map((member) => member.name)
+    .toSorted();
+
+describe("what a status keeps between reads (#4876)", () => {
+  test("unchanged records are not evaluated again", () => {
+    const host = meshAtF();
+    const evaluated = spyOn(ViewCache.prototype, "engineFor");
+    try {
+      const first = read(host);
+      expect(evaluated).toHaveBeenCalled();
+      evaluated.mockClear();
+      expect(read(host)).toEqual(first);
+      expect(evaluated).not.toHaveBeenCalled();
+    } finally {
+      evaluated.mockRestore();
+    }
+  });
+
+  test("a changed record shows at the next read: a new member, then its new name", () => {
+    const host = meshAtF();
+    const c = machine("c");
+    expect(names(host)).toEqual(["a", "b", "f"]);
+    host.mesh.admit(host.f, c);
+    expect(names(host)).toEqual(["a", "b", "c", "f"]);
+    host.mesh.record(host.f, "name", { signPub: signPubOf(c), name: "desk" });
+    expect(names(host)).toEqual(["a", "b", "desk", "f"]);
+  });
+
+  test("a revoked member is no member at the next read, and its revoke is named", () => {
+    const host = meshAtF();
+    expect(names(host)).toEqual(["a", "b", "f"]);
+    host.mesh.revoke(host.f, host.b);
+    expect(names(host)).toEqual(["a", "f"]);
+    expect(read(host).revoked.map((entry) => entry.hostId)).toEqual([host.b.identity.hostId]);
+  });
+
+  test("what expires still expires while the records stay the same", () => {
+    const host = meshAtF();
+    const path = join(host.dir, "mesh.json");
+    const seenAt = "2026-11-02T12:00:00.000Z";
+    const file: unknown = JSON.parse(readFileSync(path, "utf8"));
+    const local = { notices: { [signPubOf(host.b)]: { seenAt } }, readOnlyUntil: "2026-11-04T12:00:00.000Z" };
+    writeFileSync(path, JSON.stringify(Object.assign({}, file, local)));
+    const shown = () => {
+      const { notices, stuck } = read(host);
+      return { notices: notices.length, readOnly: stuck.some((reason) => reason.kind === "read_only") };
+    };
+    try {
+      setSystemTime(new Date("2026-11-03T12:00:00.000Z"));
+      expect(shown()).toEqual({ notices: 1, readOnly: true });
+      setSystemTime(new Date("2026-11-05T12:00:00.000Z"));
+      expect(shown()).toEqual({ notices: 1, readOnly: false });
+      setSystemTime(new Date("2026-11-10T12:00:00.000Z"));
+      expect(shown()).toEqual({ notices: 0, readOnly: false });
+    } finally {
+      setSystemTime();
+    }
   });
 });
 
@@ -56,7 +123,7 @@ function meshAtF() {
   const mesh = new MeshFixture(dir, f);
   mesh.admit(f, a);
   mesh.admit(f, b);
-  return { f, a, b, mesh };
+  return { f, a, b, mesh, dir };
 }
 const readable = (status: unknown) => parseMeshStatus(JSON.parse(JSON.stringify(status)));
 

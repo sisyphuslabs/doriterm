@@ -55,7 +55,7 @@ function restoredB(seed: number) {
         runtime: undefined,
         changed: () => undefined,
         formatReady: () => NOT_ASKED,
-        stop: () => undefined,
+        leave: () => undefined,
         live: () => NOT_RUNNING,
       },
       clock,

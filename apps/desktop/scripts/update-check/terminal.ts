@@ -1,18 +1,23 @@
 /** What the checks of an installed app share: starting it, and running a command in the terminal it shows. */
 import type { Page } from "@playwright/test";
 import { attach, PROMPT, WINDOWS } from "../perf/app-session.ts";
-import { launchTiming, startApp } from "../perf/launch-timing.ts";
-
-const env = Object.fromEntries(
-  Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-);
+import { launchTiming, type RunningApp, startApp } from "../perf/launch-timing.ts";
 
 export const say = (line: string): void => console.log(`${new Date().toISOString().slice(11, 19)}Z ${line}`);
 export const reason = (error: unknown): string => String(error).split("\n")[0] ?? "";
 
+let started: RunningApp | undefined;
+/** What the app started last wrote about updates, to name the cause when none is offered. */
+export const updateLines = (): string =>
+  (started?.log ?? []).filter((line) => /update/i.test(line)).join(" | ") || "nothing";
+
 /** Starts the app and attaches once its page has loaded: attached earlier, Playwright waits forever (#13). */
 export async function openApp(exe: string, args: readonly string[] = []): Promise<Page> {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
   const running = await startApp(exe, [...(WINDOWS ? ["--enable-logging=stderr"] : []), ...args], env);
+  started = running;
   await launchTiming(running, PROMPT, true);
   const { page } = await attach(running);
   const consent = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });

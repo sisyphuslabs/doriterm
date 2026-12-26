@@ -47,10 +47,10 @@ allow("ci", "macos-latest", "install-macos");
 // Fork PRs and non-team authors must run desktop tests on a GitHub-hosted Mac.
 allow("ci", "macos-latest", "desktop-macos");
 allow("ci", "macos-15", "ios");
-allow("ci", "windows-latest", "windows-private-state");
+allow("windows-private-state", "windows-latest", "windows-private-state");
 // The via child count test needs native Windows process and pipe semantics (#3667).
 allow("via-cleanup", "windows-latest", "redial");
-allow("ci", "windows-11-arm", "windows-private-state");
+allow("windows-private-state", "windows-11-arm", "windows-private-state");
 // The dictation addon needs MSVC, SAPI and Electron on both Windows architectures (#749).
 allow("windows-dictation", "windows-2025", "addon");
 allow("windows-dictation", "windows-11-arm", "addon");
@@ -62,6 +62,9 @@ allow("update-check", "ubuntu-24.04-arm", "update");
 allow("update-check", "windows-2025", "connect");
 allow("update-check", "windows-11-arm", "connect");
 allow("update-check", "ubuntu-24.04", "other-computer");
+// The same update from two builds of one checkout, on a stock Linux with FUSE (#5055).
+allow("update-rehearsal", "ubuntu-24.04", "update");
+allow("update-rehearsal", "ubuntu-24.04-arm", "update");
 // Doriterm's own herdr-core for Windows on ARM needs MSVC to build and an ARM machine to run it and its tests (#4744).
 allow("core-windows-arm64", "windows-2022", "build");
 allow("core-windows-arm64", "windows-11-arm", "use test");

@@ -494,11 +494,12 @@ jobs:
             ${{ runner.temp }}/relay-timings.json
           if-no-files-found: ignore
           retention-days: 1
-      # mesh-attach.e2e.ts, mesh-input-hold.e2e.ts and mesh-join-browser.e2e.ts are browser specs that need this job's relay
+      # mesh-attach, mesh-input-hold, mesh-late-input and mesh-join-browser (.e2e.ts) are browser specs that need this job's relay
       # checkout: the web app paired with one mesh member attaches to a terminal on another, through the mesh (G009 C004);
-      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489); and a browser joins
+      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489), mesh-late-input.e2e.ts
+      # while it stands still for up to a minute (#5286); and a browser joins
       # a two-machine mesh as its own member with its own WebCrypto and IndexedDB (#1413). Web e2e has no relay, so it
-      # skips all three. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
+      # skips all four. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
       # those at once do not fit one runner's cores.
       - name: Playwright version
         if: matrix.shard == 3
@@ -553,7 +554,7 @@ jobs:
       # in no such step, or when a step names a file that does not exist (#2376).
       - name: Browser spec through the mesh
         if: matrix.shard == 3
-        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts --workers=1
+        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-late-input.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts --workers=1
         working-directory: apps/web
         env:
           CI: "1"
@@ -1195,52 +1196,8 @@ jobs:
           echo "skipped: no desktop/iOS change (Desktop (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
   windows-private-state:
-    # Host key custody on Windows (#406): ACLs, not POSIX mode bits. Both supported Windows architectures run the
-    # real-ACL suite and the compiled host, so bun:ffi is proven in the packaged binary too.
-    name: Windows private state (${{ matrix.arch }})
-    # After the merge, not on the pull request, like the rest of the platform jobs.
+    name: Windows private state
+    # After the merge, not on the pull request, like the rest of the platform jobs. A maintainer can start the same job
+    # alone for one commit before its merge (#1886).
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: windows-latest, target: win-x64 }
-          - { arch: arm64, runner: windows-11-arm, target: win-arm64 }
-    concurrency:
-      group: ${{ github.event_name == 'push' && format('ci-dev-windows-private-state-{0}', matrix.arch) || format('ci-{0}-windows-private-state-{1}', github.run_id, matrix.arch) }}
-      cancel-in-progress: false
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-          # setup-bun's cache restore on windows-11-arm comes back without bun.exe and the job re-saves the same key, so the arm64 leg opts out
-          no-cache: ${{ matrix.arch == 'arm64' }}
-      - run: bun install --frozen-lockfile
-      - name: Real-ACL suite (every case must run; a skip fails the job)
-        shell: bash
-        run: |
-          bun test apps/host/src/state/win32 2>&1 | tee win32.log
-          grep -E '^ +0 fail' win32.log
-          if grep -qE '^ +[1-9][0-9]* skip' win32.log; then
-            echo "a case was skipped"
-            exit 1
-          fi
-          grep -E '^\(pass\) .*W[0-9]+ ' win32.log
-      - name: The state units on Windows
-        run: bun test apps/host/src/state/host-keys.test.ts apps/host/src/state/known-hosts.test.ts
-      # host.sock reads its caller's user from Winsock and the caller's token on Windows (#4079); the own user must pass.
-      - name: host.sock takes requests from the host's own user on Windows
-        run: bun test apps/host/src/peer-credentials.test.ts
-      - name: Compiled host keeps its keys across two starts
-        shell: bash
-        run: |
-          bun run --cwd apps/desktop build:host ${{ matrix.target }}
-          host="apps/desktop/dist/host/${{ matrix.target }}/doriface-host.exe"
-          state="$USERPROFILE/.doriterm-406-state"  # under the profile: $RUNNER_TEMP sits on runner paths other accounts may re-permission, which the namespace rule refuses
-          first=$("$host" fingerprint --state-dir "$state")
-          second=$("$host" fingerprint --state-dir "$state")
-          echo "$first"
-          test -n "$first" && test "$first" = "$second"
+    uses: ./.github/workflows/windows-private-state.yml

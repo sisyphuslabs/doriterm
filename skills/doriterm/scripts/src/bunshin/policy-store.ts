@@ -1,10 +1,9 @@
-import { hasCode } from "../errors.ts";
+import { untilWritten } from "../doc-write.ts";
 import type { Hc } from "../hc/client.ts";
 import { HubTransportError } from "./errors.ts";
 import { parsePolicy, policyError, type DevicePolicy } from "./policy.ts";
 
 export const POLICY_DOC = "herdr-bunshin-policy";
-export const POLICY_WRITE_ATTEMPTS = 5;
 
 export type PolicyStore = {
   readonly get: () => Promise<DevicePolicy>;
@@ -27,15 +26,11 @@ export const policyStore = (hc: Hc, on: string | undefined): PolicyStore => {
     get: async () => storedPolicy((await read()).value),
     set: async (given) => {
       const policy = parsePolicy(given);
-      for (let attempt = 1; ; attempt += 1) {
+      return untilWritten(async () => {
         const { version } = await read();
-        try {
-          await hc.doc.set({ name: POLICY_DOC, ...where, version, value: policy });
-          return policy;
-        } catch (error) {
-          if (!hasCode(error, "conflict") || attempt >= POLICY_WRITE_ATTEMPTS) throw error;
-        }
-      }
+        await hc.doc.set({ name: POLICY_DOC, ...where, version, value: policy });
+        return policy;
+      });
     },
   };
 };

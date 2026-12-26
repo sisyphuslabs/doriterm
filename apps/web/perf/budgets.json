@@ -1,5 +1,5 @@
 {
-  "about": "Budgets B1-B18 of the perf/feel design (#3459). Each budget names its target, the value measured now, the surfaces it covers, the gate that checks it, and the A/A evidence its limit rests on. A ratio gate's limit is max(ratio x baseline, baseline + floor) with the floor from an A/A run on the same box, as bench/thresholds.json does; a deterministic gate holds a fixed limit.",
+  "about": "Budgets B1-B18 of the perf/feel design (#3459) and B19 (#4583). Each budget names its target, the value measured now, the surfaces it covers, the gate that checks it, and the A/A evidence its limit rests on. A ratio gate's limit is max(ratio x baseline, baseline + floor) with the floor from an A/A run on the same box, as bench/thresholds.json does; a deterministic gate holds a fixed limit.",
   "budgets": {
     "B1": {
       "name": "Frame time during any scripted interaction",
@@ -274,7 +274,7 @@
       "aa": "not measured (S4)"
     },
     "B15": {
-      "name": "Hidden page busy",
+      "name": "Deselected tab busy: streamed output in a tab that is not selected, the document visible",
       "unit": "share",
       "target": {
         "busyShare": 0.005
@@ -327,6 +327,17 @@
       "surfaces": ["desktop"],
       "gate": "W1 / S5",
       "aa": "ConPTY unmeasured (W1)"
+    },
+    "B19": {
+      "name": "Hidden document busy: another browser tab in front, output streamed and quiet",
+      "unit": "share",
+      "target": {
+        "busyShare": 0.005
+      },
+      "now": null,
+      "surfaces": ["laptop"],
+      "gate": "none; bun run bench:hidden reports it",
+      "aa": "not measured"
     }
   },
   "gates": {

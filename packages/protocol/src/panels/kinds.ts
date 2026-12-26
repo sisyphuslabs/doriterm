@@ -47,9 +47,3 @@ const KIND_OF_MOD: ReadonlyMap<string, PanelKind> = new Map<string, PanelKind>([
 export function panelKindOfMod(mod: string): PanelKind | null {
   return KIND_OF_MOD.get(mod) ?? null;
 }
-
-/** Which viewer a viewer mod is, or null for any other mod. */
-export function viewerAsOfMod(mod: string): ViewerAs | null {
-  const viewers = PANEL_MODS.viewer;
-  return mod === viewers.text ? "text" : mod === viewers.image ? "image" : mod === viewers.pdf ? "pdf" : null;
-}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../sdk.ts";
 import { DoritermError } from "../src/errors.ts";
@@ -68,6 +68,18 @@ describe("dt.files.parseRef", () => {
 });
 
 describe("dt.files.fetch", () => {
+  test("a name as long as a file system allows is fetched", async () => {
+    const { dt, home } = rig();
+    const bytes = new Uint8Array([1, 2, 3]);
+    const name = `${"n".repeat(251)}.mov`;
+    writeFileSync(join(home, name), bytes);
+    const to = join(home, "here", name);
+
+    await dt.files.fetch(tokenFor("box", join(home, name), BOX, bytes), { to });
+
+    expect(readdirSync(join(home, "here"))).toEqual([name]);
+  });
+
   test("pulls a file many replies long from the holding machine and checks it", async () => {
     const { core, dt, home } = rig(64);
     const bytes = Uint8Array.from({ length: 64 * 5 + 7 }, (_, at) => (at * 31) % 256);
@@ -80,7 +92,35 @@ describe("dt.files.fetch", () => {
     expect(fetched).toEqual({ path: to, bytes: bytes.length, sha256: sha256(bytes) });
     expect(sha256(readFileSync(to))).toBe(sha256(bytes));
     expect(ranges(core)).toBe(6);
-    expect(existsSync(`${to}.part`)).toBe(false);
+    expect(readdirSync(join(core.root, "fetched"))).toEqual(["clip.mov"]);
+  });
+
+  test("a longer part an ended fetch left does not reach the file", async () => {
+    const { core, dt, home } = rig();
+    const bytes = new TextEncoder().encode("whole");
+    const source = join(home, "a.txt");
+    writeFileSync(source, bytes);
+    const to = join(core.root, "a.txt");
+    writeFileSync(`${to}.part`, "left by a fetch that was killed");
+
+    await dt.files.fetch(tokenFor("box", source, BOX, bytes), { to });
+
+    expect(readFileSync(to, "utf8")).toBe("whole");
+  });
+
+  test("fetches of one file at once all resolve with it whole", async () => {
+    const { core, dt, home } = rig(64);
+    const bytes = Uint8Array.from({ length: 64 * 5 }, (_, at) => at % 251);
+    const source = join(home, "a.bin");
+    writeFileSync(source, bytes);
+    const to = join(core.root, "at-once", "a.bin");
+    mkdirSync(join(core.root, "at-once"));
+    const token = tokenFor("box", source, BOX, bytes);
+
+    await Promise.all([1, 2, 3].map(() => dt.files.fetch(token, { to })));
+
+    expect(sha256(readFileSync(to))).toBe(sha256(bytes));
+    expect(readdirSync(join(core.root, "at-once"))).toEqual(["a.bin"]);
   });
 
   test("a file already at `to` with the same bytes is not read again", async () => {
@@ -120,11 +160,8 @@ describe("dt.files.fetch", () => {
       ["wrong_state", "file_changed"],
     ]);
     expect(ranges(core)).toBe(before);
-    expect([sameSize, `${sameSize}.part`, otherSize].map(existsSync)).toEqual([
-      false,
-      false,
-      false,
-    ]);
+    expect(readdirSync(core.root).filter((name) => name.endsWith(".part"))).toEqual([]);
+    expect([sameSize, otherSize].map(existsSync)).toEqual([false, false]);
   });
 
   test("a core this one does not list is unreachable; a missing file is not_found", async () => {

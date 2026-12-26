@@ -78,7 +78,7 @@ export function openControl(
           push?.prune();
           return e2ee.sessions.closeRevoked();
         case "pair":
-          return pendingToWire(await e2ee.hostMesh.pairDevice());
+          return pendingToWire(await e2ee.hostMesh.pairDevice(false, undefined, request.mcp));
         case "pair-state":
           return pair === undefined ? { state: "none" } : pair.state();
         case "pair-open": {

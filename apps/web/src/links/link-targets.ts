@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
+import { LocalDocStore } from "../storage/local-doc.ts";
 
 /**
  * The kinds of link a terminal shows that can open: web pages and email addresses (`openableLink`), and file paths on
@@ -75,36 +76,34 @@ function reviveChosen(raw: string | null): Chosen {
 export const reviveTargets = (raw: string | null): LinkTargets => ({ ...DEFAULT_TARGETS, ...reviveChosen(raw) });
 
 /**
- * This device's choices: read once, written on each change, and every reader told. Only what a person chose is
- * saved, so a kind they never set follows the default as it changes (#3201).
+ * This device's choices. Only what a person chose is saved, so a kind they never set follows the default as it changes
+ * (#3201).
  */
 export class LinkTargetStore {
-  #chosen: Chosen;
+  readonly #chosen: LocalDocStore<Chosen>;
   #targets: LinkTargets;
-  readonly #listeners = new Set<() => void>();
-  readonly #storage: StorageLike;
 
   constructor(storage: StorageLike) {
-    this.#storage = storage;
-    this.#chosen = reviveChosen(storage.getItem(KEY));
-    this.#targets = { ...DEFAULT_TARGETS, ...this.#chosen };
+    this.#chosen = new LocalDocStore(
+      KEY,
+      (stored) => reviveChosen(stored.getItem(KEY)),
+      () => storage,
+    );
+    const targets = (): LinkTargets => ({ ...DEFAULT_TARGETS, ...this.#chosen.value });
+    this.#targets = targets();
+    this.#chosen.subscribe(() => (this.#targets = targets()));
   }
 
   get targets(): LinkTargets {
     return this.#targets;
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
+  get subscribe(): (listener: () => void) => () => void {
+    return this.#chosen.subscribe;
+  }
 
   set(kind: LinkKind, target: LinkTarget): void {
-    if (this.#chosen[kind] === target) return;
-    this.#chosen = { ...this.#chosen, [kind]: target };
-    this.#targets = { ...DEFAULT_TARGETS, ...this.#chosen };
-    this.#storage.setItem(KEY, JSON.stringify(this.#chosen));
-    for (const listener of this.#listeners) listener();
+    if (this.#chosen.value[kind] !== target) this.#chosen.update({ [kind]: target });
   }
 }
 

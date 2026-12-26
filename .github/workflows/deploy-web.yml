@@ -13,44 +13,38 @@ name: Deploy web
 # The repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are
 # the Cloudflare account that serves relay-doriface.omo.dev.
 #
-# Production deploys a dev commit once CI's Check job passed on it (#3296): typecheck, lint, format, the unit tests and
-# the web build. It does not wait for the e2e suites or the platform jobs (Desktop, macOS, Windows, Android, iOS); they
-# are the proof after the merge, and a red there is handled after the fact (revert or fix forward). #3103 (production
-# served a commit no check had passed) stays covered: without a passed Check nothing reaches production.
-# - Every push to dev deploys staging, newest wins.
-# - CI's run on a dev push starts this workflow when it starts (in_progress) and again when it completes; that run
-#   deploys production only, never staging, so production never waits behind other commits' staging deploys. The check
-#   job waits for that run's Check job (.github/scripts/deploy-web-check.ts); a Check that fails, or a run cancelled
-#   before its Check passed, deploys nothing, and the next run carries the commit. The completed event only picks up a
-#   run whose Check outlasted the wait.
-# - A passed commit that is no longer dev's head steps aside only when the head's Check has passed too, so its late run
-#   never replaces the head's waiting production job; it never waits on a head whose Check is pending (#3533). Before
-#   stepping aside it makes sure a production run for the head is live: CI's in_progress event may never come for the
-#   head, its push run deploys staging only, and CI's completed event waits for the whole CI run, so unless a manual
-#   run for the head is queued, running or done, the check job starts one on dev (production true). When none can be
-#   started, the commit deploys after all.
-# - The gate (.github/scripts/deploy-web-gate.ts) keeps production forward only: /build.json names the commit production
-#   serves, and a commit that does not descend from it is skipped; it also skips a commit with no web change since that
-#   one. The production job decides again under its lock, so the newest commit whose Check passed wins.
+# One run per dev push takes one build all the way (#5147): the build, then its deploy to staging beside the wait for CI's
+# Check and Web e2e on the commit, then production, with the very bytes staging got (one tar, compared by its sha256).
+# - Production moves to a commit only when this run deployed it to staging, both staging hosts passed the smoke check, and
+#   two of CI's jobs passed on it (#3296, #3103, #5173): Check (typecheck, lint, format, the unit tests and the web
+#   build) and Web e2e. It does not wait for the relay e2e or the platform jobs (Desktop, macOS, Windows, Android, iOS);
+#   they are the proof after the merge, and a red there is handled after the fact (revert or fix forward).
+# - Staging: the newest waiting commit wins, so a commit that a newer one replaced there, or that is older than what
+#   staging serves, ends quietly: the newer run carries it. When staging failed, or was cancelled or skipped while the
+#   commit is still dev's head, production stays where it is and an issue says so (deploy-web-rollback.ts missed).
+# - Production: waiting deploys keep their turn, and each decides again under the lock (.github/scripts/deploy-web-gate.ts).
+#   It only moves forward: /build.json names the commit production serves, and a commit that does not descend from it, or
+#   changes nothing for the web since it, is skipped. A commit whose CI jobs failed is carried by the next push that passes.
 # - After each deploy a smoke check (probe-web.ts) runs on both hosts. When it fails, the Worker version that was live
 #   before is redeployed (wrangler rollback), the previous commit is read back, and an issue is opened
 #   (.github/scripts/deploy-web-rollback.ts); the run stays red.
-# A manual run deploys dev only and can stop at staging; its smoke_fail input makes staging's smoke check fail on
-# purpose to exercise the rollback. A "not ready" or "would move back" ends as a skip with the reason in the summary, so
-# it never pages as a red run.
+# A manual run deploys dev only and goes the same way; it can stop at staging. past_staging is for an emergency while
+# staging cannot be used: production then takes a build staging never had, once CI's jobs passed, and an issue says so.
+# smoke_fail makes staging's smoke check fail on purpose to exercise the rollback. A "not ready" or "would move back" ends
+# as a skip with the reason in the summary, so it never pages as a red run.
 on:
   push:
-    branches: [dev]
-  workflow_run:
-    workflows: [CI]
-    types: [in_progress, completed]
     branches: [dev]
   workflow_dispatch:
     inputs:
       production:
-        description: Deploy production after staging passes its probe (dev only, once CI's Check passed on the commit)
+        description: Deploy production after staging passes its probe (dev only, once CI's Check and Web e2e passed on the commit)
         type: boolean
         default: true
+      past_staging:
+        description: Emergency only - deploy production without staging; CI's Check and Web e2e must still have passed
+        type: boolean
+        default: false
       smoke_fail:
         description: Staging only - make staging's smoke check fail on purpose, to exercise the automatic rollback
         type: boolean
@@ -60,7 +54,7 @@ permissions:
   contents: read
 
 # Runs do not wait for each other: staging and production each have a group of their own below, so a run that waits for
-# CI's Check never holds up a newer commit, and no run is cancelled (#868, #1783, #3296).
+# CI's jobs never holds up a newer commit, and no run is cancelled (#868, #1783, #3296).
 concurrency:
   group: deploy-web-run-${{ github.run_id }}
   cancel-in-progress: false
@@ -74,26 +68,8 @@ env:
 jobs:
   gate:
     name: Gate
-    # Admitted: a dev push, a manual run, and CI's run on a dev push in this repository when it starts or when it
-    # completed with success, failure or cancelled (its Check may have passed before another job failed or a newer push
-    # replaced the rest; the check job reads that Check). A pull request's or a merge queue's CI run deploys nothing.
-    if: >-
-      github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
-      (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'dev' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      (github.event.action == 'in_progress' ||
-      github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' ||
-      github.event.workflow_run.conclusion == 'cancelled'))
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
-    # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
-    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
-    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
-    concurrency:
-      group: deploy-web-gate-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
-      cancel-in-progress: true
     permissions:
       contents: read
     outputs:
@@ -101,9 +77,7 @@ jobs:
       production: ${{ steps.decide.outputs.production }}
       sha: ${{ steps.decide.outputs.sha }}
     steps:
-      # The workflow's own commit, so the decision runs the scripts this workflow was written for: a CI run of an older
-      # commit would otherwise run that commit's older gate. The full history, without blobs, holds the candidate commit
-      # (dev's tip descends from it), so the gate can tell whether the live commit is an ancestor and what changed.
+      # The full history, without blobs, so the gate can tell whether the live commit is an ancestor and what changed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -116,43 +90,36 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
           PRODUCTION: ${{ inputs.production }}
+          PAST_STAGING: ${{ inputs.past_staging }}
           SMOKE_FAIL: ${{ inputs.smoke_fail }}
         run: bun .github/scripts/deploy-web-gate.ts
 
   check:
     name: CI's Check
-    # Runs beside staging: production waits for CI's Check job on this commit, never for the rest of CI (#3296).
+    # Runs beside staging: production waits for CI's Check and Web e2e jobs on this commit (#5173), never for the rest of
+    # CI (#3296).
     needs: gate
     if: needs.gate.outputs.production == 'true'
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
-    # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
-    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
-    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
-    concurrency:
-      group: deploy-web-check-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
-      cancel-in-progress: true
-    # actions: write starts the production run for dev's head when this run steps aside for it (#3533).
     permissions:
       contents: read
-      actions: write
+      actions: read
     outputs:
       passed: ${{ steps.check.outputs.passed }}
     steps:
-      # The workflow's own scripts, never the candidate commit's: an older commit's gate has no check mode.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - name: Wait for CI's Check job on this commit
+      - name: Wait for CI's Check and Web e2e jobs on this commit
         id: check
         env:
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun .github/scripts/deploy-web-check.ts
 
@@ -163,22 +130,14 @@ jobs:
     if: needs.gate.outputs.staging == 'true' || needs.gate.outputs.production == 'true'
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
-    # One per commit (2026-12-18): CI's in_progress event fires once per started job, so a commit started up to 14 Deploy
-    # web runs, each holding an E2B sandbox for this job. The newest run of a commit takes over its older ones' copy of
-    # this job; other commits, a manual run, and the staging and production jobs are never cancelled by it.
-    concurrency:
-      group: deploy-web-build-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.workflow_run.head_sha || github.sha }}
-      cancel-in-progress: true
     permissions:
       contents: read
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
       release: ${{ steps.sourcemaps.outputs.release }}
     steps:
-      # A CI run's own commit; any other event's commit (a push, a manual run's dev) by default.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -234,7 +193,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The workflow's own scripts, never the candidate commit's.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -263,7 +221,8 @@ jobs:
     # Staging deploys and their probes take turns: the probe wants this build's index.html byte for byte, so a second
     # deploy before it ends fails it or passes it on the other run's build (#929, #1143). The newest wins: one deploy
     # runs, the newest waits, and a newer push replaces the waiting one, so staging never builds a queue of old commits
-    # (on 12-01, 7 deploys queued behind one that waited for a runner). Production does not wait for it (#3296).
+    # (on 12-01, 7 deploys queued behind one that waited for a runner). A replaced commit never reaches production by
+    # itself: the newer run carries it (#5147).
     concurrency:
       group: deploy-web-staging
       cancel-in-progress: false
@@ -289,10 +248,8 @@ jobs:
       previous: ${{ steps.before.outputs.sha }}
       rollback: ${{ steps.rollback.outcome }}
     steps:
-      # A CI run's own commit; any other event's commit (a push, a manual run's dev) by default.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -330,6 +287,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ORIGIN: https://staging.app.doriterm.com
         run: bun .github/scripts/deploy-web-rollback.ts before
+      # A page of the build before is still open somewhere, and the edge can hand it out for a moment longer (#4995).
+      - name: Keep the files of the builds before this one
+        if: steps.fresh.outputs.deploy == 'true'
+        run: bun .github/scripts/keep-assets.ts https://staging.app.doriterm.com
       # GitHub shows a deployment only for a deploy that runs: a waiting job replaced by a newer commit records none (#4019).
       - name: Record the staging deployment
         id: record
@@ -376,11 +337,15 @@ jobs:
         run: bun .github/scripts/deploy-record.ts finish
 
   staging-report:
-    name: Staging rollback report
-    # After a failed staging smoke check: both staging hosts must name the previous commit again, and an issue says what
-    # happened. It runs dev's own scripts, because its token can open issues.
-    needs: [gate, staging]
-    if: failure() && needs.staging.outputs.deployed == 'success'
+    name: Staging report
+    # When staging did not take this commit, so production does not either (#5147). After a failed smoke check both staging
+    # hosts must name the previous commit again, and an issue says what happened; any other way staging was missed opens an
+    # issue too, unless a newer dev commit carries this one. It runs dev's own scripts, because its token can open issues.
+    needs: [gate, build, staging]
+    if: >-
+      always() && github.ref == 'refs/heads/dev' && needs.staging.result != 'success' &&
+      (needs.staging.outputs.deployed == 'success' || needs.gate.result != 'success' ||
+      (needs.gate.outputs.staging == 'true' && needs.gate.outputs.production == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -395,6 +360,7 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Read the previous build back and open an issue
+        if: needs.staging.outputs.deployed == 'success'
         env:
           STAGE: staging
           ORIGINS: https://staging.app.doriterm.com https://doriface-staging.omo.dev
@@ -404,6 +370,15 @@ jobs:
           SMOKE_FAIL: ${{ inputs.smoke_fail }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun .github/scripts/deploy-web-rollback.ts rolled-back
+      - name: Say that staging and production missed this commit
+        if: needs.staging.outputs.deployed != 'success'
+        env:
+          HEAD_SHA: ${{ github.sha }}
+          GATE: ${{ needs.gate.result }}
+          BUILD: ${{ needs.build.result }}
+          STAGING: ${{ needs.staging.result }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/deploy-web-rollback.ts missed
 
   production:
     name: Production
@@ -411,20 +386,20 @@ jobs:
     environment:
       name: production
       deployment: false
-    # Its own Check and its own build only, never another commit's staging deploy: its smoke check and rollback below
-    # stand in for staging (#3296).
-    needs: [gate, check, build, sentry]
+    # The build this run put on staging, once staging passed its smoke check there and CI's jobs passed (#5147). A
+    # staging job that ended well without a deploy found a newer commit there: that commit's run carries this one.
+    needs: [gate, check, build, sentry, staging]
     if: >-
-      github.ref == 'refs/heads/dev' && needs.gate.outputs.production == 'true' &&
-      needs.check.outputs.passed == 'true'
-    # One production deploy at a time, and the newest waiting one wins: a newer candidate replaces an older one that waits
-    # for the lock, never one that is deploying. Nothing is lost, since production only moves forward and the newer
-    # commit contains the older one; under the lock the job decides again against what went live meanwhile (#3296). On
-    # 12-01 a queue that kept every waiting job (up to three per commit) held production for an hour behind jobs that
-    # each had to get a runner in turn.
+      !cancelled() && github.ref == 'refs/heads/dev' && needs.gate.outputs.production == 'true' &&
+      needs.check.outputs.passed == 'true' && needs.build.result == 'success' && needs.sentry.result == 'success' &&
+      (inputs.past_staging || (needs.staging.result == 'success' && needs.staging.outputs.deployed == 'success'))
+    # One production deploy at a time, and every waiting one keeps its turn: where the newest wins, an older commit whose
+    # Check took longer would replace a newer one's waiting deploy, and nothing would bring that back. The queue stays
+    # short: only commits staging took are in it, one job each, and under the lock an older one is skipped at once.
     concurrency:
       group: deploy-web-production
       cancel-in-progress: false
+      queue: max
     # A GitHub-hosted runner: it holds the Cloudflare token, and installs and builds nothing (#3832).
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -442,7 +417,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -451,7 +425,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # This run's build, which names this commit.
+      # This run's build, which names this commit and which staging got.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: web-dist
@@ -469,6 +443,7 @@ jobs:
           REF: ${{ github.ref }}
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
           PRODUCTION: ${{ inputs.production }}
+          PAST_STAGING: ${{ inputs.past_staging }}
           SMOKE_FAIL: ${{ inputs.smoke_fail }}
         run: bun .github/scripts/deploy-web-gate.ts
       - name: Record what production serves
@@ -480,6 +455,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ORIGIN: https://app.doriterm.com
         run: bun .github/scripts/deploy-web-rollback.ts before
+      # A page of the build before is still open somewhere, and the edge can hand it out for a moment longer (#4995).
+      - name: Keep the files of the builds before this one
+        if: steps.recheck.outputs.production == 'true'
+        run: bun .github/scripts/keep-assets.ts https://app.doriterm.com
       # GitHub shows a deployment only for a deploy that runs: a waiting job replaced by a newer commit records none (#4019).
       - name: Record the production deployment
         id: record
@@ -538,6 +517,15 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           ENVIRONMENT_URL: https://app.doriterm.com
         run: bun .github/scripts/deploy-record.ts finish
+      # After the rollback, which acts on any failure before it: an issue that cannot be opened must not undo a good deploy.
+      - name: Write down that production went past staging
+        if: always() && inputs.past_staging && steps.deploy.outcome == 'success'
+        env:
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          ACTOR: ${{ github.triggering_actor }}
+          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/deploy-web-rollback.ts past-staging
 
   cleanup-artifact:
     name: Clean up web-dist artifact

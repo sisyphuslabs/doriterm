@@ -2,13 +2,14 @@ import { count, flag, isRaw, rawOf, text, type Raw } from "../json.ts";
 import { CapabilityUnavailableError, fail } from "./errors.ts";
 import { execCommand } from "./exec-command.ts";
 import { message, processInfo } from "./extras.ts";
-import { edit, write } from "./files.ts";
+import { edit, editText, write } from "./files.ts";
 import { GLOB_LIMIT, GREP_LIMIT, limitArg, LIST_LIMIT } from "./fs-args.ts";
 import { listDir, stat } from "./fs-info.ts";
 import { fsRead } from "./fs-read.ts";
 import { scriptsOn, type Remote } from "./remote.ts";
+import { editsOf } from "../dialect/edits.ts";
 import { glob, grep } from "../dialect/search.ts";
-import { shell } from "./shell.ts";
+import { runShell } from "./shell.ts";
 
 export const CAPABILITIES = [
   "echo",
@@ -89,8 +90,9 @@ export const invokeCall = (
   const args = rawOf(given);
   const calls: Readonly<Record<Capability, () => Promise<unknown>>> = {
     echo: () => Promise.resolve(given),
+    // A run past its limit is a result, so what it printed crosses the wire (shellAnswer).
     shell: () =>
-      shell(
+      runShell(
         remote,
         need(args, "command"),
         { ...cwdOf(args), ...envOf(args), ...timeoutOf(args) },
@@ -99,11 +101,13 @@ export const invokeCall = (
     "exec.command": () => execCommand(remote, args, now),
     "fs.read": () => fsRead(remote, args),
     "fs.write": () => fsWrite(remote, args),
-    "fs.edit": () =>
-      edit(remote, need(args, "path"), {
-        exact: need(args, "exact"),
-        replacement: need(args, "replacement"),
-      }),
+    "fs.edit": async () =>
+      args["edits"] === undefined
+        ? edit(remote, need(args, "path"), {
+            exact: need(args, "exact"),
+            replacement: need(args, "replacement"),
+          })
+        : editText(remote, need(args, "path"), editsOf(fail, args["edits"])),
     "fs.glob": () =>
       glob(fail, scriptsOn(remote), need(args, "pattern"), {
         limit: limitArg(args, GLOB_LIMIT),

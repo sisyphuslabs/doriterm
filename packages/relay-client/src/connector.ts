@@ -1,8 +1,8 @@
 import { type DialMemory, pageDialMemory } from "./dial-memory.ts";
-import { raceFastest } from "./fastest.ts";
+import { raceFirstOpen } from "./first-open.ts";
 import { RelayCloseError } from "./link.ts";
 import type { RelayProofs } from "./pass-book.ts";
-import { type CreateSocket, defaultCreateSocket, relaySocketUrl, roomRoundTrip } from "./socket.ts";
+import { type CreateSocket, defaultCreateSocket, relaySocketUrl, roomAdmits } from "./socket.ts";
 import type { WakeClock } from "./wake-watch.ts";
 import { WebSocketLink } from "./websocket-link.ts";
 import {
@@ -35,8 +35,8 @@ export interface ClientConnectOptions {
   /** A host's relay passes (contract v1.6): the session carries a proof when one is available. */
   readonly proofs?: Pick<RelayProofs, "proof" | "refused"> | undefined;
   /**
-   * How many sockets the session opens in parallel. It keeps the one with the shortest `ping` round trip to the host's
-   * Room and closes the others before anything is sent on them, so a client whose ISP reaches the relay's anycast at a
+   * How many sockets the session opens in parallel. It keeps the first one that opens and that the host's Room lets in,
+   * and closes the others before anything is sent on them, so a client whose ISP reaches the relay's anycast at a
    * far colo on some connections gets a near one when any dial lands there (#1351). Default {@link RELAY_BEST_OF}, or 1
    * for a relay on loopback or an IP literal; pairing sessions and proven dials (`proofs`) always open one, because
    * the relay charges each upgrade of those to a per-slot or per-key budget.
@@ -51,7 +51,7 @@ export interface ClientConnectOptions {
 }
 
 export const RELAY_BEST_OF = 3;
-/** How long after the first socket's answer a slower-opening socket may still beat it. */
+/** How long after a socket was refused another that is still opening may be let in instead. */
 export const RELAY_BEST_OF_GRACE_MS = 150;
 /**
  * Where a best-of-N dial's second and third sockets go when the relay is on the default HTTPS port: other ports its edge
@@ -59,11 +59,13 @@ export const RELAY_BEST_OF_GRACE_MS = 150;
  * while another to the same address and port is still connecting (RFC 6455 section 4.1), so three sockets to one port
  * open one after another and the later ones miss the race; on distinct ports they open together (#1418). A relay on an
  * explicit port keeps it for every socket. A relay self-hosted on 443 should serve these ports too or refuse them: one
- * that drops them costs a session only the race's grace (`raceFastest`), never the connect timeout.
+ * that drops them costs a session only the race's grace (`raceFirstOpen`), never the connect timeout.
  */
 export const RELAY_BEST_OF_PORTS: readonly string[] = ["8443", "2053"];
-/** A socket whose `ping` the Room has not answered within this is kept only if no other socket was answered. */
-export const RELAY_PROBE_TIMEOUT_MS = 1_500;
+/** How long an open socket may stay silent before it counts as let in (a host that serves no credit: `roomAdmits`). */
+const RELAY_ADMIT_WAIT_MS = 50;
+/** How long the last winner may take to open alone before the other sockets join it. */
+export const RELAY_HEDGE_MS = 1_500;
 
 /** How long a client session's socket has to open, in step with the 10 s the handshakes after it allow. */
 export const RELAY_CONNECT_TIMEOUT_MS = 10_000;
@@ -96,7 +98,7 @@ export function clientSocketCount(
 
 /**
  * Opens a client session to a host through the relay. Resolves once the socket is open, or, with several sockets (see
- * {@link ClientConnectOptions.bestOf}), once the one nearest the Room is chosen; refusals (4404 host offline, 4429 rate
+ * {@link ClientConnectOptions.bestOf}), once the first that opened is chosen; refusals (4404 host offline, 4429 rate
  * limited) arrive afterwards as the link's close, with the code on the RelayCloseError.
  */
 export async function connectRelayClient(options: ClientConnectOptions): Promise<WebSocketLink> {
@@ -110,9 +112,9 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
   const memory = options.dialMemory ?? (defaultMemory ??= pageDialMemory());
   const remembered = memory.winner(options.relayUrl);
   if (remembered === undefined || remembered >= count) return race(options, count, memory, new Map());
-  // The last winner alone first (one socket instead of `count`). A refusal or a connect error races all of them at once;
-  // a socket still not open after the probe budget is joined by the others, so a reconnect never waits longer than
-  // today's race plus that budget.
+  // The last winner alone first (one socket instead of `count`). The others join it at once when it fails, and after
+  // RELAY_HEDGE_MS when it is still not open, so a reconnect never waits longer than a full race plus that time. It is not
+  // opened a second time: a dial never costs the relay's limit more than clientSocketCount says.
   const first = entrant(options, remembered);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const hedge = await Promise.race([
@@ -121,13 +123,13 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
       () => ({ kind: "failed" as const }),
     ),
     new Promise<{ readonly kind: "slow" }>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: "slow" }), RELAY_PROBE_TIMEOUT_MS);
+      timer = setTimeout(() => resolve({ kind: "slow" }), RELAY_HEDGE_MS);
     }),
   ]);
   clearTimeout(timer);
   if (hedge.kind === "open") return hedge.link;
   memory.fellBack();
-  return race(options, count, memory, hedge.kind === "slow" ? new Map([[remembered, first]]) : new Map());
+  return race(options, count, memory, new Map([[remembered, first]]));
 }
 
 let defaultMemory: DialMemory | undefined;
@@ -139,13 +141,13 @@ export function takeDialFallbacks(): number {
 
 type Entrant = {
   readonly opened: Promise<WebSocketLink>;
-  readonly roundTrip: () => Promise<number>;
+  readonly admitted: () => Promise<boolean>;
   readonly discard: (link: WebSocketLink) => void;
 };
 
 function entrant(options: ClientConnectOptions, index: number): Entrant {
   const { ws, opened } = openSocket(options, index);
-  return { opened, roundTrip: () => roomRoundTrip(ws, RELAY_PROBE_TIMEOUT_MS), discard: (link) => link.close() };
+  return { opened, admitted: () => roomAdmits(ws, RELAY_ADMIT_WAIT_MS), discard: (link) => link.close() };
 }
 
 /** The full best-of-`count` race, reusing any socket already opening; its winner is remembered for the next dial. */
@@ -165,7 +167,7 @@ async function race(
         () => undefined,
       ),
   );
-  const won = await raceFastest(entrants, { graceMs: RELAY_BEST_OF_GRACE_MS, signal: options.signal });
+  const won = await raceFirstOpen(entrants, { graceMs: RELAY_BEST_OF_GRACE_MS, signal: options.signal });
   const index = indexOf.get(won);
   if (index !== undefined) memory.remember(options.relayUrl, index);
   return won;

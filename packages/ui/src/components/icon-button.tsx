@@ -42,7 +42,10 @@ export function IconButton({
   ...props
 }: IconButtonProps) {
   return (
-    <Tooltip label={label} {...(keys === undefined ? {} : { keys })}>
+    <Tooltip
+      label={props.waiting?.looksOff === true ? `${label}: ${props.waiting.why}` : label}
+      {...(keys === undefined ? {} : { keys })}
+    >
       <Button
         {...props}
         variant={variant}

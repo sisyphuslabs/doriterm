@@ -23,7 +23,7 @@ export function useWorkspaceSpaces(
   const selectSpace = useStableCallback(layout.selectSpace);
   // The space keys count the spaces as the sidebar lists them, so "space 2" is the second row a person sees.
   const spaceKeys = useMemo(() => spacesInOrder(entries, spaces).map((space) => space.id), [entries, spaces]);
-  const selectedSpace = layout.active?.spaceKey ?? null;
+  const selectedSpace = layout.selectedSpace ?? layout.active?.spaceKey ?? null;
   const moveSpace = useSpaceMove(layouts, failed);
   // A phone's space row opens that space's screen (#1387); the desktop's selection is not the phone's, so none is marked.
   // Its rows count the tabs that screen lists, so a count there is the number of rows it heads (#2122); kept while
@@ -48,8 +48,13 @@ export function useWorkspaceSpaces(
   const coreId = connection.hello.core.id;
   const countsRead = useMemo(() => {
     const read = new Set(readLayouts === "" ? [] : readLayouts.split("\n"));
-    return { core: coreId, layout: (machine: string | null) => read.has(readKey(machine)), terminals: fed.loaded };
-  }, [coreId, readLayouts, fed.loaded]);
+    return {
+      core: coreId,
+      layout: (machine: string | null) => read.has(readKey(machine)),
+      terminals: fed.loaded,
+      unreadable: (machine: string | null) => layouts.find((each) => each.machine === machine)?.unreadable,
+    };
+  }, [coreId, readLayouts, fed.loaded, layouts]);
   return { spaceSelection, countsRead, selectSpace, spaceKeys, spacesRead };
 }
 

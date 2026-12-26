@@ -137,7 +137,7 @@ describe("SessionLink", () => {
     expect(await sends[2]?.catch((error: unknown) => error)).toBeInstanceOf(LinkClosedError);
   });
 
-  test("once credit flows, the bytes its consumer took are credited back every ACK_INTERVAL_BYTES", async () => {
+  test("once credit flows, the bytes its consumer took are credited back every 64 KiB step of the contract", async () => {
     const { link, frames } = recordingLink();
     link.credited(0);
     const taken: number[] = [];
@@ -145,7 +145,7 @@ describe("SessionLink", () => {
     link.onData((bytes) => {
       if (taken.push(bytes.byteLength) === 3) allTaken.resolve();
     });
-    const part = Math.ceil(ACK_INTERVAL_BYTES * 0.6);
+    const part = Math.ceil(64 * 1024 * 0.6);
     for (const size of [part, part, part]) link.deliver(new Uint8Array(size));
     await allTaken.promise;
     expect(taken).toEqual([part, part, part]);
@@ -154,7 +154,7 @@ describe("SessionLink", () => {
     expect(typesOf(frames)).toEqual([MuxType.Credit]);
   });
 
-  test("256 KiB ACK_INTERVAL_BYTES with SESSION_WINDOW_BYTES streams 4 MiB without stalling", async () => {
+  test("a host that credits every 64 KiB and acks every 256 KiB streams 4 MiB without stalling", async () => {
     expect(ACK_INTERVAL_BYTES).toBe(256 * 1024);
     expect(SESSION_WINDOW_BYTES).toBeGreaterThanOrEqual(2 * ACK_INTERVAL_BYTES);
     expect(MAX_UNACKED_BYTES).toBeGreaterThanOrEqual(4 * ACK_INTERVAL_BYTES);
@@ -192,7 +192,7 @@ describe("SessionLink", () => {
     ]);
     await new Promise((resolve) => setImmediate(resolve));
     expect(receivedBytes).toBe(totalChunks * chunkSize + 17);
-    // 4 MiB / 256 KiB = 16 CREDIT frames (down from 64 at 64 KiB).
-    expect(creditFrames).toBe(16);
+    // One CREDIT for each 64 KiB step of the contract; the 17-byte tail stays uncredited.
+    expect(creditFrames).toBe(64);
   });
 });

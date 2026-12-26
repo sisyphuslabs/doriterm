@@ -9,12 +9,14 @@ import {
   type DictationReach,
   type DictationStartAnswer,
   type DirectForwardAnswer,
+  type LoopbackSupport,
   type RemoteForwardAnswer,
   type HcInstallAnswer,
   isDesktopNotice,
   type LocalHostEndpoint,
   type LocalHostStartFailed,
   type NoticeAnswer,
+  type OwnHostEndpoint,
   type NoticeAuthorization,
   type McpAnswer,
   type McpRequest,
@@ -27,7 +29,7 @@ import {
 import type { DictationHost, DictationOwner } from "./dictation.ts";
 import type { PasteInviteAnswer, PasteTextAnswer } from "../shared/paste-invite.ts";
 import { assertAppFrame } from "./app-frame.ts";
-import { installHcFor } from "./install-hc.ts";
+import { hcInstaller } from "./install-hc.ts";
 import { LocalHostStartError } from "./local-host.ts";
 import { MENU_ACTIONS } from "./menu.ts";
 import { pasteInvite, type PasteInviteDeps, pasteText } from "./paste-invite.ts";
@@ -46,12 +48,14 @@ export interface IpcOwnerSender extends IpcSender {
 
 /** A sender the main process can answer on its own channel as well, as Install herdr-core's progress does. */
 export interface IpcReplySender extends IpcSender {
-  readonly sender: { readonly id: number; send(channel: string, ...args: unknown[]): void };
+  readonly sender: { readonly id: number; isDestroyed(): boolean; send(channel: string, ...args: unknown[]): void };
 }
 
 export interface IpcDeps extends PasteInviteDeps {
   readonly origin: string;
   readonly startLocalHost: () => Promise<LocalHostEndpoint>;
+  /** Starts this computer's own host when it is one of these and does not run (`own-host.ts`). */
+  readonly startOwnHost: (hostIds: readonly string[]) => Promise<OwnHostEndpoint | undefined>;
   /** Ends the local host; the page's retry starts the next one. */
   readonly restartLocalHost: () => Promise<void>;
   /** This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. */
@@ -91,8 +95,19 @@ export interface IpcDeps extends PasteInviteDeps {
   readonly cancelDirectForward: (url: string) => boolean;
   readonly forwardLoopback?: (machine: string, port: number) => Promise<RemoteForwardAnswer>;
   readonly closeLoopback?: (machine: string, localPort: number) => Promise<boolean>;
+  readonly loopbackSupport?: () => Promise<LoopbackSupport | null>;
   /** The system recognizer's sessions; absent where this build has none (Windows, Linux, a Mac without the addon). */
   readonly dictation?: DictationHost | undefined;
+}
+
+/** A start's answer for the page: a host that did not start is a value, any other error still rejects. */
+async function started<T>(start: Promise<T>): Promise<T | LocalHostStartFailed> {
+  try {
+    return await start;
+  } catch (error) {
+    if (error instanceof LocalHostStartError) return { failure: error.failure };
+    throw error;
+  }
 }
 
 export interface IpcHandlers {
@@ -100,6 +115,7 @@ export interface IpcHandlers {
   /** A link a terminal printed: any host, but only http, https and mailto (`terminalLinkTarget`). */
   openLink(event: IpcSender, candidate: unknown): Promise<boolean>;
   startLocalHost(event: IpcSender): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  startOwnHost(event: IpcSender, hostIds: unknown): Promise<OwnHostEndpoint | LocalHostStartFailed | null>;
   restartLocalHost(event: IpcSender): Promise<void>;
   /**
    * This computer's pairing offer; anything but the two known requests is refused rather than guessed at. `open`
@@ -144,6 +160,7 @@ export interface IpcHandlers {
   cancelDirectForward(event: IpcSender, candidate: unknown): Promise<boolean>;
   forwardLoopback(event: IpcSender, machine: unknown, port: unknown): Promise<RemoteForwardAnswer>;
   closeLoopback(event: IpcSender, machine: unknown, localPort: unknown): Promise<boolean>;
+  loopbackSupport(event: IpcSender): Promise<LoopbackSupport | null>;
   /** Where this Mac recognizes the language; none for anything that is not a language tag. */
   dictationAvailable(event: IpcSender, candidate: unknown): Promise<DictationReach>;
   /** One session for the page that asked, after the system's prompts, or why not (as a value); `server` is the person's yes to Apple's servers. */
@@ -171,6 +188,7 @@ function menuKeys(candidate: unknown): Map<string, string> | undefined {
 
 /** Every handler refuses senders outside the app origin before doing anything. */
 export function ipcHandlers(deps: IpcDeps): IpcHandlers {
+  const installHcFor = hcInstaller(deps.installHc);
   return {
     async openExternal(event, candidate) {
       assertAppFrame(event, deps.origin);
@@ -188,12 +206,12 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     },
     async startLocalHost(event) {
       assertAppFrame(event, deps.origin);
-      try {
-        return await deps.startLocalHost();
-      } catch (error) {
-        if (error instanceof LocalHostStartError) return { failure: error.failure };
-        throw error;
-      }
+      return started(deps.startLocalHost());
+    },
+    async startOwnHost(event, hostIds) {
+      assertAppFrame(event, deps.origin);
+      if (!Array.isArray(hostIds) || !hostIds.every((id): id is string => typeof id === "string")) return null;
+      return started(deps.startOwnHost(hostIds).then((endpoint) => endpoint ?? null));
     },
     async restartLocalHost(event) {
       assertAppFrame(event, deps.origin);
@@ -286,7 +304,7 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     },
     async installHc(event) {
       assertAppFrame(event, deps.origin);
-      return installHcFor(event.sender, deps.installHc);
+      return installHcFor(event.sender);
     },
     async noticesSupported(event) {
       assertAppFrame(event, deps.origin);
@@ -349,6 +367,10 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
       )
         return false;
       return (await deps.closeLoopback?.(machine, localPort)) ?? false;
+    },
+    async loopbackSupport(event) {
+      assertAppFrame(event, deps.origin);
+      return (await deps.loopbackSupport?.()) ?? null;
     },
     async dictationAvailable(event, candidate) {
       assertAppFrame(event, deps.origin);

@@ -1,7 +1,9 @@
 import {
   encodeCredit,
+  encodeFrame,
   encodeResize,
   FrameKind,
+  INPUT_PIECE_BYTES,
   readPosition,
   readResize,
   readSizeControl,
@@ -43,7 +45,6 @@ type Queued =
   | { readonly kind: "position"; readonly position: OutputPosition }
   | { readonly kind: "sizeControl"; readonly notice: SizeControlNotice };
 
-const INPUT_CHUNK_BYTES = 16 * 1024;
 const MAX_U16 = 0xffff;
 const utf8 = new TextEncoder();
 
@@ -137,9 +138,22 @@ export class TerminalStream implements ChannelHandler {
     return () => {};
   }
 
-  /** Human input. False when the stream is no longer open. */
-  write(data: string | Uint8Array): boolean {
-    return this.#input(FrameKind.Data, data);
+  /**
+   * Human input. False when the stream is no longer open and nothing of it went out; the connection's end says what became
+   * of input that went out in part. `between` runs after each piece of a large input but its last.
+   */
+  write(data: string | Uint8Array, between?: () => void): boolean {
+    return this.#input(FrameKind.Data, data, between);
+  }
+
+  /** One piece of human input with its mark's frame (contract v1.15) in the same write. False when the stream is closed. */
+  writeMarked(mark: Uint8Array, piece: Uint8Array): boolean {
+    if (this.#state !== "open") return false;
+    const input = encodeFrame(this.channel, FrameKind.Data, piece);
+    const both = new Uint8Array(mark.byteLength + input.byteLength);
+    both.set(mark);
+    both.set(input, mark.byteLength);
+    return this.#sent(() => this.#wire.sendBytes(both));
   }
 
   /** Answers the viewer's terminal generated itself; sent as DATA when the path lacks kind 6. */
@@ -261,12 +275,14 @@ export class TerminalStream implements ChannelHandler {
     else this.#uncredited += bytes;
   }
 
-  #input(kind: number, data: string | Uint8Array): boolean {
+  #input(kind: number, data: string | Uint8Array, between?: () => void): boolean {
     if (this.#state !== "open") return false;
     const bytes = typeof data === "string" ? utf8.encode(data) : data;
-    for (let offset = 0; offset < bytes.byteLength; offset += INPUT_CHUNK_BYTES) {
-      const chunk = bytes.subarray(offset, offset + INPUT_CHUNK_BYTES);
-      if (!this.#sent(() => this.#wire.send(this.channel, kind, chunk))) return false;
+    for (let offset = 0; offset < bytes.byteLength; offset += INPUT_PIECE_BYTES) {
+      if (offset > 0) between?.();
+      const chunk = bytes.subarray(offset, offset + INPUT_PIECE_BYTES);
+      // What went out is not taken back: refused as a whole, the caller would send its beginning a second time.
+      if (!this.#sent(() => this.#wire.send(this.channel, kind, chunk))) return offset > 0;
     }
     return true;
   }

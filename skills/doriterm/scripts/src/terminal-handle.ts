@@ -7,9 +7,11 @@ import { hcAddress, type Rpc } from "./rpc.ts";
 import { signalName } from "./signals.ts";
 import {
   checkExpected,
-  checkKeyable,
   checkOccupant,
+  claimKey,
+  releaseKey,
   sentLabel,
+  typedNothing,
   type Occupant,
 } from "./send-guard.ts";
 import {
@@ -18,6 +20,7 @@ import {
   parseTerminal,
   type Labels,
   type Terminal,
+  unlessGone,
 } from "./terminals.ts";
 
 export type SendOptions = {
@@ -44,7 +47,10 @@ export type SendOutcome = {
   readonly started: boolean | undefined;
   readonly turn: number;
   readonly wait: WaitOutcome | undefined;
-  /** True when the terminal had already taken this send's key; nothing was typed. */
+  /**
+   * True when another send has this one's key; nothing was typed. That send may have failed or died
+   * before typing, so read the terminal before relying on it.
+   */
   readonly duplicate: boolean;
 };
 export type TerminalHandle = {
@@ -107,13 +113,9 @@ export const terminalHandle = (rpc: Rpc, address: string, caller?: string): Term
       const sent = options.key === undefined ? undefined : sentLabel(options.key);
       const terminal = await ownedOrRefuse(rpc, address, "send to");
       checkOccupant(terminal, options.expect);
-      if (sent !== undefined) {
-        checkKeyable(terminal);
-        if (terminal.labels[sent] !== undefined) {
-          return { started: undefined, turn: terminal.turn, wait: undefined, duplicate: true };
-        }
-        // Marked before typing: a send whose outcome is lost stays taken, so it is read, not resent.
-        await rpc("terminal.label", { ...target, labels: { [sent]: "1" } });
+      const claim = sent === undefined ? undefined : await claimKey(rpc, terminal, sent);
+      if (sent !== undefined && claim === undefined) {
+        return { started: undefined, turn: terminal.turn, wait: undefined, duplicate: true };
       }
       const params = compact({
         ...target,
@@ -124,7 +126,15 @@ export const terminalHandle = (rpc: Rpc, address: string, caller?: string): Term
         timeout: options.timeoutSeconds,
         caller,
       });
-      const reply = rawOf(await rpc("terminal.send", params));
+      const reply = rawOf(
+        await rpc("terminal.send", params).catch(async (error: unknown) => {
+          // A send whose outcome is lost keeps its key, so it is read, not resent.
+          // A key that cannot be freed stays taken; why the send was refused says more than that does.
+          if (claim !== undefined && typedNothing(error))
+            await releaseKey(rpc, terminal, claim).catch(() => undefined);
+          throw error;
+        }),
+      );
       const started = reply["started"];
       return {
         started: typeof started === "boolean" ? started : undefined,
@@ -158,8 +168,9 @@ export const terminalHandle = (rpc: Rpc, address: string, caller?: string): Term
       return parseTerminal(await rpc("terminal.label", { ...target, labels }));
     },
     kill: async () => {
-      await ownedOrRefuse(rpc, address, "kill");
-      return parseTerminal(await rpc("terminal.kill", target));
+      const terminal = await ownedOrRefuse(rpc, address, "kill");
+      const ended = await unlessGone(rpc("terminal.kill", target));
+      return ended === undefined ? { ...terminal, state: "finished" } : parseTerminal(ended);
     },
     remove: async () => {
       const terminal = await ownedOrRefuse(rpc, address, "remove");
@@ -170,12 +181,12 @@ export const terminalHandle = (rpc: Rpc, address: string, caller?: string): Term
           "end it with term.kill() first, or term.close() to kill and remove it at once",
         );
       }
-      await rpc("terminal.rm", target);
+      await unlessGone(rpc("terminal.rm", target));
     },
     close: async () => {
       const terminal = await ownedOrRefuse(rpc, address, "close");
-      if (terminal.state === "live") await rpc("terminal.kill", target);
-      await rpc("terminal.rm", target);
+      if (terminal.state === "live") await unlessGone(rpc("terminal.kill", target));
+      await unlessGone(rpc("terminal.rm", target));
     },
   };
 };

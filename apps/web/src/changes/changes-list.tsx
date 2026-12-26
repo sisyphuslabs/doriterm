@@ -3,6 +3,7 @@ import type { ChangesFile, ChangesSummary } from "@doriface/protocol/panels";
 import { Button, cn, EmptyState, Input, ROW_FEEL, Spinner } from "@doriface/ui";
 import { FileText, FileWarning } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type SaveDraft, useDraftMessage } from "./use-draft-writer.ts";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
 import { commitAll, readChanges, type GitRead } from "./read-changes.ts";
 
@@ -47,22 +48,18 @@ function Counts({ file }: { readonly file: ChangesFile }) {
   );
 }
 
-/** LEAD-approved copy; the grant check behind it lives in hc (R5). */
-export const AGENT_GRANT_COPY =
-  "Agents can't commit, switch branches, discard changes or remove worktrees here without your OK. They can still run git in a terminal.";
+/** What agents may do here. The check is herdr-core's: the core names `git` in its hello when it has it (#5052). */
+const AGENT_GRANT_COPY = {
+  checked:
+    "Agents can't commit, switch branches, discard changes or remove worktrees here without your OK. They can still run git in a terminal.",
+  unchecked: "Agents can change this repository without asking you. Permission checks need a newer herdr-core.",
+};
 
-/** The core says in its hello whether it checks git grants; without them the panel says so instead of implying it. */
-function GrantNote({ connection }: { readonly connection: HcConnection }) {
+export function GrantNote({ connection }: { readonly connection: HcConnection }) {
   return (
-    <div className="flex flex-col gap-1 px-1 text-xs text-muted-foreground">
-      <p>{AGENT_GRANT_COPY}</p>
-      {connection.features.has("git") ? null : (
-        <p data-slot="needs-newer-core">
-          <span className="font-medium text-foreground">Needs a newer core.</span> Live changes and agent permission
-          checks need herdr-core with git support.
-        </p>
-      )}
-    </div>
+    <p data-slot="agent-grants" className="px-1 text-xs text-muted-foreground">
+      {connection.features.has("git") ? AGENT_GRANT_COPY.checked : AGENT_GRANT_COPY.unchecked}
+    </p>
   );
 }
 
@@ -71,16 +68,11 @@ function CommitBox(props: {
   readonly count: number;
   readonly phone: boolean;
   readonly draft: string;
-  readonly onDraft: (draft: string) => void;
+  readonly onDraft: SaveDraft;
   readonly onCommit: (message: string) => Promise<GitRead<null>>;
 }) {
   const { connection, count, phone, draft, onDraft, onCommit } = props;
-  const [message, setTyped] = useState(draft);
-  useEffect(() => setTyped(draft), [draft]);
-  const setMessage = (next: string) => {
-    setTyped(next);
-    onDraft(next);
-  };
+  const [message, setMessage] = useDraftMessage(draft, onDraft);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const submit = async () => {
@@ -145,7 +137,7 @@ export function ChangesList(props: {
   readonly phone?: boolean;
   readonly diffOf?: (path: string) => ReactNode;
   readonly draft: string;
-  readonly onDraft: (draft: string) => void;
+  readonly onDraft: SaveDraft;
 }) {
   const { connection, folder, on, selected, onSelect, phone = false, diffOf, draft, onDraft } = props;
   const { shown, reread } = useChanges(connection, folder, on);

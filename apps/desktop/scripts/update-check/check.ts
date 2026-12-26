@@ -17,7 +17,7 @@ import type { Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { PROMPT, WINDOWS } from "../perf/app-session.ts";
 import { installedApp, type Kind } from "./installed-app.ts";
-import { openApp, reason, runCommand, say } from "./terminal.ts";
+import { openApp, reason, runCommand, say, updateLines } from "./terminal.ts";
 
 const need = (name: string): string => {
   const value = process.env[name];
@@ -55,8 +55,10 @@ async function until(what: string, ms: number, holds: () => boolean): Promise<vo
 /** Opens this computer's terminal from whatever the app shows, and runs a command whose answer its echo cannot match. */
 async function useThisComputer(page: Page): Promise<void> {
   const pane = page.locator("[data-focused='true'] [data-terminal]").first();
-  const use = page.getByRole("button", { name: "Use this computer" });
-  const newTerminal = page.getByRole("button", { name: "New terminal" }).first();
+  // The first-run choice can open over the page between two looks. It hides the page from `getByRole`, not its buttons.
+  const button = (name: string) => page.getByRole("button", { name, includeHidden: true });
+  const use = button("Use this computer");
+  const newTerminal = button("New terminal").first();
   const refused = page.locator("[data-hc-install-error], [data-host-start-code]").first();
   await pane.or(use).or(newTerminal).first().waitFor({ timeout: 90_000 });
   if (await use.isVisible()) {
@@ -81,7 +83,12 @@ async function update(): Promise<void> {
     (error: unknown) => say(`${old}: no terminal of this computer: ${reason(error)}`),
   );
   const banner = first.locator('[data-slot="update-banner"]');
-  await banner.getByText(`Doriterm ${next} is ready`).waitFor({ timeout: 300_000 });
+  await banner
+    .getByText(`Doriterm ${next} is ready`)
+    .waitFor({ timeout: 300_000 })
+    .catch((error: unknown) => {
+      throw new Error(`no update was offered; the app wrote: ${updateLines()}`, { cause: error });
+    });
   const before = app.mainPids();
   await banner.getByRole("button", { name: "Restart to update" }).click();
   // The installer takes about 10 minutes on GitHub's Windows on ARM machines.

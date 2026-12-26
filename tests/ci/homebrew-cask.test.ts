@@ -34,6 +34,15 @@ const CASK = `cask "doriterm" do
 end
 `;
 
+/** The same cask once a release has put its hint into it. */
+const HINTED = CASK.replace(
+  /end\n$/,
+  `
+  caveats "If Doriterm is open, quit and reopen it to start the new version."
+end
+`,
+);
+
 const ARM = "c".repeat(64);
 const INTEL = "d".repeat(64);
 
@@ -55,13 +64,26 @@ function assetsFor(version: string, arm = ARM, intel = INTEL): Asset[] {
 }
 
 test("a newer release moves the version and both sha256 values and nothing else", () => {
-  const result = bumpCask(CASK, "0.1.114", { arm: ARM, intel: INTEL });
+  const result = bumpCask(HINTED, "0.1.114", { arm: ARM, intel: INTEL });
   if (!result.changed) throw new Error(result.reason);
   expect(result.from).toBe("0.1.113");
   expect(result.text).toContain(`  version "0.1.114"\n`);
   expect(result.text).toContain(`  sha256 arm:   "${ARM}",\n         intel: "${INTEL}"\n`);
-  const changed = result.text.split("\n").filter((line, index) => line !== CASK.split("\n")[index]);
+  const changed = result.text.split("\n").filter((line, index) => line !== HINTED.split("\n")[index]);
   expect(changed).toEqual([`  version "0.1.114"`, `  sha256 arm:   "${ARM}",`, `         intel: "${INTEL}"`]);
+});
+
+const moved = (cask: string): string => {
+  const result = bumpCask(cask, "0.1.114", { arm: ARM, intel: INTEL });
+  if (!result.changed) throw new Error(result.reason);
+  return result.text;
+};
+
+test("a cask without the hint to reopen Doriterm gets it with the next release, and other caveats stay", () => {
+  expect(moved(CASK)).toBe(moved(HINTED));
+  const other = HINTED.replace("If Doriterm is open", "When Doriterm is open");
+  expect(moved(other)).toContain(`  caveats "When Doriterm is open`);
+  expect(moved(other).match(/caveats/g)).toHaveLength(1);
 });
 
 test("the same release with the same hashes leaves the cask alone", () => {

@@ -209,6 +209,44 @@ describe("Soniox dictation", () => {
     await ended;
   });
 
+  test.each(["listening", "after Done"] as const)(
+    "abort %s closes the microphone and the socket at once and sends nothing more",
+    async (when) => {
+      const { session, capture, configured, recording, ended, errorOf } = rig();
+      session.start();
+      const socket = await configured;
+      await recording;
+      capture.chunk();
+      if (when === "after Done") session.stop();
+      const sent = [...socket.sent];
+      session.abort();
+      expect([capture.closed, socket.closed]).toEqual([true, true]);
+      capture.chunk();
+      capture.dispatchEvent(new Event("ended"));
+      session.stop();
+      await ended;
+      expect(socket.sent).toEqual(sent);
+      expect(errorOf()).toBe("aborted");
+    },
+  );
+
+  test.each(["key", "socket"] as const)(
+    "abort while the %s is still awaited opens nothing and sends nothing",
+    async (step) => {
+      const { session, sockets, capture, dialed } = rig({ opens: false });
+      session.start();
+      if (step === "socket") await dialed;
+      session.abort();
+      expect(capture.closed).toBe(true);
+      for (const socket of sockets) socket.dispatchEvent(new Event("open"));
+      // The key, the socket and the microphone have all answered by the next turn.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(sockets.map((socket) => [socket.closed, socket.sent.length])).toEqual(
+        step === "socket" ? [[true, 0]] : [],
+      );
+    },
+  );
+
   test("the socket address follows the Base URL, only on Soniox's own https hosts", () => {
     expect(sonioxSocketUrl("https://api.soniox.com")).toBe("wss://stt-rt.soniox.com/transcribe-websocket");
     expect(sonioxSocketUrl("https://stt-rt.eu.soniox.com/")).toBe("wss://stt-rt.eu.soniox.com/transcribe-websocket");

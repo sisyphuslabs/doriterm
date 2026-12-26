@@ -98,6 +98,7 @@ export function meshDeps(options: MeshDepsOptions) {
     rosterStream: (secure: SecureLink) => hostMesh.roster(secure),
     attachedStream: (secure: SecureLink) => sync.attached(secure),
     meshPresence: (secure: SecureLink) => sync.presence(secure),
+    meshRound: sync.round,
     meshCommands: new MeshCommands({ store: mesh, stateDir, identity, closeRevoked, hooks, events, log }),
     meshStatus: () => storedMeshStatus(mesh, identity, hooks),
     soloJoins: () => storedSoloJoins(mesh, identity, hooks),

@@ -88,8 +88,11 @@ export function findHc(
   if (pinned !== undefined && pinned !== "") return pinned;
   if (chosen !== undefined) return chosen;
   const fromPath = (context.env["PATH"] ?? "").split(delimiter).filter((dir) => dir !== "");
-  const name = executable("hc", context.platform);
-  return [...fromPath, ...usual].map((dir) => join(dir, name)).find(isExecutable);
+  const dirs = [...fromPath, ...usual];
+  // Its installer leaves out `hc` where another program has that name (#5259), so herdr-core's own name comes second.
+  return ["hc", "herdr-core"]
+    .flatMap((name) => dirs.map((dir) => join(dir, executable(name, context.platform))))
+    .find(isExecutable);
 }
 
 /** The hc chosen in the app (Choose hc), kept in `file` across launches; undefined when none was chosen. */

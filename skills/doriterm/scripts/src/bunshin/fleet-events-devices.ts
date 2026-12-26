@@ -1,4 +1,4 @@
-import type { Schedule } from "./fanout.ts";
+import type { Schedule } from "../schedule.ts";
 import type { Seat } from "./roster.ts";
 
 export const DEVICE_POLL_MS = 5_000;

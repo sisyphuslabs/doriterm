@@ -1274,6 +1274,121 @@ index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8a
          return true;
      }
      /** One reusable canvas for scaling and cropping; images paint one at a time. */
+diff --git a/dist/history-selection.d.ts b/dist/history-selection.d.ts
+index b75f1c05b3d789c12ecf908ed0e074e8a61cb249..6f870a2a38ace1ebe624f57816eb2ff7e1fa60d6 100644
+--- a/dist/history-selection.d.ts
++++ b/dist/history-selection.d.ts
+@@ -9,8 +9,9 @@ export declare class HistorySelection {
+     private resolve;
+     private status;
+     private rectangle;
+-    private decorated;
+-    constructor(element: HTMLElement);
++    private changed;
++    /** `changed` runs whenever what is selected does. */
++    constructor(element: HTMLElement, changed: () => void);
+     get pending(): boolean;
+     get active(): boolean;
+     /** Height the sticky status line adds to the terminal's scroll height. */
+@@ -18,11 +19,11 @@ export declare class HistorySelection {
+     getText(): string | null;
+     select(): Promise<boolean>;
+     selectRectangle(rectangle: RectangleSelection): void;
+-    paintRectangle(rows: Iterable<{
+-        row: number;
+-        element: HTMLElement;
+-    }>, charWidth: number): void;
+-    private clearDecorations;
++    /** The columns selected on a retained row, or null: the whole row for Select all, once its text is complete. */
++    columns(row: number, cols: number): {
++        from: number;
++        to: number;
++    } | null;
+     private claim;
+     /** WTerm calls this only once its current frame has painted. */
+     resume(core: TerminalCore): void;
+diff --git a/dist/history-selection.js b/dist/history-selection.js
+index 67ddd4f62613e6b2a6e6549871418d4078899e9f..3917e7a39a1192c7edb5c3d417a37da398809a62 100644
+--- a/dist/history-selection.js
++++ b/dist/history-selection.js
+@@ -3,14 +3,15 @@ import { markSelectionChanged, selectionMayExist } from "./selection-state.js";
+ const owners = new WeakMap();
+ /** A complete, immutable selection; no partial text is exposed while scanning. */
+ export class HistorySelection {
+-    constructor(element) {
++    /** `changed` runs whenever what is selected does. */
++    constructor(element, changed) {
+         this.element = element;
++        this.changed = changed;
+         this.text = null;
+         this.scan = null;
+         this.timer = null;
+         this.resolve = null;
+         this.rectangle = null;
+-        this.decorated = new Set();
+         this.onPointerDown = (event) => {
+             // A secondary click should not discard a pending keyboard Copy.
+             if (event.button === 2 && this.element.contains(event.target))
+@@ -72,29 +73,16 @@ export class HistorySelection {
+         this.claim();
+         this.rectangle = rectangle;
+         this.text = rectangle.text;
++        this.changed();
+     }
+-    paintRectangle(rows, charWidth) {
+-        this.clearDecorations();
+-        if (!this.rectangle || charWidth <= 0)
+-            return;
+-        const first = this.rectangle.rows[0].row;
+-        for (const { row, element } of rows) {
+-            const range = this.rectangle.rows[row - first];
+-            if (!range)
+-                continue;
+-            element.classList.add("term-rectangle-row");
+-            element.style.setProperty("--term-selection-left", `${range.left * charWidth}px`);
+-            element.style.setProperty("--term-selection-width", `${(range.right - range.left) * charWidth}px`);
+-            this.decorated.add(element);
+-        }
+-    }
+-    clearDecorations() {
+-        for (const element of this.decorated) {
+-            element.classList.remove("term-rectangle-row");
+-            element.style.removeProperty("--term-selection-left");
+-            element.style.removeProperty("--term-selection-width");
+-        }
+-        this.decorated.clear();
++    /** The columns selected on a retained row, or null: the whole row for Select all, once its text is complete. */
++    columns(row, cols) {
++        if (this.text === null)
++            return null;
++        if (!this.rectangle)
++            return { from: 0, to: cols };
++        const range = this.rectangle.rows[row - this.rectangle.rows[0].row];
++        return range ? { from: range.left, to: range.right } : null;
+     }
+     claim() {
+         const doc = this.element.ownerDocument;
+@@ -126,8 +114,8 @@ export class HistorySelection {
+                     if (next.done) {
+                         this.scan = null;
+                         this.text = next.value;
+-                        this.element.classList.add("term-select-all");
+                         this.status.textContent = "";
++                        this.changed();
+                         const resolve = this.resolve;
+                         this.resolve = null;
+                         resolve?.(true);
+@@ -156,9 +144,8 @@ export class HistorySelection {
+         this.scan = null;
+         this.text = null;
+         this.rectangle = null;
+-        this.clearDecorations();
+-        this.element.classList.remove("term-select-all");
+         this.status.textContent = message;
++        this.changed();
+         if (owners.get(this.element.ownerDocument) === this)
+             owners.delete(this.element.ownerDocument);
+         const resolve = this.resolve;
 diff --git a/dist/index.d.ts b/dist/index.d.ts
 index 689b31aa1aef3468aeff93c7fd331cbcd770880a..e0475a2a9ba9e44b96f8c2ea80739a2283f900e2 100644
 --- a/dist/index.d.ts
@@ -1343,7 +1458,7 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..b27462731291b37ad8479560339ab4e6
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed906c2cd4f7 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..b95504f86ee2ce7dc8522960ba3b93621199a8fd 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,58 @@ const FIXED_KEYS = {
@@ -1802,7 +1917,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
 +            if (after)
 +                this.onData(after);
 +            return;
-         }
++        }
 +        if (this.takeKeyedText(text))
 +            return;
 +        const rest = this.takeBackRecomposed(text);
@@ -1847,7 +1962,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
 +            const pending = this.localPreedit;
 +            this.endLocalRun();
 +            return pending;
-+        }
+         }
 +        if (!this.composing)
 +            return "";
 +        const text = this.composingText();
@@ -2250,7 +2365,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..14816adf722ebf1e99609b7e5797ed90
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56cc429fe0 100644
+index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..c068000006f8e13baa8b70faa5ee3dec16408cd9 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
 @@ -1,6 +1,8 @@
@@ -2262,10 +2377,14 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56
  export interface RenderViewport {
      scrollTop: number;
      clientHeight: number;
-@@ -15,7 +17,25 @@ export interface RenderViewport {
+@@ -15,7 +17,29 @@ export interface RenderViewport {
      /** Following live output at the bottom; lets the GPU path paint the grid. */
      live?: boolean;
  }
++/** Cells of one mounted row that Select all or a rectangle holds, with their text. */
++export interface HistoryCells extends SelectedCells {
++    text: Range;
++}
 +/** Selected cells of one grid row: columns `from` up to, not including, `to`. */
 +export interface SelectedCells {
 +    row: HTMLElement;
@@ -2288,7 +2407,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56
      private container;
      private rows;
      private cols;
-@@ -29,6 +49,7 @@ export declare class Renderer {
+@@ -29,6 +53,7 @@ export declare class Renderer {
      private _scrollbackRowHeight;
      private _scrollbackGapSpacers;
      private _renderedScrollbackCount;
@@ -2296,7 +2415,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56
      private _renderedDiscardedCount;
      private _scrollbackTopSpacer;
      private _scrollbackBottomSpacer;
-@@ -83,6 +104,38 @@ export declare class Renderer {
+@@ -83,6 +108,38 @@ export declare class Renderer {
      private syncCellCanvas;
      /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
      private releaseCellImage;
@@ -2335,16 +2454,24 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      private ensureCellImage;
      /** Expands one row's cell colors into its canvas band and uploads it. */
-@@ -103,6 +156,8 @@ export declare class Renderer {
+@@ -103,7 +160,16 @@ export declare class Renderer {
      }>;
      /** Plain text for the native selection, or null when this terminal does not own it. */
      getSelectionText(): string | null;
 +    /** A range over the painted rows pinned to its cells; see WTerm.pinRange. */
 +    pinRange(core: TerminalCore, range: Range, moved: () => void): PinnedRange | null;
++    /** The text of a range over the drawn rows; see WTerm.rangeText. */
++    rangeText(range: Range): string | null;
      private selectionRows;
++    /** The cells `columns` selects on the mounted rows, each with its text as a range. */
++    cellsOf(columns: (row: number, cols: number) => {
++        from: number;
++        to: number;
++    } | null): HistoryCells[];
      beforeMutation(core: TerminalCore): void;
      /** Resolve a mounted row hit using cell geometry, including wide glyphs. */
-@@ -114,6 +169,8 @@ export declare class Renderer {
+     positionAt(target: Element, clientX: number, charWidth: number): TerminalPosition | null;
+@@ -114,6 +180,8 @@ export declare class Renderer {
      /** Turns the color canvas off so block cells keep their own colored spans. */
      setCanvasSuspended(suspended: boolean): void;
      requestSetup(): void;
@@ -2353,7 +2480,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors(): void;
      /** Replaces decorations only, preserving native text selection. */
-@@ -122,8 +179,13 @@ export declare class Renderer {
+@@ -122,8 +190,13 @@ export declare class Renderer {
      get textStale(): boolean;
      /** The next render rebuilds DOM text even when the GPU path could paint. */
      requestText(): void;
@@ -2368,7 +2495,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56
      /** The GPU path can show this frame: live output with nothing that needs DOM. */
      private _gpuEligible;
      private _gpuFrame;
-@@ -135,6 +197,7 @@ export declare class Renderer {
+@@ -135,6 +208,7 @@ export declare class Renderer {
      private _blinkedCursor;
      private _syncBlink;
      private _placeGpuCanvas;
@@ -2377,7 +2504,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..5b9b945addb8974b781580b3d3927d56
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f0f7f92a4 100644
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..c21a0153754e3421ef5e33d299ded620cd9cd286 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,6 +1,29 @@
@@ -2947,10 +3074,15 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
      }
      /** Mounted rows in chronological, retained-buffer coordinates. */
      *searchRows() {
-@@ -1245,6 +1564,57 @@ export class Renderer {
+@@ -1245,6 +1564,62 @@ export class Renderer {
              return null;
          return getSelectionText(terminal, this.selectionRows());
      }
++    /** The text of a range over the drawn rows, line by line; see WTerm.rangeText. */
++    rangeText(range) {
++        const terminal = this.container.parentElement;
++        return (terminal && readRange(terminal, this.selectionRows(), range, true)?.text) ?? null;
++    }
 +    /**
 +     * Pins a range over the painted rows to the cells it selects, as the native selection is tracked, for a selection a
 +     * host keeps off the document. `range()` rebuilds it over the rows mounted now, so it follows scrolling, reflow and
@@ -3005,7 +3137,35 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
      *selectionRows() {
          for (const row of this.searchRows()) {
              const content = this.rowText.get(row.element);
-@@ -1330,6 +1700,11 @@ export class Renderer {
+@@ -1252,6 +1627,27 @@ export class Renderer {
+                 yield { ...row, content };
+         }
+     }
++    /** The cells `columns` selects on the mounted rows, each with its text as a range. */
++    cellsOf(columns) {
++        const cells = [];
++        for (const { row, element, content } of this.selectionRows()) {
++            const span = columns(row, this.cols);
++            if (!span || span.to <= span.from)
++                continue;
++            const range = element.ownerDocument.createRange();
++            range.selectNodeContents(element);
++            const start = textPoint(element, offsetAtCell(content, span.from, false));
++            const end = textPoint(element, offsetAtCell(content, span.to - 1, true));
++            if (start)
++                range.setStart(...start);
++            else
++                range.collapse(false);
++            if (end)
++                range.setEnd(...end);
++            cells.push({ row: element, from: span.from, to: span.to, text: range });
++        }
++        return cells;
++    }
+     beforeMutation(core) {
+         this.selection?.beforeMutation(core, this.selectionRows());
+         this.painted = false;
+@@ -1330,6 +1726,11 @@ export class Renderer {
      requestSetup() {
          this.needsSetup = true;
      }
@@ -3017,7 +3177,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1349,15 +1724,34 @@ export class Renderer {
+@@ -1349,15 +1750,34 @@ export class Renderer {
      requestText() {
          this.forceText = true;
      }
@@ -3055,7 +3215,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1372,28 +1766,47 @@ export class Renderer {
+@@ -1372,28 +1792,47 @@ export class Renderer {
          if (!this.gpu) {
              this.gpu = GpuGrid.create();
              if (!this.gpu) {
@@ -3107,7 +3267,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +1830,62 @@ export class Renderer {
+@@ -1417,16 +1856,62 @@ export class Renderer {
                  return false;
              }
          }
@@ -3172,7 +3332,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1440,6 +1899,9 @@ export class Renderer {
+@@ -1440,6 +1925,9 @@ export class Renderer {
              this.gpu.canvas.hidden = false;
              this.container.classList.add("term-gpu-active");
              this.gpuShown = true;
@@ -3182,7 +3342,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          }
          this.painted = true;
          return true;
-@@ -1460,10 +1922,14 @@ export class Renderer {
+@@ -1460,10 +1948,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -3199,7 +3359,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1471,15 +1937,20 @@ export class Renderer {
+@@ -1471,15 +1963,20 @@ export class Renderer {
          const host = this.container.parentElement;
          if (!host || this.hostObserver)
              return;
@@ -3222,7 +3382,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          });
      }
      /** The cursor with the CSS blink phase applied: on for the first half second. */
-@@ -1500,23 +1971,110 @@ export class Renderer {
+@@ -1500,23 +1997,110 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -3335,7 +3495,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          this.gpuShown = false;
      }
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
-@@ -1529,12 +2087,23 @@ export class Renderer {
+@@ -1529,12 +2113,23 @@ export class Renderer {
              const m = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
              return m ? (Number(m[0]) << 16) | (Number(m[1]) << 8) | Number(m[2]) : 0;
          };
@@ -3359,7 +3519,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          };
          probe.remove();
          return palette;
-@@ -1542,6 +2111,9 @@ export class Renderer {
+@@ -1542,6 +2137,9 @@ export class Renderer {
      destroy() {
          this.hostObserver?.disconnect();
          this.hostObserver = null;
@@ -3370,7 +3530,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a0ad741c889129b0b21ec4402a4ce33f
          this.gpu?.destroy();
          this.gpu = null;
 diff --git a/dist/selection.d.ts b/dist/selection.d.ts
-index 6c796cf057cc277086d38e869cd0b3fd07acdd74..d8589d9fb03079026f7982ef8e3c7c62aa104bae 100644
+index 6c796cf057cc277086d38e869cd0b3fd07acdd74..c5562be3373433cfd0ec79ef97689ed1e532abd3 100644
 --- a/dist/selection.d.ts
 +++ b/dist/selection.d.ts
 @@ -35,6 +35,18 @@ export declare function readSelection(terminal: HTMLElement, rows: Iterable<Sele
@@ -3378,7 +3538,7 @@ index 6c796cf057cc277086d38e869cd0b3fd07acdd74..d8589d9fb03079026f7982ef8e3c7c62
      backward: boolean;
  } | null;
 +/** The text and edges of `range` over the mounted rows, or null when the terminal does not wholly own it. */
-+export declare function readRange(terminal: HTMLElement, rows: Iterable<SelectedRow>, range: Range): {
++export declare function readRange(terminal: HTMLElement, rows: Iterable<SelectedRow>, range: Range, keepBlanks?: boolean): {
 +    text: string;
 +    first: {
 +        row: SelectedRow;
@@ -3393,7 +3553,7 @@ index 6c796cf057cc277086d38e869cd0b3fd07acdd74..d8589d9fb03079026f7982ef8e3c7c62
  export declare function cellAtOffset(content: RenderedRowText, offset: number, end: boolean): {
      col: number;
 diff --git a/dist/selection.js b/dist/selection.js
-index e7d295561a05873e27f17b962141cafe4e49f932..76c3ff57512433c6dcb3bc6a513dbe280375774c 100644
+index e7d295561a05873e27f17b962141cafe4e49f932..7f7aed314338bc3f355ea843d69e8189ffcec4e5 100644
 --- a/dist/selection.js
 +++ b/dist/selection.js
 @@ -35,9 +35,6 @@ export function readSelection(terminal, rows) {
@@ -3420,14 +3580,34 @@ index e7d295561a05873e27f17b962141cafe4e49f932..76c3ff57512433c6dcb3bc6a513dbe28
 +        : null;
 +}
 +/** The text and edges of `range` over the mounted rows, or null when the terminal does not wholly own it. */
-+export function readRange(terminal, rows, range) {
++export function readRange(terminal, rows, range, keepBlanks = false) {
 +    if (!terminal.contains(range.startContainer) ||
 +        !terminal.contains(range.endContainer))
 +        return null;
      const parts = [];
      let first;
      let last;
-@@ -88,15 +99,7 @@ export function readSelection(terminal, rows) {
+@@ -64,8 +75,9 @@ export function readSelection(terminal, rows) {
+         before.setEnd(selected.startContainer, selected.startOffset);
+         const start = before.toString().length;
+         const end = start + selected.toString().length;
+-        // A host modifying terminal-owned text makes the saved offsets invalid.
+-        if (element.textContent !== content.text)
++        // A host modifying terminal-owned text makes the saved offsets invalid; its text is then what the row shows.
++        const changed = element.textContent !== content.text;
++        if (changed && !keepBlanks)
+             return null;
+         first ?? (first = { row: current, offset: start });
+         last = {
+@@ -82,21 +94,13 @@ export function readSelection(terminal, rows) {
+             if (!wrapped)
+                 parts.push("\n");
+         }
+-        let text = start === end ? "" : selectedText(content, start, end);
+-        if (end === content.text.length && !content.metadata?.wrapsToNext)
++        let text = start === end ? "" : changed ? selected.toString() : selectedText(content, start, end);
++        if (!keepBlanks && end === content.text.length && !content.metadata?.wrapsToNext)
+             text = text.replace(/ +$/, "");
          parts.push(text);
          previous = current;
      }
@@ -3445,13 +3625,13 @@ index e7d295561a05873e27f17b962141cafe4e49f932..76c3ff57512433c6dcb3bc6a513dbe28
  /** Anchor an edge to an included cell, so an end at a wrap follows that cell. */
  export function cellAtOffset(content, offset, end) {
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f3a532a8a 100644
+index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..ebd89b3692594937174206fc066ba4d2f009c621 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -1,5 +1,6 @@
  import { type TerminalCore, type TerminalPosition, type TerminalThemeColors, type ShellIntegrationState } from "@wterm/core";
  import { DebugAdapter } from "./debug.js";
-+import { type PinnedRange, type SelectedCells } from "./renderer.js";
++import { type HistoryCells, type PinnedRange, type SelectedCells } from "./renderer.js";
  import { type SearchOptions, type SearchState } from "./search.js";
  import { type WebMCPOptions } from "./webmcp.js";
  export interface WTermOptions {
@@ -3475,7 +3655,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      private _destroyed;
      private _rendererOption;
      private _textSyncTimer;
-@@ -111,10 +116,18 @@ export declare class WTerm {
+@@ -111,10 +116,25 @@ export declare class WTerm {
      private _workingDirectory;
      private _shellIntegration;
      onData: ((data: string) => void) | null;
@@ -3491,10 +3671,17 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
 +     * layer; the GPU path draws them in the selection colours (--term-selection-bg, --term-selection-fg), as Ghostty does.
 +     */
 +    setSelectedCells(cells: readonly SelectedCells[]): void;
++    /**
++     * Runs `listener` when Select all or a rectangle changes, and after each render while one is held, as the mounted
++     * rows may differ then. The host paints `historyCells()` with its own selection; returns how to stop.
++     */
++    onHistorySelection(listener: () => void): () => void;
++    /** The cells Select all or a rectangle holds on the mounted rows; none without one. */
++    historyCells(): HistoryCells[];
      onShellIntegration: ((state: ShellIntegrationState) => void) | null;
      onClipboardWrite: ((text: string) => void) | null;
      onResize: ((cols: number, rows: number) => void) | null;
-@@ -138,6 +151,22 @@ export declare class WTerm {
+@@ -138,6 +158,22 @@ export declare class WTerm {
       * change right away, so the reply goes out without waiting for output.
       */
      private _deliverThemeReport;
@@ -3517,7 +3704,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      write(data: string | Uint8Array): void;
      /**
       * Whether this chunk's query reply reports the new scheme by itself:
-@@ -169,6 +198,21 @@ export declare class WTerm {
+@@ -169,6 +205,21 @@ export declare class WTerm {
      getSearchState(): SearchState;
      /** Scroll to the previous (-1) or next (1) shell prompt from the viewport top. */
      scrollToPrompt(direction: -1 | 1): boolean;
@@ -3539,7 +3726,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      /** Enable or stop polite announcements without changing terminal focus. */
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
-@@ -178,12 +222,19 @@ export declare class WTerm {
+@@ -178,12 +229,24 @@ export declare class WTerm {
      private _deliverInput;
      /** Pause pane painting without buffering output or stopping terminal effects. */
      setRenderingPaused(paused: boolean): void;
@@ -3556,10 +3743,15 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      /** Read the terminal selection with terminal line and cell semantics. */
 +    /** Pins a host-kept range to the cells it selects; see PinnedRange. Null when this terminal does not own it. */
 +    pinRange(range: Range, moved: () => void): PinnedRange | null;
++    /**
++     * The text of a range over the drawn rows: a line break after each line, none where a line wraps, and the blanks after
++     * a line's text left in, since trimming them is a setting. Null when some of its rows are not drawn.
++     */
++    rangeText(range: Range): string | null;
      getSelectionText(): string | null;
      /** Select retained history and the active screen without mounting extra rows. */
      selectAll(): Promise<boolean>;
-@@ -204,6 +255,8 @@ export declare class WTerm {
+@@ -204,6 +267,8 @@ export declare class WTerm {
      private _syncText;
      private _scheduleRender;
      private _cancelScheduledRender;
@@ -3568,7 +3760,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      private static _flushRenders;
      private _updateSynchronizedOutput;
      private _armSynchronizedOutputFallback;
-@@ -230,10 +283,14 @@ export declare class WTerm {
+@@ -230,10 +295,14 @@ export declare class WTerm {
      private _windowSizeResponse;
      private _pixelSize;
      private _lockHeight;
@@ -3584,7 +3776,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      /** Reserves the part of the element the keyboard covers, below the grid. */
      private _keyboardSpacer;
      private _keyboardInset;
-@@ -248,6 +305,7 @@ export declare class WTerm {
+@@ -248,6 +317,7 @@ export declare class WTerm {
      private _visibleContentHeight;
      /** Keeps the grid's last row above the keyboard while the element scrolls to the bottom. */
      private _setKeyboardInset;
@@ -3593,7 +3785,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..606f1e1890863dfa85c07e9d1514506f
      destroy(): void;
  }
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae99f6129df 100644
+index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9486b4ef5983e89bdb3b19e635480284a31813a 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,7 +13,28 @@ import { SearchController, } from "./search.js";
@@ -3863,7 +4055,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              });
          }
          if (options.scrollbackLines !== undefined) {
-@@ -203,10 +366,13 @@ export class WTerm {
+@@ -203,10 +366,14 @@ export class WTerm {
          this._renderingPaused = options.renderingPaused ?? false;
          this._webmcp = webmcpOptions(options.webmcp);
          this.onData = options.onData || null;
@@ -3874,10 +4066,11 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          this.onWorkingDirectory = options.onWorkingDirectory || null;
          this.onBell = options.onBell || null;
 +        this._gpuDrawListeners = new Set();
++        this._historySelectionListeners = new Set();
          this.onShellIntegration = options.onShellIntegration || null;
          this.onClipboardWrite = options.onClipboardWrite || null;
          this.onResize = options.onResize || null;
-@@ -217,6 +383,7 @@ export class WTerm {
+@@ -217,6 +384,7 @@ export class WTerm {
                  const match = this._search.matches[this.getSearchState().activeIndex];
                  if (match) {
                      this._shouldScrollToBottom = false;
@@ -3885,7 +4078,16 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
                      this._pendingResizeScrollTop = null;
                      this._setScrollTop((match.start.row + 0.5) * this._rowHeight -
                          this.element.clientHeight / 2);
-@@ -263,6 +430,10 @@ export class WTerm {
+@@ -230,7 +398,7 @@ export class WTerm {
+         this._container.className = "term-grid";
+         this.element.appendChild(this._container);
+         this.element.classList.add("wterm");
+-        this._historySelection = new HistorySelection(this.element);
++        this._historySelection = new HistorySelection(this.element, () => this._historySelectionChanged());
+         this._rectangleDrag = new RectangleDrag(this.element, {
+             start: (event) => {
+                 if (!(event.target instanceof Element) ||
+@@ -263,6 +431,10 @@ export class WTerm {
                  this._rectangleDrag.cancel();
                  this._cancelScheduledRender();
                  this._outputAnnouncements.invalidate();
@@ -3896,7 +4098,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              }
          };
          this.element.ownerDocument.addEventListener("visibilitychange", this._onVisibilityChange);
-@@ -323,9 +494,58 @@ export class WTerm {
+@@ -323,9 +495,58 @@ export class WTerm {
          this._onAfterPrint = () => this._setPrintMode(false);
          this.element.ownerDocument.defaultView?.addEventListener("beforeprint", this._onBeforePrint);
          this.element.ownerDocument.defaultView?.addEventListener("afterprint", this._onAfterPrint);
@@ -3955,7 +4157,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              const atBottom = this._isScrolledToBottom();
              if (this._shouldScrollToBottom && atBottom) {
                  this._programmaticScrollTop = null;
-@@ -335,10 +555,27 @@ export class WTerm {
+@@ -335,10 +556,27 @@ export class WTerm {
                  Math.abs(this.element.scrollTop - this._programmaticScrollTop) <=
                      PROGRAMMATIC_SCROLL_TOLERANCE) {
                  this._programmaticScrollTop = null;
@@ -3983,7 +4185,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              this._scheduleRender();
          };
          this.element.addEventListener("scroll", this._onScroll, { passive: true });
-@@ -377,7 +614,7 @@ export class WTerm {
+@@ -377,7 +615,7 @@ export class WTerm {
              this.bridge.setUpdateListener?.(this._onCoreUpdate);
              const initialCols = this.cols;
              const initialRows = this.rows;
@@ -3992,7 +4194,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              if (this.autoResize) {
                  const size = this._measureGridSize();
                  if (size) {
-@@ -408,8 +645,14 @@ export class WTerm {
+@@ -408,8 +646,14 @@ export class WTerm {
                  maxImageHeight: this.maxImageHeight,
                  renderer: this._rendererOption,
              });
@@ -4008,7 +4210,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
                  ? { charWidth: this._charWidth, rowHeight: this._rowHeight }
                  : null, () => {
                  this._rectangleDrag.cancel();
-@@ -439,11 +682,11 @@ export class WTerm {
+@@ -439,11 +683,11 @@ export class WTerm {
                      this._historySelection.clear();
                  },
              });
@@ -4021,7 +4223,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              this._initialRender();
              this._registerWebMCP();
              if (this.cols !== initialCols || this.rows !== initialRows)
-@@ -455,14 +698,79 @@ export class WTerm {
+@@ -455,14 +699,79 @@ export class WTerm {
          }
          return this;
      }
@@ -4101,7 +4303,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      _setScrollTop(value, frame) {
          if (!frame) {
              const before = this.element.scrollTop;
-@@ -475,7 +783,8 @@ export class WTerm {
+@@ -475,7 +784,8 @@ export class WTerm {
          }
          const maxScrollTop = frame.maxScrollTop;
          const target = Math.max(0, Math.min(value, maxScrollTop));
@@ -4111,7 +4313,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          if (target !== frame.viewportScrollTop || frame.restoreScroll) {
              this._programmaticScrollTop = target;
          }
-@@ -498,6 +807,39 @@ export class WTerm {
+@@ -498,6 +808,39 @@ export class WTerm {
              throw new Error("This terminal core cannot change its scrollback");
          this.bridge.setScrollbackLines(this._scrollbackLines);
      }
@@ -4151,7 +4353,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      /**
       * Apply host colors without writing terminal input or restarting the session.
       * Pass `null` to drop them and answer color queries from the page's CSS again.
-@@ -554,7 +896,7 @@ export class WTerm {
+@@ -554,7 +897,7 @@ export class WTerm {
          this.renderer?.beforeMutation(this.bridge);
          if (this.debug)
              this.debug.traceWrite(data);
@@ -4160,7 +4362,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          // Answer theme color queries with the colors the page shows right now.
          // The scanner carries sequence state across writes. A reply that reports
          // the new scheme on its own is enough, so only then does the update skip
-@@ -597,7 +939,7 @@ export class WTerm {
+@@ -597,7 +940,7 @@ export class WTerm {
              listener();
          for (const query of windowSizeQueries) {
              try {
@@ -4169,7 +4371,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              }
              catch (error) {
                  recordDeliveryError(error);
-@@ -714,6 +1056,8 @@ export class WTerm {
+@@ -714,6 +1057,8 @@ export class WTerm {
      fit() {
          if (!this.bridge || this._destroyed)
              return;
@@ -4178,7 +4380,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          const size = this._measureGridSize();
          if (size && (size.cols !== this.cols || size.rows !== this.rows))
              this.resize(size.cols, size.rows);
-@@ -741,7 +1085,10 @@ export class WTerm {
+@@ -741,7 +1086,10 @@ export class WTerm {
              scrollbarHeight;
          if (width <= 0 || height <= 0)
              return null;
@@ -4190,7 +4392,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          const rows = Math.max(1, Math.floor(height / measured.rowHeight));
          return { cols, rows };
      }
-@@ -753,9 +1100,30 @@ export class WTerm {
+@@ -753,9 +1101,30 @@ export class WTerm {
          this._rectangleDrag.cancel();
          this._historySelection.invalidate();
          this.renderer?.beforeMutation(this.bridge);
@@ -4223,7 +4425,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          this._outputAnnouncements.invalidate();
          this.cols = this.bridge.getCols();
          this.rows = this.bridge.getRows();
-@@ -772,6 +1140,19 @@ export class WTerm {
+@@ -772,6 +1141,19 @@ export class WTerm {
          if (this.onResize)
              this.onResize(this.cols, this.rows);
      }
@@ -4243,7 +4445,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      /** Search retained history and the active screen, using plain text. */
      search(query, options = {}) {
          if (this._destroyed)
-@@ -819,6 +1200,7 @@ export class WTerm {
+@@ -819,6 +1201,7 @@ export class WTerm {
              return false;
          const before = this.element.scrollTop;
          this._shouldScrollToBottom = false;
@@ -4251,7 +4453,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          this._searchReveal = false;
          this._pendingResizeScrollTop = target * this._rowHeight;
          this._doRender();
-@@ -890,6 +1272,11 @@ export class WTerm {
+@@ -890,6 +1273,11 @@ export class WTerm {
              },
          };
      }
@@ -4263,7 +4465,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      _deliverInput(data, preserveScroll = false) {
          if (!preserveScroll) {
              this._outputAnnouncements.input();
-@@ -904,16 +1291,47 @@ export class WTerm {
+@@ -904,16 +1292,63 @@ export class WTerm {
      }
      /** Pause pane painting without buffering output or stopping terminal effects. */
      setRenderingPaused(paused) {
@@ -4309,10 +4511,26 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
 +    setSelectedCells(cells) {
 +        this.renderer?.setSelectedCells(cells);
 +    }
++    /**
++     * Runs `listener` when Select all or a rectangle changes, and after each render while one is held, as the mounted
++     * rows may differ then. The host paints `historyCells()` with its own selection; returns how to stop.
++     */
++    onHistorySelection(listener) {
++        this._historySelectionListeners.add(listener);
++        return () => this._historySelectionListeners.delete(listener);
++    }
++    _historySelectionChanged() {
++        for (const listener of this._historySelectionListeners)
++            listener();
++    }
++    /** The cells Select all or a rectangle holds on the mounted rows; none without one. */
++    historyCells() {
++        return this.renderer?.cellsOf((row, cols) => this._historySelection.columns(row, cols)) ?? [];
++    }
      /** Capture retained history and the active screen without changing selection. */
      readText(options = {}) {
          if (this._destroyed || !this.renderer || !this.bridge)
-@@ -923,6 +1341,15 @@ export class WTerm {
+@@ -923,6 +1358,18 @@ export class WTerm {
          return captured;
      }
      /** Read the terminal selection with terminal line and cell semantics. */
@@ -4325,10 +4543,21 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
 +            return null;
 +        return this.renderer?.pinRange(this.bridge, range, moved) ?? null;
 +    }
++    rangeText(range) {
++        return this.renderer?.rangeText(range) ?? null;
++    }
      getSelectionText() {
          if (this._destroyed)
              return null;
-@@ -1070,12 +1497,25 @@ export class WTerm {
+@@ -957,7 +1404,6 @@ export class WTerm {
+         if (!rectangle)
+             return false;
+         this._historySelection.selectRectangle(rectangle);
+-        this._historySelection.paintRectangle(this.renderer.searchRows(), this._charWidth);
+         return true;
+     }
+     _selectUnit(position, unit) {
+@@ -1070,12 +1516,25 @@ export class WTerm {
      }
      /** Brings the DOM text current once GPU-painted output goes quiet. */
      _scheduleTextSync() {
@@ -4357,7 +4586,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      }
      _syncText() {
          if (!this.renderer?.textStale || this._destroyed)
-@@ -1102,6 +1542,12 @@ export class WTerm {
+@@ -1102,6 +1561,12 @@ export class WTerm {
              renderFrameId = null;
          }
      }
@@ -4370,7 +4599,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      static _flushRenders() {
          renderFrameId = null;
          const frames = new Map();
-@@ -1148,14 +1594,20 @@ export class WTerm {
+@@ -1148,14 +1613,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -4393,7 +4622,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1165,9 +1617,10 @@ export class WTerm {
+@@ -1165,9 +1636,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -4405,7 +4634,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1178,7 +1631,7 @@ export class WTerm {
+@@ -1178,7 +1650,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -4414,7 +4643,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1243,8 +1696,9 @@ export class WTerm {
+@@ -1243,8 +1715,9 @@ export class WTerm {
          const rowHeight = this._rowHeight || 17;
          const viewportScrollTop = this.element.scrollTop;
          const clientHeight = this.element.clientHeight;
@@ -4426,7 +4655,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          const style = getComputedStyle(this.element);
          const padding = (parseFloat(style.paddingTop) || 0) +
              (parseFloat(style.paddingBottom) || 0);
-@@ -1325,6 +1779,8 @@ export class WTerm {
+@@ -1325,6 +1798,8 @@ export class WTerm {
              !this._canRender() ||
              this._synchronizedOutputState === "held")
              return;
@@ -4435,7 +4664,17 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          this.input?.syncInputPosition();
          if (this._searchReveal) {
              this._searchReveal = false;
-@@ -1364,8 +1820,7 @@ export class WTerm {
+@@ -1343,7 +1818,8 @@ export class WTerm {
+         this._paintSearch();
+         this._search.resume(this.bridge);
+         this._historySelection.resume(this.bridge);
+-        this._historySelection.paintRectangle(this.renderer.searchRows(), this._charWidth);
++        if (this._historySelection.active)
++            this._historySelectionChanged();
+         this._textCapture.resume(this.bridge);
+         this._outputAnnouncements.rendered();
+         this._deliverTitle();
+@@ -1364,8 +1840,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -4445,7 +4684,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
              }
              catch (error) {
                  if (!hasError) {
-@@ -1471,21 +1926,27 @@ export class WTerm {
+@@ -1471,21 +1946,27 @@ export class WTerm {
          }
          this.element.style.height = `${gridHeight + extra}px`;
      }
@@ -4487,18 +4726,18 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          const row = document.createElement("div");
          row.className = "term-row";
          row.style.visibility = "hidden";
-@@ -1500,23 +1961,67 @@ export class WTerm {
+@@ -1500,23 +1981,67 @@ export class WTerm {
          block.style.letterSpacing = "0";
          block.textContent = "\u2580";
          row.appendChild(block);
 -        this._container.appendChild(row);
 -        const charWidth = probe.getBoundingClientRect().width;
+-        const blockWidth = block.getBoundingClientRect().width;
+-        const rowHeight = row.getBoundingClientRect().height;
 +        // Measure on this.element rather than .term-grid so fit-to-width scaling never distorts cell metrics (#3406).
 +        this.element.appendChild(row);
 +        const measuredWidth = snapLayoutUnit(probe.getBoundingClientRect().width);
--        const blockWidth = block.getBoundingClientRect().width;
 +        const blockWidth = snapLayoutUnit(block.getBoundingClientRect().width);
--        const rowHeight = row.getBoundingClientRect().height;
 +        const measuredHeight = snapLayoutUnit(row.getBoundingClientRect().height);
 +        const plainHeight = plain ? snapLayoutUnit(plain.getBoundingClientRect().height) : 0;
          row.remove();
@@ -4564,7 +4803,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      }
      _setupResizeObserver() {
          // This probe survives grid rebuilds and changes size when a web font loads
-@@ -1526,20 +2031,12 @@ export class WTerm {
+@@ -1526,20 +2051,12 @@ export class WTerm {
          probe.setAttribute("aria-hidden", "true");
          probe.textContent = "W";
          this.element.appendChild(probe);
@@ -4591,7 +4830,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          // A software keyboard shrinks the visual viewport without resizing the
          // element, so rows behind it would stay in the grid and hide the cursor.
          const viewport = this.element.ownerDocument.defaultView?.visualViewport;
-@@ -1549,6 +2046,24 @@ export class WTerm {
+@@ -1549,6 +2066,24 @@ export class WTerm {
              viewport.addEventListener("scroll", this._onVisualViewportChange);
          }
      }
@@ -4616,7 +4855,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      /**
       * Height of the element's content box not hidden by a software keyboard: the
       * band between the visual viewport's bottom and the layout viewport's bottom.
-@@ -1587,24 +2102,31 @@ export class WTerm {
+@@ -1587,24 +2122,31 @@ export class WTerm {
          }
          this._keyboardSpacer.style.height = `${px}px`;
      }
@@ -4655,7 +4894,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
      }
      destroy() {
          this._destroyed = true;
-@@ -1625,10 +2147,17 @@ export class WTerm {
+@@ -1625,10 +2167,17 @@ export class WTerm {
          if (this._textSyncTimer !== null)
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
@@ -4677,7 +4916,7 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          if (this._visualViewportFrame)
              cancelAnimationFrame(this._visualViewportFrame);
          this._visualViewport?.removeEventListener("resize", this._onVisualViewportChange);
-@@ -1641,6 +2170,16 @@ export class WTerm {
+@@ -1641,6 +2190,16 @@ export class WTerm {
          this.element.removeEventListener("click", this._onClickFocus);
          this.element.removeEventListener("click", this._onMouseSelect);
          this.element.removeEventListener("scroll", this._onScroll);
@@ -4695,10 +4934,39 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..e32cae78abd87fc8635644dfabb9fae9
          this.element.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
          this.element.ownerDocument.removeEventListener("keydown", this._onModifierChange);
 diff --git a/src/terminal.css b/src/terminal.css
-index f6e216811bfde7dee96c02347c1cce55b91a498d..641be338b382a3e97c55721934763984a9e74031 100644
+index f6e216811bfde7dee96c02347c1cce55b91a498d..e0271fad154c515cb2479e3cb39edae7e527a1cd 100644
 --- a/src/terminal.css
 +++ b/src/terminal.css
-@@ -477,3 +477,20 @@
+@@ -129,28 +129,6 @@
+   contain: layout style;
+ }
+ 
+-.term-select-all .term-row,
+-.term-rectangle-row {
+-  position: relative;
+-}
+-
+-.term-select-all .term-row::after,
+-.term-rectangle-row::after {
+-  content: "";
+-  position: absolute;
+-  inset: 0;
+-  background: var(--term-selection-bg, rgb(80 140 255 / 30%));
+-  pointer-events: none;
+-  user-select: none;
+-  z-index: 3;
+-}
+-
+-.term-rectangle-row::after {
+-  left: var(--term-selection-left);
+-  width: var(--term-selection-width);
+-  right: auto;
+-}
+-
+ .term-selection-status {
+   position: sticky;
+   bottom: 0;
+@@ -477,3 +455,20 @@
    /* Above the grid rows, below images, search marks and selection. */
    z-index: 0;
  }

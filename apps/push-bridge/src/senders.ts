@@ -53,14 +53,20 @@ class Cached {
   }
 
   async get(now: number): Promise<string> {
-    const held = this.#value === undefined ? undefined : await this.#value.catch(() => undefined);
+    const current = this.#value;
+    const held = await current?.catch(() => undefined);
     if (held !== undefined && held.until > now) return held.token;
-    this.#value = this.#make(now);
-    return (await this.#value).token;
+    // Whoever waited here first may have started the next one already.
+    const next = this.#value === undefined || this.#value === current ? this.#make(now) : this.#value;
+    this.#value = next;
+    return (await next).token;
   }
 
-  drop(): void {
-    this.#value = undefined;
+  /** Forgets `token`, which the provider refused, unless another push has replaced it already. */
+  async drop(token: string): Promise<void> {
+    const current = this.#value;
+    const held = await current?.catch(() => undefined);
+    if (held?.token === token && this.#value === current) this.#value = undefined;
   }
 }
 
@@ -100,11 +106,11 @@ export class ApnsSender {
       aps: { alert: APNS_FALLBACK_ALERT, "mutable-content": 1, sound: "default" },
       p: base64urlEncode(push.body),
     });
-    const post = async (): Promise<Response> =>
+    const post = async (token: string): Promise<Response> =>
       this.#fetch(`https://${host}/3/device/${push.token}`, {
         method: "POST",
         headers: {
-          authorization: `bearer ${await this.#token.get(now)}`,
+          authorization: `bearer ${token}`,
           "apns-topic": this.#credentials.topic,
           "apns-push-type": "alert",
           "apns-priority": push.urgent ? "10" : "5",
@@ -114,11 +120,12 @@ export class ApnsSender {
         body: payload,
         redirect: "error",
       });
-    let response = await post();
+    const token = await this.#token.get(now);
+    let response = await post(token);
     let reason = await reasonOf(response);
     if (response.status === 403 && APNS_RETRY_TOKEN.has(reason)) {
-      this.#token.drop();
-      response = await post();
+      await this.#token.drop(token);
+      response = await post(await this.#token.get(now));
       reason = await reasonOf(response);
     }
     if (response.ok) return { kind: "sent" };
@@ -192,18 +199,19 @@ export class FcmSender {
         android: { priority: push.urgent ? "HIGH" : "NORMAL", ttl: `${push.ttl}s` },
       },
     };
-    const post = async (): Promise<Response> =>
+    const post = async (token: string): Promise<Response> =>
       this.#fetch(`https://fcm.googleapis.com/v1/projects/${this.#credentials.projectId}/messages:send`, {
         method: "POST",
-        headers: { authorization: `Bearer ${await this.#token.get(now)}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify(message),
         redirect: "error",
       });
-    let response = await post();
+    const token = await this.#token.get(now);
+    let response = await post(token);
     if (response.status === 401) {
       await response.body?.cancel();
-      this.#token.drop();
-      response = await post();
+      await this.#token.drop(token);
+      response = await post(await this.#token.get(now));
     }
     if (response.ok) {
       await response.body?.cancel();

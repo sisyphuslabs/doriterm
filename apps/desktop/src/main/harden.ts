@@ -39,13 +39,14 @@ export function hardenContents(contents: WebContents, origin: string, navigate: 
   });
 }
 
-/** Denies every permission except the clipboard write the app origin needs. */
+/** Denies every permission except the clipboard write and microphone the app origin needs. */
 export function lockPermissions(session: Session, origin: string): void {
   session.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    callback(isGrantable(permission, details.requestingUrl, origin));
+    const media = "mediaTypes" in details ? details.mediaTypes : undefined;
+    callback(isGrantable(permission, details.requestingUrl, origin, media));
   });
-  session.setPermissionCheckHandler((_contents, permission, requestingOrigin) =>
-    isGrantable(permission, requestingOrigin, origin),
+  session.setPermissionCheckHandler((_contents, permission, requestingOrigin, { mediaType }) =>
+    isGrantable(permission, requestingOrigin, origin, mediaType === undefined ? [] : [mediaType]),
   );
   session.setDevicePermissionHandler(() => false);
 }

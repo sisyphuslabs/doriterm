@@ -31,6 +31,20 @@ describe("RttEstimator", () => {
     expect(estimator.estimate).toBeUndefined();
   });
 
+  test("a call that was out while the session moved to a new socket is no sample: its time is the outage's", () => {
+    const clock = fakeClock();
+    const estimator = new RttEstimator(clock.now);
+    const before = estimator.mark();
+    clock.advance(4_000);
+    estimator.carriedOn();
+    estimator.sample(before);
+    expect(estimator.estimate).toBeUndefined();
+    const after = estimator.mark();
+    clock.advance(60);
+    estimator.sample(after);
+    expect(estimator.estimate?.srtt).toBe(60);
+  });
+
   test("follows RFC 6298's EWMA: the first sample is srtt with half of it as rttvar", () => {
     const clock = fakeClock();
     const estimator = new RttEstimator(clock.now);
@@ -132,6 +146,16 @@ describe("HcConnection.rtt", () => {
     const request = await core.waitRequest("terminal.wait");
     core.pushFrame(0, 0, '{"id":' + String(request.id) + ',"jsonrpc":"2.0","result":' + WAIT_REPLY + "}");
     await wait;
+    expect(connection.rtt).toBeUndefined();
+  });
+
+  test("a call that goes out behind a large input measures that, not the link: it says so and never feeds it", async () => {
+    const core = new FakeCore();
+    const connection = await opened(core);
+    const status = connection.call("server.status", {}, { queued: true });
+    const request = await core.waitRequest("server.status");
+    core.pushFrame(0, 0, withId(STATUS_REPLY, Number(request.id)));
+    await status;
     expect(connection.rtt).toBeUndefined();
   });
 

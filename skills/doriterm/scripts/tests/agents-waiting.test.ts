@@ -34,6 +34,14 @@ describe("dt.agents.waiting", () => {
   });
 });
 
+test("a machine named twice is read once", async () => {
+  using box = waitingMachine();
+
+  const { rows } = await box.api.waiting({ on: ["local", "local"] });
+
+  expect(rows.map((row) => row.requestId)).toEqual([REQUEST]);
+});
+
 describe("telling a stale request from a current one", () => {
   test("a row carries when its record was last written and whether its thread is listed", async () => {
     using box = waitingMachine();

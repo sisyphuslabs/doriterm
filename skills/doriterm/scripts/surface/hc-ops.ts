@@ -93,7 +93,7 @@ const hcOp = (hc: Hc, method: Raw, components: Raw): AnyOp => {
       .join("\n\n"),
     input: s.json<Raw>(input),
     annotations: annotationsOf(name, input),
-    run: (params) => hc.callAny(name, params),
+    run: (params, { signal }) => hc.callAny(name, params, signal),
   });
 };
 

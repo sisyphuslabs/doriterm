@@ -1,7 +1,9 @@
+import { useLines } from "../roster/line-wait.ts";
 import type { HcConnection } from "@doriface/client";
-import { Button, EmptyState, ScrollArea } from "@doriface/ui";
-import { ChevronLeft, SquareTerminal } from "lucide-react";
+import { Button, ScrollArea } from "@doriface/ui";
+import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
+import { EmptySpace } from "./empty-space.tsx";
 import type { ListedSpace, Session } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { PhoneSection } from "./phone-route.ts";
@@ -16,7 +18,6 @@ import { useSpaceClosing } from "./space-close-context.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { useNow } from "./use-now.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
-import { notNowText } from "./connection-notices.ts";
 import { NotNowLine } from "./not-now-line.tsx";
 
 export interface PhoneSpaceProps {
@@ -75,37 +76,17 @@ export function PhoneSpace(props: PhoneSpaceProps) {
     connection,
     maps.flatMap(({ shape }) => shapePanes(shape).flatMap((address) => live.get(address) ?? [])),
   );
-  // A space whose layout takes no edits (its machine is offline) can take no new tab and no close: both wait, disabled,
-  // with why, and come back by themselves (#2455).
-  const waiting = closing.refusal(space.id);
+  // A space whose layout takes no edits can take no new tab and no close: both wait, with why, and come back by
+  // themselves (#2455). While the line is down New tab says the line's reason, and nothing is written of a short drop.
+  const refused = closing.refusal(space.id);
+  const line = useLines().of(space.machine ?? null);
+  const waiting = line === null ? refused : line.looksOff ? line.why : null;
   // Back from a terminal opened here mounts this screen anew: its tabs come back where they were (#1553).
   const tabsViewport = useKeptScroll(`space:${space.id}`, maps.length > 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-sidebar">
       {maps.length === 0 ? (
-        <EmptyState
-          className="my-auto"
-          icon={<SquareTerminal aria-hidden />}
-          title={`Nothing is running in ${space.name}`}
-          description={
-            waiting === null
-              ? "Its last tab ended. Start a shell or an agent here, or close the space."
-              : notNowText(
-                  waiting,
-                  "New tab here and Close space come back by themselves once the machine can take them.",
-                )
-          }
-          actions={
-            <>
-              <Button variant="primary" disabled={waiting !== null} onClick={onNew}>
-                New tab here
-              </Button>
-              <Button disabled={waiting !== null} onClick={() => closing.ask(space.id)}>
-                Close space
-              </Button>
-            </>
-          }
-        />
+        <EmptySpace space={space} onNew={onNew} />
       ) : (
         <>
           <ScrollArea slot="space-tabs" className="flex-1" viewportRef={tabsViewport}>

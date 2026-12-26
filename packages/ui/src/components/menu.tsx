@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { cn } from "../lib/cn.ts";
+import { type Waiting, waitingProps } from "../lib/waiting.ts";
 import { skipMenuHandler } from "./menu-events.ts";
 import { Kbd } from "./kbd.tsx";
 import { fitsViewportWidth, modalLayer, overlaySurface } from "./overlay.ts";
@@ -40,6 +41,8 @@ export interface MenuProps {
   readonly modal?: boolean;
   /** The trigger cannot open the menu now: Base UI's trigger owns the button's disabled state, so it is set here. */
   readonly disabled?: boolean;
+  /** Given while what the menu offers waits (its trigger's `waiting`): a press runs this, which says why, and opens nothing. */
+  readonly refuse?: (() => void) | undefined;
 }
 
 /**
@@ -70,6 +73,7 @@ export function Menu(props: MenuProps) {
     popupRef,
     modal,
     disabled = false,
+    refuse,
   } = props;
   const popup = useRef<HTMLDivElement | null>(null);
   const actions = useRef<BaseMenu.Root.Actions | null>(null);
@@ -81,7 +85,11 @@ export function Menu(props: MenuProps) {
       actionsRef={actions}
       {...(defaultOpen === undefined ? {} : { defaultOpen })}
       {...(modal === undefined ? {} : { modal })}
-      {...(onOpenChange === undefined ? {} : { onOpenChange: (open: boolean) => onOpenChange(open) })}
+      onOpenChange={(open, details) => {
+        if (!open || refuse === undefined) return onOpenChange?.(open);
+        details.cancel();
+        refuse();
+      }}
       onOpenChangeComplete={(open) => open && revealCurrent(popup.current)}
     >
       <BaseMenu.Trigger ref={anchor} render={trigger} disabled={disabled} />
@@ -160,6 +168,8 @@ export interface PointMenuProps {
   readonly children: ReactNode;
   /** Names the menu for assistive tech. */
   readonly label: string;
+  /** The lowest the menu may reach, in viewport px, when something under it must stay in reach; by default the screen's end. */
+  readonly bottom?: number;
 }
 
 /**
@@ -185,7 +195,7 @@ interface MountedPointMenuProps extends PointMenuProps {
   readonly setMounted: (mounted: boolean) => void;
 }
 
-function MountedPointMenu({ at, onClose, children, label, mounted, setMounted }: MountedPointMenuProps) {
+function MountedPointMenu({ at, onClose, children, label, bottom, mounted, setMounted }: MountedPointMenuProps) {
   const surface = useSurfaceRef("floating");
   const open = at !== null;
   useLayoutEffect(() => setMounted(true), [setMounted]);
@@ -198,7 +208,13 @@ function MountedPointMenu({ at, onClose, children, label, mounted, setMounted }:
       onOpenChangeComplete={(next) => !next && !open && setMounted(false)}
     >
       <BaseMenu.Portal>
-        <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed" className={modalLayer}>
+        <BaseMenu.Positioner
+          anchor={anchor}
+          sideOffset={6}
+          positionMethod="fixed"
+          {...(bottom === undefined ? {} : { collisionPadding: { bottom: window.innerHeight - bottom } })}
+          className={modalLayer}
+        >
           <BaseMenu.Popup ref={surface} aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
             {children}
           </BaseMenu.Popup>
@@ -211,6 +227,15 @@ function MountedPointMenu({ at, onClose, children, label, mounted, setMounted }:
 /** A line of text at the head of a menu, not an item: e.g. where a link really goes. */
 export function MenuCaption({ children }: { readonly children: ReactNode }) {
   return <div className="max-w-80 px-2 pt-1 pb-1.5 font-mono text-xs break-all text-muted-foreground">{children}</div>;
+}
+
+/** Why the items below it are disabled, in a sentence; they name it by `id` in aria-describedby. */
+export function MenuReason({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  return (
+    <p id={id} className="max-w-64 px-2 pt-1 pb-1.5 text-xs text-pretty text-muted-foreground">
+      {children}
+    </p>
+  );
 }
 
 /** A menu item lights at once and fades over --duration-micro when the pointer or the keys move on (DESIGN.md 6). */
@@ -234,13 +259,16 @@ export interface MenuItemProps extends Omit<ComponentProps<typeof BaseMenu.Item>
   readonly icon?: ReactNode;
   readonly keys?: readonly string[];
   readonly destructive?: boolean;
+  /** Cannot run now and says why; a press still reaches `onClick`, which tells the person instead of acting. */
+  readonly waiting?: Waiting | null | undefined;
   readonly children: ReactNode;
 }
 
-export function MenuItem({ icon, keys, destructive = false, children, ...props }: MenuItemProps) {
+export function MenuItem({ icon, keys, destructive = false, waiting, children, ...props }: MenuItemProps) {
   return (
     <BaseMenu.Item
       {...props}
+      {...waitingProps(waiting)}
       className={cn(ITEM, destructive && "text-destructive [&_svg]:text-destructive", DISABLED)}
     >
       {icon}

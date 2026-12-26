@@ -41,7 +41,8 @@ export async function devicesCommand(args: readonly string[], out: (text: string
   if (listing) {
     const devices = store.list();
     if (devices.length === 0) out("no paired devices\n");
-    for (const device of devices) out(line(device, device.pairedAt));
+    for (const device of devices)
+      out(line(device, device.pairedAt, ...(device.mcp === undefined ? [] : [`mcp:${device.mcp.join(",")}`])));
     return 0;
   }
   const removed = store.revoke(handle ?? "");

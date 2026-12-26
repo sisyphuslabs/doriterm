@@ -20,10 +20,10 @@ import {
 } from "electron";
 // The state folder alone, not the package root, whose server modules need Bun (main-bundle-node.test.ts).
 import { defaultStateDir } from "@doriface/host/state-dir";
-import { installHc } from "@doriface/host/hc-install";
+import { type HcInstalled, installHc } from "@doriface/host/hc-install";
 import electronUpdater from "electron-updater";
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { contextMenuTemplate } from "../config/context-menu.ts";
 import { contentSecurityPolicy } from "../config/csp.ts";
@@ -33,7 +33,10 @@ import { storageDirToPin } from "../config/storage.ts";
 import { restorePlacement } from "../config/window-state.ts";
 import { launchBackground, secureWebPreferences, windowOptions } from "../config/window.ts";
 import { Channel, parsePlatform } from "../shared/bridge.ts";
+import { AppImageKeeper } from "./appimage-keeper.ts";
 import { lastWindowClosed, saveRunInBackground, savedRunInBackground } from "./background.ts";
+import { askOnceForPassword } from "./deb-password.ts";
+import { holdQuitUntilStarted } from "./windows-installer.ts";
 import { openDeepLink, routeDeepLinksTo, takePairingLink } from "./deep-link.ts";
 import { DictationHost } from "./dictation.ts";
 import { DirectForwarder } from "./direct-forward.ts";
@@ -49,11 +52,27 @@ import { registerMeshRevokeIpc } from "./ipc-mesh-revoke.ts";
 import { registerOpenPathIpc } from "./ipc-open-path.ts";
 import { openVaultKey } from "./vault-key.ts";
 import { vaultPinFile } from "./vault-pin-file.ts";
+import { openInstaller } from "./installer-file.ts";
 import { keyChangeDialog, USE_NEW_KEY } from "./key-change-dialog.ts";
 import { vaultPolicy } from "./vault-policy.ts";
 import { localHostSignPub } from "./local-host-key.ts";
+import { startOwnHost } from "./own-host.ts";
+import { serviceRunsHostOf } from "./service-host.ts";
 import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
+import { MacAppKeeper, updateWaits } from "./mac-app-keeper.ts";
+import { bundleOf, bundleValue, originalOf } from "./mac-bundles.ts";
+import { dismissInstaller } from "./mac-installer-job.ts";
+import { StartedVersions } from "./mac-started-versions.ts";
+import {
+  appRuns,
+  installerRuns,
+  openOriginal,
+  openWithMacOS,
+  type PreviousAppOptions,
+  untilShown,
+} from "./mac-previous-app.ts";
+import { showSign } from "./previous-app-sign.ts";
 import { createHostOwner } from "./host-owner.ts";
 import { menuTemplate } from "./menu.ts";
 import { showNotice } from "./notice.ts";
@@ -78,12 +97,18 @@ import { applyWindowMaterial, systemMaterial } from "./material.ts";
 import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved } from "./window-state.ts";
 import { revealWhenReady } from "./window-reveal.ts";
 import { updatesOn } from "./update-mode.ts";
+import { takeNoSpaceNotice } from "./update-no-space.ts";
+import { pendingNotices } from "./update-notices.ts";
 import { realTimer, UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import {
   AutoInstall,
   clearAttempt,
+  installAlone,
   type InstallAttempt,
+  quitAttempt,
   readAttempt,
+  refusedAttempt,
+  restartToUpdate,
   saveAutoInstall,
   savedAutoInstall,
   settleAttempt,
@@ -97,11 +122,30 @@ import { registerTelemetryIpc } from "./ipc-telemetry.ts";
 import { desktopSentryBuild, startDesktopCrashReporting } from "./crash-reporting.ts";
 import { isPanePage } from "./browser-views.ts";
 import { browserPanes } from "./browser-panes.ts";
-import { isUpdateChannel, type UpdateChannel, type UpdateNotice } from "../shared/update.ts";
+import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
+/** macOS: the installed app this program lies in. */
+const macApp = app.isPackaged && platform === "darwin" ? bundleOf(process.execPath) : undefined;
+/** Set on a kept version that found no app to give way to, so it starts as the app itself. */
+const STAY = "--previous-version-stays";
+/** The app this one was kept from through an update (#5076): it gives way to that one. */
+const macOriginal = macApp === undefined || process.argv.includes(STAY) ? undefined : originalOf(macApp);
 const pinnedStorage = storageDirToPin(app.getPath("appData"), app.commandLine.hasSwitch("user-data-dir"));
-if (pinnedStorage !== undefined) app.setPath("userData", pinnedStorage);
+/** Where the app keeps what it saves, also while a kept version of it runs on a folder of its own. */
+const savedDir = pinnedStorage ?? app.getPath("userData");
+const startedVersions = new StartedVersions(join(savedDir, "started-versions.json"));
+/** The version a person went back from, because it did not start (#5125). */
+const skippedFile = join(savedDir, "update-skipped.json");
+const skippedVersion = (): string | undefined => {
+  const version: unknown = Reflect.get(Object(readSaved(skippedFile)), "version");
+  return typeof version === "string" ? version : undefined;
+};
+/** The install that was begun, for the launch after it (auto-install.ts). */
+const attemptFile = join(savedDir, "auto-install-attempt.json");
+// The app it gives way to may be running on the real one.
+if (macOriginal !== undefined) app.setPath("userData", mkdtempSync(join(tmpdir(), "doriterm-previous-")));
+else if (pinnedStorage !== undefined) app.setPath("userData", pinnedStorage);
 const devSetting = app.isPackaged ? undefined : process.env["DORIFACE_DESKTOP_DEV_URL"];
 const devUrl = devSetting === undefined || devSetting === "" ? undefined : loopbackDevUrl(devSetting);
 const origin = devUrl === undefined ? APP_ORIGIN : new URL(devUrl).origin;
@@ -221,6 +265,19 @@ function updateOrigin(): string {
   return override !== undefined && UPDATE_ORIGINS.includes(override) ? override : UPDATE_ORIGIN;
 }
 
+/** Linux: the AppImage this app runs from, kept through its updates. */
+let appImageKeeper: AppImageKeeper | undefined;
+/** macOS: the same for the installed app; a kept version that runs as the app is none to keep. */
+const macKeeper =
+  macApp === undefined || originalOf(macApp) !== undefined
+    ? undefined
+    : new MacAppKeeper({
+        app: macApp,
+        updateWaits: () =>
+          updateWaits(join(homedir(), "Library", "Caches"), bundleValue(macApp, "CFBundleIdentifier") ?? ""),
+        log: (line) => console.log(line),
+      });
+
 function createWindow(path: string): BrowserWindow {
   const placementFile = savedFile("window-placement.json");
   const workAreas = screen.getAllDisplays().map((display) => display.workArea);
@@ -252,6 +309,10 @@ function createWindow(path: string): BrowserWindow {
   };
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
+  window.webContents.once("did-finish-load", () => {
+    (appImageKeeper ?? macKeeper)?.started();
+    if (macKeeper !== undefined) startedVersions.shown(app.getVersion());
+  });
   // A page reload or crash drops the panes it drew; their views go with them.
   window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
@@ -318,7 +379,7 @@ function ready(): void {
   });
   app.on("will-quit", () => void crashes.stop());
   const hc = () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json")));
-  const remoteForward = new RemoteForwardClient(hcSocketPath(context.env));
+  const remoteForward = new RemoteForwardClient(() => hcSocketPath(context.env));
   app.on("will-quit", () => remoteForward.close());
   const localHost = new LocalHost({
     command: hostCommand(context),
@@ -354,58 +415,104 @@ function ready(): void {
   // build turns it off, so a smoke never replaces the file it tests (#3997).
   const feedOrigin = updateOrigin();
   const autoInstallFile = savedFile("auto-install.json");
-  const attemptFile = savedFile("auto-install-attempt.json");
-  // Kept until the page takes it, so a notice sent before the window loads (Updated, at launch) still shows.
-  let updateNotice: UpdateNotice | null = null;
-  const notify = (notice: UpdateNotice): void => {
-    updateNotice = notice;
-    liveWindow()?.webContents.send(Channel.updateNotice);
-  };
+  const notices = pendingNotices(() => liveWindow()?.webContents.send(Channel.updateNotice));
+  const { notify } = notices;
   let attempt: InstallAttempt | undefined;
+  const keepAttempt = (next: InstallAttempt | undefined): boolean => {
+    attempt = next;
+    if (next !== undefined) return writeAttempt(attemptFile, next);
+    clearAttempt(attemptFile);
+    return true;
+  };
+  const kept = { current: () => attempt, keep: keepAttempt };
+  /** Nobody can be told anything anymore: what comes of the update now is kept for the next launch. */
+  let quits = false;
   const autoInstall = new AutoInstall({
     enabled: () => savedAutoInstall(autoInstallFile),
     idleMs: () => powerMonitor.getSystemIdleTime() * 1000,
     failedBefore: (version) => attempt?.failed === true && attempt.to === version,
-    install: (version) => {
-      const next: InstallAttempt = { from: app.getVersion(), to: version, failed: false };
-      // An attempt that cannot be recorded is not made: a launch after it failed would not know, and would try again.
-      if (!writeAttempt(attemptFile, next)) return false;
-      attempt = next;
-      if (updates?.install(true) === true) return true;
-      clearAttempt(attemptFile);
-      attempt = undefined;
-      return false;
-    },
+    install: (version) => installAlone(kept, app.getVersion(), version, () => updates?.install(true) === true),
     notice: notify,
     timer: realTimer,
   });
+  const appImage = platform === "linux" ? process.env["APPIMAGE"] : undefined;
+  if (app.isPackaged && appImage !== undefined && appImage !== "") {
+    appImageKeeper = new AppImageKeeper({ appImage, record: savedFile("appimage-update.json"), log: console.log });
+    appImageKeeper.launched();
+    // electron-updater deletes and replaces the file this names.
+    process.env["APPIMAGE"] = appImageKeeper.appImage;
+  }
+  const stageOnMac = (): void => {
+    try {
+      macKeeper?.fits();
+    } catch (error) {
+      updates?.stageFailed(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    squirrel.checkForUpdates();
+  };
   const updates =
-    app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml")) && updatesOn(process.env)
+    app.isPackaged &&
+    existsSync(join(process.resourcesPath, "app-update.yml")) &&
+    updatesOn(process.env) &&
+    (platform !== "darwin" || macKeeper !== undefined)
       ? new UpdateWatch(electronUpdater.autoUpdater, {
           currentVersion: app.getVersion(),
           channel: savedUpdateChannel(),
+          skipped: skippedVersion(),
           origin: feedOrigin,
           verify: (update) => verifyDownloadedUpdate({ origin: feedOrigin, update, fetcher: (url) => net.fetch(url) }),
+          keeper: appImageKeeper ?? macKeeper,
+          openInstaller: platform === "win32" ? openInstaller : undefined,
+          cancellation: () => new electronUpdater.CancellationToken(),
           // electron-updater has already pointed Squirrel.Mac at the downloaded file; this starts its fetch.
-          ...(platform === "darwin" ? { stage: () => squirrel.checkForUpdates() } : {}),
+          ...(platform === "darwin" ? { stage: stageOnMac } : {}),
           onReady: ({ version }) => {
             liveWindow()?.webContents.send(Channel.updateReady);
             autoInstall.ready(version);
           },
           onStatus: (status) => liveWindow()?.webContents.send(Channel.updateStatus, status),
+          onRefused: ({ version, message }) => {
+            // An install that was refused is not tried by itself again; the person can still ask for it. The notice below
+            // tells of it, so the next launch need not.
+            if (quits) keepAttempt(quitAttempt(attempt, app.getVersion(), version, message));
+            else if (attempt?.to === version) keepAttempt(refusedAttempt(attempt));
+            autoInstall.refused(version);
+            notify({ kind: "refused", version, message });
+          },
           report: (attributes) => {
             if (telemetry.track("omo.doriterm_update_result", attributes).kind === "queued") flushTelemetrySoon();
           },
           log: (line) => console.log(line),
         })
       : undefined;
-  if (updates !== undefined && platform !== "darwin") app.on("quit", (_event, exitCode) => updates.quitting(exitCode));
+  if (updates !== undefined && platform === "linux") askOnceForPassword(electronUpdater.autoUpdater);
+  if (updates !== undefined && platform === "darwin")
+    squirrel.on("error", (error) => updates.stageFailed(error.message));
+  app.on("will-quit", () => macKeeper?.leaving());
+  if (updates !== undefined && platform !== "darwin")
+    app.on("quit", (_event, exitCode) => {
+      quits = true;
+      updates.quitting(exitCode);
+    });
+  if (updates !== undefined && platform === "win32")
+    holdQuitUntilStarted(electronUpdater.autoUpdater, {
+      openPath: (file) => shell.openPath(file),
+      asking: () => {
+        const staged = updates.ready;
+        if (quits && staged !== null) keepAttempt(quitAttempt(attempt, app.getVersion(), staged.version));
+      },
+      failed: (message) => updates.notStarted(message),
+    });
   if (updates !== undefined) {
     const settled = settleAttempt(readAttempt(attemptFile), app.getVersion());
-    attempt = settled.keep;
-    if (attempt === undefined) clearAttempt(attemptFile);
-    else writeAttempt(attemptFile, attempt);
-    if (settled.notice !== undefined) notify(settled.notice);
+    keepAttempt(settled.keep);
+    // The reason says more than that an install did not take.
+    const noSpace = takeNoSpaceNotice(
+      { refused: savedFile("update-no-space.json"), told: savedFile("update-no-space-told.json") },
+      app.getVersion(),
+    );
+    notices.atLaunch(noSpace ?? settled.notice);
     checkForUpdates = () => {
       updates.check();
       openSettings();
@@ -439,11 +546,7 @@ function ready(): void {
       autoInstall.changed(updates.ready?.version);
       return true;
     },
-    takeNotice: () => {
-      const notice = updateNotice;
-      updateNotice = null;
-      return notice;
-    },
+    takeNotice: notices.take,
   });
   lockPermissions(session.defaultSession, origin);
   if (devUrl === undefined) serveApp(webRoot(), csp);
@@ -492,7 +595,14 @@ function ready(): void {
   });
   registerLocalFilesIpc({ origin, hc, env: hostChildEnv(context) });
   registerOpenPathIpc({ origin, takeGesture: (contentsId) => gestures.take(contentsId) });
-  const hostOwner = createHostOwner(localHost);
+  // Kept as the chosen hc, so the next start runs the one just installed even where another hc comes first on PATH.
+  const installCore = async (onPhase: (phase: string) => void): Promise<HcInstalled> => {
+    const shipped = app.isPackaged ? shippedCore(platform, process.arch, process.resourcesPath) : undefined;
+    const installed = await installHc({ home: context.home, env: process.env, onPhase, shipped });
+    saveHc(savedFile("hc.json"), installed.path);
+    return installed;
+  };
+  const hostOwner = createHostOwner(localHost, () => installCore((phase) => console.log(`herdr-core: ${phase}`)));
   registerMeshJoinIpc({
     origin,
     takeGesture: (contentsId) => gestures.take(contentsId),
@@ -507,6 +617,13 @@ function ready(): void {
   registerIpc({
     origin,
     startLocalHost: () => localHost.start(),
+    startOwnHost: (hostIds) =>
+      startOwnHost(
+        hostIds,
+        localHost,
+        (dir) => serviceRunsHostOf(dir, context),
+        (line) => console.log(line),
+      ),
     restartLocalHost: () => localHost.stop(),
     pairOffer: hostOwner.pairOffer,
     pairedDevices: hostOwner.pairedDevices,
@@ -530,14 +647,12 @@ function ready(): void {
       return chosen;
     },
     takeUpdate: () => updates?.ready ?? null,
-    installUpdate: () => updates?.install() ?? false,
-    // Kept as the chosen hc, so a Retry starts the one just installed even where another hc comes first on PATH.
-    installHc: async (onPhase) => {
-      const shipped = app.isPackaged ? shippedCore(platform, process.arch, process.resourcesPath) : undefined;
-      const installed = await installHc({ home: context.home, env: process.env, onPhase, shipped });
-      saveHc(savedFile("hc.json"), installed.path);
-      return installed;
+    installUpdate: () => {
+      const staged = updates?.ready ?? null;
+      if (updates === undefined || staged === null) return false;
+      return restartToUpdate(kept, app.getVersion(), staged.version, () => updates.install());
     },
+    installHc: installCore,
     noticesSupported: () => noticesSupported(platform, Notification),
     noticePermission: () =>
       readNoticeAuthorization(systemPreferences, noticeAuthorization, () => noticeRequest.pending),
@@ -560,6 +675,7 @@ function ready(): void {
       }
     },
     closeLoopback: async (_machine, localPort) => remoteForward.closePort(localPort),
+    loopbackSupport: () => remoteForward.support(),
     dictation,
     takeGesture: (contentsId) => gestures.take(contentsId),
     readClipboard: () => clipboard.readText(),
@@ -577,32 +693,95 @@ function ready(): void {
   app.on("activate", () => void showWindow());
 }
 
+/**
+ * The start of a kept version: opens the app it was kept from. A link it was started for is not handed on, because it may
+ * carry a pairing secret and every program can read another's command line.
+ */
+async function giveWay(copy: string, original: string): Promise<void> {
+  app.on("open-url", (event) => event.preventDefault());
+  await app.whenReady();
+  await showSign();
+  // Its page is there already.
+  const runs = await appRuns(original);
+  const bundleId = bundleValue(copy, "CFBundleIdentifier") ?? "";
+  const giving: PreviousAppOptions = {
+    copy,
+    original,
+    log: (line) => console.log(line),
+    versions: startedVersions,
+    open: openWithMacOS,
+    installing: () => installerRuns(bundleId),
+    dismissInstaller: () =>
+      dismissInstaller({ bundleId, caches: join(homedir(), "Library", "Caches"), log: (line) => console.log(line) }),
+    running: () => appRuns(original),
+    goBack: async (version) => {
+      const mine = app.getVersion();
+      const { response } = await dialog.showMessageBox({
+        type: "warning",
+        message: `Doriterm ${version} did not start`,
+        detail: `Go back to Doriterm ${mine}? Doriterm ${version} goes to the Trash and is not installed again. Later versions are offered as usual.`,
+        buttons: [`Go Back to ${mine}`, `Try ${version} Again`],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      // The version that is put back must not install this one again as it quits.
+      if (response !== 0 || !writeSaved(skippedFile, { version })) return false;
+      // Nor say that it was not installed, and offer it once more.
+      clearAttempt(attemptFile);
+      return true;
+    },
+    stays: async (why) => {
+      await dialog.showMessageBox({
+        type: "warning",
+        message: "Doriterm could not be put back",
+        detail: `The version that did not start could not be moved to the Trash (${why}). Doriterm ${app.getVersion()} opens from where it is. To put it back, move the other Doriterm to the Trash yourself and open this one again.`,
+      });
+    },
+    trash: (path) => shell.trashItem(path),
+  };
+  // The sign stays until the app has shown its page. This version's own folder goes in that moment; it has nothing more to
+  // load from it. One that ends before that, and has never shown a page here, does not start: the person is asked at once.
+  const openAndWait = async (): Promise<boolean> => {
+    if (!(await openOriginal(giving))) return false;
+    if (runs) return true;
+    const end = await untilShown({ versions: startedVersions, running: giving.running });
+    const failed = startedVersions.doesNotStart(bundleValue(original, "CFBundleShortVersionString") ?? "");
+    return end === "ended" && failed ? openAndWait() : true;
+  };
+  const opened = await openAndWait();
+  rmSync(app.getPath("userData"), { recursive: true, force: true });
+  if (!opened) app.relaunch({ args: [STAY] });
+  app.exit(0);
+}
+
 registerAppScheme();
-launchUntilReady(app, platform, () => {
-  app.on("web-contents-created", (_event, contents) => {
-    if (!isPanePage(contents)) hardenContents(contents, origin, navigate);
-    const id = contents.id;
-    contents.on("input-event", (_input, input) => gestures.note(id, input.type));
-    contents.once("destroyed", () => gestures.forget(id));
-  });
-  app.on("open-url", (event, url) => {
-    event.preventDefault();
-    openDeepLink(url);
-  });
-  app.on("second-instance", (_event, argv) => {
-    const link = deepLinkArg(argv);
-    if (link !== undefined) openDeepLink(link);
-    if (app.isReady()) showWindow();
-  });
-  // The host lives as long as the app, so an app kept running in the background keeps serving the phone (#1500).
-  app.on("window-all-closed", () => {
-    const next = lastWindowClosed(platform, savedRunInBackground(backgroundFile()));
-    if (next === "quit") app.quit();
-    else if (next === "hide") app.dock?.hide();
-  });
-})
-  ?.then(ready)
-  .catch((error: unknown) => {
-    console.error(`Doriterm failed to start: ${String(error)}`);
-    app.exit(1);
-  });
+if (macApp !== undefined && macOriginal !== undefined) void giveWay(macApp, macOriginal);
+else
+  launchUntilReady(app, platform, () => {
+    app.on("web-contents-created", (_event, contents) => {
+      if (!isPanePage(contents)) hardenContents(contents, origin, navigate);
+      const id = contents.id;
+      contents.on("input-event", (_input, input) => gestures.note(id, input.type));
+      contents.once("destroyed", () => gestures.forget(id));
+    });
+    app.on("open-url", (event, url) => {
+      event.preventDefault();
+      openDeepLink(url);
+    });
+    app.on("second-instance", (_event, argv) => {
+      const link = deepLinkArg(argv);
+      if (link !== undefined) openDeepLink(link);
+      if (app.isReady()) showWindow();
+    });
+    // The host lives as long as the app, so an app kept running in the background keeps serving the phone (#1500).
+    app.on("window-all-closed", () => {
+      const next = lastWindowClosed(platform, savedRunInBackground(backgroundFile()));
+      if (next === "quit") app.quit();
+      else if (next === "hide") app.dock?.hide();
+    });
+  })
+    ?.then(ready)
+    .catch((error: unknown) => {
+      console.error(`Doriterm failed to start: ${String(error)}`);
+      app.exit(1);
+    });

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Moves the Doriterm cask (Casks/doriterm.rb in code-yeongyu/homebrew-tap) to a published release: its version and the
- * sha256 of each architecture's DMG (#3360). release.yml's homebrew job runs it once the release is public.
+ * sha256 of each architecture's DMG, and the hint to reopen a running Doriterm (#3360). release.yml's homebrew job runs it
+ * once the release is public.
  *
  * Each sha256 comes from the release's SHA256SUMS.txt and must equal GitHub's own digest of that asset, so the cask
  * names the bytes the release serves. It refuses a prerelease (the cask follows stable), a missing or malformed entry,
@@ -93,6 +94,19 @@ const URL_STANZA = new RegExp(
   "m",
 );
 
+/**
+ * What brew prints after an install or an upgrade. brew replaces the app on the disk and never quits it, so open terminals
+ * stay, and so does the old version (#3360).
+ */
+const CAVEATS = `  caveats "If Doriterm is open, quit and reopen it to start the new version."`;
+
+/** The cask with CAVEATS as its last stanza; one that has caveats already keeps them. */
+function withCaveats(text: string): string {
+  if (/^\s*caveats\b/m.test(text)) return text;
+  if (!text.endsWith("\nend\n")) throw new Error("the cask does not end with its block's end");
+  return `${text.slice(0, -"end\n".length)}\n${CAVEATS}\nend\n`;
+}
+
 /** The cask moved to `version` with `hashes`, or why it stays as it is. */
 export function bumpCask(text: string, version: string, hashes: Record<keyof typeof ARCHES, string>): CaskResult {
   if (!SEMVER.test(version)) throw new Error(`${version} is not a stable X.Y.Z version; the cask follows stable only`);
@@ -119,7 +133,7 @@ export function bumpCask(text: string, version: string, hashes: Record<keyof typ
       (_, a: string, _arm: string, between: string, _intel: string, tail: string) =>
         `${a}${hashes.arm}${between}${hashes.intel}${tail}`,
     );
-  return { changed: true, text: next, from: current };
+  return { changed: true, text: withCaveats(next), from: current };
 }
 
 function argument(name: string): string {

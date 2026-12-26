@@ -6,6 +6,7 @@ import type { ListenAddress } from "./listen.ts";
 import type { MeshHooks } from "./mesh/host-hooks.ts";
 import type { AgentSkill } from "./skill/skill-host.ts";
 import type { PairingSlotRegistrar } from "./pairing-slots.ts";
+import type { StartTimer } from "./telemetry/daily-active.ts";
 import type { HostEvents } from "./telemetry/host-events.ts";
 
 /** Set by apps/desktop/scripts/build-host.ts (`bun build --define`) to the version a release builds, prerelease included. */
@@ -75,10 +76,14 @@ export interface HostOptions {
   /** The OS this host reports on its core (`process.platform` unless a test names another). */
   readonly platform?: string;
   /**
-   * The agent skill this host manages: its status goes on the core, a client's Install request is answered, and copies
-   * an older host wrote are updated at start. Unset (tests), the host leaves agent skills alone.
+   * The agent skill this host manages: its status goes on the core, a client's Install request is answered, and
+   * `skillAtStart` says what happens to copies an older host wrote. Unset (tests), the host leaves agent skills alone.
    */
   readonly skill?: AgentSkill | undefined;
+  /** `update`: the host updates copies an older host wrote as it starts. `leave` (the default): only when asked to. */
+  readonly skillAtStart?: "update" | "leave" | undefined;
+  /** For tests: the timer a waiting skill update's recheck uses; real timers by default. */
+  readonly skillTimer?: StartTimer | undefined;
   /**
    * Program resume (OSC 7577, docs/program-resume.md): terminals clients start get a token, and programs that report
    * come back after a core restart or a reboot. Needs `stateDir`; never on Windows or as root. On unless false.

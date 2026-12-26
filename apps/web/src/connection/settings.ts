@@ -142,8 +142,16 @@ export function loadSettings(
 /** How a store records a change to the settings it holds; see the constructor of `ConnectionStore`. */
 export type Saver = (settings: ConnectionSettings) => void;
 
-export function saveSettings(settings: ConnectionSettings, storage: StorageLike = guardedLocalStorage()): void {
-  storage.setItem(KEY, JSON.stringify(normalizeSettings(settings)));
+/** Saves the settings; false when storage did not keep them (refused, or full). */
+export function saveSettings(settings: ConnectionSettings, storage: StorageLike = guardedLocalStorage()): boolean {
+  const saved = JSON.stringify(normalizeSettings(settings));
+  storage.setItem(KEY, saved);
+  return storage.getItem(KEY) === saved;
+}
+
+/** The machines storage holds now, or null when it holds no settings. */
+export function savedMembers(storage: StorageLike = guardedLocalStorage()): readonly MemberTarget[] | null {
+  return storage.getItem(KEY) === null ? null : loadSettings(storage).members;
 }
 
 /**

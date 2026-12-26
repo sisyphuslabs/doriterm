@@ -15,6 +15,8 @@ export const Channel = {
   /** A link a terminal printed, opened in the system browser (http, https, mailto). */
   openLink: "doriface:open-link",
   startLocalHost: "doriface:start-local-host",
+  /** Renderer to main: start this computer's own host when it is one of these and does not run (#5208). */
+  startOwnHost: "doriface:start-own-host",
   /** Renderer to main: end this computer's doriface-host; the page's next retry starts a new one (#2378). */
   restartLocalHost: "doriface:restart-local-host",
   setWindowBackground: "doriface:set-window-background",
@@ -86,6 +88,8 @@ export const Channel = {
   /** Renderer to main: ask the host mesh to expose a remote loopback port on this machine. */
   remoteForward: "doriface:remote-forward",
   remoteForwardClose: "doriface:remote-forward-close",
+  /** Renderer to main: which core would open such a port now, and whether it can (#5048). */
+  loopbackSupport: "doriface:loopback-support",
   /** Renderer to main: where this Mac recognizes a language: on the device, only on Apple's servers, or nowhere. */
   dictationAvailable: "doriface:dictation-available",
   /**
@@ -246,6 +250,10 @@ export function isDesktopNotice(value: unknown): value is DesktopNotice {
   );
 }
 
+export interface OwnHostEndpoint extends LocalHostEndpoint {
+  readonly hostId: string;
+}
+
 export interface LocalHostEndpoint {
   /** The loopback gateway, e.g. `ws://127.0.0.1:52011/v1/hc`. */
   readonly url: string;
@@ -269,6 +277,8 @@ export interface PairOffer {
   readonly slot: "pending" | "registered" | "unavailable";
   /** False once the code was used up or has no relay slot. */
   readonly codeUsable: boolean;
+  /** Set when the offer pairs a device for MCP only: the scopes its sessions hold. */
+  readonly mcp?: readonly string[];
 }
 
 export interface PairedDevice {
@@ -277,13 +287,14 @@ export interface PairedDevice {
   readonly pairedAt: string;
 }
 
-/** What `pairOffer` answers: the offer to show, the device that used it, or why this app cannot ask its host
- * (`unavailable`, which is never a transient offer state).
+/**
+ * What `pairOffer` answers: the offer to show, the device that used it, or why this app cannot ask its host
+ * (`unavailable`, which is never a transient offer state). `approval`: an agent redeemed an agent offer and waits for an
+ * owner's approval (#2939).
  */
 export type PairOfferAnswer =
   | { readonly state: "pending"; readonly offer: PairOffer }
   | { readonly state: "paired"; readonly device: PairedDevice | null }
-  /** An agent redeemed an agent offer and waits for an owner's approval (#2939). */
   | { readonly state: "approval" }
   | { readonly state: "expired" }
   | { readonly state: "none" }
@@ -368,11 +379,12 @@ export function isRevokeDeviceAnswer(value: unknown): value is RevokeDeviceAnswe
   return state === "not-found";
 }
 
-export function isPairOfferAnswer(value: unknown): value is PairOfferAnswer {
-  if (typeof value !== "object" || value === null) return false;
-  const state: unknown = Reflect.get(value, "state");
-  if (state === "pending") {
-    const offer: unknown = Reflect.get(value, "offer");
+const always = (): boolean => true;
+
+/** What each state must carry to be shown. A state the type gains has to be added here before this compiles. */
+const PAIR_OFFER_ANSWERS: Readonly<Record<PairOfferAnswer["state"], (answer: object) => boolean>> = {
+  pending: (answer) => {
+    const offer: unknown = Reflect.get(answer, "offer");
     return (
       typeof offer === "object" &&
       offer !== null &&
@@ -381,9 +393,19 @@ export function isPairOfferAnswer(value: unknown): value is PairOfferAnswer {
       typeof Reflect.get(offer, "fingerprint") === "string" &&
       typeof Reflect.get(offer, "expiresAt") === "number"
     );
-  }
-  if (state === "unavailable") return typeof Reflect.get(value, "reason") === "string";
-  return state === "none" || state === "expired" || state === "paired";
+  },
+  paired: always,
+  approval: always,
+  expired: always,
+  none: always,
+  unavailable: (answer) => typeof Reflect.get(answer, "reason") === "string",
+};
+
+export function isPairOfferAnswer(value: unknown): value is PairOfferAnswer {
+  if (typeof value !== "object" || value === null) return false;
+  const state: unknown = Reflect.get(value, "state");
+  if (typeof state !== "string" || !Object.hasOwn(PAIR_OFFER_ANSWERS, state)) return false;
+  return PAIR_OFFER_ANSWERS[state as PairOfferAnswer["state"]](value);
 }
 
 /**
@@ -438,6 +460,17 @@ export const isRemoteForward = (value: unknown): value is RemoteForward =>
   typeof Reflect.get(value, "localPort") === "number" &&
   typeof Reflect.get(value, "machine") === "string";
 
+/** This computer's core, by its id, and whether it can open another machine's ports (#5048). */
+export interface LoopbackSupport {
+  readonly core: string;
+  readonly net: boolean;
+}
+export const isLoopbackSupport = (value: unknown): value is LoopbackSupport =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "core") === "string" &&
+  typeof Reflect.get(value, "net") === "boolean";
+
 export const isDirectForwardRefused = (value: unknown): value is DirectForwardRefused =>
   typeof value === "object" && value !== null && typeof Reflect.get(value, "refused") === "string";
 
@@ -484,6 +517,8 @@ export interface DorifaceBridge
   openLink(url: string): Promise<boolean>;
   /** Starts (or reuses) doriface-host + hc on this machine; resolves with why it did not start otherwise. */
   startLocalHost(): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  /** Starts this computer's own host when it is one of `hostIds` and does not run; null when there is nothing to start. */
+  startOwnHost(hostIds: readonly string[]): Promise<OwnHostEndpoint | LocalHostStartFailed | null>;
   /**
    * Ends this computer's doriface-host once it has exited: the page's link to it drops, and its retry starts a new host
    * and reattaches (#515), so a host the mesh cannot reach gets a fresh uplink (#2378).
@@ -564,6 +599,11 @@ export interface DorifaceBridge
   /** Asks the mesh host to expose `machine`'s loopback port through a local listener. */
   forwardLoopback(machine: string, port: number): Promise<RemoteForwardAnswer>;
   closeLoopback(machine: string, localPort: number): Promise<boolean>;
+  /**
+   * The core forwardLoopback would ask, which can be another than the one the page is connected to, and whether it can
+   * open such ports; null when nothing is known because no core answers (#5048).
+   */
+  loopbackSupport(): Promise<LoopbackSupport | null>;
   /** Dictation through the system recognizer: present only on a Mac build where it loaded (#726). */
   dictationAvailable?(lang: string): Promise<DictationReach>;
   /** `server`: the person said yes to Apple's servers for this language. */

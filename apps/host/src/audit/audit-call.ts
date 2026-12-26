@@ -37,6 +37,8 @@ const OPS: ReadonlyMap<string, AuditOp> = new Map([
   ["terminal.send", "input"],
   ["terminal.keys", "input"],
   ["terminal.put", "input"],
+  // A put in pieces names its terminal once, here.
+  ["terminal.put_begin", "input"],
 ]);
 
 const text = (value: unknown, max: number): string | undefined =>

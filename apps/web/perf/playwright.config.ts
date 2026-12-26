@@ -21,7 +21,8 @@ if (process.env["TEST_WORKER_INDEX"] === undefined) process.once("SIGTERM", () =
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "*.perf.ts",
+  // perf/commits measures an idle workspace with the same host and page, but not as a scenario.
+  testMatch: process.env["PERF_IDLE_OUT"] === undefined ? "*.perf.ts" : "commits/idle.probe.ts",
   outputDir: process.env["PERF_PLAYWRIGHT_DIR"] ?? join(RUN_DIR, "perf-results"),
   // One page, one host, one core: a second worker would share the machine and its numbers.
   workers: 1,

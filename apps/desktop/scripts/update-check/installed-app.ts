@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 export type Kind = "nsis" | "appimage" | "deb";
@@ -40,14 +41,16 @@ const windowsApp = (exe: string): InstalledApp => ({
       .map(Number),
 });
 
-/** Linux: every process whose program lies in the package's folder or in a mounted AppImage. */
-function linuxMainPids(): number[] {
+/** Linux: every process whose program lies in the package's folder or in an AppImage mounted under `mounts`. */
+function linuxMainPids(mounts: string): number[] {
   return readdirSync("/proc")
     .filter((name) => /^\d+$/.test(name))
     .filter((pid) => {
       try {
         const program = readlinkSync(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, "");
-        const ours = /^\/opt\/Doriterm\/|\/\.mount_Dori/.test(program) && /\/doriterm$/i.test(program);
+        const ours =
+          (program.startsWith("/opt/Doriterm/") || program.startsWith(join(mounts, ".mount_Dori"))) &&
+          /\/doriterm$/i.test(program);
         return ours && !readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("--type=");
       } catch {
         // The process ended between the listing and the read, or belongs to another user.
@@ -60,13 +63,16 @@ function linuxMainPids(): number[] {
 const debApp = (exe: string): InstalledApp => ({
   exe: () => exe,
   version: () => execFileSync("dpkg-query", ["-W", "-f", "${Version}", "doriterm"], { encoding: "utf8" }).trim(),
-  mainPids: linuxMainPids,
+  mainPids: () => linuxMainPids(tmpdir()),
 });
 
 function appImage(first: string, releases: readonly Release[]): InstalledApp {
   const folder = dirname(first);
+  // An AppImage mounts itself in the temporary folder it was started with.
+  const mounts = tmpdir();
   const exe = (): string => {
-    const images = readdirSync(folder).filter((name) => name.endsWith(".AppImage"));
+    // The app keeps the version it updates from under a second name until the new one has started (#5055).
+    const images = readdirSync(folder).filter((name) => /(?<!\.previous)\.AppImage$/.test(name));
     if (images.length !== 1)
       throw new Error(`expected one AppImage in ${folder}, found ${images.join(", ") || "none"}`);
     return join(folder, images[0] ?? "");
@@ -77,7 +83,7 @@ function appImage(first: string, releases: readonly Release[]): InstalledApp {
       const sha256 = createHash("sha256").update(readFileSync(exe())).digest("hex");
       return releases.find((release) => release.sha256 === sha256)?.version ?? "unknown";
     },
-    mainPids: linuxMainPids,
+    mainPids: () => linuxMainPids(mounts),
   };
 }
 

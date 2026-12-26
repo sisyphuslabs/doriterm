@@ -21,6 +21,8 @@ export class MessageInvokeError extends BunshinError {
     this.name = "MessageInvokeError";
   }
 }
+const LOCK_SECONDS = 5;
+const PERL_FLOCK = `use Fcntl ":flock"; open(my $f, ">>&=", 9) or die; alarm ${LOCK_SECONDS}; flock($f, LOCK_EX) or die`;
 const INBOX = "${XDG_STATE_HOME:-$HOME/.local/state}/herdr-bunshin/inbox";
 
 const clockMs = (clock: string): number => {
@@ -70,9 +72,10 @@ export const message = async (remote: Remote, topic: string, body: unknown, now:
   const script = [
     "set -eu",
     `d="${INBOX}"; mkdir -p "$d"; f="$d/"${quote(`${topic}.jsonl`)}`,
-    'n=0; until mkdir "$f.lock" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 50 ] || { echo "inbox is locked" >&2; exit 1; }; sleep 0.1; done',
-    "trap 'rmdir \"$f.lock\"' EXIT",
-    'seq=$(( $( [ -f "$f" ] && wc -l <"$f" || echo 0 ) + 1 ))',
+    'exec 9>>"$f"',
+    // The kernel lets go of this lock when the script ends, however it ends. macOS has no flock command.
+    `if command -v flock >/dev/null 2>&1; then flock -w ${LOCK_SECONDS} 9; else perl -e ${quote(PERL_FLOCK)}; fi || { echo "inbox is locked" >&2; exit 1; }`,
+    'seq=$(( $(wc -l <"$f") + 1 ))',
     'printf \'{"seq":%s,%s\\n\' "$seq" "$(cat)" >>"$f"',
     'echo "$seq $f"',
   ].join("\n");

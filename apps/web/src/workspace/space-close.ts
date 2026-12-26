@@ -1,4 +1,4 @@
-import type { JsonObject, Terminal } from "@doriface/protocol";
+import type { JsonObject, MachineView, Terminal } from "@doriface/protocol";
 import {
   editTab,
   type Node,
@@ -8,10 +8,12 @@ import {
   removeTab,
   tabsOf,
 } from "@doriface/protocol/layout";
+import { notNowText } from "./connection-notices.ts";
+import { removable } from "./machine-removal.ts";
 import { liveTabs, type ListedSpace } from "./model.ts";
 import { endedAnyway, endSession, isGone, type SessionCalls } from "./session-actions.ts";
 import { spacePlace } from "./space-place.ts";
-import type { MachineLayout } from "./use-layout-docs.ts";
+import { LAYOUT_LOADING, type MachineLayout } from "./use-layout-docs.ts";
 
 /** Why space `id` cannot be closed now: its layout takes no edits (or it is gone); null when it can. */
 export function closeRefusal(layouts: readonly MachineLayout[], id: string): string | null {
@@ -19,6 +21,33 @@ export function closeRefusal(layouts: readonly MachineLayout[], id: string): str
   if (place === undefined) return "This space is no longer in the layout.";
   const { readOnly } = place.layout;
   return readOnly === null ? null : `The layout cannot take changes now: ${readOnly}`;
+}
+
+/**
+ * Why space `id`'s Rename and Close wait, then what happens next; null when they do not. Both write the same layout. Only
+ * a machine that is offline can be gone for good, and only then is the way out named, as Settings names it: a mesh member
+ * is disconnected, one added by hand is removed. While this page's own line is down (`cutOff`) nothing is known of the
+ * machine, and a layout this version cannot read does not come back by waiting (#5264).
+ */
+export function spaceWaiting(
+  layouts: readonly MachineLayout[],
+  views: readonly MachineView[],
+  id: string,
+  cutOff: boolean,
+): string | null {
+  const refusal = closeRefusal(layouts, id);
+  if (refusal === null) return null;
+  const layout = spacePlace(layouts, id)?.layout;
+  const view = layout?.machine == null ? undefined : views.find((each) => each.name === layout.machine);
+  const back = "Rename and Close come back by themselves.";
+  if (!cutOff && view?.state === "unreachable")
+    return notNowText(
+      refusal,
+      `${back} If the machine will not come back, ${removable(view) ? "remove" : "disconnect"} it in Settings, Machines: its spaces go with it.`,
+    );
+  const reachable = view === undefined || view.state === "connected";
+  if (!cutOff && reachable && layout?.readOnly !== LAYOUT_LOADING) return refusal;
+  return notNowText(refusal, back);
 }
 
 /** How a space close reports what it did to the page's drop-once rule (use-drop-once.ts). */

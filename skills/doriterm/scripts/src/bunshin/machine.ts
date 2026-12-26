@@ -10,6 +10,7 @@ import {
 import {
   globResultOf,
   grepResultOf,
+  invokeAnswer,
   messageResultOf,
   processInfoOf,
   restartResultOf,
@@ -24,8 +25,9 @@ import { abortReason, scriptsOn, type Remote } from "./remote.ts";
 import { glob, grep, type SearchOptions } from "../dialect/search.ts";
 import { shellArgs } from "./shell-args.ts";
 import { runShell } from "./shell.ts";
+import { applyEdits, type Edit } from "../dialect/edits.ts";
 import { dialectMachine } from "./dialect-machine.ts";
-import { execResultOf, shellRequest, timeoutAsResult, type ExecOptions } from "./exec.ts";
+import { execResultOf, shellRequest, type ExecOptions } from "./exec.ts";
 import { onCallerSide } from "./capability-scope.ts";
 import {
   TaskContext,
@@ -33,7 +35,7 @@ import {
   type ReplayJournalEntry,
   type StepFn,
 } from "./task-context.ts";
-import { featuresOf, machineTerminals } from "./machine-terminals.ts";
+import { featuresOf, handleAddress, machineTerminals } from "./machine-terminals.ts";
 import { notOnTask, taskCalls } from "./task-machine.ts";
 
 export { CAPABILITIES } from "./invoke.ts";
@@ -49,8 +51,6 @@ const noExecutor = (name: string): CapabilityUnavailableError =>
     ),
   );
 
-const same = (value: unknown): unknown => value;
-
 const baseMachine = (remote: Remote, row: MachineRow, now: () => number, executor: Executor) => {
   const { signal } = remote;
   // A machine bound to an aborted signal refuses a new call as bunshin's invoke does.
@@ -58,12 +58,20 @@ const baseMachine = (remote: Remote, row: MachineRow, now: () => number, executo
     signal?.aborted === true
       ? Promise.reject(abortReason(signal))
       : session(operation, row.alias, work);
+  const address = handleAddress(remote.on);
   const via = <T>(
     op: string,
     args: unknown,
     parse: (value: unknown) => T,
     local: () => Promise<T>,
-  ) => routed(executor, remote, row.id, { op, args, parse }, local);
+  ) =>
+    routed(
+      executor,
+      remote,
+      row.id,
+      { op, args: address.toWire(args), parse: (value) => parse(address.fromWire(value)) },
+      local,
+    );
   const terminals = machineTerminals(remote, row, now, executor, on);
   const restartAgent = (args: { readonly reason?: string } = {}) =>
     on("restartAgent", () =>
@@ -74,14 +82,15 @@ const baseMachine = (remote: Remote, row: MachineRow, now: () => number, executo
   const invoke = (capability: string, given?: unknown): Promise<unknown> => {
     if (!isServedAnywhere(capability)) return unknownOp(capability);
     if (capability === "agent.restart") return restartAgent(rawOf(given));
+    const answer = invokeAnswer(capability, given);
     return on(`invoke ${capability}`, () =>
-      via(capability, given, same, () =>
-        isCapability(capability)
-          ? invokeCall(remote, capability, given, terminals.callerTools, now)
-          : Promise.reject(noExecutor(capability)),
-      ),
+      via(capability, given, answer, async () => {
+        if (!isCapability(capability)) throw noExecutor(capability);
+        return answer(await invokeCall(remote, capability, given, terminals.callerTools, now));
+      }),
     );
   };
+  const files = machineFiles(remote, row, executor, on);
   const served = (capability: string): boolean => isServedOn(executor.serves(row.id), capability);
   return {
     ...row,
@@ -105,11 +114,13 @@ const baseMachine = (remote: Remote, row: MachineRow, now: () => number, executo
           (value) => execResultOf(shellResultOf(value)),
           async () => execResultOf(await runShell(remote, asked, {}, now)),
         ),
-      ).catch(timeoutAsResult);
+      );
     },
     spawn: terminals.spawn,
     fileOps: {
-      ...machineFiles(remote, row, executor, on),
+      ...files,
+      edit: async (path: string, edits: readonly Edit[]) =>
+        files.write(path, applyEdits(fail, path, await files.readText(path), edits)),
       glob: (pattern: string, options?: SearchOptions) =>
         on("files.glob", () =>
           via("fs.glob", { pattern, ...options }, globResultOf, () =>

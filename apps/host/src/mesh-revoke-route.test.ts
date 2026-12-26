@@ -29,7 +29,7 @@ function routes(answer: (member: string, named?: readonly string[]) => Promise<R
     },
   };
   const app = new Hono();
-  mountOwnerRoutes(app, { token: TOKEN, meshRevoke });
+  mountOwnerRoutes(app, { log: () => {}, token: TOKEN, meshRevoke });
   const post = (body: unknown, auth: string | null = `Bearer ${TOKEN}`) =>
     app.request("/v1/mesh/revoke", {
       method: "POST",

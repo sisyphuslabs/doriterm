@@ -1,4 +1,4 @@
-import type { HcConnection } from "@doriface/client";
+import { HcTimeoutError } from "@doriface/client";
 import { HcRpcError } from "@doriface/protocol";
 import { machineOf } from "../workspace/model.ts";
 import {
@@ -10,9 +10,10 @@ import {
   megabytesUp,
   type Reach,
 } from "./file-plan.ts";
-import { base64Of, browserToPng, type Sendable, sendable, type ToPng } from "./paste-files.ts";
+import { type PieceCalls, putFile } from "./file-pieces.ts";
+import { browserToPng, type Sendable, sendable, type ToPng } from "./paste-files.ts";
 
-type Calls = Pick<HcConnection, "call">;
+type Calls = PieceCalls;
 
 export interface SendOptions {
   readonly toPng?: ToPng;
@@ -23,7 +24,7 @@ export interface SendOptions {
 export interface SendOutcome {
   /** What to type, in the order the files were given: where each landed, or a reference to where it stays. */
   readonly texts: readonly string[];
-  /** One line per file that was not sent, for a warning. */
+  /** One line per file that was not sent, or may not have been, for a warning. */
   readonly refused: readonly string[];
   /** One line per file left where it is, for a notice. */
   readonly notes: readonly string[];
@@ -134,11 +135,20 @@ async function sendOne(
         return `${file.name || "The image"} could not be read as an image`;
       }
       if (ready.blob.size > MAX_PUT_BYTES) return tooLarge(ready.name, ready.blob.size);
+      let lastCallSent = false;
       try {
-        const data = base64Of(new Uint8Array(await ready.blob.arrayBuffer()));
-        return { text: (await connection.call("terminal.put", { terminal, name: ready.name, data })).path };
+        const bytes = new Uint8Array(await ready.blob.arrayBuffer());
+        const lastCall = (): void => void (lastCallSent = !connection.closed);
+        return { text: await putFile(connection, { terminal, name: ready.name, bytes }, lastCall) };
       } catch (cause) {
-        return `${ready.name} was not sent (${failure(cause)})`;
+        const late = cause instanceof HcTimeoutError;
+        // Lost after the last call went out: the host may have written the file, and only its answer is missing.
+        if (lastCallSent && (late || connection.closed) && !(cause instanceof HcRpcError))
+          return `The connection was interrupted while ${ready.name} was being sent. It may have arrived, so check before you send it again.`;
+        if (late) return `${ready.name} was not sent. Your host stopped answering while it was on its way.`;
+        // The core lost or cannot reach the terminal's machine: its hint says whether the file may be there.
+        const unknown = cause instanceof HcRpcError && cause.kind === "unavailable";
+        return `${ready.name} ${unknown ? "may not have been sent" : "was not sent"} (${failure(cause)})`;
       }
     }
   }
@@ -146,8 +156,8 @@ async function sendOne(
 
 /**
  * Hands each file to the terminal as #3287 decides: a file a host holds is its path on the terminal's machine or a
- * reference to the machine that holds it, at any size; only a file no host holds is sent, in one `terminal.put` up to
- * 8 MB. One file that fails is told and the others still go.
+ * reference to the machine that holds it, at any size; only a file no host holds is sent, up to 8 MB (putFile). One file
+ * that fails is told and the others still go.
  */
 export async function sendFiles(
   connection: Calls,

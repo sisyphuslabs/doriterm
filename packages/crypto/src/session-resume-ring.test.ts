@@ -74,6 +74,27 @@ describe("a session that has sent more than its ring holds in its life", () => {
     expect(server.detached).toBe(false);
   });
 
+  test("refuses the resume with 4413 when a record its closing link refused has left the ring: no gap reaches the peer", async () => {
+    const { client, server, clientEnd, hostEnd } = await resumable();
+    const atServer = collect(server);
+    clientEnd.end(new CodedCloseError(1006, "dropped"));
+    hostEnd.end(new CodedCloseError(1006, "dropped"));
+    client.send(new Uint8Array(CHUNK));
+    await flush();
+    expect(client.detached).toBe(true);
+    // Just enough to push out that record, and none of those sent since the link closed.
+    const fits = Math.floor(RECORD_RING_BYTES / (CHUNK + 16));
+    for (let index = 0; index < fits; index += 1) client.send(new Uint8Array(CHUNK));
+    expect(client.closed).toBe(false);
+
+    const [newClientEnd, newHostEnd] = memoryLinkPair();
+    void serve(server, newHostEnd);
+    const error = await client.resume(newClientEnd).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ code: CloseCode.ResumeRefused });
+    await flush();
+    expect(total(atServer)).toBe(0);
+  });
+
   test("ends with 4408 once a record sent while detached is pushed out, since the peer can never have it", async () => {
     const { server, clientEnd, hostEnd } = await resumable();
     for (let index = 0; index < Math.ceil((RECORD_RING_BYTES * 1.1) / CHUNK); index += 1) {

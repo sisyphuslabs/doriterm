@@ -259,6 +259,37 @@ test("the page takes every install step before the answer, though both wait for 
   });
 });
 
+test("a page reloaded during the install joins it when asked again, and shows its steps to the end (#4768)", async () => {
+  await newComputer(async ({ app, page, bin, serveIntact, holdArchive }) => {
+    serveIntact();
+    const sendArchive = holdArchive();
+    await recordSentSteps(app);
+    const step = page.locator("[data-hc-install-phase]");
+    await page.getByRole("button", { name: "Use this computer" }).click();
+    await expect(step).toHaveAttribute("data-hc-install-phase", "download");
+    await page.reload();
+    await recordScreens(page);
+    await page.getByRole("button", { name: "Use this computer" }).click();
+    await expect(step).toHaveAttribute("data-hc-install-phase", "download");
+    sendArchive();
+    await expectWorkspace(page, bin);
+    const steps = await page.evaluate(() => (Reflect.get(window, "seenScreens") as { steps: string[] }).steps);
+    expect(steps.at(-1)).toBe("install");
+    // One install ran: its steps, with the one it was in sent again to the page that joined.
+    expect(await app.evaluate(() => Reflect.get(globalThis, "sentSteps") as unknown)).toEqual([
+      "manifest",
+      "signature",
+      "download",
+      "download",
+      "verify",
+      "extract",
+      "check",
+      "install",
+      null,
+    ]);
+  });
+});
+
 test("with no hc anywhere, a damaged download is refused with its cause, and Retry install installs a verified one", async () => {
   await newComputer(async ({ page, bin, serveIntact }) => {
     await page.getByRole("button", { name: "Use this computer" }).click();

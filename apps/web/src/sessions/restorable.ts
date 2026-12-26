@@ -1,6 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { isShell, machineOf } from "../workspace/model.ts";
-import { capped, programOf, stripControls } from "./command-label.ts";
+import { capped, programOf, scriptOf, stripControls, unwrapped } from "./command-label.ts";
 
 /** hc's reason for a terminal nothing ran any more after its machine restarted. */
 export const STOPPED_BY_RESTART = "stopped_by_restart";
@@ -28,13 +28,21 @@ export interface Restorable {
   readonly endedMs: number | null;
   /** Where it sat in the layout, in words, when a tab showed it. */
   readonly place?: string;
-  /** A shell or an agent session resumes by itself; anything else is typed at the prompt, never sent. */
+  /** A bare shell or an agent session resumes by itself; anything else is typed at the prompt, never sent. */
   readonly rerun: boolean;
 }
 
+/** An option that only sets a shell up: not `-c` with its command attached, nor `--command=...`. */
+const setsUp = (word: string): boolean => word.startsWith("-") && !word.includes("=") && !/^-[^-]*c/i.test(word);
+
+/** Whether running it again repeats nothing: an agent, or a shell given no script or command. */
 export function rerunsSafely(argv: readonly string[]): boolean {
-  const name = programOf(argv);
-  return isShell(name) || AGENTS.has(name);
+  const command = unwrapped(argv);
+  const [program = "", ...rest] = command;
+  if (AGENTS.has(program)) return true;
+  const script = scriptOf(command);
+  if (script === undefined) return isShell(program) && rest.every(setsUp);
+  return !/[;&|<>`$()\n]/.test(script) && rerunsSafely(script.split(" "));
 }
 
 export function restorable(

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { WTerm } from "@wterm/react";
+import { heldSelection } from "./held-selection.ts";
 import { LONG_PRESS_MS } from "./long-press.ts";
 import { type LongPressTerminal, longPressTerminal } from "./long-press-harness.test-support.ts";
 import { attachLongPressSelect } from "./use-long-press-select.ts";
@@ -13,14 +14,26 @@ afterEach(() => {
 });
 
 /** A terminal wired as the terminal view wires it through useLongPressSelect, unwired after the test. */
-function wiredTerminal(): LongPressTerminal {
+function wiredTerminal(text?: string): LongPressTerminal {
   jest.useFakeTimers();
-  const terminal = longPressTerminal();
+  const terminal = longPressTerminal(text);
   mounted.push(terminal);
   // The fake terminal's element is a hand-built node with a row of text, enough for every gesture the hook reads.
   unmounts.push(attachLongPressSelect(terminal.wt as unknown as Pick<WTerm, "element">, () => undefined));
   return terminal;
 }
+
+test.each([
+  ["hello world", "hello"],
+  ["ok\u{1f389} done", "\u{1f389}"],
+  ["ok\u{1f469}\u200d\u{1f4bb} done", "\u{1f469}\u200d\u{1f4bb}"],
+  ["ok   done", " "],
+])("a held press on %j selects %j: a word, a whole emoji or one space", (text, selected) => {
+  const terminal = wiredTerminal(text);
+  terminal.down();
+  jest.advanceTimersByTime(LONG_PRESS_MS);
+  expect(heldSelection(terminal.wt.element)?.text).toBe(selected);
+});
 
 describe("the held-press mark lives for one touch (#854)", () => {
   test("a picked press cancels its own lift's tap", () => {

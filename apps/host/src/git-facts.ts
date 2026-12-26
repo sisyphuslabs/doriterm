@@ -10,7 +10,7 @@ import {
   parseGitFacts,
   type Terminal,
 } from "@doriface/protocol";
-import { guardFor } from "./git-guard.ts";
+import { guardFor, workTreeOf } from "./git-guard.ts";
 import { GIT_TIMED_OUT, GIT_TIMEOUT_MS, type GitEnv, gitReader, type RunGit, runGit } from "./git-run.ts";
 import { type GitPlace, GitWatches } from "./git-watch.ts";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./mesh/hc-machines.ts";
@@ -89,61 +89,66 @@ async function originHeadFromFile(commonDir: string): Promise<string | undefined
   }
 }
 
-/** origin's HEAD as `git symbolic-ref --short` names it, from its file once `places` knows where that is. */
-async function readOriginHead(
-  dir: string,
-  top: string,
-  run: RunGit,
-  places: GitPlaces,
-): Promise<string | undefined | typeof GIT_TIMED_OUT> {
-  if (places.get(dir)?.top !== top) {
-    const named = await run(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-    if (named === GIT_TIMED_OUT) return named;
-    const common = named?.trim();
-    places.set(dir, { top, common: common === undefined || common === "" ? null : common });
-  }
-  const commonDir = places.get(dir)?.common;
-  const fromFile = commonDir === null || commonDir === undefined ? ASK_GIT : await originHeadFromFile(commonDir);
-  if (fromFile !== ASK_GIT) return fromFile;
-  return run(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-}
+type KnownPlace = Exclude<GitPlace, "no repository">;
 
 /**
- * A directory's git facts, undefined when it is not in a repository, or `GIT_TIMED_OUT` when a read was too slow.
- * `places` carries where each directory's repository is from one call to the next. `env` is the
- * environment `run` starts git with: the guard reads the repositories' filter config, and finds git-crypt, through it.
- * `status` runs with the guard's overrides, so no program a repository's own config names starts.
+ * origin's HEAD as `git symbolic-ref --short` names it, from its file once `known` says where that is, and the place it
+ * was read at.
  */
-export async function readGitFacts(
-  dir: string,
-  run: RunGit = runGit,
-  places: GitPlaces = new Map(),
-  env: GitEnv = process.env,
-): Promise<GitFacts | undefined | typeof GIT_TIMED_OUT> {
-  const guard = await guardFor(dir, gitReader(GIT_TIMEOUT_MS, env), env);
-  if (guard === GIT_TIMED_OUT) return guard;
-  if (guard === undefined) {
-    places.delete(dir);
-    return undefined;
+async function readOriginHead(
+  tree: string,
+  top: string,
+  run: RunGit,
+  known: KnownPlace | undefined,
+): Promise<{ readonly head: string | undefined | typeof GIT_TIMED_OUT; readonly place: KnownPlace | undefined }> {
+  let place = known;
+  if (place === undefined) {
+    const named = await run(tree, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (named === GIT_TIMED_OUT) return { head: named, place };
+    const common = named?.trim();
+    place = { top, common: common === undefined || common === "" ? null : common };
   }
+  const fromFile = place.common === null ? ASK_GIT : await originHeadFromFile(place.common);
+  if (fromFile !== ASK_GIT) return { head: fromFile, place };
+  return { head: await run(tree, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]), place };
+}
+
+interface TreeRead {
+  readonly facts: GitFacts | undefined | typeof GIT_TIMED_OUT;
+  /** Where the repository is, undefined when there is none or it is not known yet. */
+  readonly place: KnownPlace | undefined;
+}
+
+/** The reads of one round by work tree: every folder of a tree has its facts, so they share one read (#5005). */
+export type GitTreeReads = Map<string, Promise<TreeRead>>;
+
+/** Reads the facts of the work tree `top` with git run in `tree`, which is `top` unless git could name none. */
+async function readTree(
+  tree: string,
+  top: string,
+  known: KnownPlace | undefined,
+  run: RunGit,
+  env: GitEnv,
+): Promise<TreeRead> {
+  const guard = await guardFor(tree, gitReader(GIT_TIMEOUT_MS, env), env, top);
+  if (guard === GIT_TIMED_OUT) return { facts: guard, place: known };
+  if (guard === undefined) return { facts: undefined, place: undefined };
   const flags = [
     ...(guard.noRenames ? ["--no-renames"] : []),
     ...(guard.ignoreSubmodulesDirty ? ["--ignore-submodules=dirty"] : []),
   ];
   const status = await run(
-    dir,
+    tree,
     ["status", "--porcelain=v2", "--branch", "--untracked-files=normal", ...flags],
     guard.overrides,
   );
-  if (status === undefined || status === GIT_TIMED_OUT) {
-    // Not a repository (any more): one made there later is asked where its refs are afresh.
-    if (status === undefined) places.delete(dir);
-    return status;
-  }
+  // Not a repository (any more): one made there later is asked where its refs are afresh.
+  if (status === undefined) return { facts: undefined, place: undefined };
+  if (status === GIT_TIMED_OUT) return { facts: status, place: known };
   const facts = parseStatus(status);
-  const head = await readOriginHead(dir, guard.top, run, places);
+  const { head, place } = await readOriginHead(tree, top, run, known);
   // A slow origin read is not "no origin": guessing main/master could flip onDefault for a tick.
-  if (head === GIT_TIMED_OUT) return GIT_TIMED_OUT;
+  if (head === GIT_TIMED_OUT) return { facts: head, place };
   const origin = head?.trim();
   const defaultBranch = origin === undefined || origin === "" ? undefined : origin.replace(/^origin\//, "");
   const onDefault =
@@ -151,7 +156,40 @@ export async function readGitFacts(
     (defaultBranch === undefined
       ? facts.branch === "main" || facts.branch === "master"
       : facts.branch === defaultBranch);
-  return { ...facts, onDefault };
+  return { facts: { ...facts, onDefault }, place };
+}
+
+/**
+ * A directory's git facts, undefined when it is not in a repository, or `GIT_TIMED_OUT` when a read was too slow.
+ * `places` carries where each directory's repository is from one call to the next. `env` is the
+ * environment `run` starts git with: the guard reads the repositories' filter config, and finds git-crypt, through it.
+ * `status` runs with the guard's overrides, so no program a repository's own config names starts. `trees` holds the reads
+ * already begun this round: a directory whose work tree is among them takes that read's answer.
+ */
+export async function readGitFacts(
+  dir: string,
+  run: RunGit = runGit,
+  places: GitPlaces = new Map(),
+  env: GitEnv = process.env,
+  trees: GitTreeReads = new Map(),
+): Promise<GitFacts | undefined | typeof GIT_TIMED_OUT> {
+  const top = await workTreeOf(dir, gitReader(GIT_TIMEOUT_MS, env));
+  if (top === GIT_TIMED_OUT) return top;
+  if (top === undefined) {
+    places.delete(dir);
+    return undefined;
+  }
+  const tree = top === "" ? dir : top;
+  const before = places.get(dir);
+  let read = trees.get(tree);
+  if (read === undefined) {
+    read = readTree(tree, top, before?.top === top ? before : undefined, run, env);
+    trees.set(tree, read);
+  }
+  const { facts, place } = await read;
+  if (place === undefined) places.delete(dir);
+  else places.set(dir, place);
+  return facts;
 }
 
 /** The directories this core's own live terminals sit in: each one's foreground cwd, else its cwd. */
@@ -168,7 +206,7 @@ export function dirsOf(terminals: readonly Terminal[]): string[] {
 export type GitFactsMemory = Map<string, { readonly facts: GitFacts; readonly timeouts: number }>;
 
 /**
- * The facts of every directory that is in a repository. A directory whose read timed out keeps its facts from `memory`
+ * The facts of every directory that is in a repository, each work tree read once however many of them it holds. A directory whose read timed out keeps its facts from `memory`
  * for up to `KEEP_TIMED_OUT_TICKS` calls in a row; one that is not a repository (any more) drops at once. With
  * `watches`, a directory nothing changed in since its last read keeps its facts from `memory` without starting git.
  */
@@ -181,16 +219,18 @@ export async function collectGitFacts(
   now: () => number = Date.now,
 ): Promise<GitFactsDoc> {
   const found: Record<string, GitFacts> = {};
-  const queue = [...dirs];
+  // Every directory is taken before the first read begins: one taken while a read of its tree was under way would lose a
+  // change that read came too early for.
+  const queue = dirs.filter((dir) => watches === undefined || watches.take(dir, now()));
+  for (const dir of dirs) {
+    const unchanged = queue.includes(dir) ? undefined : memory.get(dir);
+    if (unchanged !== undefined) found[dir] = unchanged.facts;
+  }
+  const trees: GitTreeReads = new Map();
   const worker = async (): Promise<void> => {
     for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
-      if (watches !== undefined && !watches.take(dir, now())) {
-        const unchanged = memory.get(dir);
-        if (unchanged !== undefined) found[dir] = unchanged.facts;
-        continue;
-      }
       // oxlint-disable-next-line no-await-in-loop -- each worker reads its directories one after another
-      const facts = await readGitFacts(dir, run, places);
+      const facts = await readGitFacts(dir, run, places, process.env, trees);
       watches?.read(
         dir,
         facts === GIT_TIMED_OUT ? undefined : facts === undefined ? "no repository" : places.get(dir),

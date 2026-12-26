@@ -41,23 +41,12 @@ test("the workflows a dev push starts are the ones this policy covers", () => {
   ]);
 });
 
-/** CI's run on a dev push, as it starts: what starts deploy-web.yml's production path (#3103, #3296). */
-const ciOnDev: Event = {
-  github: {
-    event_name: "workflow_run",
-    ref: "refs/heads/dev",
-    run_id: 104,
-    event: { action: "in_progress", workflow_run: { conclusion: null, event: "push" } },
-  },
-};
-
 // A deploy must not be lost: each waiting dev deploy is kept, in order (#2361, #1783, #868).
 test("every dev deploy waits its turn: none is cancelled, running or waiting", () => {
   const deploys = [
     ["deploy-get.yml", push],
     ["deploy-landing.yml", push],
     ["deploy-web.yml", push],
-    ["deploy-web.yml", ciOnDev],
   ] as const;
   for (const [file, event] of deploys) {
     const concurrency = workflows.find((entry) => entry.file === file)?.workflow.concurrency;
@@ -103,7 +92,10 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
 });
 
 type CiJob = { concurrency?: Concurrency; strategy?: { matrix?: Record<string, unknown> } };
-const ciJobs = (Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+const jobsOf = (file: string): Record<string, CiJob> =>
+  (Bun.YAML.parse(readFileSync(join(DIR, file), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+// ci.yml calls the Windows job's own workflow, which holds the group (#1886).
+const ciJobs = { ...jobsOf("ci.yml"), ...jobsOf("windows-private-state.yml") };
 /** The values of a matrix job's one dimension (shard, or arch from include), or [{}] for a plain job. */
 const cells = (job: CiJob): Record<string, Value>[] => {
   const matrix = job.strategy?.matrix;
@@ -270,6 +262,7 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
     "react-doctor.yml",
     "render-bench.yml",
     "review-evidence.yml",
+    "update-rehearsal.yml",
     "via-cleanup.yml",
     "windows-dictation.yml",
   ]);

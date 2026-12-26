@@ -5,7 +5,7 @@ import {
   FanoutOptionsError,
   FanoutTimeoutError,
 } from "../src/bunshin/errors.ts";
-import type { Schedule } from "../src/bunshin/fanout.ts";
+import type { Schedule } from "../src/schedule.ts";
 import { localCore, type Seat } from "./support/local-core.ts";
 
 const causeOf = (work: Promise<unknown>): Promise<unknown> =>

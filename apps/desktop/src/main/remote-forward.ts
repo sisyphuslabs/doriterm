@@ -2,11 +2,16 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createConnection, type Socket } from "node:net";
+import { hostProfile, profileSession } from "@doriface/host/state-dir";
+import type { LoopbackSupport } from "../shared/bridge.ts";
 
 const HEADER = 9;
 const DATA = 0;
 const CLOSE = 2;
 const MAX_FRAME = 1024 * 1024;
+/** How long a core may take to say hello before the page is told that nothing is known. */
+const HELLO_TIMEOUT_MS = 2_000;
+const FORWARD_METHOD = "net.forward";
 
 type Raw = Record<string, unknown>;
 type Forward = {
@@ -18,16 +23,43 @@ type Forward = {
 
 /** A held `net.forward` call on hc's framed Unix socket. */
 export class RemoteForwardClient {
-  readonly #socketPath: string;
+  readonly #socketPath: () => string;
   readonly #forwards = new Map<number, Forward>();
 
-  constructor(socketPath: string) {
-    if (socketPath === "") throw new Error("hc socket path is empty");
+  /** `socketPath` is asked at each call: a malformed profile refuses there, not while the app starts. */
+  constructor(socketPath: () => string) {
     this.#socketPath = socketPath;
   }
 
+  /**
+   * The core that would open a forward now and whether it can, from the methods its hello lists; null when no core says
+   * hello in time. Asked anew each time, as the core can be updated while the app runs.
+   */
+  async support(timeoutMs = HELLO_TIMEOUT_MS): Promise<LoopbackSupport | null> {
+    const socket = await this.#connect().catch(() => null);
+    if (socket === null) return null;
+    const line = await new Promise<string | null>((resolve) => {
+      let buffered: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      socket.once("close", () => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+      socket.on("error", () => resolve(null));
+      socket.on("data", (chunk: Buffer) => {
+        buffered = concat(buffered, chunk);
+        const newline = buffered.indexOf(10);
+        if (newline >= 0) resolve(new TextDecoder().decode(buffered.subarray(0, newline)));
+        else if (buffered.length > MAX_FRAME) resolve(null);
+      });
+      socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "hello", params: {} })}\n`);
+    });
+    socket.destroy();
+    return line === null ? null : supportIn(line);
+  }
+
   async forward(machine: string, port: number): Promise<Forward> {
-    const socket = await connect(this.#socketPath);
+    const socket = await this.#connect();
     let buffered: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
     let settled = false;
     let resolveReply: ((value: Raw) => void) | undefined;
@@ -90,7 +122,7 @@ export class RemoteForwardClient {
             JSON.stringify({
               jsonrpc: "2.0",
               id: 1,
-              method: "net.forward",
+              method: FORWARD_METHOD,
               params: { port, on: machine },
             }),
           ),
@@ -130,6 +162,10 @@ export class RemoteForwardClient {
     return forward;
   }
 
+  async #connect(): Promise<Socket> {
+    return connect(this.#socketPath());
+  }
+
   closePort(localPort: number): boolean {
     const forward = this.#forwards.get(localPort);
     if (forward === undefined) return false;
@@ -143,15 +179,27 @@ export class RemoteForwardClient {
   }
 }
 
-/** Resolve hc's default socket without depending on the skill package at runtime. */
-export const hcSocketPath = (env: Readonly<Record<string, string | undefined>> = process.env): string => {
+/**
+ * The socket of the core this app's host serves, in the order the host and hc go by (#5366): a named socket, the profile's
+ * session, a named session, the default one. hc puts it under the runtime dir where the system has one, as Linux does,
+ * and in the state dir otherwise.
+ */
+export const hcSocketPath = (
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  exists: (path: string) => boolean = existsSync,
+): string => {
   const explicit = env["HC_SOCKET"];
   if (explicit !== undefined && explicit !== "") return explicit;
   const home = env["HOME"] || homedir();
   const xdg = env["XDG_STATE_HOME"] || join(home, ".local", "state");
-  const session = env["HC_SESSION"] || "default";
-  const candidate = join(xdg, "herdr-core", session, `${session}.sock`);
-  return existsSync(candidate) ? candidate : candidate;
+  const profile = hostProfile(env);
+  const session = profile === undefined ? env["HC_SESSION"] || "default" : profileSession(profile);
+  const inState = join(xdg, "herdr-core", session, `${session}.sock`);
+  const uid = process.getuid?.();
+  const runtime = env["XDG_RUNTIME_DIR"] || (uid === undefined ? undefined : `/run/user/${uid}`);
+  if (runtime === undefined) return inState;
+  const inRuntime = join(runtime, "herdr-core", `${session}.sock`);
+  return exists(inRuntime) ? inRuntime : inState;
 };
 
 const frame = (channel: number, kind: number, payload: Uint8Array): Uint8Array => {
@@ -170,6 +218,21 @@ const connect = (path: string): Promise<Socket> =>
     socket.once("connect", () => resolve(socket));
     socket.once("error", reject);
   });
+
+const supportIn = (hello: string): LoopbackSupport | null => {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(hello);
+  } catch {
+    return null;
+  }
+  const result = isRaw(answer) ? answer["result"] : undefined;
+  const core = isRaw(result) ? result["core"] : undefined;
+  const methods = isRaw(result) ? result["methods"] : undefined;
+  const id = isRaw(core) ? text(core, "id") : undefined;
+  if (id === undefined || id === "" || !Array.isArray(methods)) return null;
+  return { core: id, net: methods.includes(FORWARD_METHOD) };
+};
 
 const isRaw = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: Raw, key: string): string | undefined => {

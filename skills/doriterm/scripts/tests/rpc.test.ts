@@ -43,6 +43,34 @@ describe("a socket nobody answers on", () => {
   });
 });
 
+describe("an aborted call", () => {
+  test("hangs up on the core and rejects with the signal's reason", async () => {
+    const peer = fakePeer(() => undefined);
+    const controller = new AbortController();
+    const reason = new Error("nobody listens any more");
+    const call = hcRpc({ socket: peer.path }, noConfig)("machine.exec", {}, controller.signal);
+    const failed = call.catch((error: unknown) => error);
+    await peer.request;
+    controller.abort(reason);
+
+    expect(await failed).toBe(reason);
+    await peer.closed;
+  });
+
+  test("aborted while its socket opens, sends nothing and rejects once", async () => {
+    const asked: string[] = [];
+    const peer = fakePeer((_socket, line) => asked.push(line));
+    const controller = new AbortController();
+    const reason = new Error("gone already");
+    const call = hcRpc({ socket: peer.path }, noConfig)("machine.exec", {}, controller.signal);
+    controller.abort(reason);
+
+    expect(await call.catch((error: unknown) => error)).toBe(reason);
+    await peer.closed;
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("reading a reply", () => {
   test("a line split across chunks, even inside a character, arrives whole", async () => {
     const bytes = new TextEncoder().encode(reply("한글🎉"));

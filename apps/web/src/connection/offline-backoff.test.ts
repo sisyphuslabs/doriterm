@@ -14,6 +14,7 @@ import { RESUME_BACKOFF_MS, RESUME_OFFLINE_BACKOFF_MS, SessionResumer } from "./
 import { turns } from "./session-resume.test-support.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { WakeWindow } from "./visibility-watch.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -52,7 +53,12 @@ function offlineStore(sight = focusRig().sight) {
   let online = false;
   let dials = 0;
   const delays: number[] = [];
-  const connection = { hello: { core: { id: "c0re", name: "" } }, onClose: () => () => {}, close: () => {} };
+  const connection = {
+    ...silentFrames,
+    hello: { core: { id: "c0re", name: "" } },
+    onClose: () => () => {},
+    close: () => {},
+  };
   const store = new ConnectionStore(
     RELAY,
     (): Promise<OpenConnection> => {

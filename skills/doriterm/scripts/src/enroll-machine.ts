@@ -3,6 +3,8 @@ import type { Hc } from "./hc/client.ts";
 
 export type Ran = {
   readonly code: number | null;
+  /** The core ended it because its seconds were up. */
+  readonly timedOut: boolean;
   readonly stdout: string;
   readonly stderr: string;
 };
@@ -17,6 +19,10 @@ const withNote = (error: unknown, note: string): unknown => {
   return coreError(error.code, error.message, [error.hint, note].filter(Boolean).join("; "));
 };
 
+// The core got the request and its answer was not read: it may hold the machine, or still add it,
+// since hc lists a machine only once its dial has ended.
+const UNSETTLED = ["hc_failed", "hc_timeout", "bad_reply"];
+
 /**
  * Runs `work` on the machine hc knows for `target`, or on a temporary machine added for it. Removing
  * the temporary machine is a best-effort cleanup: a failure there is reported in `notes` or in the
@@ -30,16 +36,6 @@ export const borrowed = async <T>(
   const known = (await hc.machine.list()).machines.find((machine) => isKnownAs(target, machine));
   if (known !== undefined) return { value: await work(known.name), notes: [] };
   const name = `enroll-${Bun.randomUUIDv7().slice(-8)}`;
-  try {
-    await hc.machine.add({ target, name, temporary: true });
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    throw new DoritermError(
-      "unreachable",
-      `hc could not reach ${target}: ${error.message}`,
-      "the target must accept key-based ssh without a prompt",
-    );
-  }
   const removed = (): Promise<readonly string[]> =>
     hc.machine.rm({ machine: name }).then(
       () => [],
@@ -47,6 +43,26 @@ export const borrowed = async <T>(
         `the temporary hc machine ${name} could not be removed (${String(error)}): remove it with hc machine rm ${name}`,
       ],
     );
+  try {
+    await hc.machine.add({ target, name, temporary: true });
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    if (error instanceof DoritermError && UNSETTLED.includes(error.code)) {
+      const [note] = await removed();
+      throw coreError(
+        error.code,
+        `hc did not say whether it reached ${target}: ${error.message}`,
+        note === undefined
+          ? "the temporary machine is removed again: enroll it once more"
+          : `${note} if hc machine ls shows it, then enroll again`,
+      );
+    }
+    throw new DoritermError(
+      "unreachable",
+      `hc could not reach ${target}: ${error.message}`,
+      "the target must accept key-based ssh without a prompt",
+    );
+  }
   let value: T;
   try {
     value = await work(name);
@@ -76,6 +92,7 @@ export const exec = async (
   });
   return {
     code: reply.code ?? null,
+    timedOut: reply.timed_out,
     stdout: Buffer.from(reply.stdout, "base64").toString(),
     stderr: Buffer.from(reply.stderr, "base64").toString(),
   };

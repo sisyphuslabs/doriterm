@@ -2,9 +2,10 @@
 // the split still lands in the tab it was asked for, but it must not select that tab again (#1539). A tab saved while
 // the split's terminal starts is no such pick: the person is still on it, and the new pane takes the focus (#2891).
 // A split whose pane closed meanwhile opens its terminal in a new tab, and that tab too leaves the pick in view (#1763).
+// A pane the person went to is a pick as well: a new tab that starts late would hide it and take their keys along.
 import type { Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
-import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { expect, openNewTerminal, pressNewTab, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { clearLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -50,6 +51,43 @@ test("a split that starts after the person picked another tab leaves that tab se
   // The terminal in view keeps the keyboard as well (#1704's claim does not reach a tab out of view).
   await expect(pickedTerminal.getByRole("textbox")).toBeFocused();
 });
+
+for (const went of ["the other pane", "the pane that had the focus"] as const) {
+  test(`a new tab that starts while the person types in ${went} opens behind it, and every key stays there`, async ({
+    page,
+  }) => {
+    const link = await routeHcSocket(page);
+    await page.goto("/");
+    const first = await (await openNewTerminal(page)).getAttribute("data-terminal");
+    await page.getByRole("button", { name: "Split right" }).first().click();
+    const second = page.locator('[data-focused="true"] [data-terminal]');
+    await expect(second).not.toHaveAttribute("data-terminal", first ?? "", { timeout: 15_000 });
+    await expect(second).toContainText("$", { timeout: 15_000 });
+    const address = went === "the other pane" ? first : await second.getAttribute("data-terminal");
+    const count = await tabs(page).count();
+    const at = await selectedIndex(page);
+
+    const before = runs(link.sent());
+    const release = link.hold("terminal.run");
+    await pressNewTab(page.getByRole("button", { name: "New tab", exact: true }).first());
+    await expect.poll(() => runs(link.sent()), { timeout: 15_000 }).toBe(before + 1);
+    // Typed before the person goes elsewhere: this is the new terminal's.
+    await page.keyboard.type("new");
+    const there = page.locator(`[data-terminal="${address}"]`);
+    await there.click();
+    await page.keyboard.type("he");
+
+    release();
+    await expect(tabs(page)).toHaveCount(count + 1, { timeout: 15_000 });
+    await page.keyboard.type("re");
+    await expect(there).toContainText("$ here");
+    await expect(there.getByRole("textbox")).toBeFocused();
+    await expect(tabs(page).nth(at)).toHaveAttribute("aria-selected", "true");
+
+    await tabs(page).nth(count).click();
+    await expect(page.locator('[role="tabpanel"]:not([hidden]) [data-terminal]')).toContainText("$ new");
+  });
+}
 
 /**
  * Presses Split right with its terminal start held, closes the pane it splits, picks another tab and lets the start go:

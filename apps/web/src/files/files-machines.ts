@@ -25,11 +25,15 @@ export interface MachineUnavailable {
 
 const isAlarm = (state: string): boolean => state === "unreachable" || state === "needs_login";
 
-/** Machines for the rail and chip selector in `useMachinesContext().entries` order (local first, added in same order). */
+/**
+ * Machines for the rail and chip selector in `useMachinesContext().entries` order (local first, added in same order).
+ * While this page is `cutOff` none is drawn as connected: what was last read of them is no news.
+ */
 export function filesMachines(
   entries: readonly MachineEntry[],
   core: { readonly id: string; readonly name: string },
   currentOn: string | null,
+  cutOff = false,
 ): readonly FilesMachine[] {
   const list: FilesMachine[] =
     entries.length > 0
@@ -39,9 +43,9 @@ export function filesMachines(
           on: entry.local ? null : entry.name,
           local: entry.local,
           state: entry.local ? "connected" : entry.state,
-          label: entry.local ? "local" : stateLabel(entry.state),
-          connected: entry.local || entry.state === "connected",
-          alarm: !entry.local && isAlarm(entry.state),
+          label: entry.local ? "local" : cutOff ? "unknown" : stateLabel(entry.state),
+          connected: !cutOff && (entry.local || entry.state === "connected"),
+          alarm: !cutOff && !entry.local && isAlarm(entry.state),
         }))
       : [
           {
@@ -51,7 +55,7 @@ export function filesMachines(
             local: true,
             state: "connected",
             label: "local",
-            connected: true,
+            connected: !cutOff,
             alarm: false,
           },
         ];

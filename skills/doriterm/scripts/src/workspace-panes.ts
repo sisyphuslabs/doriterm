@@ -7,7 +7,6 @@ import { fail } from "./errors.ts";
 import { AXES, type Axis } from "./pane-tree.ts";
 import { planClose, planOpen } from "./pane-plan.ts";
 import { planEqualize, planMovePane, planResize, planSwap, planTurn, type Side } from "./panes.ts";
-import { LOCAL } from "./rpc.ts";
 import { localOf, wordsOf, type Target } from "./targets.ts";
 import { checked, PANE } from "./workspace-options.ts";
 import type { At } from "./workspace.ts";
@@ -17,6 +16,7 @@ type OnTargets = (
   names: readonly string[],
   label: string,
 ) => Promise<{
+  readonly at: { readonly machine: string };
   readonly run: (
     plan: (snap: Snapshot, targets: readonly Target[]) => Plan,
     asked?: string,
@@ -38,12 +38,21 @@ export const paneCalls = (onTargets: OnTargets) => {
     given: At & Asked,
     names: readonly string[],
     label: string,
-    plan: (snap: Snapshot, local: readonly string[], asked: string | undefined) => Plan,
+    plan: (
+      snap: Snapshot,
+      local: readonly string[],
+      asked: string | undefined,
+      machine: string,
+    ) => Plan,
   ): Promise<Change> => {
     const at = checked(call, given, [...PANE, ...extra]);
     const asked = wordsOf(at.asked);
     const pending = await onTargets(at, names, label);
-    return pending.run((snap, targets) => plan(snap, named(snap, targets, names), asked), asked);
+    const { machine } = pending.at;
+    return pending.run(
+      (snap, targets) => plan(snap, named(snap, targets, names), asked, machine),
+      asked,
+    );
   };
   return {
     split: (pane: string, terminal: string, given: At & Asked & { readonly side?: Side } = {}) =>
@@ -53,9 +62,9 @@ export const paneCalls = (onTargets: OnTargets) => {
         given,
         [pane, terminal],
         `split ${pane} with ${terminal}`,
-        (snap, [at = pane, shown = terminal], asked) =>
+        (snap, [at = pane, shown = terminal], asked, machine) =>
           planOpen(
-            LOCAL,
+            machine,
             { kind: "terminal", terminal: shown },
             {
               beside: at,
@@ -85,15 +94,21 @@ export const paneCalls = (onTargets: OnTargets) => {
         `swap panes ${a} and ${b}`,
         (snap, [one = a, two = b], asked) => planSwap(snap, one, two, asked),
       ),
-    resizePane: (pane: string, share: number, given: At & Asked & { readonly axis?: Axis } = {}) =>
-      act(
+    resizePane: async (
+      pane: string,
+      share: number,
+      given: At & Asked & { readonly axis?: Axis } = {},
+    ) => {
+      if (given.axis !== undefined) checkChoice(fail, "resizePane", "axis", given.axis, AXES);
+      return act(
         "resizePane",
         ["axis"],
         given,
         [pane],
         `resize pane ${pane} to ${share}`,
         (snap, [at = pane], asked) => planResize(snap, at, share, { axis: given.axis, asked }),
-      ),
+      );
+    },
     equalize: (tab: string, given: At & Asked = {}) =>
       act("equalize", [], given, [tab], `equalize ${tab}`, (snap, [at = tab], asked) =>
         planEqualize(snap, at, asked),

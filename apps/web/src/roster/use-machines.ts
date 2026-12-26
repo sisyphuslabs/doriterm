@@ -1,8 +1,8 @@
 import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal, TerminalRunParams } from "@doriface/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { hostClocks } from "../connection/host-clock.ts";
 import { MACHINE_REFRESH_MS } from "./roster.ts";
-import type { ConnectDeviceTab } from "../workspace/connect-device-dialog.tsx";
 import { useRoster } from "./use-roster.ts";
 import { graceEnds, graceViews } from "./machine-grace.ts";
 import { machineEntries, type MachineEntry } from "./machine-entries.ts";
@@ -12,6 +12,9 @@ import { useSteady } from "../workspace/steady.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 
 export { MACHINE_REFRESH_MS };
+
+/** What Connect a device opens on: a phone, another computer, or an agent. */
+export type ConnectDeviceTab = "phone" | "computer" | "agent";
 
 export interface Machines {
   readonly entries: readonly MachineEntry[];
@@ -104,6 +107,12 @@ export interface MachineState {
 /** The shared roster's machines as this page shows them: hc's last answer with the redial grace (#904) laid over it. */
 export function useMachines(connection: HcConnection, terminals: readonly Terminal[]): MachineState {
   const { roster, snapshot } = useRoster(connection);
+  // Typed input waits for the clock of the host it goes to: known by the time a terminal there shows.
+  const listed = snapshot.machines.views;
+  useEffect(() => {
+    const reached = listed.filter(({ state }) => state === "connected").map(({ name }) => name);
+    hostClocks.met(connection, [undefined, ...reached]);
+  }, [connection, listed]);
   const read = snapshot.machines;
   const [clock, setClock] = useState(Date.now);
   const now = read.at === undefined ? clock : Math.max(clock, read.at);

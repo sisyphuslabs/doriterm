@@ -1,5 +1,13 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { TREE_GENERATION } from "../src/bunshin/tree-generation.ts";
 import type { Clock } from "./clock.ts";
 import type { OwnedPaths } from "./owned-paths.ts";
 
@@ -16,6 +24,18 @@ export const currentTree = (owned: OwnedPaths): string | undefined => {
   if (!existsSync(file)) return undefined;
   const name = readFileSync(file, "utf8").trim();
   return TREE_NAME.test(name) ? name : undefined;
+};
+
+const generationOf = (tree: string): number => {
+  const file = join(tree, "src", "bunshin", "tree-generation.ts");
+  if (!existsSync(file)) return 0;
+  return Number(/TREE_GENERATION = (\d+)/.exec(readFileSync(file, "utf8"))?.[1] ?? 0);
+};
+
+/** A tree's age is the time since a client last called through it. */
+export const treeUsed = (tree: string, clock: Clock): void => {
+  const at = new Date(clock.now());
+  utimesSync(tree, at, at);
 };
 
 export const pruneTrees = (owned: OwnedPaths, own: string, clock: Clock): readonly string[] => {
@@ -51,7 +71,14 @@ export const treeWatch = (deps: TreeWatchDeps) => {
     if (done || deps.busy()) return;
     const next = currentTree(deps.owned);
     if (next === undefined || next === deps.own) return;
-    if (!existsSync(join(treesOf(deps.owned), next))) return;
+    const tree = join(treesOf(deps.owned), next);
+    if (!existsSync(tree)) return;
+    if (generationOf(tree) < TREE_GENERATION) {
+      // A client of an older SDK pointed there; a restart must find this tree again.
+      if (existsSync(join(treesOf(deps.owned), deps.own)))
+        writeFileSync(join(deps.owned.endpoint, "current"), `${deps.own}\n`);
+      return;
+    }
     done = true;
     cancel();
     deps.leave();

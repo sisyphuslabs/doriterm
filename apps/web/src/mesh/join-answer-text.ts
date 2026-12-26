@@ -3,12 +3,16 @@ import type { Answered } from "./mesh-reader.ts";
 import type { PendingAnswer } from "./groups.ts";
 
 /** What a join that takes no answer says: the host's word on the last one, never more than the host said (#2936). */
-export function settledText(state: Exclude<PendingAnswer, "open" | "expired">, name: string, holder: string): string {
+export function settledText(
+  state: Exclude<PendingAnswer, "open" | "expired">,
+  join: Pick<MeshPendingJoin, "kind" | "name">,
+  holder: string,
+): string {
   switch (state) {
     case "sending":
       return `Sending the answer to ${holder}`;
     case "approve":
-      return `Waiting for ${name} to confirm the code`;
+      return `Waiting for ${join.kind === "agent" ? "the agent" : join.name} to confirm the code`;
     case "deny":
       return "Denied: the codes differed. Open a new invite.";
     case "gone":

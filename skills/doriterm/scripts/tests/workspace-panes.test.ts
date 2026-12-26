@@ -89,6 +89,18 @@ describe("split", () => {
     expect(core.value()).toEqual(before);
   });
 
+  test("a side or an axis that is none is refused", async () => {
+    const core = window();
+    const before = core.value();
+    const options: object = { side: "middle" };
+
+    expect(await kindOf(api(core).split("t1", "t8", options))).toBe("bad_choice");
+    expect(await kindOf(api(core).movePane("t1", "t2", options))).toBe("bad_choice");
+    const axis: object = { axis: "middle" };
+    expect(await kindOf(api(core).resizePane("t1", 0.4, axis))).toBe("bad_choice");
+    expect(core.value()).toEqual(before);
+  });
+
   test("a terminal already shown is refused: it moves with movePane", async () => {
     expect(await kindOf(api(window()).split("t1", "t2"))).toBe("usage");
   });

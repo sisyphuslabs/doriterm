@@ -148,7 +148,9 @@ export function useApproval(
     return () => clearTimeout(timer);
   }, [view]);
 
-  if (view === undefined) return { approval: undefined, card: cardState(terminal, false, read) };
+  // The pane may show another terminal by now: a card belongs to the one whose agent asked.
+  if (view === undefined || view.mark.terminal !== terminal.address)
+    return { approval: undefined, card: cardState(terminal, false, read) };
   const approval: Approval = {
     ...view,
     answer: (choice) => {
