@@ -2,6 +2,15 @@ import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import {
+  ActivityLedger,
+  outcomeLine,
+  parseMonitorState,
+  parseOutcomes,
+  parseWakeSource,
+  type Outcome,
+  type OutcomeTone,
+} from "./activity.ts";
 import { answerQuestionWidget, askUserAnswerText, askUserQuestionNode, askUserRequestId } from "./ask-user.ts";
 import {
   focusedComponent,
@@ -92,6 +101,13 @@ const keep = (node: Node): Held => ({ id: node.id, k: node.k, p: { ...node.p }, 
 const MODEL_ID = "dock/bar/model";
 const THINK_ID = "dock/bar/think";
 const ATTACHMENTS_ID = "dock/attachments";
+const ACTIVITY_ID = "dock/activity";
+/** The glyph and tone each kind of outcome line is drawn with; only an outcome that said so is drawn as a success. */
+const OUTCOME_LOOK: Readonly<Record<OutcomeTone, { icon: string; tone: string }>> = {
+  ok: { icon: "check", tone: "success" },
+  failed: { icon: "x-circle", tone: "error" },
+  neutral: { icon: "info", tone: "dim" },
+};
 const SLASH_MENU_ID = "dock/slashmenu";
 /**
  * omo's own built-in slash commands - `pi.getCommands()` covers only extension-registered commands, prompt
@@ -303,36 +319,47 @@ export default function (pi: ExtensionAPI) {
     index: 0,
     dismissedFor: null,
   };
-  const subagents = new Map<string, { label: string; status: string }>();
   /**
-   * Whether a tool call is one of the session's own subagent spawns. omo's extension API exposes no dedicated event
-   * for this (pi.lifecycle.reportChild / SessionLifecycle.waitingOn.childReports is an RPC-session-state concept
-   * with no documented ctx accessor here), so this reads the one signal an in-process extension does get - the tool
-   * call's own name - matched exactly (not as a substring, so an unrelated todo/task-list tool such as TaskCreate,
-   * TaskUpdate, TaskList or TaskGet does not count as one) against this best guess at the built-in names, pending a
-   * live run to confirm them (issue DSP backlog 2026-12-22).
+   * Whether a tool call is a subagent spawn, read from the tool call's own name, matched exactly (not as a substring,
+   * so an unrelated todo/task-list tool such as TaskCreate, TaskUpdate, TaskList or TaskGet does not count as one).
+   * Only a foreground spawn is told by its tool call: a background one (`run_in_background`) ends in an instant while
+   * its child runs on, and omo's own bus snapshots (`wake_source_state`) tell of that child.
    */
   const SUBAGENT_TOOL_NAMES = new Set(["task", "subagent", "spawn_subagent"]);
   const looksLikeSubagentTool = (name: string): boolean => SUBAGENT_TOOL_NAMES.has(name.toLowerCase());
+  const runsInBackground = (args: unknown): boolean =>
+    typeof args === "object" && args !== null && (args as Record<string, unknown>)["run_in_background"] === true;
   /** A subagent spawn's own target fields, read before falling back to the raw tool name as its dock label. */
   const subagentLabel = (args: unknown, toolName: string): string => {
     if (typeof args !== "object" || args === null) return toolName;
     const named = args as Record<string, unknown>;
-    const fields = ["description", "subagent_type", "agent", "prompt", "task_summary"] as const;
+    const fields = ["description", "task_summary", "subagent_type", "agent", "prompt"] as const;
     const first = fields.map((field) => named[field]).find((value) => typeof value === "string" && value !== "");
     return typeof first === "string" ? (first.split("\n")[0] ?? "").slice(0, 120) : toolName;
   };
-  const refreshSubagents = (): void => {
-    const items = [...subagents.entries()].map(([id, value]) => ({ id, label: value.label, status: value.status }));
+  const refreshActivity = (): void => {
+    if (!opened) return;
+    const view = activity.view();
     present(
-      "dock/subagents",
-      items.length > 0,
+      ACTIVITY_ID,
+      view.count > 0 || view.items.length > 0,
       "dock/bar/badges",
-      () => ({ id: "dock/subagents", k: "subagents", p: {} }),
+      () => ({ id: ACTIVITY_ID, k: "activity", p: {} }),
       null,
     );
-    put("dock/subagents", { count: items.length, items });
+    put(ACTIVITY_ID, { ...view });
   };
+  const activity = new ActivityLedger(refreshActivity);
+  // Subscribed here, not at session_start: omo publishes its first (empty) snapshots before the session starts, and
+  // each snapshot replaces its source's last, so the current state must be kept whether or not the dock is open.
+  pi.events.on("wake_source_state", (event: unknown) => {
+    const parsed = parseWakeSource(event);
+    if (parsed !== null) activity.replace(parsed.kind, parsed.snapshot);
+  });
+  pi.events.on("terminal_monitor_state", (event: unknown) => {
+    const snapshot = parseMonitorState(event);
+    if (snapshot !== null) activity.replace("monitor", snapshot);
+  });
   const pendingQuestions = new Map<string, string>();
   const isQuestionNode = (id: string): boolean => [...pendingQuestions.values()].includes(id);
 
@@ -537,6 +564,28 @@ export default function (pi: ExtensionAPI) {
       c: [
         { id: `${id}/in`, k: "code", p: { label: "Input", text: compactArgs(args) } },
         { id: `${id}/out`, k: "ansi", p: { label: "Output", text: "" } },
+      ],
+    });
+  };
+
+  /** One compact transcript line for a finished piece of work, kept in the turn the way a tool call is. */
+  const addOutcome = (outcome: Outcome): void => {
+    const { label, durationMs } = activity.settle(outcome);
+    const look = OUTCOME_LOOK[outcome.tone];
+    const parent = currentTurn ?? "main";
+    const id = `${parent}/${nextId("n")}`;
+    add(parent, {
+      id,
+      k: "row",
+      p: {},
+      c: [
+        { id: `${id}/i`, k: "icon", p: { name: look.icon, tone: look.tone }, c: [] },
+        {
+          id: `${id}/t`,
+          k: "text",
+          p: { text: outcomeLine(outcome, label, durationMs), tone: look.tone, truncate: true },
+          c: [],
+        },
       ],
     });
   };
@@ -810,6 +859,7 @@ export default function (pi: ExtensionAPI) {
     const goal = goalLine(ctx);
     present("dock/goal", goal !== "", "dock/bar/badges", () => goalBadge(goal), null);
     put("dock/goal", { text: goal });
+    refreshActivity();
     put("dock/editor", { focused: !picker.open });
   };
 
@@ -1271,6 +1321,7 @@ export default function (pi: ExtensionAPI) {
       pendingCursorKeys.length = 0;
       setProps("dock/editor", { text: "", cursor: 0 });
     } else if (event.message.role === "assistant") currentAssistant = addAssistant(text);
+    else for (const outcome of parseOutcomes(event.message)) addOutcome(outcome);
   });
 
   pi.on("message_update", async (event) => {
@@ -1303,12 +1354,11 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("tool_execution_start", async (event) => {
+    if (looksLikeSubagentTool(event.toolName) && !runsInBackground(event.args)) {
+      activity.startForeground(event.toolCallId, subagentLabel(event.args, event.toolName));
+    }
     if (!active) return;
     addTool(event.toolCallId, event.toolName, event.args);
-    if (looksLikeSubagentTool(event.toolName)) {
-      subagents.set(event.toolCallId, { label: subagentLabel(event.args, event.toolName), status: "running" });
-      refreshSubagents();
-    }
   });
 
   pi.on("tool_execution_update", async (event) => {
@@ -1319,7 +1369,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("tool_execution_end", async (event) => {
     const id = toolIds.get(event.toolCallId);
-    if (subagents.delete(event.toolCallId)) refreshSubagents();
+    activity.endForeground(event.toolCallId);
     if (!active || id === undefined) return;
     setProps(id, { status: event.isError ? "error" : "done", collapsed: !event.isError });
     const result = (event.result as { content?: unknown } | undefined)?.content;
@@ -1345,14 +1395,12 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("agent_end", async () => {
+    // A turn that ends without every tool call's own tool_execution_end firing (aborted mid-tool) would otherwise
+    // leave that foreground subagent running forever, also when the dock opens only later; work the bus reports is not
+    // the turn's to clear.
+    activity.dropForeground();
     if (!active) return;
     remove("dock/work");
-    // A turn that ends without every tool call's own tool_execution_end firing (aborted mid-tool) would otherwise
-    // leave that tool's subagent entry marked running forever.
-    if (subagents.size > 0) {
-      subagents.clear();
-      refreshSubagents();
-    }
     refreshChrome();
     void refreshBranch();
   });
@@ -1365,6 +1413,7 @@ export default function (pi: ExtensionAPI) {
     flushTimer = null;
     if (helloRetryTimer !== null) clearTimeout(helloRetryTimer);
     helloRetryTimer = null;
+    activity.dispose();
     if (!opened) return;
     if (beacon !== null) clearInterval(beacon);
     beacon = null;

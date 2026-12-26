@@ -18,7 +18,7 @@ import { Buttons, Select, Slider, Switch } from "./kinds-controls.tsx";
 import { AnsiText, DATA_RENDERERS } from "./kinds-data.tsx";
 import { Doc } from "./kinds-doc.tsx";
 import { Editor } from "./kinds-editor.tsx";
-import { GoalBadge, SubagentsBadge } from "./kinds-dock.tsx";
+import { ActivityBadge, GoalBadge } from "./kinds-dock.tsx";
 import { Field, Input, keyChordLabel } from "./kinds-input.tsx";
 import { Empty, Scroll, Split } from "./kinds-layout.tsx";
 import { Item, List, Tabs } from "./kinds-lists.tsx";
@@ -816,7 +816,7 @@ const RENDERERS = {
   message: ({ node }) => <Message node={node} renderChild={(child) => <NodeView key={child.id} node={child} />} />,
   questions: ({ node }) => <Questions node={node} renderChild={(child) => <NodeView key={child.id} node={child} />} />,
   goal: GoalBadge,
-  subagents: SubagentsBadge,
+  activity: ActivityBadge,
   slashMenu: SlashMenu,
   attachments: Attachments,
   turn: Turn,

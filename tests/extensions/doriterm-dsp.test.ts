@@ -176,6 +176,11 @@ async function createHarness(options: {
   readonly exposeFocusedEditor: boolean;
   readonly goalStoreFile?: string;
   readonly commands?: readonly { name: string; description: string }[];
+  /** Runs after the extension registers and before its dock opens, with the bus and the session's own events. */
+  readonly beforeStart?: (
+    fireBusEvent: (name: string, payload: unknown) => void,
+    fire: (event: string, payload: Record<string, unknown>) => Promise<void>,
+  ) => void | Promise<void>;
 }): Promise<Harness> {
   const editor = new FakeTuiEditor();
   const encoder = new TextEncoder();
@@ -284,6 +289,10 @@ async function createHarness(options: {
     });
   };
 
+  await options.beforeStart?.(
+    (name, payload) => busHandlers.get(name)?.(payload),
+    async (event, payload) => handlers.get(event)?.(payload, ctx),
+  );
   const onStart = handlers.get("session_start");
   if (onStart === undefined) throw new Error("session_start handler was not registered");
   await onStart({}, ctx);
@@ -413,8 +422,120 @@ describe("doriterm-dsp turn and goal lifecycle", () => {
     await harness.fire("model_select", {});
     await harness.waitFor((node) => findNode(node, "dock/goal") === undefined, "goal badge gone once complete");
   });
+});
 
-  test("the subagents badge counts only real subagent spawns, labels them from their own args, and clears on end", async () => {
+interface ActivityRow {
+  readonly id: string;
+  readonly group: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly startedAt: number;
+  readonly endedAt?: number;
+  readonly persistent?: boolean;
+  readonly paused?: boolean;
+  readonly deadline?: number;
+}
+
+interface ActivityProps {
+  readonly count: number;
+  readonly items: readonly ActivityRow[];
+  readonly more: Readonly<Record<string, number>>;
+}
+
+const activityOf = (harness: Harness): ActivityProps | undefined => {
+  const root = harness.root();
+  const props = root === undefined ? undefined : findNode(root, "dock/activity");
+  return props as unknown as ActivityProps | undefined;
+};
+
+const waitForActivity = async (
+  harness: Harness,
+  predicate: (props: ActivityProps) => boolean,
+  label: string,
+): Promise<ActivityProps> => {
+  await harness.waitFor((node) => {
+    const props = findNode(node, "dock/activity");
+    return props !== undefined && predicate(props as unknown as ActivityProps);
+  }, label);
+  return activityOf(harness) as ActivityProps;
+};
+
+/** One `wake_source_state` snapshot, shaped as omo's bus sends it. */
+const wake = (
+  source: string,
+  items: readonly { id: string; description: string; startedAtMs: number }[],
+  activeCount: number = items.length,
+) => ({ source, ...(source === "senpi-task" ? { kind: "children" } : {}), activeCount, items });
+
+const monitors = (
+  list: readonly {
+    id: string;
+    description: string;
+    startedAtMs: number;
+    persistent: boolean;
+    paused?: boolean;
+    deadlineMs?: number;
+  }[],
+) => ({
+  activeCount: list.length,
+  monitors: list.map((monitor) => ({
+    paused: false,
+    command: "sleep 1",
+    filter: "^READY$",
+    deadlineMs: null,
+    fireCount: 0,
+    lastFiredAtMs: null,
+    ...monitor,
+  })),
+});
+
+const outcomeRows = (root: DspNode, prefix: string): DspNode[] =>
+  findAllNodes(
+    root,
+    (node) =>
+      node.k === "row" && node.c.some((child) => child.k === "text" && String(child.p["text"]).startsWith(prefix)),
+  );
+
+const customMessage = (customType: string, fields: Record<string, unknown>) => ({
+  message: { role: "custom", customType, ...fields },
+});
+
+describe("doriterm-dsp activity badge", () => {
+  afterEach(() => jest.useRealTimers());
+
+  test("a background task keeps counting after its own tool call ended, and is never counted twice", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    const args = { description: "probe subagent", run_in_background: true };
+
+    await harness.fire("tool_execution_start", { toolCallId: "call1", toolName: "task", args });
+    await harness.fire("tool_execution_end", { toolCallId: "call1", isError: false, result: { content: "started" } });
+    expect(activityOf(harness)).toBeUndefined();
+
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("senpi-task", [{ id: "st_01a2a179", description: "probe subagent", startedAtMs: 1_798_005_435_104 }]),
+    );
+    const running = await waitForActivity(harness, (props) => props.count === 1, "the child counts once");
+    expect(running.items).toEqual([
+      {
+        id: "task:st_01a2a179",
+        group: "subagents",
+        kind: "task",
+        label: "probe subagent",
+        startedAt: 1_798_005_435_104,
+      },
+    ]);
+
+    await harness.fire("tool_execution_start", { toolCallId: "call2", toolName: "task", args });
+    await harness.fire("tool_execution_end", { toolCallId: "call2", isError: false, result: { content: "started" } });
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("senpi-task", [{ id: "st_01a2a179", description: "probe subagent", startedAtMs: 1_798_005_435_104 }]),
+    );
+    expect(activityOf(harness)?.count).toBe(1);
+  });
+
+  test("a foreground task counts from its tool call to its end, then lingers as ended", async () => {
     const harness = await createHarness({ exposeFocusedEditor: true });
 
     await harness.fire("tool_execution_start", {
@@ -429,34 +550,298 @@ describe("doriterm-dsp turn and goal lifecycle", () => {
     });
     await harness.fire("tool_execution_start", { toolCallId: "c3", toolName: "task_output", args: {} });
 
-    const withOne = await harness.waitFor(
-      (node) => (findNode(node, "dock/subagents")?.["count"] as number | undefined) === 1,
-      "only the real task spawn counts, not TaskCreate or task_output",
-    );
-    expect(findNode(withOne, "dock/subagents")?.["items"]).toEqual([
-      { id: "c1", label: "fix the bug", status: "running" },
-    ]);
+    const running = await waitForActivity(harness, (props) => props.count === 1, "only the real spawn counts");
+    expect(running.items).toMatchObject([{ id: "task:c1", group: "subagents", label: "fix the bug" }]);
+    expect(running.items[0]?.endedAt).toBeUndefined();
 
     await harness.fire("tool_execution_end", { toolCallId: "c1", isError: false, result: { content: "done" } });
-    await harness.waitFor((node) => findNode(node, "dock/subagents") === undefined, "badge gone once the spawn ends");
+    const ended = await waitForActivity(harness, (props) => props.count === 0, "the count drops once it ends");
+    expect(ended.items).toMatchObject([{ id: "task:c1", endedAt: expect.any(Number) }]);
+  });
+
+  test("every source of running work is counted in its own group, and the sources that hold no work are ignored", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    const startedAtMs = 1_798_005_435_104;
+
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("senpi-task", [{ id: "st_1", description: "probe subagent", startedAtMs }]),
+    );
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("terminal-background-sessions", [{ id: "bash_1", description: "probe background bash", startedAtMs }]),
+    );
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("senpi-codemode", [{ id: "toolu_1", description: "detached cell probe", startedAtMs }]),
+    );
+    harness.fireBusEvent(
+      "terminal_monitor_state",
+      monitors([
+        {
+          id: "bash_2",
+          description: "probe monitor",
+          startedAtMs,
+          persistent: false,
+          deadlineMs: startedAtMs + 300_000,
+        },
+        { id: "bash_4", description: "standing watch", startedAtMs, persistent: true, paused: true },
+      ]),
+    );
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("terminal-monitors", [{ id: "bash_2", description: "x", startedAtMs }]),
+    );
+    harness.fireBusEvent("wake_source_state", wake("omo-wake-queue", [], 7));
+    harness.fireBusEvent("wake_source_state", { source: "senpi-task", kind: "channels", activeCount: 9, items: [] });
+    harness.fireBusEvent("wake_source_state", { source: "senpi-codemode", activeCount: "many" });
+    harness.fireBusEvent("terminal_monitor_state", "garbage");
+
+    const props = await waitForActivity(harness, (candidate) => candidate.count === 5, "five pieces of work");
+    expect(props.items).toEqual([
+      { id: "task:st_1", group: "subagents", kind: "task", label: "probe subagent", startedAt: startedAtMs },
+      { id: "bash:bash_1", group: "background", kind: "bash", label: "probe background bash", startedAt: startedAtMs },
+      { id: "eval:toolu_1", group: "background", kind: "eval", label: "detached cell probe", startedAt: startedAtMs },
+      {
+        id: "monitor:bash_2",
+        group: "monitors",
+        kind: "monitor",
+        label: "probe monitor",
+        startedAt: startedAtMs,
+        persistent: false,
+        paused: false,
+        deadline: startedAtMs + 300_000,
+      },
+      {
+        id: "monitor:bash_4",
+        group: "monitors",
+        kind: "monitor",
+        label: "standing watch",
+        startedAt: startedAtMs,
+        persistent: true,
+        paused: true,
+      },
+    ]);
+    expect(props.more).toEqual({ subagents: 0, background: 0, monitors: 0 });
+  });
+
+  test("a count larger than the items listed (capped, or absent) shows the rest as more", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    const startedAtMs = 1_798_005_435_104;
+
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("terminal-background-sessions", [{ id: "bash_1", description: "first", startedAtMs }], 40),
+    );
+    harness.fireBusEvent("wake_source_state", { source: "senpi-task", kind: "children", activeCount: 3 });
+
+    const props = await waitForActivity(
+      harness,
+      (candidate) => candidate.count === 43,
+      "the authoritative counts add up",
+    );
+    expect(props.items.map((item) => item.id)).toEqual(["bash:bash_1"]);
+    expect(props.more).toEqual({ subagents: 3, background: 39, monitors: 0 });
+  });
+
+  test("agent_end clears a foreground task that never ended, and leaves the work the bus reports", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
 
     await harness.fire("tool_execution_start", {
-      toolCallId: "c4",
+      toolCallId: "c1",
       toolName: "task",
       args: { description: "abandoned" },
     });
-    await harness.waitFor(
-      (node) => (findNode(node, "dock/subagents")?.["count"] as number | undefined) === 1,
-      "a second spawn starts running",
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("senpi-task", [{ id: "st_1", description: "background child", startedAtMs: 1_798_005_435_104 }]),
+    );
+    await waitForActivity(harness, (props) => props.count === 2, "a foreground and a background subagent");
+
+    await harness.fire("agent_end", {});
+    const props = await waitForActivity(harness, (candidate) => candidate.count === 1, "the abandoned one is gone");
+    expect(props.items.map((item) => item.id)).toEqual(["task:st_1"]);
+  });
+
+  test("work the bus reported before the session started is on the badge once the dock opens", async () => {
+    const harness = await createHarness({
+      exposeFocusedEditor: true,
+      beforeStart: (fireBusEvent) =>
+        fireBusEvent(
+          "wake_source_state",
+          wake("terminal-background-sessions", [
+            { id: "bash_1", description: "early", startedAtMs: 1_798_005_435_104 },
+          ]),
+        ),
+    });
+
+    await waitForActivity(harness, (props) => props.count === 1, "the early snapshot is shown");
+  });
+
+  test("a foreground task aborted before the dock opened is not on the badge once it opens", async () => {
+    const harness = await createHarness({
+      exposeFocusedEditor: true,
+      beforeStart: async (fireBusEvent, fire) => {
+        await fire("tool_execution_start", {
+          toolCallId: "c1",
+          toolName: "task",
+          args: { description: "abandoned" },
+        });
+        await fire("agent_end", {});
+        fireBusEvent(
+          "wake_source_state",
+          wake("senpi-task", [{ id: "st_1", description: "background child", startedAtMs: 1_798_005_435_104 }]),
+        );
+      },
+    });
+
+    const props = await waitForActivity(harness, (candidate) => candidate.count > 0, "the badge is shown");
+    expect(props.count).toBe(1);
+    expect(props.items.map((item) => item.id)).toEqual(["task:st_1"]);
+  });
+
+  test("session_shutdown clears a lingering item's timer", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    jest.useFakeTimers();
+
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("terminal-background-sessions", [{ id: "bash_1", description: "probe", startedAtMs: Date.now() }]),
+    );
+    harness.fireBusEvent("wake_source_state", wake("terminal-background-sessions", []));
+    expect(jest.getTimerCount()).toBeGreaterThan(0);
+
+    await harness.fire("session_shutdown", {});
+    jest.advanceTimersByTime(10_000);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("a detached eval cell that ended adds a line with its label", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("senpi-codemode", [{ id: "toolu_1", description: "read the logs", startedAtMs: Date.now() - 5000 }]),
+    );
+    harness.fireBusEvent("wake_source_state", wake("senpi-codemode", []));
+    await harness.fire(
+      "message_start",
+      customMessage("senpi-codemode:notification", {
+        content: "<system-reminder>Detached eval cell toolu_1 (js) completed.\n(no output)\n</system-reminder>",
+      }),
+    );
+    const prefix = "Eval cell: read the logs - completed - ";
+    await harness.waitFor((node) => outcomeRows(node, prefix).length === 1, "the eval cell's outcome line");
+  });
+
+  test("a background bash that exits non-zero adds a failure line, with its label and how long it ran", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    await harness.fire("message_start", { message: { role: "user", content: "run the tests" } });
+    harness.fireBusEvent(
+      "wake_source_state",
+      wake("terminal-background-sessions", [{ id: "bash_3", description: "npm test", startedAtMs: Date.now() - 5000 }]),
+    );
+    harness.fireBusEvent("wake_source_state", wake("terminal-background-sessions", []));
+
+    await harness.fire(
+      "message_start",
+      customMessage("senpi-terminal:notification", {
+        content:
+          "<system-reminder>Background terminal session bash_3 finished: exited_3 (exit code 3).</system-reminder>",
+      }),
+    );
+    const root = await harness.waitFor(
+      (node) => outcomeRows(node, "Background bash: npm test").length === 1,
+      "the failure line",
+    );
+    const [row] = outcomeRows(root, "Background bash: npm test");
+    expect(row?.c[0]).toMatchObject({ k: "icon", p: { name: "x-circle", tone: "error" } });
+    expect(row?.c[1]?.p["text"]).toMatch(/^Background bash: npm test - exit 3 - [45]s$/);
+    expect(row?.c[1]?.p["tone"]).toBe("error");
+    const [turn] = findAllNodes(root, (node) => node.k === "turn");
+    expect(turn?.c.map((child) => child.id)).toContain(row?.id);
+  });
+
+  test("a bash that exits 0 is a success line, and one the bus never showed is labeled by its id", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    await harness.fire(
+      "message_start",
+      customMessage("senpi-terminal:notification", {
+        content:
+          "<system-reminder>Background terminal session bash_1 finished: completed (exit code 0).\nFinal output:\nok</system-reminder>",
+      }),
+    );
+    const root = await harness.waitFor(
+      (node) => outcomeRows(node, "Background bash: bash_1").length === 1,
+      "success line",
+    );
+    const [row] = outcomeRows(root, "Background bash: bash_1");
+    expect(row?.c[0]).toMatchObject({ p: { name: "check", tone: "success" } });
+    expect(row?.c[1]?.p["text"]).toBe("Background bash: bash_1 - exit 0");
+  });
+
+  test("subagent outcomes are told by their status: only completed is a success, an unknown one is shown as given", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    await harness.fire(
+      "message_start",
+      customMessage("omo-senpi:wake", {
+        details: {
+          producerDetails: [
+            {
+              customType: "senpi-task.completion",
+              details: [
+                { task_id: "st_1", name: "audit", status: "completed" },
+                { task_id: "st_2", name: "build", status: "failed" },
+                { task_id: "st_3", name: "poll", status: "paused-for-review" },
+              ],
+            },
+            { customType: "something-else", details: [{ task_id: "st_4", name: "no", status: "completed" }] },
+          ],
+        },
+      }),
+    );
+    const root = await harness.waitFor((node) => outcomeRows(node, "Subagent:").length === 3, "three subagent lines");
+    const looks = outcomeRows(root, "Subagent:").map((row) => ({
+      text: row.c[1]?.p["text"],
+      icon: row.c[0]?.p["name"],
+    }));
+    expect(looks).toEqual([
+      { text: "Subagent: audit - completed", icon: "check" },
+      { text: "Subagent: build - failed", icon: "x-circle" },
+      { text: "Subagent: poll - paused-for-review", icon: "info" },
+    ]);
+  });
+
+  test("a monitor notification adds a line only when it says the watch ended", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    const startedAtMs = Date.now() - 2000;
+    harness.fireBusEvent(
+      "terminal_monitor_state",
+      monitors([{ id: "bash_2", description: "probe monitor", startedAtMs, persistent: false }]),
     );
 
-    // An aborted turn can skip tool_execution_end for a tool it never finished; agent_end must still clear it so
-    // the badge does not report a subagent as running forever.
-    await harness.fire("agent_end", {});
-    await harness.waitFor(
-      (node) => findNode(node, "dock/subagents") === undefined,
-      "agent_end clears a spawn that never got its own tool_execution_end",
+    await harness.fire(
+      "message_start",
+      customMessage("senpi-monitor:notification", {
+        details: { monitors: [{ id: "bash_2", description: "probe monitor", eventCount: 1, kinds: ["line"] }] },
+      }),
     );
+    await harness.fire("message_start", customMessage("other:notification", { content: "nothing" }));
+    expect(outcomeRows(harness.root() as DspNode, "Monitor:")).toHaveLength(0);
+
+    await harness.fire(
+      "message_start",
+      customMessage("senpi-monitor:notification", {
+        details: {
+          monitors: [{ id: "bash_2", description: "probe monitor", eventCount: 3, kinds: ["line", "summary"] }],
+        },
+      }),
+    );
+    const root = await harness.waitFor((node) => outcomeRows(node, "Monitor:").length === 1, "the monitor's end");
+    const [row] = outcomeRows(root, "Monitor:");
+    expect(row?.c[1]?.p["text"]).toBe("Monitor: probe monitor - ended");
+    expect(row?.c[0]).toMatchObject({ p: { name: "info", tone: "dim" } });
   });
 });
 

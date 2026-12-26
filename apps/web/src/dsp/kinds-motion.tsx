@@ -64,7 +64,7 @@ function subscribeReducedMotion(listener: () => void): () => void {
 
 const reducedSnapshot = (): boolean => (typeof matchMedia === "function" ? reducedMotion() : false);
 
-function useReducedMotion(): boolean {
+export function useReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, reducedSnapshot, () => false);
 }
 
