@@ -239,12 +239,12 @@ describe("connect --mesh: a bridge lives exactly as long as its caller's line", 
     const bridge = spawnBridge(line.dir);
     line.children.push(bridge);
     line.pids.push(bridge.pid);
-    bridge.stdin.write("hello through the line\n");
+    await bridge.stdin.write("hello through the line\n");
     await bridge.stdin.flush();
 
     expect(await within(received.promise, 5_000, "the line receiving the bytes")).toBe("hello through the line\n");
 
-    bridge.stdin.end();
+    await bridge.stdin.end();
     const code = await within(bridge.exited, 3_000, "the bridge exiting when its caller's input closed");
     expect(code).toBe(0);
     expect(alive(bridge.pid)).toBe(false);

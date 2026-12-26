@@ -41,12 +41,12 @@ async function startCore(run: TestRun, marked: boolean): Promise<string> {
     stdout: "pipe",
     stderr: "inherit",
   });
-  proc.stdin.write(encoder.encode('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n'));
+  await proc.stdin.write(encoder.encode('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n'));
   await proc.stdin.flush();
   const reader = proc.stdout.getReader();
   await reader.read();
   reader.releaseLock();
-  void proc.stdin.end();
+  await proc.stdin.end();
   await proc.exited;
   return join(dir, "c.sock");
 }
