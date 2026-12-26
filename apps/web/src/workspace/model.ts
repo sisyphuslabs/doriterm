@@ -1,7 +1,6 @@
 import {
   folderSpaceName,
   type JsonObject,
-  pathParts,
   programName,
   programSpaceName,
   type Terminal,
@@ -15,6 +14,7 @@ import { agentStatus } from "./attention.ts";
 import type { Session } from "./attention.ts";
 import { type GitFactsOf, shownGit } from "./git-facts.ts";
 import { TITLE_LABEL } from "./session-actions.ts";
+import { tellApart } from "./space-names.ts";
 import { tabShape, type TabShape } from "./tab-shape.ts";
 import { isHandle, tabName, terminalTitle } from "./display-name.ts";
 
@@ -142,12 +142,6 @@ export const machineId = (address: string): string => idOfMachine(machineOf(addr
 
 const spaceDir = (terminal: Terminal): string => terminal.foreground?.cwd ?? terminal.cwd;
 
-/** The parent directory's name, to tell apart two spaces whose directories end the same way; the whole path at the root. */
-function parentName(path: string): string {
-  const parts = pathParts(path);
-  return parts.length >= 2 ? (parts.at(-2) ?? path) : path;
-}
-
 /** "<1m", "6m", "2h", "3d" since a moment, for agent rows. */
 export function formatAge(sinceMs: number, nowMs: number): string {
   const minutes = Math.floor((nowMs - sinceMs) / 60_000);
@@ -216,8 +210,8 @@ export type ListedSpace = Space & {
  * The spaces as herdr-app lists them (#404): every space of every machine's layout document, this machine's first, then
  * each machine's in name order, each machine's in its document's order. A space is keyed by `spaceKey` and counts its
  * tabs; it is named as saved, else after its folder, else after where its first live terminal is, else (that directory
- * being the root or a system one, #2658) after the program that terminal started; two of one machine whose folder
- * names read the same are told apart by the parent directory (#397).
+ * being the root or a system one, #2658) after the program that terminal started; two of one machine that would read the
+ * same are told apart (`tellApart`).
  */
 export function layoutSpaces(
   sources: readonly SpacesSource[],
@@ -265,7 +259,8 @@ export function layoutSpaces(
         key: spaceKey(source.machineId, space.id),
         machine: source.machine ?? undefined,
         name: space.name !== "" ? space.name : (byFolder ?? programSpaceName(first?.argv[0])),
-        byFolder: space.name === "" && byFolder !== undefined,
+        from:
+          space.name !== "" ? ("saved" as const) : byFolder !== undefined ? ("folder" as const) : ("program" as const),
         dir,
         tabs: space.tabs.length,
         addresses,
@@ -279,14 +274,11 @@ export function layoutSpaces(
       };
     });
   });
-  return entries.map((entry) => {
-    const twin = entries.some(
-      (other) => other.key !== entry.key && other.machine === entry.machine && other.name === entry.name,
-    );
-    const name = twin && entry.byFolder ? `${entry.name} · ${parentName(entry.dir)}` : entry.name;
+  const names = tellApart(entries);
+  return entries.map((entry, at) => {
     const space: ListedSpace = {
       id: entry.key,
-      name,
+      name: names[at] ?? entry.name,
       tabs: entry.tabs,
       addresses: entry.addresses,
       tabPanes: entry.tabPanes,

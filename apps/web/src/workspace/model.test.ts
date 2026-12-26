@@ -86,6 +86,15 @@ const docOf = (
 });
 const here = (doc: JsonObject): SpacesSource => ({ machine: null, machineId: null, doc });
 const on = (machine: string, doc: JsonObject): SpacesSource => ({ machine, machineId: `id-${machine}`, doc });
+/** A terminal whose shell started where nobody chose, as a service starts one. */
+const system = (address: string, argv: string): Terminal =>
+  terminal({ address, cwd: "C:\\Windows\\System32", argv: [argv] });
+const shell = (id: string, tab: string, name = "") => ({ id, name, tabs: [[tab]] });
+const shellNames = (docs: SpacesSource[]): string[] =>
+  layoutSpaces(docs, [
+    ...["t1", "t2", "t3", "box/t1"].map((address) => system(address, "pwsh.exe")),
+    system("t4", "cmd.exe"),
+  ]).map((space) => space.name);
 
 describe("spaces from the layout documents (#404)", () => {
   test("one name on two machines is two spaces, each keyed to its own machine", () => {
@@ -167,6 +176,23 @@ describe("spaces from the layout documents (#404)", () => {
       ],
     );
     expect(spaces.map((space) => space.name)).toEqual(["PowerShell", "Bash", "Space", "Bash"]);
+  });
+
+  test("spaces named after the same program are numbered in their order; a saved name is never changed (#2663)", () => {
+    expect(
+      shellNames([
+        here(docOf([shell("a", "t1"), shell("b", "t4"), shell("c", "t2"), shell("d", "t3")])),
+        on("box", docOf([shell("a", "t1")])),
+      ]),
+    ).toEqual(["PowerShell", "Command Prompt", "PowerShell 2", "PowerShell 3", "PowerShell"]);
+    // What the person called a space stands, and nobody else gets it, wherever it is in the list.
+    expect(
+      shellNames([
+        here(
+          docOf([shell("a", "t1"), shell("b", "t2"), shell("c", "t3", "PowerShell 2"), shell("d", "t4", "PowerShell")]),
+        ),
+      ]),
+    ).toEqual(["PowerShell 3", "PowerShell 4", "PowerShell 2", "PowerShell"]);
   });
 });
 
