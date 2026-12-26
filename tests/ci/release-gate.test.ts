@@ -20,9 +20,31 @@ const broken = () => Promise.resolve(new Response("", { status: 403 }));
 test("one workflow that is not green refuses the release, and an API error is never a pass", async () => {
   const answer = (fromZero: object[]) => (url: string) =>
     Promise.resolve(Response.json({ workflow_runs: url.includes("/from-zero.yml/") ? fromZero : [run()] }));
-  expect(await refusals(SHA, "o/r", "t", answer([run()]))).toEqual([]);
-  expect(await refusals(SHA, "o/r", "t", answer([]))).toEqual([`From zero has no run for a dev push of ${SHA}`]);
-  await expect(refusals(SHA, "o/r", "t", broken)).rejects.toThrow("403");
+  expect(await refusals(SHA, "o/r", "t", "v1.2.3", answer([run()]))).toEqual([]);
+  expect(await refusals(SHA, "o/r", "t", "v1.2.3", answer([]))).toEqual([
+    `From zero has no run for a dev push of ${SHA}`,
+  ]);
+  await expect(refusals(SHA, "o/r", "t", "v1.2.3", broken)).rejects.toThrow("403");
+});
+
+test("a patch release passes on its own branch's runs by hand, never on another branch's or over a red run of dev", async () => {
+  const asked: string[] = [];
+  const github = (runs: Record<string, object[]>) => (url: string) => {
+    const query = new URL(url).searchParams;
+    const from = `${query.get("branch")} ${query.get("event")}`;
+    asked.push(`${query.get("head_sha")} ${from}`);
+    return Promise.resolve(Response.json({ workflow_runs: runs[from] ?? [] }));
+  };
+  const byHand = "release/v1.2.3 workflow_dispatch";
+  const none = `no run for a dev push of ${SHA}`;
+  expect(await refusals(SHA, "o/r", "t", "v1.2.3", github({ [byHand]: [run()] }))).toEqual([]);
+  expect(new Set(asked)).toEqual(new Set([`${SHA} dev push`, `${SHA} ${byHand}`]));
+  for (const tag of ["v1.2.4", "v1.2.3-rc.1", ""])
+    // oxlint-disable-next-line no-await-in-loop -- one tag after another reads better in a failure
+    expect((await refusals(SHA, "o/r", "t", tag, github({ [byHand]: [run()] }))).join()).toContain(none);
+  const red = [run({ conclusion: "failure" })];
+  expect(await refusals(SHA, "o/r", "t", "v1.2.3", github({ [byHand]: red }))).toHaveLength(2);
+  expect(await refusals(SHA, "o/r", "t", "v1.2.3", github({ "dev push": red, [byHand]: [run()] }))).toHaveLength(2);
 });
 
 test("the workflows it reads exist, and a tag push passes the gate before anything is built", () => {
@@ -33,7 +55,7 @@ test("the workflows it reads exist, and a tag push passes the gate before anythi
   const gate = jobs["version"]?.steps?.find((step) => step.run?.includes("release-gate.ts"));
   expect(gate).toMatchObject({
     if: "github.event_name == 'push'",
-    run: 'bun .github/scripts/release-gate.ts "$GITHUB_SHA"',
+    run: 'bun .github/scripts/release-gate.ts "$GITHUB_SHA" "$GITHUB_REF_NAME"',
   });
   expect(jobs["version"]?.permissions).toEqual({ contents: "read", actions: "read" });
   const ungated = Object.entries(jobs).filter(

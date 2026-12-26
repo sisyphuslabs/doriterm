@@ -10,6 +10,15 @@ Tag a dev commit only once CI and From zero have both passed on that very commit
 `release.yml` refuses any other tag before it builds (`.github/scripts/release-gate.ts`, which also runs by hand with a
 commit sha). If a tag came too early, re-run its failed `Version` job when both are green.
 
+A patch release carries one fix on top of the last tag, so its commit is never one of dev:
+
+1. Make the branch `release/vX.Y.Z` from the last tag. Cherry-pick the fix, set the version and write the changelog.
+2. Run CI and From zero by hand on that branch. A run by hand leaves out the desktop, macOS and Windows jobs, so also open a
+   pull request from it against a branch at the last tag, which runs the desktop ones.
+3. Tag that very commit. The gate takes the two runs by hand only from the branch named after the tag, and never over a run
+   of dev that failed.
+4. Bring the changelog and the version back to dev with a pull request.
+
 `release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests each platform's files on Linux, macOS and Windows as soon
 as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes the smokes tested, #3846), signs the draft's
 `SHA256SUMS.txt` (the `Sign the draft's checksums` job, in the `release-mirror-staging` environment, which attaches

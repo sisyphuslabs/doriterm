@@ -72,7 +72,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bun .github/scripts/release-gate.ts "$GITHUB_SHA"
+        run: bun .github/scripts/release-gate.ts "$GITHUB_SHA" "$GITHUB_REF_NAME"
       - name: Resolve the version from apps/desktop/package.json
         id: resolve
         env:
