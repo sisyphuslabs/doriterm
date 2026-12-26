@@ -21,7 +21,7 @@ const WRITE_VERSION = 2;
 
 /**
  * `mesh.json` (section 10.1). `records` is the only source of trust; `index` is what `authorize` reads, derived from
- * the records at this `generation` by the writer, and `local`, `notices` and `readOnlyUntil` are display state.
+ * the records at this `generation` by the writer, and `local` and `readOnlyUntil` are display state.
  */
 export interface MeshFile {
   /** The format this file is written in; a v2 reader only accepts 2. */
@@ -33,7 +33,6 @@ export interface MeshFile {
   readonly records: readonly Signed[];
   readonly dangling: readonly Signed[];
   readonly local: Readonly<Record<string, unknown>>;
-  readonly notices: Readonly<Record<string, unknown>>;
   readonly readOnlyUntil: string | null;
   readonly index: IndexData | undefined;
 }
@@ -138,7 +137,6 @@ export function parseMeshFile(value: unknown): MeshFile {
     records: signedList(value["records"], "records"),
     dangling: signedList(value["dangling"] ?? [], "dangling"),
     local: objectOr(value["local"]),
-    notices: objectOr(value["notices"]),
     readOnlyUntil: typeof readOnlyUntil === "string" ? readOnlyUntil : null,
     index: indexData(value["index"]),
   };
@@ -173,7 +171,6 @@ export const newMeshFile = (meshId: string, records: readonly Signed[], selfN: n
   records,
   dangling: [],
   local: {},
-  notices: {},
   readOnlyUntil: null,
   index: undefined,
 });
@@ -193,7 +190,6 @@ export const meshFileJson = (file: MeshFile) => ({
   records: file.records,
   dangling: file.dangling,
   local: file.local,
-  notices: file.notices,
   readOnlyUntil: file.readOnlyUntil,
   ...(file.index === undefined ? {} : { index: file.index }),
 });

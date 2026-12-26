@@ -2,6 +2,7 @@ import { base64urlDecode, fingerprintOf, hostIdOf } from "@doriface/crypto";
 import {
   MESH_LINE_STATES_WITH_REASON,
   MESH_STATUS_VERSION,
+  MAX_MESH_NOTICES,
   type MeshMemberStatus,
   type MeshNotice,
   type MeshPendingJoin,
@@ -15,8 +16,9 @@ import {
 import { MAX_OPEN_RECORDS } from "@doriface/mesh";
 import type { MeshSources, PendingJoinFact } from "./status-sources.ts";
 
-/** How long a new-member notice shows, and how long a member may be unreachable before status offers a revoke. */
-export const NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
+export { NOTICE_MS } from "../state/join-log.ts";
+
+/** How long a member may be unreachable before status offers a revoke. */
 export const UNREACHABLE_REVOKE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const hostIdOfKey = (signPub: string): string => hostIdOf(base64urlDecode(signPub));
@@ -114,24 +116,19 @@ function removedOf(sources: MeshSources, names: Names): MeshRemovedStatus[] {
 }
 
 function noticesOf(sources: MeshSources, names: Names, now: Date): MeshNotice[] {
-  return [...sources.view.members].flatMap((key) => {
-    const seen = sources.local.noticed.get(key);
-    const admitter = admitterOf(sources, key);
-    const noise = sources.view.noise.get(key);
-    if (key === sources.local.self || seen === undefined || admitter === undefined || noise === undefined) return [];
-    const until = seen.getTime() + NOTICE_MS;
-    if (now.getTime() >= until) return [];
-    return [
-      {
-        hostId: names.hostId(key),
-        name: names.name(key),
-        admittedBy: names.hostId(admitter),
-        fingerprint: fingerprintOfKey(noise),
-        seenAt: seen.toISOString(),
-        until: new Date(until).toISOString(),
-      },
-    ];
-  });
+  const self = names.hostId(sources.local.self);
+  return sources.notices
+    .filter((notice) => notice.hostId !== self && Date.parse(notice.until) > now.getTime())
+    .slice(-MAX_MESH_NOTICES)
+    .map(({ id, hostId, name, admittedBy, fingerprint, seenAt, until }) => ({
+      id,
+      hostId,
+      name,
+      admittedBy,
+      fingerprint,
+      seenAt,
+      until,
+    }));
 }
 
 function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason[] {

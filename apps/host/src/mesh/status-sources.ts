@@ -1,5 +1,5 @@
 import type { View } from "@doriface/mesh";
-import type { MeshLineState, MeshLineStuck, MeshReplacedMachine } from "@doriface/protocol";
+import type { MeshLineState, MeshLineStuck, MeshNotice, MeshReplacedMachine } from "@doriface/protocol";
 
 // What `mesh status` reads, one snapshot per call. Every key is a signing public key (base64url).
 // Each part is owned by another module of the mesh (design section 11): the view by `packages/mesh`, the stored state
@@ -37,8 +37,6 @@ export interface LocalFacts {
   readonly counter: { readonly file: number; readonly mesh: number };
   /** The name each member has on this core (mesh.json `local`, which state/mesh.ts keys by hostId). */
   readonly localNames: ReadonlyMap<string, string>;
-  /** When this host first saw each admission (mesh.json `notices`). */
-  readonly noticed: ReadonlyMap<string, Date>;
   readonly readOnlyUntil: Date | null;
   readonly possiblyRevoked: boolean;
 }
@@ -98,6 +96,8 @@ export interface MeshSources {
   /** The fail-closed removals the view evaluation found (section 3.7); PR 2 exports these beside View too. */
   readonly failClosed: readonly FailClosedFact[];
   readonly local: LocalFacts;
+  /** The joins this host learned of, as its own record holds them. */
+  readonly notices: readonly MeshNotice[];
   readonly pending: readonly PendingJoinFact[];
   readonly peers: ReadonlyMap<string, PeerFacts>;
   readonly lines: ReadonlyMap<string, LineFacts>;

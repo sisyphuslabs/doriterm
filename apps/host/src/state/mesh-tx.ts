@@ -1,4 +1,4 @@
-import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
+import { base64urlDecode, base64urlEncode, fingerprintOf, hostIdOf, type HostIdentity } from "@doriface/crypto";
 import {
   door,
   encodeBody,
@@ -7,6 +7,7 @@ import {
   MAX_OPEN_RECORDS,
   MAX_PREV,
   MAX_RECORDS,
+  memberCardOf,
   mergeAtDoor,
   overflowPrev,
   parseRecord,
@@ -17,6 +18,7 @@ import {
   type View,
 } from "@doriface/mesh";
 import { AckCover } from "./ack-cover.ts";
+import type { JoinEntry } from "./join-log.ts";
 import type { MeshFile } from "./mesh-file.ts";
 
 /** This host's own records are ahead of the counter it persisted: a restore from an older backup (section 10.1). */
@@ -50,6 +52,10 @@ export interface TxDeps {
   /** Persists `selfN` (and nothing else of this transaction) and returns the file as written. */
   readonly persistCounter: (file: MeshFile, selfN: number, view: View | undefined) => MeshFile;
   readonly log: (line: string) => void;
+  /** This host's signing key, so a join of its own is never announced to it. */
+  readonly self?: string | undefined;
+  /** Records each member this transaction newly stores, before the member is written. */
+  readonly joined: (entries: readonly JoinEntry[]) => void;
 }
 
 export const ownN = (records: readonly Signed[], self: string): number =>
@@ -72,6 +78,9 @@ export class Transaction implements MeshTx {
   #ownSince: Signed | undefined;
   /** Over the records as merged, for every own record signed on them since (see AckCover). */
   #cover: AckCover | undefined;
+  /** Records added since the last joined step. */
+  #pendingAdded: Signed[] = [];
+  #self: string | undefined;
   readonly #deps: TxDeps;
 
   constructor(file: MeshFile, deps: TxDeps) {
@@ -79,6 +88,7 @@ export class Transaction implements MeshTx {
     this.#records = file.records;
     this.#dangling = file.dangling;
     this.#deps = deps;
+    this.#self = deps.self;
   }
 
   get records(): readonly Signed[] {
@@ -109,6 +119,7 @@ export class Transaction implements MeshTx {
       this.#unwritten = true;
       this.#ownSince = undefined;
       this.#cover = undefined;
+      this.#pendingAdded.push(...merged.added);
     }
     this.#dangling = merged.dangling;
     return { added: merged.added, refused: merged.refused, dropped: merged.dropped };
@@ -122,12 +133,14 @@ export class Transaction implements MeshTx {
 
   sign(identity: HostIdentity, build: (n: number, prev: readonly string[]) => RecordBody): Signed {
     const self = base64urlEncode(identity.sign.publicKey);
+    this.#self = self;
     const own = ownN(this.#records, self);
     if (this.#disk.selfN < own) {
       throw new CounterBehindError(
         `counter behind its records (file ${this.#disk.selfN}, mesh ${own}): syncing before signing`,
       );
     }
+    this.#recordJoined();
     // The counter is derived from the merged records, so it is written with them: a failure after this write
     // leaves a counter the stored records explain, and the next signature never reuses one a peer already holds.
     this.#disk = this.#deps.persistCounter(
@@ -154,7 +167,39 @@ export class Transaction implements MeshTx {
     this.#changed = true;
     this.#unwritten = true;
     this.#ownSince = record;
+    this.#pendingAdded.push(record);
     return record;
+  }
+
+  /**
+   * The membership records this transaction added that now govern a member: each is a join this host is storing for the
+   * first time, recorded with the name, admitter and fingerprint it has at the join. Existing records never come here,
+   * so an update or a first welcome announces nobody.
+   */
+  #recordJoined(): void {
+    const pending = this.#pendingAdded;
+    if (pending.length === 0) return;
+    this.#pendingAdded = [];
+    const admissions = pending.flatMap((record) => {
+      const body = parseRecord(record);
+      if (body?.type !== "admit" && body?.type !== "readmit") return [];
+      const card = memberCardOf(body);
+      return card === undefined ? [] : [{ hash: hashOf(record), body, card }];
+    });
+    if (admissions.length === 0) return;
+    const view = this.view();
+    const entries: JoinEntry[] = [];
+    for (const { hash, body, card } of admissions) {
+      if (card.signPub === this.#self || view.governing.get(card.signPub) !== hash) continue;
+      entries.push({
+        id: hash,
+        hostId: card.hostId,
+        name: view.name.get(card.signPub) ?? card.name,
+        admittedBy: hostIdOf(base64urlDecode(body.by)),
+        fingerprint: fingerprintOf(base64urlDecode(card.noisePub)),
+      });
+    }
+    if (entries.length > 0) this.#deps.joined(entries);
   }
 
   /**
@@ -188,6 +233,7 @@ export class Transaction implements MeshTx {
   /** What to commit, with the view when it was evaluated on exactly these records; undefined when nothing changed. */
   commit(): { readonly file: MeshFile; readonly view: View | undefined } | undefined {
     if (!this.#changed) return undefined;
+    this.#recordJoined();
     const file = { ...this.#disk, records: this.#records, dangling: this.#dangling };
     return { file, view: this.#view?.records === this.#records ? this.#view.view : undefined };
   }

@@ -26,6 +26,19 @@ test("herdr-core's state folder is found as it finds it: XDG_STATE_HOME first, t
   ]);
 });
 
+test("the host's join record is inside the state folder guarded on every system", () => {
+  const cases = [
+    ["linux", "/home/me", "/home/me/.local/state/doriface-host/mesh-joins.json"],
+    ["darwin", "/Users/me", "/Users/me/.local/state/doriface-host/mesh-joins.json"],
+    ["win32", "C:\\Users\\me", "C:\\Users\\me\\.local\\state\\doriface-host\\mesh-joins.json"],
+  ] as const;
+  for (const [platform, home, path] of cases) {
+    const dir = path.slice(0, path.length - "mesh-joins.json".length - 1);
+    expect([path, isWithin(path, [dir], { platform, home, cwd: home })]).toEqual([path, true]);
+  }
+  expect(namesRemoteState("~/.local/state/doriface-host/mesh-joins.json")).toBe(true);
+});
+
 const WINDOWS: Place = { platform: "win32", home: "C:\\Users\\me", cwd: "C:\\Users\\me\\work" };
 const DIRS = ["C:\\Users\\me\\.local\\state\\doriface-host", "C:\\Users\\me\\AppData\\Local\\herdr-core"];
 

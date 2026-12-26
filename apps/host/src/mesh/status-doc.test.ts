@@ -92,6 +92,15 @@ describe("publishing the status document", () => {
     expect(docs.value).toBeNull();
   });
 
+  test("a status document rewritten without its notices is restored from the host's own record", async () => {
+    const docs = new Docs();
+    docs.value = { ...status, notices: [] };
+    docs.version = 4;
+    expect(await publishMeshStatus(docs, () => status, status.self)).toBe("written");
+    expect(docs.value).toEqual(status);
+    expect(status.notices).toHaveLength(1);
+  });
+
   test("a host that left its mesh clears its own document in a shape the parser no longer reads (#809)", async () => {
     const stale: JsonValue[] = [
       { self: status.self, members: "an older shape" },

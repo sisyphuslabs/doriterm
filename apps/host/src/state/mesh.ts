@@ -18,6 +18,7 @@ import { recordClientSession } from "./client-session-record.ts";
 import { cleanupAfterWrite, withIndex } from "./mesh-cleanup.ts";
 import { type MeshFile, meshFileJson, newMeshFile } from "./mesh-file.ts";
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
+import { JoinLog } from "./join-log.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";
 
@@ -34,6 +35,8 @@ export interface MeshStoreOptions {
    * time would otherwise follow the disk's flush latency (#91). Default true.
    */
   readonly durable?: boolean | undefined;
+  /** This host's signing key, so a join it stores about itself is never announced to it. */
+  readonly self?: string | undefined;
 }
 
 export type { OwnCard };
@@ -52,6 +55,8 @@ export class MeshStore {
   readonly #dir: string;
   readonly #path: string;
   readonly #options: MeshStoreOptions;
+  /** Who joined this host's mesh and when, kept beside mesh.json and never signed or synced. */
+  readonly joinLog: JoinLog;
   #cache: { readonly stamp: string; readonly index: AuthorizeIndex } | undefined;
   #candidate: { file: MeshFile; users: number; committed: boolean } | undefined;
   /** The file stamp an unreadable mesh.json was last reported at. */
@@ -61,6 +66,7 @@ export class MeshStore {
     this.#dir = ensureStateDir(stateDir);
     this.#path = join(this.#dir, MESH_FILE);
     this.#options = options;
+    this.joinLog = new JoinLog(this.#dir, this.#options.log);
   }
 
   /**
@@ -189,6 +195,11 @@ export class MeshStore {
         persistCounter: (file, selfN, view) =>
           founding ? { ...file, selfN } : this.#persistCounter(file, selfN, view),
         log: this.#options.log,
+        self: this.#options.self,
+        joined: (entries) => {
+          if (!this.joinLog.addAll(entries, this.#options.durable ?? true))
+            throw new Error("mesh: cannot record a join while mesh-joins.json cannot be read");
+        },
       });
       try {
         const value = fn(tx);

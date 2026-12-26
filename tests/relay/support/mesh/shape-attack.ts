@@ -112,7 +112,7 @@ export async function runAttack(run: ShapeRun): Promise<AttackResult> {
         for (const [index, judge] of judges.entries())
           statuses.set(
             judge.name,
-            seen[index] ?? { sync: "", members: [], revoked: [], stuck: [], halvedUntil: undefined },
+            seen[index] ?? { sync: "", members: [], revoked: [], stuck: [], notices: [], halvedUntil: undefined },
           );
         return seen.every((status) => JSON.stringify(status.members.map((member) => member.hostId)) === want);
       },

@@ -70,7 +70,7 @@ export const meshIdOfRecords = (records: readonly Signed[]): string => {
  * test gossip and views, not crash safety, and a flush per write made their run time follow the disk (#91).
  */
 export function storeOf(owner: Peer, records: readonly Signed[], options: Partial<MeshStoreOptions> = {}): MeshStore {
-  const store = new MeshStore(scratch(), { log: () => undefined, durable: false, ...options });
+  const store = new MeshStore(scratch(), { log: () => undefined, durable: false, self: owner.signPub, ...options });
   if (!store.adopt(records, owner.machine.identity)) throw new Error("a mesh already exists here");
   return store;
 }

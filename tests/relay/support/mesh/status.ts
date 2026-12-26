@@ -19,6 +19,16 @@ export interface Member {
 }
 
 /** `mesh status --json` (the `doriface-mesh` document, PR 7): the fields the scenarios assert. */
+export interface Notice {
+  readonly id: string;
+  readonly hostId: string;
+  readonly name: string;
+  readonly admittedBy: string;
+  readonly fingerprint: string;
+  readonly seenAt: string;
+  readonly until: string;
+}
+
 export interface Status {
   /** `ok` or `stuck`. */
   readonly sync: string;
@@ -27,6 +37,8 @@ export interface Status {
   readonly revoked: readonly string[];
   /** `stuck[].kind`, e.g. `removed_undecidable` (section 3.7). */
   readonly stuck: readonly string[];
+  /** Standing new-member notices, as this host's record holds them. */
+  readonly notices: readonly Notice[];
   /** `budget.halvedUntil`: null while the host's dial budget is whole (section 8.2), else the ISO time halving ends. */
   readonly halvedUntil: string | null | undefined;
 }
@@ -40,6 +52,22 @@ const memberOf = (value: unknown): readonly Member[] => {
 
 const hostIdsOf = (value: unknown): readonly string[] =>
   listOf(value).flatMap((entry) => (isRecord(entry) && typeof entry["hostId"] === "string" ? [entry["hostId"]] : []));
+
+const noticeOf = (value: unknown): Notice | undefined => {
+  if (!isRecord(value)) return undefined;
+  const { id, hostId, name, admittedBy, fingerprint, seenAt, until } = value;
+  if ([id, hostId, name, admittedBy, fingerprint, seenAt, until].some((field) => typeof field !== "string"))
+    return undefined;
+  return {
+    id: String(id),
+    hostId: String(hostId),
+    name: String(name),
+    admittedBy: String(admittedBy),
+    fingerprint: String(fingerprint),
+    seenAt: String(seenAt),
+    until: String(until),
+  };
+};
 
 /** This host's `mesh status --json`, read as printed: `members` is the view, and `revoked` is kept apart from it. */
 export async function statusOf(host: MeshHost): Promise<Status> {
@@ -62,6 +90,10 @@ export function statusFrom(name: string, run: CliResult): Status {
     members: parsed["members"].flatMap(memberOf).toSorted((x, y) => x.hostId.localeCompare(y.hostId)),
     revoked: hostIdsOf(parsed["revoked"]).toSorted(),
     stuck,
+    notices: listOf(parsed["notices"]).flatMap((entry) => {
+      const notice = noticeOf(entry);
+      return notice === undefined ? [] : [notice];
+    }),
     halvedUntil: halved === null || typeof halved === "string" ? halved : undefined,
   };
 }

@@ -1,4 +1,10 @@
-import type { MeshPendingJoin, MeshRemovedStatus, MeshStatus, MeshStuckReason } from "@doriface/protocol";
+import {
+  MAX_MESH_NOTICES,
+  type MeshPendingJoin,
+  type MeshRemovedStatus,
+  type MeshStatus,
+  type MeshStuckReason,
+} from "@doriface/protocol";
 import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
 import { rowValueClass } from "../settings/row-classes.ts";
 import { formatAge } from "../workspace/model.ts";
@@ -194,10 +200,13 @@ export interface BannersProps {
   readonly status: MeshStatus;
   readonly disagreement: Disagreement | undefined;
   readonly nameOf: NameOf;
+  readonly now?: number | undefined;
 }
 
 /** The status document is advisory: a disagreement with what this device sees comes first, then problems, then news. */
-export function MeshBanners({ status, disagreement, nameOf }: BannersProps) {
+export function MeshBanners({ status, disagreement, nameOf, now }: BannersProps) {
+  const at = now ?? Date.now();
+  const notices = status.notices.filter((notice) => Date.parse(notice.until) > at).slice(-MAX_MESH_NOTICES);
   return (
     <>
       {disagreement === undefined ? null : (
@@ -228,9 +237,9 @@ export function MeshBanners({ status, disagreement, nameOf }: BannersProps) {
           </Notice>
         </div>
       )}
-      {status.notices.map((notice) => (
-        <div key={notice.hostId} data-mesh-banner="notice" data-mesh-notice={notice.hostId}>
-          <Notice tone="info" title={`${notice.name} joined the mesh`}>
+      {notices.map((notice) => (
+        <div key={notice.id} data-mesh-banner="notice" data-mesh-notice={notice.hostId} data-mesh-notice-id={notice.id}>
+          <Notice tone="info" title={`"${shownName(notice.name)}" joined the mesh`}>
             {`Admitted by ${nameOf(notice.admittedBy)} on ${dayOf(notice.seenAt)}. Its key is `}
             <span data-selectable className="font-mono tabular-nums">
               {notice.fingerprint}

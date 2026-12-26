@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HcConnection } from "@doriface/client";
-import { generateX25519 } from "@doriface/crypto";
+import { generateX25519, fingerprintOf } from "@doriface/crypto";
 import { type JsonValue, MESH_STATUS_DOC, parseMeshStatus } from "@doriface/protocol";
 import { generateToken } from "../auth.ts";
 import { requestControl } from "../control.ts";
@@ -113,6 +113,103 @@ describe("the running host answers mesh status from its mesh.json", () => {
     expect(status?.revoked.map((member) => [member.name, member.reason, member.revokedBy])).toEqual([
       ["laptop", "revoke", [self.identity.hostId]],
     ]);
+  });
+
+  test("a join shows in the host's mesh status and its document", async () => {
+    const { dir, self, mesh } = meshHere();
+    const laptop = machine("laptop");
+    mesh.admit(self, laptop);
+    const { host, token, session } = await hostIn(dir);
+    const status = await statusOf(dir);
+    expect(status?.notices).toEqual([
+      expect.objectContaining({
+        id: expect.any(String),
+        hostId: laptop.identity.hostId,
+        name: "laptop",
+        admittedBy: self.identity.hostId,
+        fingerprint: fingerprintOf(laptop.identity.noise.publicKey),
+        seenAt: expect.any(String),
+        until: expect.any(String),
+      }),
+    ]);
+    const client = await openPipeOf(host, token);
+    try {
+      await host.meshStatusSettled();
+      expect(await docValue(session)).toMatchObject({ notices: status?.notices });
+    } finally {
+      client.socket.close();
+    }
+  });
+
+  test("a core client cannot remove a notice by rewriting the status document; the host restores it from its own record", async () => {
+    const { dir, self, mesh } = meshHere();
+    const laptop = machine("laptop");
+    mesh.admit(self, laptop);
+    const { host, token, session } = await hostIn(dir);
+    const client = await openPipeOf(host, token);
+    try {
+      await host.meshStatusSettled();
+      const before = parseMeshStatus(await docValue(session));
+      expect(before?.notices).toHaveLength(1);
+      const link = spawnHcLink({ hc: session.hc, session: session.name, env: session.env });
+      const core = await HcConnection.open(link);
+      try {
+        const doc = await core.call("doc.get", { name: MESH_STATUS_DOC });
+        const feed = await core.subscribe();
+        const restored = Promise.withResolvers<JsonValue>();
+        feed.onEvent((event) => {
+          if (event.type !== "doc" || event.machine !== undefined || event.data.name !== MESH_STATUS_DOC) return;
+          if (event.data.version <= doc.version + 1) return;
+          void core.call("doc.get", { name: MESH_STATUS_DOC }).then(
+            (next) => restored.resolve(next.value),
+            () => undefined,
+          );
+        });
+        const current = parseMeshStatus(doc.value);
+        if (current === undefined) throw new Error("the core has no mesh status");
+        await core.call("doc.set", {
+          name: MESH_STATUS_DOC,
+          value: { ...current, notices: [] },
+          version: doc.version,
+        });
+        expect(parseMeshStatus(await restored.promise)?.notices).toEqual(before?.notices);
+        const latest = await core.call("doc.get", { name: MESH_STATUS_DOC });
+        const forgedNotice = {
+          ...(before?.notices[0] ?? {
+            id: "forged",
+            hostId: self.identity.hostId,
+            name: "studio",
+            admittedBy: self.identity.hostId,
+            fingerprint: "0000 0000 0000 0000 0000 0000 0000 0000 0000 0000",
+            seenAt: new Date().toISOString(),
+            until: new Date().toISOString(),
+          }),
+          name: "forged",
+          fingerprint: "0000 0000 0000 0000 0000 0000 0000 0000 0000 0000",
+        };
+        const restoredForged = Promise.withResolvers<JsonValue>();
+        feed.onEvent((event) => {
+          if (event.type !== "doc" || event.machine !== undefined || event.data.name !== MESH_STATUS_DOC) return;
+          if (event.data.version <= latest.version + 1) return;
+          void core.call("doc.get", { name: MESH_STATUS_DOC }).then(
+            (next) => restoredForged.resolve(next.value),
+            () => undefined,
+          );
+        });
+        await core.call("doc.set", {
+          name: MESH_STATUS_DOC,
+          value: { ...current, notices: [forgedNotice] },
+          version: latest.version,
+        });
+        expect(parseMeshStatus(await restoredForged.promise)?.notices).toEqual(before?.notices);
+        feed.close();
+      } finally {
+        core.close();
+        link.close();
+      }
+    } finally {
+      client.socket.close();
+    }
   });
 
   test("a client's pipe puts the mesh this host runs on its core, where any client reads it", async () => {
