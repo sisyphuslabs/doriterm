@@ -108,6 +108,35 @@ describe("the control socket", () => {
     }
   });
 
+  test("a host does not start beside an older one that listens in a state folder with a long path, and says to stop it (#3246)", async () => {
+    const limit = controlSocketPathLimit();
+    if (limit === undefined) return;
+    const over = stateDirWithSocketLength(limit + 1);
+    mkdirSync(over.dir, { recursive: true, mode: 0o700 });
+    const older = Bun.listen({ unix: join(over.dir, "host.sock"), socket: { data() {} } });
+    try {
+      await inScratch("dh-older", async (core) => {
+        const start = () =>
+          startHost({
+            listen: { hostname: "127.0.0.1", port: 0 },
+            token: generateToken(),
+            ...core,
+            stateDir: over.dir,
+            log: () => {},
+          });
+        await expect(start()).rejects.toMatchObject({
+          code: "already-running",
+          message: `an older doriface-host is still running on ${over.dir}; stop it first, then start this one`,
+        });
+        older.stop(true);
+        await (await start()).stop();
+      });
+    } finally {
+      older.stop(true);
+      rmSync(over.base, { recursive: true, force: true });
+    }
+  });
+
   test("a host whose state folder has too long a path for a socket starts, answers its commands and stops (#3246)", async () => {
     const limit = controlSocketPathLimit();
     if (limit === undefined) return;

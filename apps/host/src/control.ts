@@ -1,6 +1,13 @@
 import type { Socket, UnixSocketListener } from "bun";
 import { chmodSync, rmSync, statSync } from "node:fs";
-import { closeSocketDir, controlSocketPath, openSocketDir } from "./control-socket-path.ts";
+import { join } from "node:path";
+import {
+  closeSocketDir,
+  CONTROL_SOCKET_NAME,
+  controlSocketPath,
+  openSocketDir,
+  socketDir,
+} from "./control-socket-path.ts";
 import { type ControlRequest, parseRequest } from "./control-requests.ts";
 import { InMeshRefused } from "./mesh/in-mesh-refused.ts";
 import { hostPeerCheck, type PeerCheck } from "./peer-credentials.ts";
@@ -48,16 +55,31 @@ export interface ControlListener {
   stop(): void;
 }
 
-/** Whether a running host answers on this state dir's control socket (a stale socket file refuses connections). */
-export async function controlIsLive(stateDir: string): Promise<boolean> {
+const answers = async (path: string): Promise<boolean> => {
   try {
-    const socket = await Bun.connect({ unix: controlSocketPath(stateDir), socket: { data() {} } });
+    const socket = await Bun.connect({ unix: path, socket: { data() {} } });
     socket.end();
     return true;
   } catch {
     return false;
   }
+};
+
+/** Whether a running host answers on this state dir's control socket (a stale socket file refuses connections). */
+export async function controlIsLive(stateDir: string): Promise<boolean> {
+  try {
+    return await answers(controlSocketPath(stateDir));
+  } catch {
+    return false;
+  }
 }
+
+/**
+ * Whether a host of a version before #3246 runs on this state dir: it listens in the dir itself however long the path
+ * is, where this version's commands and the desktop app do not look.
+ */
+export const olderHostIsLive = async (stateDir: string): Promise<boolean> =>
+  socketDir(stateDir) !== stateDir && (await answers(join(stateDir, CONTROL_SOCKET_NAME)));
 
 /** What a caller of another user is told; the reason itself goes to the host's log only. */
 const REFUSED = "refused: this host takes control requests only from its own user";

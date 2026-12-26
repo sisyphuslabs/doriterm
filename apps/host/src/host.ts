@@ -1,6 +1,6 @@
 import { homedir, hostname as machineName } from "node:os";
 import { fingerprintOf } from "@doriface/crypto";
-import { controlIsLive } from "./control.ts";
+import { controlIsLive, olderHostIsLive } from "./control.ts";
 import { lanUrlsFor } from "./lan-urls.ts";
 import { coreWatches } from "./core-watches.ts";
 import { createGateway } from "./gateway.ts";
@@ -38,6 +38,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
   }
   if (options.stateDir !== undefined && (await controlIsLive(options.stateDir))) {
     const message = `another doriface-host is already running on ${options.stateDir}`;
+    throw new StartupError("already-running", message, { path: options.stateDir });
+  }
+  if (options.stateDir !== undefined && (await olderHostIsLive(options.stateDir))) {
+    const message = `an older doriface-host is still running on ${options.stateDir}; stop it first, then start this one`;
     throw new StartupError("already-running", message, { path: options.stateDir });
   }
   const hcVersion = await readHcVersion(options.hc);
