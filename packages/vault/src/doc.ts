@@ -1,6 +1,6 @@
 import { type Envelope, EnvelopeSchema } from "typevault/core";
 import { cleanVault } from "./clean.ts";
-import { recordAt, type SignedRecord, type SignedWrap } from "./records.ts";
+import { recordAt, recordMesh, type SignedRecord, type SignedWrap } from "./records.ts";
 
 /** The herdr document the vault lives in, on every machine's core. Machines store it; only devices read it. */
 export const VAULT_DOC = "doriface-vault";
@@ -104,6 +104,26 @@ const union2 = <T>(a: Rec<Rec<T>>, b: Rec<Rec<T>>, pick: (x: T, y: T) => T) => u
 const union3 = <T>(a: Rec<Rec<Rec<T>>>, b: Rec<Rec<Rec<T>>>, pick: (x: T, y: T) => T) =>
   union(a, b, (x, y) => union2(x, y, pick));
 
+const joined = (x: VaultDoc, y: VaultDoc): VaultDoc => ({
+  v: 1,
+  devices: union(x.devices, y.devices, laterRecord),
+  tiers: union(x.tiers, y.tiers, bySig),
+  wraps: union3(x.wraps, y.wraps, laterRecord),
+  entries: union2(x.entries, y.entries, newerEnvelope),
+});
+
+/**
+ * `doc`, this mesh's vault, as it is written over a machine's copy: with what that copy holds for other meshes left in
+ * place. A core can be reached from two meshes (over ssh, or after its host moved), and the merge keeps one mesh only, so
+ * without this one mesh's sync would delete the other's vault there. Each part passes its own mesh's checks, and nothing
+ * of it reaches another machine.
+ */
+export function overCopy(doc: VaultDoc, copy: VaultDoc, mesh: string): VaultDoc {
+  const named = [...Object.values(copy.devices), ...Object.values(copy.tiers)].map(recordMesh);
+  const others = new Set(named.filter((name): name is string => name !== undefined && name !== mesh));
+  return [...others].reduce((all, other) => joined(all, cleanVault(copy, other)), doc);
+}
+
 /**
  * Two copies as one. Each is cleaned first (`cleanVault` drops whatever is not signed by who it claims), so at each
  * key of the union the only choice is between items the same signer or tier key produced (later announcement, later wrap,
@@ -112,14 +132,5 @@ const union3 = <T>(a: Rec<Rec<Rec<T>>>, b: Rec<Rec<Rec<T>>>, pick: (x: T, y: T) 
  */
 export function mergeVaults(a: VaultDoc, b: VaultDoc, mesh: string): VaultDoc {
   const [x, y] = [cleanVault(a, mesh), cleanVault(b, mesh)];
-  return cleanVault(
-    {
-      v: 1,
-      devices: union(x.devices, y.devices, laterRecord),
-      tiers: union(x.tiers, y.tiers, bySig),
-      wraps: union3(x.wraps, y.wraps, laterRecord),
-      entries: union2(x.entries, y.entries, newerEnvelope),
-    },
-    mesh,
-  );
+  return cleanVault(joined(x, y), mesh);
 }

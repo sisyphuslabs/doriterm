@@ -1,17 +1,22 @@
 import {
   type EntryRead,
+  EMPTY_VAULT,
   holderMemory,
   strangerMemory,
   recipientPins,
+  keepOwnEntries,
   type Keyholder,
   type KeyProtection,
   maintain,
   openersOf,
+  opensVault,
+  parseVaultDoc,
   type MemberSigner,
   readEntry,
   resolveVault,
   type VaultContext,
   type VaultDoc,
+  withOwnCopy,
   writeEntry,
   type RecipientPinsSnapshot,
 } from "@doriface/vault";
@@ -104,7 +109,14 @@ export interface SonioxKey {
 }
 
 const LEDGER = "vault-ledger";
+/** Per mesh, as the copy is: the holder memory keeps one generation, and another mesh's would push it out. */
 const HOLDERS = "vault-holders";
+/**
+ * This device's own copy of a mesh's vault, the same ciphertext a machine holds: machines that lost theirs get it back,
+ * where a vault kept by machines alone was started again without its entries.
+ */
+const OWN_COPY = "vault-copy";
+const forMesh = (key: string, mesh: string): string => `${key}:${mesh}`;
 const STRANGERS = "vault-strangers";
 const PINS = "vault-recipient-pins";
 const INITIAL: MeshVaultSnapshot = {
@@ -161,7 +173,7 @@ export class MeshVault {
   #doc: VaultDoc | undefined;
   #docMesh: string | undefined;
   #ledger: RevisionLedger | undefined;
-  #memory: ReturnType<typeof holderMemory> | undefined;
+  readonly #memories = new Map<string, ReturnType<typeof holderMemory>>();
   #strangers: ReturnType<typeof strangerMemory> | undefined;
   #pins: ReturnType<typeof recipientPins> | undefined;
 
@@ -179,7 +191,7 @@ export class MeshVault {
   };
 
   sync(): Promise<void> {
-    return this.#round(async (doc, ctx) => maintain(doc, ctx));
+    return this.#round(async (doc) => doc);
   }
 
   /**
@@ -197,7 +209,7 @@ export class MeshVault {
       model: { type: "text", value: key.model },
       base_url: { type: "text", value: key.baseUrl },
     } as const;
-    return this.#round(async (doc, ctx) => writeEntry(await maintain(doc, ctx), ctx, SONIOX_ENTRY, fields), true);
+    return this.#round(async (doc, ctx) => writeEntry(doc, ctx, SONIOX_ENTRY, fields), true);
   }
 
   /**
@@ -208,9 +220,12 @@ export class MeshVault {
     const before = (await this.#context())?.ctx;
     if (before !== undefined && (this.#doc === undefined || this.#docMesh !== before.mesh)) await this.sync();
     const ctx = (await this.#context())?.ctx;
+    if (ctx === undefined) return undefined;
     // The document read last belongs to the mesh it was synced for; another mesh's selection does not open it.
-    if (this.#doc === undefined || ctx === undefined || this.#docMesh !== ctx.mesh) return undefined;
-    const read = await readEntry(this.#doc, ctx, SONIOX_ENTRY);
+    const synced = this.#docMesh === ctx.mesh ? this.#doc : undefined;
+    let read = await readEntry(synced ?? EMPTY_VAULT, ctx, SONIOX_ENTRY);
+    // Machines that could not be read, or on a generation no device has sealed to this one yet: its own copy still opens.
+    if (read.kind !== "open") read = await readEntry(await this.#ownCopy(ctx.mesh), ctx, SONIOX_ENTRY);
     if (read.kind !== "open") return undefined;
     return {
       apiKey: text(read, "$default", ""),
@@ -219,49 +234,68 @@ export class MeshVault {
     };
   }
 
-  async #context(): Promise<{ readonly ctx: VaultContext; readonly scope: VaultScope } | undefined> {
+  async #context(): Promise<
+    | { readonly ctx: VaultContext; readonly scope: VaultScope; readonly memory: ReturnType<typeof holderMemory> }
+    | undefined
+  > {
     const scope = await this.#deps.scope();
     const member = scope?.member;
     if (scope === undefined || member === undefined || !member.members.has(member.self.signPub)) return undefined;
     this.#ledger ??= new RevisionLedger(ledgerOf(await this.#deps.storage.get(LEDGER)));
-    this.#memory ??= holderMemory(holdersOf(await this.#deps.storage.get(HOLDERS)));
     this.#strangers ??= strangerMemory(stringsOf(await this.#deps.storage.get(STRANGERS)));
     this.#pins ??= recipientPins(pinsOf(await this.#deps.storage.get(PINS)));
     const { records: _records, ...membership } = member;
+    const memory = this.#memories.get(member.mesh) ?? (await this.#loadMemory(member.mesh));
+    this.#memories.set(member.mesh, memory);
     const ctx = {
       ...membership,
       key: await this.#deps.key(),
       ledger: this.#ledger,
-      memory: this.#memory,
+      memory,
       strangers: this.#strangers,
       pins: this.#pins,
       now: this.#deps.now,
     };
-    return { ctx, scope };
+    return { ctx, scope, memory };
   }
 
+  /** A device that updates finds the one memory every mesh shared; tier ids are unique, so it holds for its own mesh. */
+  async #loadMemory(mesh: string): Promise<ReturnType<typeof holderMemory>> {
+    const held = (await this.#deps.storage.get(forMesh(HOLDERS, mesh))) ?? (await this.#deps.storage.get(HOLDERS));
+    return holderMemory(holdersOf(held));
+  }
+
+  async #ownCopy(mesh: string): Promise<VaultDoc> {
+    return parseVaultDoc(await this.#deps.storage.get(forMesh(OWN_COPY, mesh)));
+  }
+
+  /** One sync: `step` acts on the vault after this device's maintenance, with the entries of its own copy in it. */
   async #round(step: (doc: VaultDoc, ctx: VaultContext) => Promise<VaultDoc>, rethrow = false): Promise<void> {
     try {
       const scoped = await this.#context();
       if (scoped === undefined) return this.#set({ ...INITIAL, phase: "joining" });
-      const { ctx, scope } = scoped;
+      const { ctx, scope, memory } = scoped;
       const vouch = this.#deps.vouch;
       const { member } = scope;
+      const own = await this.#ownCopy(ctx.mesh);
       const { doc } = await syncVault(
         await scope.replicas(),
         async (merged) => {
-          await vouch?.({ mesh: member.mesh, self: member.self.signPub, records: member.records, doc: merged });
-          return step(merged, ctx);
+          const start = withOwnCopy(merged, own, ctx);
+          await vouch?.({ mesh: member.mesh, self: member.self.signPub, records: member.records, doc: start });
+          return step(await keepOwnEntries(await maintain(start, ctx), own, ctx), ctx);
         },
         ctx.mesh,
       );
       this.#doc = doc;
       this.#docMesh = ctx.mesh;
+      // Before the ledger: a copy older than the ledger's marks would be refused as rolled back.
+      if (await opensVault(doc, ctx)) await this.#deps.storage.put(forMesh(OWN_COPY, ctx.mesh), doc);
       if (this.#ledger?.dirty === true) {
         await this.#deps.storage.put(LEDGER, this.#ledger.snapshot());
         this.#ledger.saved();
       }
-      if (this.#memory !== undefined) await this.#deps.storage.put(HOLDERS, this.#memory.snapshot());
+      await this.#deps.storage.put(forMesh(HOLDERS, ctx.mesh), memory.snapshot());
       if (this.#strangers !== undefined) await this.#deps.storage.put(STRANGERS, this.#strangers.snapshot());
       if (this.#pins !== undefined) await this.#deps.storage.put(PINS, this.#pins.snapshot());
       this.#set(await this.#view(doc, ctx));

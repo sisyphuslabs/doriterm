@@ -1,5 +1,5 @@
 import { HcRpcError, type JsonValue, parseJson } from "@doriface/protocol";
-import { EMPTY_VAULT, mergeVaults, parseVaultDoc, type VaultDoc } from "@doriface/vault";
+import { EMPTY_VAULT, mergeVaults, overCopy, parseVaultDoc, type VaultDoc } from "@doriface/vault";
 
 /** One machine's copy of the `doriface-vault` document: `on` is the machine's name, null for the connected core. */
 export interface VaultReplica {
@@ -34,19 +34,20 @@ async function writeBack(
   doc: VaultDoc,
   version: number,
   held: VaultDoc,
-  merge: (a: VaultDoc, b: VaultDoc) => VaultDoc,
+  mesh: string,
   attempt = 1,
 ): Promise<VaultDoc> {
-  if (canonical(held) === canonical(doc)) return doc;
+  const next = overCopy(doc, held, mesh);
+  if (canonical(held) === canonical(next)) return doc;
   try {
-    await replica.set(asJson(doc), version);
+    await replica.set(asJson(next), version);
     return doc;
   } catch (cause) {
     if (!isConflict(cause) || attempt >= ATTEMPTS) throw cause;
   }
   const again = await replica.get();
   const current = parseVaultDoc(again.value);
-  return writeBack(replica, merge(doc, current), again.version, current, merge, attempt + 1);
+  return writeBack(replica, mergeVaults(doc, current, mesh), again.version, current, mesh, attempt + 1);
 }
 
 /**
@@ -80,7 +81,7 @@ export async function syncVault(
   const written = await Promise.all(
     copies.map(async (copy) => {
       try {
-        return await writeBack(copy.replica, result, copy.version, copy.doc, merge);
+        return await writeBack(copy.replica, result, copy.version, copy.doc, mesh);
       } catch (cause) {
         failed.push({ on: copy.replica.on, message: messageOf(cause) });
         return result;

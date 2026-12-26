@@ -118,6 +118,12 @@ export function readTier(record: SignedRecord, mesh: string): TierBody | undefin
   return { v: 1, type: "vault-tier", mesh, tier: "mesh", gen, recipient, signPublic, by, at };
 }
 
+/** The mesh a record's body names, unchecked: the reader of that mesh's records verifies it. */
+export const recordMesh = (record: SignedRecord): string | undefined => {
+  const mesh = parseBody(record)?.["mesh"];
+  return typeof mesh === "string" ? mesh : undefined;
+};
+
 /** The `at` of a record's body, for merge order only (never trusted for anything else). */
 export const recordAt = (record: SignedRecord): string => {
   const at = parseBody(record)?.["at"];

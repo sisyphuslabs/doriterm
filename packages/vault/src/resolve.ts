@@ -4,7 +4,8 @@ import type { VaultDoc } from "./doc.ts";
 import { TIER, type TierHandle } from "./keyholder.ts";
 import { type DeviceBody, readDevice, readTier, readWrap, recordId, type TierBody, type WrapBody } from "./records.ts";
 
-export const TIER_MARK = `tier:${TIER}`;
+/** The ledger mark of a mesh's generation: each mesh counts its own, so one mesh's rotation never dates another's vault. */
+export const tierMark = (mesh: string): string => `tier:${TIER}:${mesh}`;
 
 export interface ResolvedTier {
   readonly id: string;
@@ -24,6 +25,47 @@ export interface ResolvedVault {
   readonly stale: boolean;
 }
 
+interface TierChoice {
+  readonly tier: ResolvedTier | undefined;
+  readonly highestGen: number;
+  readonly stale: boolean;
+}
+
+/** The highest generation in `doc` that a current member signed and `allows` accepts (ties: the lower record id). */
+export function chooseTier(doc: VaultDoc, ctx: VaultContext, allows: (gen: number) => boolean): TierChoice {
+  let tier: (TierBody & { readonly id: string }) | undefined;
+  let highestGen = 0;
+  let refused = false;
+  for (const record of Object.values(doc.tiers)) {
+    const body = readTier(record, ctx.mesh);
+    if (body === undefined || !ctx.members.has(body.by)) continue;
+    highestGen = Math.max(highestGen, body.gen);
+    if (!allows(body.gen)) {
+      refused = true;
+      continue;
+    }
+    const id = recordId(record);
+    if (tier === undefined || body.gen > tier.gen || (body.gen === tier.gen && id < tier.id)) tier = { ...body, id };
+  }
+  return {
+    highestGen,
+    stale: refused && tier === undefined,
+    tier:
+      tier === undefined
+        ? undefined
+        : {
+            id: tier.id,
+            gen: tier.gen,
+            by: tier.by,
+            publicKey: { recipient: tier.recipient, signPublic: tier.signPublic },
+          },
+  };
+}
+
+/** `chooseTier` with the generations this device has not seen superseded. */
+export const currentTier = (doc: VaultDoc, ctx: VaultContext): TierChoice =>
+  chooseTier(doc, ctx, (gen) => ctx.ledger.allows(tierMark(ctx.mesh), gen));
+
 export function resolveVault(doc: VaultDoc, ctx: VaultContext): ResolvedVault {
   const devices = new Map<string, DeviceBody>();
   for (const [signPub, record] of Object.entries(doc.devices)) {
@@ -38,34 +80,7 @@ export function resolveVault(doc: VaultDoc, ctx: VaultContext): ResolvedVault {
     ctx.pins.propose(signPub, body.recipient);
     devices.set(signPub, recipient === body.recipient ? body : { ...body, recipient });
   }
-  let tier: (TierBody & { readonly id: string }) | undefined;
-  let highestGen = 0;
-  let stale = false;
-  for (const record of Object.values(doc.tiers)) {
-    const body = readTier(record, ctx.mesh);
-    if (body === undefined || !ctx.members.has(body.by)) continue;
-    highestGen = Math.max(highestGen, body.gen);
-    if (!ctx.ledger.allows(TIER_MARK, body.gen)) {
-      stale = true;
-      continue;
-    }
-    const id = recordId(record);
-    if (tier === undefined || body.gen > tier.gen || (body.gen === tier.gen && id < tier.id)) tier = { ...body, id };
-  }
-  return {
-    devices,
-    highestGen,
-    stale: stale && tier === undefined,
-    tier:
-      tier === undefined
-        ? undefined
-        : {
-            id: tier.id,
-            gen: tier.gen,
-            by: tier.by,
-            publicKey: { recipient: tier.recipient, signPublic: tier.signPublic },
-          },
-  };
+  return { devices, ...currentTier(doc, ctx) };
 }
 
 export interface MemberWrap {
@@ -111,7 +126,7 @@ export async function unlockTier(
     // oxlint-disable-next-line no-await-in-loop -- tried in turn: the first wrap that opens is enough
     const handle = await ctx.key.unwrap(fromBase64(wrap), tier.gen, tier.publicKey);
     if (handle !== undefined) {
-      ctx.ledger.accept(TIER_MARK, tier.gen);
+      ctx.ledger.accept(tierMark(ctx.mesh), tier.gen);
       return handle;
     }
   }
