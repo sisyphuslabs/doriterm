@@ -89,6 +89,13 @@
         "vite": "8.4.4",
       },
     },
+    "apps/mcp": {
+      "name": "@doriface/mcp",
+      "version": "0.1.0",
+      "dependencies": {
+        "@doriface/protocol": "workspace:*",
+      },
+    },
     "apps/mobile": {
       "name": "@doriface/mobile",
       "version": "0.1.0",
@@ -537,6 +544,8 @@
     "@doriface/host": ["@doriface/host@workspace:apps/host"],
 
     "@doriface/landing": ["@doriface/landing@workspace:apps/landing"],
+
+    "@doriface/mcp": ["@doriface/mcp@workspace:apps/mcp"],
 
     "@doriface/mesh": ["@doriface/mesh@workspace:packages/mesh"],
 
