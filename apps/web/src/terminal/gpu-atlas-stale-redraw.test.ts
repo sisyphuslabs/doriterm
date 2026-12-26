@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { join } from "node:path";
-import { fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist as dist } from "./wterm-gpu-fakes.ts";
+import { fakeOffscreenCanvas, makeEl, swapGlobals } from "./wterm-gpu-fakes.ts";
+import { loadGpuGrid, makeGpuRenderer } from "./wterm-gpu-fixture.ts";
 
 /**
  * The installed (patched) @wterm/dom Renderer: direct GPU redraws that bypass _gpuFrame (focus/class mutation in
@@ -8,24 +8,6 @@ import { fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist as dist } from "./w
  * cleared the shared GlyphAtlas (gpu.atlasStale === true), or fall back to DOM if the screen overflows the fresh atlas
  * (Part of #3600).
  */
-const { Renderer } = (await import(join(dist, "renderer.js"))) as {
-  Renderer: new (
-    container: object,
-    options?: { renderer?: string; colorHost?: object },
-  ) => {
-    cols: number;
-    rows: number;
-    gpu: FakeGpu | null;
-    gpuCore: object | null;
-    gpuShown: boolean;
-    gpuAllDirty: boolean;
-    gpuCoreCursor: { row: number; col: number; shape: string; visible: boolean; blinking: boolean } | null;
-    staleRows: Set<number>;
-    rowEls: object[];
-    setSelectedCells(cells: readonly { readonly row: object; readonly from: number; readonly to: number }[]): void;
-  };
-};
-
 interface FakeGpu {
   atlasStale: boolean;
   readonly canvas: { hidden: boolean; style: Record<string, string> };
@@ -67,7 +49,7 @@ function makeHarness(options: { readonly overflowOnRebuild?: boolean } = {}) {
 
   const host = { ...makeEl(), getAttribute: (name: string) => (name === "class" ? "wterm focused" : null) };
   const container = { ...makeEl(), parentElement: host };
-  const renderer = new Renderer(container, { renderer: "webgl", colorHost: host });
+  const renderer = makeGpuRenderer(container, host);
   const row0 = makeEl();
   const row1 = makeEl();
   const row2 = makeEl();
@@ -102,15 +84,14 @@ function makeHarness(options: { readonly overflowOnRebuild?: boolean } = {}) {
     },
   };
   renderer.gpu = gpu;
-  const invoke = (name: string) => (Reflect.get(renderer, name) as () => void).call(renderer);
   // A focus change: the host's class list ends the batch with a class it did not have.
   const fireHostMutation = () => observerCallbacks.forEach((cb) => cb([{ oldValue: "wterm" }]));
-  return { renderer, gpu, row0, invoke, fireHostMutation };
+  return { renderer, gpu, row0, fireHostMutation };
 }
 
 test("focus mutation (_observeHost) rebuilds every row before draw when shared GlyphAtlas cleared (#3600)", () => {
-  const { renderer, gpu, invoke, fireHostMutation } = makeHarness();
-  invoke("_observeHost");
+  const { renderer, gpu, fireHostMutation } = makeHarness();
+  renderer["_observeHost"]();
   gpu.atlasStale = true;
   fireHostMutation();
   expect(gpu.calls).toEqual(["setCursor", "ack", "update:0", "update:1", "update:2", "draw"]);
@@ -142,12 +123,12 @@ test("_drawGpu DOM fallback keeps all live rows dirty and renders DOM immediatel
   const { renderer, gpu, row0 } = makeHarness({ overflowOnRebuild: true });
   let domRenderCalls = 0;
   let staleAtRender: number[] = [];
-  const origRender = (renderer as unknown as { render: (c: object, v: object) => void }).render;
-  (renderer as unknown as { render: (c: object, v: object) => void }).render = function () {
+  const origRender = renderer.render;
+  renderer.render = function () {
     domRenderCalls += 1;
     staleAtRender = [...renderer.staleRows].toSorted((a, b) => a - b);
   };
-  (renderer as unknown as { gpuViewport: object | null }).gpuViewport = {
+  renderer.gpuViewport = {
     live: true,
     rowHeight: 16,
     charWidth: 7,
@@ -156,7 +137,7 @@ test("_drawGpu DOM fallback keeps all live rows dirty and renders DOM immediatel
   };
   gpu.atlasStale = true;
   renderer.setSelectedCells([{ row: row0, from: 0, to: 2 }]);
-  (renderer as unknown as { render: (c: object, v: object) => void }).render = origRender;
+  renderer.render = origRender;
 
   expect(renderer.gpuShown).toBe(false);
   expect(domRenderCalls).toBe(1);
@@ -164,7 +145,7 @@ test("_drawGpu DOM fallback keeps all live rows dirty and renders DOM immediatel
 });
 
 test("GpuGrid.draw() flushes tiles via microtask instead of a document.body ResizeObserver probe (#3600)", async () => {
-  const { GpuGrid } = (await import(join(dist, "gpu-renderer.js"))) as { GpuGrid: { create(): unknown } };
+  const GpuGrid = await loadGpuGrid();
   let resizeObserversCreated = 0;
   const drawImageCalls: unknown[][] = [];
   const restore = swapGlobals({
@@ -178,7 +159,7 @@ test("GpuGrid.draw() flushes tiles via microtask instead of a document.body Resi
     },
     document: {
       createElement: (tag: string) => {
-        const el = makeEl() as Record<string, unknown>;
+        const el: Record<string, unknown> = makeEl();
         if (tag === "canvas") {
           el["width"] = 0;
           el["height"] = 0;
@@ -195,11 +176,7 @@ test("GpuGrid.draw() flushes tiles via microtask instead of a document.body Resi
   });
 
   try {
-    const grid = GpuGrid.create() as {
-      configure(c: number, r: number, m: object, p: object): boolean;
-      draw(): void;
-      destroy(): void;
-    } | null;
+    const grid = GpuGrid.create();
     if (!grid) throw new Error("expected GpuGrid");
     grid.configure(
       4,

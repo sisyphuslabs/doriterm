@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import { join } from "node:path";
-import { fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist } from "./wterm-gpu-fakes.ts";
+import { fakeOffscreenCanvas, makeEl, swapGlobals } from "./wterm-gpu-fakes.ts";
+import { BITMAP_RELEASE_MS, loadGpuGrid, makeGpuRenderer, sharedContext } from "./wterm-gpu-fixture.ts";
 
 /**
  * A terminal out of layout (a hidden tab, a pane a zoom hides) frees its canvases' bitmaps only once it has stayed out
@@ -8,21 +8,14 @@ import { fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist } from "./wterm-gpu
  * nothing. Driven on the installed (patched) @wterm/dom with fake timers and resize observers the test runs itself.
  */
 
-const { Renderer, BITMAP_RELEASE_MS } = (await import(join(wtermDist, "renderer.js"))) as {
-  Renderer: new (container: object, options?: { renderer?: string; colorHost?: object }) => Record<string, unknown>;
-  BITMAP_RELEASE_MS: number;
-};
-
-const { GpuGrid } = (await import(join(wtermDist, "gpu-renderer.js"))) as {
-  GpuGrid: { create(): Record<string, unknown> | null };
-};
+const GpuGrid = await loadGpuGrid();
 
 let restoreGlobals = () => {};
-let made: Record<string, unknown>[] = [];
+let made: ReturnType<typeof makeGpuRenderer>[] = [];
 beforeEach(() => jest.useFakeTimers());
 // Destroyed, a renderer leaves the resize observer its bitmaps share with every other renderer of the page.
 afterEach(() => {
-  for (const renderer of made) (renderer["destroy"] as () => void).call(renderer);
+  for (const renderer of made) renderer.destroy();
   made = [];
   restoreGlobals();
   jest.useRealTimers();
@@ -64,12 +57,12 @@ function makeTerminals(count: number, globals: Readonly<Record<string, unknown>>
     const host = { ...makeEl(), style: { getPropertyValue: () => "", setProperty() {}, removeProperty() {} } };
     const state = { laidOut: true };
     const container = { ...makeEl(), parentElement: host, getClientRects: () => (state.laidOut ? [{}] : []) };
-    const renderer = new Renderer(container, { renderer: "webgl", colorHost: host });
+    const renderer = makeGpuRenderer(container, host);
     made.push(renderer);
-    renderer["cols"] = 10;
-    renderer["rows"] = 3;
+    renderer.cols = 10;
+    renderer.rows = 3;
     const calls: string[] = [];
-    renderer["gpu"] = {
+    renderer.gpu = {
       contextLost: false,
       atlasStale: false,
       canvas: { hidden: false, style: {} },
@@ -78,7 +71,7 @@ function makeTerminals(count: number, globals: Readonly<Record<string, unknown>>
       drawNow: () => calls.push("drawNow"),
       destroy: () => calls.push("destroy"),
     };
-    renderer["gpuShown"] = true;
+    renderer.gpuShown = true;
     return { renderer, container, state, calls };
   });
   type Terminal = (typeof terminals)[number];
@@ -92,7 +85,7 @@ function makeTerminals(count: number, globals: Readonly<Record<string, unknown>>
   };
   const hide = (which: readonly Terminal[]) => {
     layout(which, false);
-    for (const terminal of which) (terminal.renderer["releaseBitmaps"] as () => void).call(terminal.renderer);
+    for (const terminal of which) terminal.renderer.releaseBitmaps();
   };
   return { terminals, layout, hide };
 }
@@ -107,11 +100,11 @@ test("a terminal out of layout keeps its canvases until it has stayed hidden for
   expect(terminal.calls).toEqual([]);
   jest.advanceTimersByTime(BITMAP_RELEASE_MS - 1);
   expect(terminal.calls).toEqual([]);
-  expect(terminal.renderer["bitmapsReleased"]).toBe(false);
+  expect(terminal.renderer.bitmapsReleased).toBe(false);
 
   jest.advanceTimersByTime(1);
   expect(terminal.calls).toEqual(["release"]);
-  expect(terminal.renderer["bitmapsReleased"]).toBe(true);
+  expect(terminal.renderer.bitmapsReleased).toBe(true);
 });
 
 test("a terminal shown again before the delay runs out keeps its canvas: nothing is freed, reallocated or drawn again", () => {
@@ -127,7 +120,7 @@ test("a terminal shown again before the delay runs out keeps its canvas: nothing
   jest.advanceTimersByTime(BITMAP_RELEASE_MS * 2);
 
   expect(terminal.calls).toEqual([]);
-  expect(terminal.renderer["bitmapsReleased"]).toBe(false);
+  expect(terminal.renderer.bitmapsReleased).toBe(false);
 });
 
 test("hidden, shown and hidden again, a terminal waits the whole delay from the last time it was hidden", () => {
@@ -157,7 +150,7 @@ test("a hidden terminal paused again while it waits keeps the delay it started w
   hide([terminal]);
   jest.advanceTimersByTime(BITMAP_RELEASE_MS - 1);
   // @wterm/react unpauses and pauses a hidden terminal again on every parent render (terminal-view.tsx).
-  (terminal.renderer["releaseBitmaps"] as () => void).call(terminal.renderer);
+  terminal.renderer.releaseBitmaps();
   jest.advanceTimersByTime(1);
   expect(terminal.calls).toEqual(["release"]);
 });
@@ -169,7 +162,7 @@ test("a document gone hidden frees a pending release at once", () => {
   } = makeTerminals(1);
   if (!terminal) throw new Error("expected a terminal");
   hide([terminal]);
-  (terminal.renderer["releasePendingBitmaps"] as () => void).call(terminal.renderer);
+  terminal.renderer.releasePendingBitmaps();
   expect(terminal.calls).toEqual(["release"]);
   jest.advanceTimersByTime(BITMAP_RELEASE_MS);
   expect(terminal.calls).toEqual(["release"]);
@@ -182,7 +175,7 @@ test("a terminal destroyed while its release is pending frees nothing afterwards
   } = makeTerminals(1);
   if (!terminal) throw new Error("expected a terminal");
   hide([terminal]);
-  (terminal.renderer["destroy"] as () => void).call(terminal.renderer);
+  terminal.renderer.destroy();
   jest.advanceTimersByTime(BITMAP_RELEASE_MS);
   expect(terminal.calls).toEqual(["destroy"]);
 });
@@ -204,8 +197,7 @@ test("terminals shown again in one frame are drawn first and copied in one flush
   const grids = terminals.map((terminal) => {
     const grid = GpuGrid.create();
     if (!grid) throw new Error("expected a WebGL grid");
-    (grid["configure"] as (cols: number, rows: number, metrics: object, palette: object) => boolean).call(
-      grid,
+    grid.configure(
       100,
       40,
       { charWidth: 7, rowHeight: 16, fontFamily: "monospace", fontSize: 13, lineHeight: "16px" },
@@ -218,35 +210,32 @@ test("terminals shown again in one frame are drawn first and copied in one flush
         ansi: Array.from({ length: 16 }, () => 0),
       },
     );
-    terminal.renderer["gpu"] = grid;
+    terminal.renderer.gpu = grid;
     return grid;
   });
   hide(terminals);
   jest.advanceTimersByTime(BITMAP_RELEASE_MS);
-  const ctx = grids[0]?.["ctx"] as Record<string, unknown>;
-  const flush = ctx["flush"] as () => void;
-  const resize = ctx["resize"] as (width: number, height: number) => void;
+  const ctx = sharedContext(grids[0]?.ctx);
+  const { flush, resize, canvas: target } = ctx;
+  const before = { width: target.width, height: target.height };
   let flushes = 0;
   let resizes = 0;
-  ctx["flush"] = () => {
-    if ((ctx["batch"] as unknown[]).length > 0) flushes += 1;
+  ctx.flush = () => {
+    if (ctx.batch.length > 0) flushes += 1;
     flush.call(ctx);
   };
-  ctx["resize"] = (width: number, height: number) => {
-    const target = ctx["canvas"] as { width: number; height: number };
+  ctx.resize = (width: number, height: number) => {
     if (width !== target.width || height !== target.height) resizes += 1;
     resize.call(ctx, width, height);
   };
-  const target = ctx["canvas"] as { width: number; height: number };
-  const before = { width: target.width, height: target.height };
   copies.length = 0;
   try {
     layout(terminals, true);
     await Promise.resolve();
     await Promise.resolve();
   } finally {
-    ctx["flush"] = flush;
-    ctx["resize"] = resize;
+    ctx.flush = flush;
+    ctx.resize = resize;
     // The context outlives this file: its idle trim, on a timer armed elsewhere, finds the target as it found it.
     resize.call(ctx, before.width, before.height);
   }
@@ -254,5 +243,5 @@ test("terminals shown again in one frame are drawn first and copied in one flush
   expect(copies).toHaveLength(4);
   expect(flushes).toBe(1);
   expect(resizes).toBeLessThanOrEqual(1);
-  for (const grid of grids) expect((grid["canvas"] as { width: number }).width).toBe(700);
+  for (const grid of grids) expect(grid.canvas.width).toBe(700);
 });
