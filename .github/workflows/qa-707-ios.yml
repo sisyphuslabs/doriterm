@@ -1,0 +1,84 @@
+name: QA 707 iOS key store
+
+# Temporary, never merged (#707). The app is built and used inside this job only: nothing that holds it is uploaded.
+on:
+  push:
+    branches: [qa/707-ios]
+permissions:
+  contents: read
+concurrency:
+  group: qa-707-ios
+  cancel-in-progress: true
+jobs:
+  keys:
+    name: Pair, update, pair again (iOS simulator)
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      RELAY: https://relay-doriface.omo.dev
+      DORIFACE_RELAY_TRAFFIC: test
+      DORITERM_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: herdr-core 0.1.22
+        run: |
+          mkdir -p "$RUNNER_TEMP/hc"
+          curl -fsSL https://releases.herdr.dev/core/0.1.22/herdr-core-macos-aarch64.tar.gz -o "$RUNNER_TEMP/hc.tar.gz"
+          echo "90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e  $RUNNER_TEMP/hc.tar.gz" | shasum -a 256 --check --strict
+          tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc" herdr-core
+          ln -s herdr-core "$RUNNER_TEMP/hc/hc" && echo "$RUNNER_TEMP/hc" >> "$GITHUB_PATH"
+      - name: Simulator, booting while the apps build
+        run: |
+          UDID=$(xcrun simctl create qa707 'iPhone 16e'); echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          open "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
+      - run: bun install --frozen-lockfile
+      - name: The app before the lock, and the app with it
+        run: |
+          git worktree add -q "$RUNNER_TEMP/before" 6c7f44cb8fffa6624b745bc4ec268bea86e59996
+          (cd "$RUNNER_TEMP/before" && bun install --frozen-lockfile > /dev/null)
+          for which in before after; do
+            root=$GITHUB_WORKSPACE; [ $which = before ] && root=$RUNNER_TEMP/before
+            cd "$root" && git apply "$GITHUB_WORKSPACE/qa707/bridge.patch"
+            bun run --cwd apps/mobile sync:ios > "$RUNNER_TEMP/sync-$which.log" 2>&1 || { tail -30 "$RUNNER_TEMP/sync-$which.log"; exit 1; }
+            cd apps/mobile/ios/App
+            # QA only: the page's bridge speaks to this job without TLS, and a build without a team names its own key group.
+            /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' -c 'Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true' App/Info.plist
+            /usr/libexec/PlistBuddy -c 'Add :keychain-access-groups:0 string dev.omo.doriface' App/App.entitlements
+            xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+              -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-$which" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build \
+              > "$RUNNER_TEMP/build-$which.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/build-$which.log" | head -20; exit 1; }
+            app="$RUNNER_TEMP/dd-$which/Build/Products/Debug-iphonesimulator/App.app"
+            echo "$which: $(ls -d "$app" | wc -l) app, key plugin in it: $(strings "$app"/App* | grep -c DorifaceKeysPlugin || true)"
+            [ $which = before ] && echo "OLD_APP=$app" >> "$GITHUB_ENV" || echo "NEW_APP=$app" >> "$GITHUB_ENV"
+          done
+      - name: Host and walk
+        env:
+          SHELL: /bin/bash
+        run: |
+          export STATE="$RUNNER_TEMP/state" OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          nohup bun apps/host/src/cli.ts --hc "$RUNNER_TEMP/hc/hc" --relay "$RELAY" --session qa707 --listen 127.0.0.1:7766 --state-dir "$STATE" > "$RUNNER_TEMP/host.log" 2>&1 &
+          for _ in $(seq 60); do grep -q "relay: connected" "$RUNNER_TEMP/host.log" && break; sleep 1; done
+          grep -q "relay: connected" "$RUNNER_TEMP/host.log"
+          xcrun simctl bootstatus "$UDID"
+          node qa707/run.mjs
+      - if: always()
+        run: grep -v 'pair#' "$RUNNER_TEMP/host.log" | tail -n 40 || true
+      # Pictures only.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-707-pictures
+          path: ${{ runner.temp }}/out/*.png
+          retention-days: 7
+          if-no-files-found: warn
