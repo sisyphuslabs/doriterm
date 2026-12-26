@@ -127,6 +127,10 @@ test("a readmit's card nonce is unused by its holder and other readmits, except 
   const one = readmitFixture();
   const past = [...SOLE, one];
   expect(door(readmitFixture({ holder: A }), past)).toEqual({ ok: true });
+  expect(door(readmitFixture({ holder: A, fresh: CLONE, fields: { nonce: nonce(5) } }), past)).toMatchObject({
+    ok: false,
+    reason: "card nonce reused",
+  });
   const parent = past.at(-1);
   if (parent === undefined) throw new Error("fixture lost the readmit");
   const admit = signRecord(

@@ -20,6 +20,9 @@ import {
 } from "./fixtures/door-set.ts";
 import { keyOf } from "./fixtures/signed.ts";
 
+const foundBy = (mesh: string, card: Signed): Signed =>
+  signRecord({ v: 2, mesh, type: "found", by: A.pub, n: 1, prev: [], subject: { card } }, A.secret);
+
 describe("M-2: the door refuses each rule of design section 3.3", () => {
   test("a found into an empty set and an admit with a fresh card are let in", () => {
     expect(door(F, [])).toEqual({ ok: true });
@@ -27,6 +30,30 @@ describe("M-2: the door refuses each rule of design section 3.3", () => {
   });
 
   const cases: readonly (readonly [string, () => string | undefined, string])[] = [
+    [
+      "a found that names a mesh",
+      () => reason(foundBy(MESH, signCard(cardBody(A, "-", "-", 1), A.secret)), []),
+      "another mesh",
+    ],
+    [
+      "a found with another key's card",
+      () => reason(foundBy("-", signCard(cardBody(B, "-", "-", 1), B.secret)), []),
+      "bad card",
+    ],
+    [
+      "a found whose card names an inviter",
+      () => reason(foundBy("-", signCard(cardBody(A, "-", B.pub, 1), A.secret)), []),
+      "bad card",
+    ],
+    [
+      "a found by a client",
+      () =>
+        reason(
+          foundBy("-", signCard({ ...cardBody(A, "-", "-", 1), v: 2, kind: "client", devicePub: noise(1) }, A.secret)),
+          [],
+        ),
+      "bad card",
+    ],
     [
       "a signature by another key",
       () => reason({ ...record({ type: "ack", by: A.pub, n: 3, prev: [hashOf(aB)] }), sig: aB.sig }),
@@ -221,6 +248,8 @@ describe("M-2: the door refuses each rule of design section 3.3", () => {
     growing.length = 2;
     expect(reason(ack, growing)).toBeUndefined();
     expect(reason(ack, [F])).toBe("dangling");
+    growing[1] = admitOf(signCard(cardBody(C, MESH, A.pub, 3), C.secret));
+    expect(reason(ack, growing)).toBe("dangling");
   });
 
   test("missingFor names exactly the prev hashes the set lacks", () => {
