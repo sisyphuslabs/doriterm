@@ -383,9 +383,20 @@ function Boxed({ label, children }: { readonly label: string | undefined; readon
   );
 }
 
+const JSON_STRING = /"(?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/gu;
+
+/** A tool call's arguments as JSON, but with a many-line value (a program, a patch) on its own lines, not one of `\n`s. */
+export function readableArgs(json: string): string {
+  return json.replace(JSON_STRING, (literal) => {
+    const text = String(JSON.parse(literal));
+    return text.includes("\n") ? `"${text}"` : literal;
+  });
+}
+
 function Code({ node: { p } }: { readonly node: DspNode }): ReactNode {
   const text = str(p["text"]) ?? "";
-  return text === "" ? null : <Boxed label={str(p["label"])}>{text}</Boxed>;
+  const label = str(p["label"]);
+  return text === "" ? null : <Boxed label={label}>{label === "Input" ? readableArgs(text) : text}</Boxed>;
 }
 
 function Ansi({ node: { p } }: { readonly node: DspNode }): ReactNode {
