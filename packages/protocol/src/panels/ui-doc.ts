@@ -15,8 +15,7 @@ export type InspectorTab = (typeof INSPECTOR_TABS)[number];
 
 /** Who changed a panel: a person on a Doriterm client, or an agent by its hc terminal address. */
 export type Actor =
-  | { readonly kind: "human"; readonly device?: string }
-  | { readonly kind: "agent"; readonly terminal: string };
+  { readonly kind: "human"; readonly device?: string } | { readonly kind: "agent"; readonly terminal: string };
 
 /** One space's inspector column. Its width is per device and is not here. */
 export type InspectorState = {

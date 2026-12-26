@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 import { trackOnboardingStep } from "../telemetry/track.ts";
-import { type MachineIds, storedTerminalKey, tabAddress, tabKey, terminalKeyOn } from "../workspace/tab-keys.ts";
+import { type MachineIds, storedTerminalKey, tabAddress, tabKey, terminalKeyOn } from "../layout/tab-keys.ts";
 
 /**
  * The first run on a newly paired device (#668): pair, then start or pick an agent, then see it in the agents list.

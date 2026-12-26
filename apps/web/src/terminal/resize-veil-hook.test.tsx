@@ -45,9 +45,12 @@ function advance(ms: number): void {
   now = until;
 }
 
-/** Runs every frame asked for, and the frames those ask for in turn: a hold's unpin, then its release. */
+/**
+ * Runs the frames asked for, and those they ask for in turn: a hold's unpin, then its release. Not until none is left: a
+ * clock that another test file left running asks for one in every frame (line-clock.ts).
+ */
 function flushFrames(): void {
-  while (frames.length > 0) for (const run of frames.splice(0)) run();
+  for (let turn = 0; turn < 3; turn += 1) for (const run of frames.splice(0)) run();
 }
 
 beforeEach(() => {
@@ -90,7 +93,7 @@ afterEach(async () => {
 });
 
 /** One terminal with a move it holds through; `notified` counts the veil's changes its listener heard. */
-async function mountTerminal(networked: boolean) {
+async function mountTerminal(networked: boolean, live = false) {
   const element = {
     style: {} as Record<string, string>,
     getBoundingClientRect: (): DOMRect => ({ width: 400, height: 300 }) as DOMRect,
@@ -109,6 +112,7 @@ async function mountTerminal(networked: boolean) {
   const signals: readonly HoldSignal[] = [
     {
       kind: "span",
+      live,
       active: () => moving,
       subscribe: (listener) => {
         listeners.add(listener);
@@ -138,8 +142,18 @@ async function mountTerminal(networked: boolean) {
     });
     if (!on) flushFrames();
   };
-  return { veil: state, move, notified: () => notified };
+  return { veil: state, move, notified: () => notified, pinned: () => (element.style["minWidth"] ?? "") !== "" };
 }
+
+const asksForEveryFrame = (): void => void requestAnimationFrame(asksForEveryFrame);
+
+test("somebody else's frame that asks for the next one does not keep a settled hold from ending", async () => {
+  const { move, pinned } = await mountTerminal(true);
+  await move(true);
+  asksForEveryFrame();
+  await move(false);
+  expect(pinned()).toBe(false);
+});
 
 test("a networked hold shows the veil once it has lasted 120 ms, and the settle takes it away at once", async () => {
   const { veil, move, notified } = await mountTerminal(true);
@@ -184,6 +198,23 @@ test("a terminal that goes while its veil waits is never told to show it", async
   advance(1_000);
   expect(veil.shown()).toBe(false);
   expect(notified()).toBe(0);
+});
+
+test("through a live drag a local grid follows its box, unpinned and unveiled, and a networked one stays pinned under the veil (#3741)", async () => {
+  const local = await mountTerminal(false, true);
+  await local.move(true);
+  advance(1_000);
+  expect([local.pinned(), local.veil.shown()]).toEqual([false, false]);
+  await local.move(false);
+  await act(async () => root?.unmount());
+  root = null;
+
+  const networked = await mountTerminal(true, true);
+  await networked.move(true);
+  advance(120);
+  expect([networked.pinned(), networked.veil.shown()]).toEqual([true, true]);
+  await networked.move(false);
+  expect([networked.pinned(), networked.veil.shown()]).toEqual([false, false]);
 });
 
 test("a local terminal held through the same move never shows the veil", async () => {

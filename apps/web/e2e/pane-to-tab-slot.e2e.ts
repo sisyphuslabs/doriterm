@@ -67,6 +67,8 @@ test("a pane carried to the strip shows a hollow tab where it will land, and lan
   await carryToStrip(page, right);
   const slot = page.locator("[data-tab-drop-slot]");
   await expect(slot).toHaveText("Move to new tab");
+  await expect(slot).toHaveCSS("border-radius", "10px");
+  await expect(paneOf(page, left)).toHaveCSS("border-radius", "10px");
   await atRest(page);
   const [split, hollow, after] = await Promise.all([
     laidOutBox(page.locator('[data-tab-id="tb-split"]')),

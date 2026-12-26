@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { guardedStorage } from "../storage/guarded.ts";
-import { recoverChunk } from "./chunk-recovery.ts";
+import { recoverChunk, trackPageExit } from "./chunk-recovery.ts";
 
 const stale = (message = "Importing a module script failed.") =>
   Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: new TypeError(message) });
@@ -41,4 +41,27 @@ test("an evaluation error and a tab that cannot store a reload guard take the no
   recoverChunk(blocked, "old", guardedStorage(undefined), reload);
   expect(blocked.defaultPrevented).toBe(false);
   expect(reloads).toBe(0);
+});
+
+test("a canceled import while navigating away leaves the retry available after a history restore (#4446)", () => {
+  const page = new EventTarget();
+  const storage = tab();
+  let reloads = 0;
+  const leaving = trackPageExit(page);
+  const fail = () => recoverChunk(stale(), "build", storage, () => reloads++, leaving());
+  page.dispatchEvent(new Event("beforeunload"));
+  fail();
+  expect(reloads).toBe(0);
+  page.dispatchEvent(new Event("pageshow"));
+  fail();
+  fail();
+  expect(reloads).toBe(1);
+});
+
+test("a navigation prevented by another listener leaves recovery enabled", () => {
+  const page = new EventTarget();
+  const leaving = trackPageExit(page);
+  page.addEventListener("beforeunload", (event) => event.preventDefault());
+  page.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  expect(leaving()).toBe(false);
 });

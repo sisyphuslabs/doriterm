@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { basename } from "node:path";
 import type { Page } from "@playwright/test";
+import { countPanes } from "./core-tabs.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { expect, test, pressNewTab } from "./fixtures.ts";
 import { LAYOUT_DOC, seedSpaces } from "./layout-doc.ts";
@@ -42,12 +43,7 @@ function savedSpaces(): readonly (readonly [string, readonly string[]])[] {
 function panesIn(id: string): number {
   const doc = getCoreDoc(LAYOUT_DOC) as { spaces?: { tabs?: { id?: string; root?: unknown }[] }[] } | null;
   const tab = (doc?.spaces ?? []).flatMap((space) => space.tabs ?? []).find((each) => each.id === id);
-  const count = (node: unknown): number => {
-    if (typeof node !== "object" || node === null) return 0;
-    const children = (node as { children?: unknown[] }).children;
-    return Array.isArray(children) ? children.reduce<number>((sum, child) => sum + count(child), 0) : 1;
-  };
-  return count(tab?.root);
+  return countPanes(tab?.root);
 }
 
 const tabBar = (page: Page) => page.getByRole("tablist", { name: "Tabs" }).getByRole("tab");

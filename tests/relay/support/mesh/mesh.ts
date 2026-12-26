@@ -57,17 +57,18 @@ export interface MeshOptions {
 export function coalesce(check: () => Promise<void>, failed: (error: unknown) => void): () => void {
   let running = false;
   let again = false;
+  const pass = async (): Promise<void> => {
+    again = false;
+    await check();
+    if (again) return pass();
+  };
+
   const evaluate = async (): Promise<void> => {
     if (running) {
       again = true;
       return;
     }
     running = true;
-    const pass = async (): Promise<void> => {
-      again = false;
-      await check();
-      if (again) return pass();
-    };
     try {
       await pass();
     } catch (error) {

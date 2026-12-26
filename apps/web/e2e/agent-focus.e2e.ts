@@ -10,18 +10,19 @@ const QUIET_MS = 3000;
 
 type Block = { readonly id: string; readonly terminal: string };
 
+const blocks = (node: unknown): Block[] => {
+  if (typeof node !== "object" || node === null) return [];
+  const content = "content" in node ? node.content : undefined;
+  const terminal =
+    typeof content === "object" && content !== null && "terminal" in content ? content.terminal : undefined;
+  const own =
+    "id" in node && typeof node.id === "string" && typeof terminal === "string" ? [{ id: node.id, terminal }] : [];
+  const children = "children" in node && Array.isArray(node.children) ? node.children : [];
+  return [...own, ...children.flatMap(blocks)];
+};
+
 /** The tabs of the e2e core's window as another client reads them: each tab's id and its terminal blocks. */
 function tabsOfCore(): readonly { readonly id: string; readonly blocks: readonly Block[] }[] {
-  const blocks = (node: unknown): Block[] => {
-    if (typeof node !== "object" || node === null) return [];
-    const content = "content" in node ? node.content : undefined;
-    const terminal =
-      typeof content === "object" && content !== null && "terminal" in content ? content.terminal : undefined;
-    const own =
-      "id" in node && typeof node.id === "string" && typeof terminal === "string" ? [{ id: node.id, terminal }] : [];
-    const children = "children" in node && Array.isArray(node.children) ? node.children : [];
-    return [...own, ...children.flatMap(blocks)];
-  };
   const doc = getCoreDoc("herdr-app");
   const spaces =
     typeof doc === "object" && doc !== null && "spaces" in doc && Array.isArray(doc.spaces) ? doc.spaces : [];
@@ -79,6 +80,15 @@ test("while the person types, the request is offered with Go instead of moving t
   askFocus(tab, pane);
   const offer = page.locator('[data-slot="agent-focus"]');
   await expect(offer).toContainText("An agent opened", { timeout: 15_000 });
+  // The offer floats over a terminal: a see-through card puts the terminal's text over its title.
+  const cardAlpha = await offer.getByRole("status").evaluate((card) => {
+    const probe = document.createElement("canvas").getContext("2d");
+    if (probe === null) throw new Error("no 2d context to read the card's colour");
+    probe.fillStyle = getComputedStyle(card).backgroundColor;
+    probe.fillRect(0, 0, 1, 1);
+    return probe.getImageData(0, 0, 1, 1).data[3];
+  });
+  expect(cardAlpha).toBe(255);
   await expect(focusedFirst).toHaveCount(0);
   await offer.getByRole("button", { name: "Go" }).click();
   await expect(focusedFirst).toHaveCount(1);

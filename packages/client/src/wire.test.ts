@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FrameKind, RPC_CHANNEL } from "@doriface/protocol";
+import { FrameKind, readCredit, RPC_CHANNEL } from "@doriface/protocol";
 import { HcConnection } from "./connection.ts";
 import type { ByteLink } from "./link.ts";
 import { FakeCore } from "./testing/fake-core.ts";
@@ -48,6 +48,34 @@ async function openCounting(): Promise<{
 }
 
 describe("Wire microtask RPC coalescing", () => {
+  test("one draw returns four credits in one write and input immediately follows them in order", async () => {
+    const { core, link, connection } = await openCounting();
+    const attaching = connection.attach({ terminal: "t1", cols: 80, rows: 24 }, { autoCredit: false });
+    const req = await core.waitRequest("terminal.attach");
+    core.pushFrame(RPC_CHANNEL, FrameKind.Data, withId(ATTACH_REPLY, Number(req.id)));
+    const stream = await attaching;
+    const output = Promise.withResolvers<void>();
+    stream.onData(() => output.resolve());
+    core.pushFrame(stream.channel, FrameKind.Data, "12345678");
+    await output.promise;
+    link.writes.length = 0;
+    for (let i = 0; i < 4; i++) stream.consumed(1);
+    await Promise.resolve();
+    expect(link.writes).toHaveLength(1);
+    for (let i = 0; i < 4; i++) stream.consumed(1);
+    expect(stream.write("x")).toBe(true);
+    expect(link.writes).toHaveLength(2);
+    await core.waitFrame((frame) => frame.channel === stream.channel && frame.kind === FrameKind.Data);
+    const frames = core.frames.filter((frame) => frame.channel === stream.channel);
+    expect(frames.map((frame) => frame.kind)).toEqual([
+      ...Array.from({ length: 8 }, () => FrameKind.Credit),
+      FrameKind.Data,
+    ]);
+    expect(frames.slice(0, 8).map((frame) => readCredit(frame.payload))).toEqual(Array.from({ length: 8 }, () => 1));
+    expect(link.writes).toHaveLength(2);
+    connection.close();
+  });
+
   test("packs concurrent synchronous RPC calls into one link write in exact order", async () => {
     const { core, link, connection } = await openCounting();
     const calls = Array.from({ length: 12 }, (_, index) =>

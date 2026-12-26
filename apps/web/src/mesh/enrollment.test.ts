@@ -94,7 +94,7 @@ describe("leaving one mesh", () => {
     const claim = await beginRetire(storage, "second");
     if (claim === undefined) throw new Error("nothing was retired");
     await finishRetire(storage, claim, nothing);
-    expect(await stored(storage, "second")).toEqual([null, null, null, null]);
+    expect(await stored(storage, "second")).toEqual([undefined, undefined, null, null]);
     expect((await currentRecord(storage)).slots).toEqual([]);
   });
 
@@ -135,6 +135,6 @@ describe("leaving one mesh", () => {
     );
     if (retiring === undefined) throw new Error("the slot is not retiring");
     await finishRetire(flaky, retiring, nothing);
-    expect(await stored(storage, "second")).toEqual([null, null, null, null]);
+    expect(await stored(storage, "second")).toEqual([undefined, undefined, null, null]);
   });
 });

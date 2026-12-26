@@ -38,6 +38,28 @@ async function replies(reader: ByteReader, ids: readonly number[]): Promise<Map<
   return found;
 }
 
+test("a removal sent right behind its terminal's kill removes it, though hc refuses to remove a live one (#1271)", async () => {
+  const core = attachAfterRun(new HcPipe({ hc: hc.hc, session: hc.name, env: hc.env, log: () => {} }));
+  const reader = new ByteReader();
+  core.onData((bytes) => reader.push(bytes));
+  try {
+    await core.send(HELLO);
+    await reader.line();
+    await core.send(request(1, "terminal.run", { argv: ["sh", "-c", "sleep 30"] }));
+    const terminal = (await replies(reader, [1])).get(1)?.result?.address;
+    await core.send(request(2, "terminal.rm", { terminal }));
+    expect((await replies(reader, [2])).get(2)?.error?.data?.kind).toBe("live");
+    await core.send(
+      new Uint8Array([...request(3, "terminal.kill", { terminal }), ...request(4, "terminal.rm", { terminal })]),
+    );
+    const answered = await replies(reader, [3, 4]);
+    expect(answered.get(3)?.error).toBeUndefined();
+    expect(answered.get(4)?.error).toBeUndefined();
+  } finally {
+    core.close();
+  }
+});
+
 test("an attach sent right behind the run that names its terminal attaches to that terminal (#1351)", async () => {
   const core = attachAfterRun(new HcPipe({ hc: hc.hc, session: hc.name, env: hc.env, log: () => {} }));
   const reader = new ByteReader();

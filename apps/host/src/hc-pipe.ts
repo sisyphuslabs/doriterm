@@ -1,6 +1,6 @@
 import type { Subprocess } from "bun";
 import type { DataHandler, Link } from "./link.ts";
-import { OutputCoalescer } from "./output-coalescer.ts";
+import { type IdleOutputWindow, OutputCoalescer } from "./output-coalescer.ts";
 import { errnoOf, StartupError } from "./startup-error.ts";
 import { isUserInput } from "./user-input.ts";
 
@@ -9,6 +9,7 @@ export interface HcPipeOptions {
   readonly session?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly log: (line: string) => void;
+  readonly idleWindow?: IdleOutputWindow | undefined;
   /** Maximum coalesced stdout chunk size before flushing (defaults to MAX_PLAINTEXT; MAX_BATCH_PLAINTEXT when batching is negotiated). */
   readonly maxOutputBytes?: number | undefined;
 }
@@ -24,6 +25,7 @@ export class HcPipe implements Link {
   readonly exited: Promise<number>;
   readonly #proc: Subprocess<"pipe", "pipe", "pipe">;
   readonly #log: (line: string) => void;
+  readonly #idleWindow: IdleOutputWindow | undefined;
   readonly #maxOutputBytes: number | undefined;
   readonly #closeHandlers: (() => void)[] = [];
   #coalescer: OutputCoalescer | undefined;
@@ -33,6 +35,7 @@ export class HcPipe implements Link {
   constructor(options: HcPipeOptions) {
     const session = options.session === undefined ? [] : ["--session", options.session];
     this.#log = options.log;
+    this.#idleWindow = options.idleWindow;
     this.#maxOutputBytes = options.maxOutputBytes;
     this.#proc = Bun.spawn([options.hc, "connect", ...session], {
       stdin: "pipe",
@@ -51,8 +54,8 @@ export class HcPipe implements Link {
   async send(bytes: Uint8Array): Promise<void> {
     if (this.#closed) throw new Error("hc connect pipe is closed");
     if (isUserInput(bytes)) this.#coalescer?.markInput();
-    this.#proc.stdin.write(bytes);
-    await this.#proc.stdin.flush();
+    const { stdin } = this.#proc;
+    await Promise.all([stdin.write(bytes), stdin.flush()]);
   }
 
   onData(handler: DataHandler): void {
@@ -90,6 +93,7 @@ export class HcPipe implements Link {
   async #pumpStdout(handler: DataHandler): Promise<void> {
     const reader = this.#proc.stdout.getReader();
     const coalescer = new OutputCoalescer(handler, {
+      idleWindow: this.#idleWindow,
       ...(this.#maxOutputBytes === undefined ? {} : { maxBytes: this.#maxOutputBytes }),
       onError: (error) => {
         this.#log(`hc connect[${this.pid}] stdout: ${String(error)}`);

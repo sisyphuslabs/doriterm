@@ -1,14 +1,31 @@
-import { Badge, Button, IconButton, Notice, SettingRow, TerminalPreview, cn, type TerminalLine } from "@doriface/ui";
+import {
+  Badge,
+  Button,
+  IconButton,
+  Input,
+  Notice,
+  SettingRow,
+  TerminalPreview,
+  cn,
+  type TerminalLine,
+} from "@doriface/ui";
 import { asSentence } from "../storage/sentence.ts";
 import { RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { EMPTY_CONFIG, effective, isDefault, withValues, withoutKey, type TerminalConfig } from "../ghostty/config.ts";
 import { terminalConfigStore, useTerminalConfig, useTerminalConfigError } from "../ghostty/config-store.ts";
 import { KEYS } from "../ghostty/keys.ts";
 import { GROUP_LABEL, type Group, type KeyDef } from "../ghostty/schema.ts";
+import {
+  HISTORY_LINES,
+  lineLoadingLimitStore,
+  parseLineLoadingLimit,
+  useLineLoadingLimit,
+} from "../terminal/line-loading-limit.ts";
 import { KeyControl } from "./terminal-control.tsx";
 import { ImportExport } from "./terminal-import.tsx";
-import { SettingsToolbar, Subgroup, sectionStackClass } from "./settings-layout.tsx";
+import { sectionStackClass } from "./row-classes.ts";
+import { SettingsToolbar, Subgroup } from "./settings-layout.tsx";
 
 const GROUPS: readonly Group[] = ["font", "cursor", "colors", "spacing", "behavior"];
 
@@ -107,12 +124,92 @@ function KeyRow({
   );
 }
 
+function matchesLineLoadingLimit(query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  return (
+    needle === "" ||
+    "line loading limit".includes(needle) ||
+    "lineloading-limit".includes(needle) ||
+    "maximum scrollback lines loaded at once per batch when opening a terminal".includes(needle) ||
+    "history".includes(needle)
+  );
+}
+
+function LineLoadingLimitRow() {
+  const stored = useLineLoadingLimit();
+  const value = String(stored ?? HISTORY_LINES);
+  const [draft, setDraft] = useState(value);
+  const [invalid, setInvalid] = useState<string | null>(null);
+  useEffect(() => {
+    setDraft(value);
+    setInvalid(null);
+  }, [value]);
+  const commit = (): void => {
+    if (draft === value) {
+      setInvalid(null);
+      return;
+    }
+    const parsed = parseLineLoadingLimit(draft);
+    if (!parsed.ok) {
+      setInvalid(parsed.reason);
+      return;
+    }
+    setInvalid(null);
+    lineLoadingLimitStore.set(parsed.value);
+  };
+  return (
+    <SettingRow
+      id="terminal-lineloading-limit"
+      className="items-start"
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          Line loading limit
+          <Badge>New terminals</Badge>
+          <IconButton
+            label="Reset line loading limit"
+            icon={<RotateCcw />}
+            className={cn("ml-auto", stored === null && "invisible")}
+            onClick={() => lineLoadingLimitStore.reset()}
+          />
+        </span>
+      }
+      description={
+        <>
+          Maximum scrollback lines loaded at once per batch when opening a terminal.
+          {invalid === null ? null : <span className="block text-destructive">{invalid}</span>}
+        </>
+      }
+      control={
+        <span className="relative flex w-full items-center sm:w-56">
+          <Input
+            aria-label="Line loading limit"
+            mono
+            spellCheck={false}
+            autoComplete="off"
+            invalid={invalid !== null}
+            value={draft}
+            onValueChange={setDraft}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              commit();
+            }}
+          />
+        </span>
+      }
+    />
+  );
+}
+
 /** Every Ghostty key the renderer knows, grouped, searchable, with a live preview above. */
 export function TerminalSection() {
   const config = useTerminalConfig();
   const storageError = useTerminalConfigError();
+  const lineLoadingLimit = useLineLoadingLimit();
   const [query, setQuery] = useState("");
   const shown = KEYS.filter((def) => matches(def, query));
+  const showLineLoading = matchesLineLoadingLimit(query);
   return (
     <div className={sectionStackClass}>
       {storageError === null ? null : (
@@ -139,8 +236,11 @@ export function TerminalSection() {
           <Button
             size="sm"
             variant="ghost"
-            disabled={config.size === 0 || storageError !== null}
-            onClick={() => void terminalConfigStore.update(() => EMPTY_CONFIG)}
+            disabled={(config.size === 0 && lineLoadingLimit === null) || storageError !== null}
+            onClick={() => {
+              void terminalConfigStore.update(() => EMPTY_CONFIG);
+              lineLoadingLimitStore.reset();
+            }}
           >
             Reset all
           </Button>
@@ -148,16 +248,23 @@ export function TerminalSection() {
       />
       {GROUPS.map((group) => {
         const defs = shown.filter((def) => def.group === group);
-        if (defs.length === 0) return null;
+        const includeLineLoading = group === "behavior" && showLineLoading;
+        if (defs.length === 0 && !includeLineLoading) return null;
         return (
           <Subgroup key={group} id={`terminal-group-${group}`} title={GROUP_LABEL[group]}>
             {defs.map((def) => (
-              <KeyRow key={def.key} def={def} config={config} readOnly={storageError !== null} />
+              <Fragment key={def.key}>
+                <KeyRow def={def} config={config} readOnly={storageError !== null} />
+                {includeLineLoading && def.key === "scrollback-limit" ? <LineLoadingLimitRow /> : null}
+              </Fragment>
             ))}
+            {includeLineLoading && !defs.some((def) => def.key === "scrollback-limit") ? <LineLoadingLimitRow /> : null}
           </Subgroup>
         );
       })}
-      {shown.length === 0 ? <p className="text-prose text-muted-foreground">No setting matches “{query}”.</p> : null}
+      {shown.length === 0 && !showLineLoading ? (
+        <p className="text-prose text-muted-foreground">No setting matches “{query}”.</p>
+      ) : null}
     </div>
   );
 }

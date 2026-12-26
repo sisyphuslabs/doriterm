@@ -6,7 +6,7 @@ import { addFavorite, removeFavorite } from "../keybar/operations.ts";
 import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
-import { listRowClass } from "./settings-layout.tsx";
+import { listRowClass } from "./row-classes.ts";
 
 export interface CustomKeySheetProps {
   readonly open: boolean;

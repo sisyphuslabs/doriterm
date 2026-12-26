@@ -39,6 +39,8 @@ export interface SyncHost {
   meets(records: readonly Signed[]): boolean;
   /** The peer owed a `done` past ANSWER_MS with no line of progress; the session closes 4400 right after. */
   overdue(session: SyncSession): void;
+  /** The peer has sent all it holds that this host lacked, and this host has merged it. */
+  answered(session: SyncSession): void;
   ended(session: SyncSession): void;
 }
 
@@ -127,6 +129,11 @@ export class SyncSession {
     this.#retiring = undefined;
   }
 
+  /** Asks the peer again for all it holds that this host lacks. */
+  ask(): void {
+    this.#hello();
+  }
+
   close(code = 1000, reason = "sync done"): void {
     if (this.#closed) return;
     this.#lines.close(code, reason);
@@ -203,7 +210,8 @@ export class SyncSession {
         this.#answerDue?.();
         this.#answerDue = undefined;
         this.#received = 0;
-        return this.#merge();
+        if (!this.#merge() && !this.#closed) this.#host.answered(this);
+        return;
       case "refused":
         return this.close(1000, `the peer refused: ${line.reason}`);
       case "offer":
@@ -242,19 +250,21 @@ export class SyncSession {
     this.#sendRecords(...signerFirst(this.#unsent(), this.peer));
   }
 
-  #merge(): void {
+  /** Merges what came; true when it asked the peer for more. */
+  #merge(): boolean {
     const batch = this.#incoming;
     this.#incoming = [];
-    if (batch.length === 0) return;
+    if (batch.length === 0) return false;
     const brought = batch.map(hashOf);
     for (const hash of brought) this.#peerHeads.add(hash);
     const result = this.#host.merge(this, batch);
     this.#forgetUnstored(brought);
-    if (this.#closed) return;
+    if (this.#closed) return false;
     const want = result.wanted.filter((hash) => !this.#wanted.has(hash));
     for (const hash of want) this.#wanted.add(hash);
     if (want.length > 0) this.#send({ t: "want", hashes: want });
     if (result.added.length > 0) this.#hello();
+    return want.length > 0;
   }
 
   /** The peer holds what it brought, but only stored hashes stay: refused ones would grow the set without bound. */

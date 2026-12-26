@@ -1,12 +1,20 @@
 import { isRecord } from "./state/files.ts";
+import { type Scope, scopesOf } from "./state/scopes.ts";
 
 /** One request line on `host.sock` (section 10.1 lists the mesh operations). */
 export type ControlRequest =
-  | { readonly op: "pair" }
+  /** One offer for `doriface-host pair`; with `mcp`, for a device that opens MCP only and may do what it lists. */
+  | { readonly op: "pair"; readonly mcp?: readonly Scope[] | undefined }
   /** The desktop app on a machine whose host runs as a service (#2805): one device offer, as the app's own `/v1/pair`. */
   | { readonly op: "pair-offer" }
+  | { readonly op: "pair-state" }
+  | { readonly op: "pair-open"; readonly agent?: boolean | undefined }
   | { readonly op: "audit-status" }
+  | { readonly op: "devices-list" }
+  | { readonly op: "device-revoke"; readonly id: string }
   | { readonly op: "devices-changed" }
+  | { readonly op: "mcp-state" }
+  | { readonly op: "mcp-set"; readonly enabled: boolean }
   | { readonly op: "mcp-changed" }
   | { readonly op: "mcp-status" }
   | { readonly op: "mesh-changed" }
@@ -36,7 +44,14 @@ export type ControlRequest =
       readonly preview?: boolean | undefined;
       readonly expect?: readonly string[] | undefined;
     }
-  | { readonly op: "mesh-pair"; readonly auto: boolean }
+  | {
+      readonly op: "mesh-pair";
+      readonly auto: boolean;
+      /** Optional shorter lifetime for an agent-native invite; the host caps it at its normal ten minutes. */
+      readonly ttlMs?: number | undefined;
+      /** A human-readable capability label carried with the pending offer. */
+      readonly scope?: string | undefined;
+    }
   | { readonly op: "mesh-pending" }
   | {
       readonly op: "mesh-approve";
@@ -80,9 +95,13 @@ export function parseRequest(line: string): ControlRequest {
   const op = value["op"];
   switch (op) {
     case "pair":
+      return { op, ...(get("mcp") === undefined ? {} : { mcp: scopesOf(get("mcp")) }) };
     case "pair-offer":
+    case "pair-state":
     case "audit-status":
+    case "devices-list":
     case "devices-changed":
+    case "mcp-state":
     case "mcp-changed":
     case "mcp-status":
     case "mesh-changed":
@@ -92,6 +111,12 @@ export function parseRequest(line: string): ControlRequest {
     case "skill-changed":
     case "telemetry-changed":
       return { op };
+    case "pair-open":
+      return { op, agent: get("agent") === true };
+    case "device-revoke":
+      return { op, id: field(get("id"), (candidate): candidate is string => isString(candidate) && candidate !== "") };
+    case "mcp-set":
+      return { op, enabled: field(get("enabled"), isBoolean) };
     case "telemetry-forget":
       return {
         op,
@@ -117,7 +142,14 @@ export function parseRequest(line: string): ControlRequest {
     case "mesh-rename":
       return { op: "mesh-rename", member: field(get("member"), isString), name: field(get("name"), isString) };
     case "mesh-pair":
-      return { op: "mesh-pair", auto: get("auto") === true };
+      return {
+        op: "mesh-pair",
+        auto: get("auto") === true,
+        ...(get("ttlMs") === undefined
+          ? {}
+          : { ttlMs: field(get("ttlMs"), (v): v is number => Number.isSafeInteger(v)) }),
+        ...(get("scope") === undefined ? {} : { scope: field(get("scope"), isString) }),
+      };
     case "mesh-approve":
       return {
         op: "mesh-approve",

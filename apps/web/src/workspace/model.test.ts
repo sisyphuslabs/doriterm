@@ -289,6 +289,16 @@ describe("tabName", () => {
 });
 
 describe("terminalTitle", () => {
+  test("Codex spinner frames keep one name while the task, other programs and explicit labels stay distinct", () => {
+    const codex = { argv: ["codex"] };
+    for (const frame of "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏") {
+      expect(terminalTitle(terminal({ ...codex, title: frame + " Build | repo" }))).toBe("Build | repo");
+    }
+    expect(terminalTitle(terminal({ ...codex, title: "⠋ Test | repo" }))).toBe("Test | repo");
+    expect(terminalTitle(terminal({ title: "⠋ Build" }))).toBe("⠋ Build");
+    expect(terminalTitle(terminal({ ...codex, labels: { "herdr.name": "⠋ Build" } }))).toBe("⠋ Build");
+  });
+
   test("a herdr.name label wins over hc's name and the program's title; an empty one does not count", () => {
     expect(terminalTitle(terminal({ name: "worker", title: "vim", labels: { "herdr.name": "deploy" } }))).toBe(
       "deploy",

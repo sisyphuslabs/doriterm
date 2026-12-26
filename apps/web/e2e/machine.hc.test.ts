@@ -9,6 +9,12 @@ import { addMachine, CORE_EXIT_BOUND_MS, DEMO_MACHINE, replyPid, running, viaCom
 let dialer: HcSession | undefined;
 let root: string | undefined;
 
+/** The dispose before the stop and the refused dial after it: event waits that each take well under a second idle. */
+const DIAL_MARGIN_MS = 5_000;
+
+// Ratchet #3255: the cleanup awaits the session's dispose, a real core exit the product bounds at CORE_EXIT_BOUND_MS, and
+// a child bun that scans for hc processes left under the root. Under bun's 5 s hook default a loaded runner failed a case
+// whose body had passed, so its deadline is that bound plus the margin, as #2802 gave the held-dial test.
 afterEach(async () => {
   await dialer?.dispose();
   if (root !== undefined) {
@@ -17,7 +23,7 @@ afterEach(async () => {
   }
   dialer = undefined;
   root = undefined;
-});
+}, CORE_EXIT_BOUND_MS + DIAL_MARGIN_MS);
 
 /** Resolves once `file` exists in `dir`, as the filesystem reports it; rejects after `withinMs`. */
 function appears(dir: string, file: string, withinMs: number): Promise<void> {
@@ -107,9 +113,6 @@ test("a dial that reaches an added machine after its stop is refused, so the sto
   expect(await dialOnce(dialer.hc, viaCommand(own, spec))).not.toBe(0);
   expect(await stopLeftUnder(join(root, "machine"))).toEqual([]);
 }, 60_000);
-
-/** The dispose before the stop and the refused dial after it: event waits that each take well under a second idle. */
-const DIAL_MARGIN_MS = 5_000;
 
 describe("a dial held past the final gate (#2525)", () => {
   let machine = "";

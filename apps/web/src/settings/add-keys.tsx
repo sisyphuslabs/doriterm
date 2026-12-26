@@ -6,7 +6,7 @@ import { restoreKey } from "../keybar/operations.ts";
 import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
-import { captionClass } from "./settings-layout.tsx";
+import { captionClass } from "./row-classes.ts";
 
 export interface AddKeysProps {
   readonly settings: KeyBarSettings;

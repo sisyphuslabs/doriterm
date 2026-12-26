@@ -219,6 +219,22 @@ describe("settle after this host's own outage (S-6)", () => {
     expect(granted(await dials.acquire("quiet", "line"))).toBe(true);
   });
 
+  test("a member's question reaches it and leaves its line for the end of the settle; after that it is presence", async () => {
+    const { clock, dials, due } = policy();
+    dials.report("m", 4404);
+    dials.uplinkReturned(() => ["m"], clock.now());
+    dials.report("m", 4404);
+    dials.asked("m");
+    expect(dials.gate("m")).toBeUndefined();
+    const waiting = await dials.acquire("m", "line");
+    expect(waiting.ok === false && waiting.reason).toBe("settling");
+    await clock.advance(20_000);
+    expect(due.map((entry) => entry.reason)).toEqual(["settle"]);
+    dials.asked("m");
+    await clock.advance(2_000);
+    expect(due.map((entry) => entry.reason)).toEqual(["settle", "presence"]);
+  });
+
   test("a member admitted during the settle is due when it ends, not on a later probe", async () => {
     const { clock, dials, due } = policy();
     const members = ["old"];

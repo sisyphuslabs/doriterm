@@ -3,7 +3,7 @@ import type { Axis } from "@doriface/protocol/layout";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
-import type { TerminalEnd } from "../terminal/terminal-end.ts";
+import type { TerminalEnd, TerminalEndFacts } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
 import { Pane } from "./pane.tsx";
 import { PaneFrame } from "./pane-frame.tsx";
@@ -18,7 +18,7 @@ export interface PaneActions extends PanelActions {
   readonly split: (axis: Axis, tab: string, pane: string) => void;
   readonly zoom: (tab: string, pane: string) => void;
   readonly close: (address: string) => void;
-  readonly end: (address: string, end: TerminalEnd, started: boolean) => void;
+  readonly end: (address: string, end: TerminalEnd, started: boolean, facts?: TerminalEndFacts) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
 
@@ -108,7 +108,7 @@ function PaneSlot(props: PaneSlotProps) {
         data-focused={focused}
         tabIndex={-1}
         onFocus={onFocus}
-        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-workspace border border-border bg-card p-4 text-center text-sm text-muted-foreground"
       >
         <p className="max-w-measure">Waiting for this terminal to start…</p>
       </section>

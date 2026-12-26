@@ -1,17 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { writeFile } from "node:fs/promises";
 import { availableParallelism, totalmem } from "node:os";
+import { join } from "node:path";
 import { connect } from "../sdk.ts";
 import { hasCode } from "../src/errors.ts";
 import { toBase64 } from "../src/json.ts";
+import type { Rpc } from "../src/rpc.ts";
 import { fakeCore } from "./support/fake-core.ts";
 import { localCore } from "./support/local-core.ts";
+import { scratchDir } from "./support/scratch.ts";
 
 // What the stats script printed on a macOS machine of the fleet (2026-11-26).
 const DARWIN = [
   "diskTotalKb=1948404040",
   "diskAvailKb=296439744",
   "containers=1",
-  "bun=1.4.5",
+  "bun=1.5.0",
   "omo=omo 5.1.83 (engine: senpi 2026.11.23)",
   "os=Darwin",
   "cores=18",
@@ -49,6 +53,28 @@ describe("box.stats", () => {
     expect(stats.bun).toBe(Bun.version);
   });
 
+  test.each([
+    ["never answers", "exec tail -f /dev/null"],
+    ["ignores the signal to end", "trap '' TERM; while :; do tail -f /dev/null; done"],
+    ["is a script whose child goes on", "tail -f /dev/null & wait"],
+  ])("a docker that %s leaves only containers undefined", async (_, docker) => {
+    const core = localCore();
+    const bin = scratchDir();
+    // This sleep ends at once, so the probe's limit is up while docker still runs.
+    await Promise.all(
+      Object.entries({ docker, sleep: "exit 0" }).map(([name, body]) =>
+        writeFile(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 }),
+      ),
+    );
+    const env = { PATH: `${bin}:${process.env["PATH"] ?? ""}` };
+    const rpc: Rpc = (method, params = {}) => core.rpc(method, { ...params, env });
+
+    const stats = await (await connect({ rpc }).machines.get("box")).stats();
+
+    expect(stats.containers).toBeUndefined();
+    expect(stats.cores).toBe(availableParallelism());
+  });
+
   test("a macOS answer becomes bytes, a load per core and the versions", async () => {
     const box = await boxAnswering(DARWIN);
 
@@ -60,7 +86,7 @@ describe("box.stats", () => {
       memory: { totalBytes: 134217728 * 1024, availableBytes: 75412048 * 1024 },
       disk: { totalBytes: 1948404040 * 1024, availableBytes: 296439744 * 1024 },
       containers: 1,
-      bun: "1.4.5",
+      bun: "1.5.0",
       omo: "omo 5.1.83 (engine: senpi 2026.11.23)",
     });
   });

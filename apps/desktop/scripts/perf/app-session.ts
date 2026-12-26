@@ -161,9 +161,12 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
     await page.addLocatorHandler(consent, (choice) => choice.getByRole("button", { name: "Decline all" }).click(), {
       times: 1,
     });
-    await page.waitForSelector("#root > *", { timeout: 60_000 });
-    const use = page.getByRole("button", { name: "Use this computer" });
-    if (await use.isVisible({ timeout: 30_000 }).catch(() => false)) await use.click();
+    // Which screen this is shows only after "Starting Doriterm", and the question may cover it: it hides the page from
+    // getByRole, not its buttons.
+    const button = (name: string) => page.getByRole("button", { name, includeHidden: true });
+    const use = button("Use this computer");
+    await use.or(button("New tab")).or(button("New terminal")).first().waitFor({ timeout: 60_000 });
+    if (await use.isVisible()) await use.click();
     await pressNewTab(page);
     const terminal = page.locator("[data-focused='true'] [data-terminal]");
     await terminal.getByRole("textbox").focus({ timeout: 60_000 });

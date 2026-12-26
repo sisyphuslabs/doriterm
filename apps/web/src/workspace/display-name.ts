@@ -16,7 +16,9 @@ export const isHandle = (name: string): boolean => isOpeningName(name) || HANDLE
  */
 export function conversationTitle(title: string | undefined, program: string, cwd: string): string | undefined {
   if (title === undefined) return undefined;
-  const parts = title.split(" - ").map((part) => part.trim());
+  // Codex redraws this token ten times a second. Its activity is already shown by the agent status.
+  const task = program.toLowerCase() === "codex" ? title.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /u, "") : title;
+  const parts = task.split(" - ").map((part) => part.trim());
   const names = new Set([program.toLowerCase(), "omo", "dori"]);
   if (parts.length > 1 && names.has((parts[0] ?? "").toLowerCase())) parts.shift();
   if (parts.length > 1 && names.has((parts.at(-1) ?? "").toLowerCase())) parts.pop();

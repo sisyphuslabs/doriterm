@@ -27,13 +27,7 @@ export type OnboardingStep =
   | "install_offer_accepted";
 
 export type ScanOutcome =
-  | "decoded"
-  | "not_an_invite"
-  | "stopped"
-  | "timeout"
-  | "unsupported"
-  | "decode_error"
-  | "camera_failed";
+  "decoded" | "not_an_invite" | "stopped" | "timeout" | "unsupported" | "decode_error" | "camera_failed";
 
 export type AnswerKind = "approve" | "deny" | "choice" | "typed" | "dismissed";
 export type AnswerEntry = "card" | "terminal" | "notification" | "agents_list";

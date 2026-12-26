@@ -9,6 +9,7 @@
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg, 10px);
+  corner-shape: var(--control-corner);
   background: var(--card);
 }
 .dmap-body {
@@ -330,7 +331,8 @@
   margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg, 10px);
+  corner-shape: var(--control-corner);
   list-style: none;
   font-size: 13px;
   color: var(--muted-foreground);

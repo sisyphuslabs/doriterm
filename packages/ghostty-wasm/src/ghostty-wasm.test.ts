@@ -38,3 +38,29 @@ test("writing to a core that takes nothing fails at once instead of waiting for 
   // A disposed core (as one with no terminal, or no buffer for the input) returns without calling back.
   await expect(writeAll(core, "hello")).rejects.toThrow(/wrote nothing/);
 });
+
+/**
+ * An unrecognized APC command (Doriterm's own DSP surface protocol, `ESC _ dsp;...`, is one) carrying UTF-8 text
+ * used to leak onto the grid once its payload held a multibyte character: a continuation byte in the C1 range
+ * (0x80-0x9F) ended the "unknown APC" string early through ghostty's "anywhere" C1 transitions, so the rest of the
+ * payload printed as literal ground-state text. Fixed in patches/ghostty/0009 (parse_table.zig's `sos_pm_apc_string`
+ * state now treats high bytes as payload, matching the existing `dcs_passthrough` and `osc_string` carve-outs).
+ */
+test("an unrecognized APC command carrying Korean text does not leak its payload onto the grid", async () => {
+  const core = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
+  try {
+    core.init(80, 5);
+    const payload = '가다;;["text","main/turnr/t1/out","replace","다시 보여주고 컨펌 받아"]';
+    await writeAll(core, `before\x1b_dsp;f;${payload}\x1b\\after`);
+    const rows: string[] = [];
+    for (let row = 0; row < 5; row += 1) {
+      let text = "";
+      for (let col = 0; col < 80; col += 1) text += String.fromCodePoint(core.getCell(row, col).char || 32);
+      const trimmed = text.trimEnd();
+      if (trimmed !== "") rows.push(trimmed);
+    }
+    expect(rows).toEqual(["beforeafter"]);
+  } finally {
+    core.dispose();
+  }
+});

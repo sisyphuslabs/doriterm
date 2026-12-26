@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { afterLeaving, dropOpeningAttach, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
-import { attachAhead } from "./opening-attach.ts";
+import { attachAhead, noteViewSize } from "./opening-attach.ts";
+
+// A page that has shown a terminal: with no size known yet nothing is attached ahead (#4695).
+beforeEach(() => noteViewSize(100, 30));
 
 /** A promise the test settles by hand, so each step's order is the test's, not the clock's. */
 function held<T = void>() {

@@ -32,7 +32,7 @@ export const durableResults = (
       throw direct(
         new CapabilityUnavailableError(
           "durable.result",
-          `results live on the executor, which ${seat.alias} does not run (it needs Bun 1.4 or newer)`,
+          `results live on the executor, which ${seat.alias} does not run (it needs Bun 1.5 or newer)`,
         ),
       );
     }

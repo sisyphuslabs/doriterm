@@ -157,7 +157,7 @@ export async function preeditLatencies(terminal: Locator, cdp: CDPSession): Prom
   return { keyMs: shown.map((update) => (update.painted ?? 0) - update.t0) };
 }
 
-/** A 10 KB paste: 128 shell comment lines of 80 bytes, the last one ending in a marker the terminal prints. */
+/** A 10 KB paste: 128 shell comment lines followed by a command that prints the completion marker. */
 export const PASTE = Array.from(
   { length: 128 },
   (_, line) => `# paste line ${String(line).padStart(3, "0")} ${"x".repeat(60)}`,
@@ -165,13 +165,12 @@ export const PASTE = Array.from(
 const PASTE_END = "PASTE-END";
 
 /**
- * Pastes PASTE plus a final `echo PASTE-END` into the terminal's field as a clipboard paste. Several lines without
+ * The shell joins `PASTE'-END'` into PASTE-END, so even a full command echo cannot match. Several lines without
  * bracketed paste open the "Paste N lines?" dialog (clipboard-paste-protection), so the scenario presses its Paste
  * button as a person does and returns the time from that click to the painted frame showing the marker the shell printed.
  */
 export async function pasteBlock(page: Page, terminal: Locator): Promise<TypedKeys> {
-  const root = terminal;
-  await root.evaluate((element, end) => {
+  await terminal.evaluate((element, end) => {
     const done = new Promise<number>((resolve, reject) => {
       let t0: number | null = null;
       const onClick = (event: Event): void => {
@@ -184,8 +183,8 @@ export async function pasteBlock(page: Page, terminal: Locator): Promise<TypedKe
       window.addEventListener("click", onClick, true);
       const deadline = performance.now() + 60_000;
       const look = (): void => {
-        // The echoed command line holds the marker once; the printed output is its second appearance.
-        if (t0 !== null && (element.textContent ?? "").split(end).length - 1 >= 2) {
+        // Adjacent grid rows share textContent without a separator, even when the marker wraps.
+        if (t0 !== null && element.querySelector(".term-grid")?.textContent?.includes(end)) {
           window.removeEventListener("click", onClick, true);
           const start = t0;
           const channel = new MessageChannel();
@@ -205,7 +204,7 @@ export async function pasteBlock(page: Page, terminal: Locator): Promise<TypedKe
     const data = new DataTransfer();
     data.setData("text/plain", text);
     field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-  }, `${PASTE}\necho ${PASTE_END}\n`);
+  }, `${PASTE}\necho PASTE'-END'\n`);
   await page.getByRole("dialog").getByRole("button", { name: "Paste", exact: true }).click();
   const elapsed = await page.evaluate(() => Reflect.get(window, "__pasteDone") as Promise<number>);
   return { keyMs: [elapsed] };

@@ -11,8 +11,11 @@ export interface TransitionSource {
 }
 
 export interface TransitionOrigins {
-  /** Captured before a route's lazy load. Local popups instead take the action that mounts them. */
-  readonly route: TransitionSource | null;
+  /**
+   * Captured before a route's lazy load, and read as the route's surface mounts: every tooltip and menu reads these
+   * origins, so a navigation must not change them. Local popups instead take the action that mounts them.
+   */
+  readonly route: () => TransitionSource | null;
   readonly capture: (anchor?: Element | null) => TransitionSource;
 }
 
@@ -47,7 +50,7 @@ export function useSurfaceRef<T extends HTMLElement = HTMLDivElement>(
       if (ref) ref.current = node;
       if (!node || !origins || sources.has(node)) return;
       const source =
-        placement === "route" || placement === "route-edge" ? origins.route : origins.capture(trigger?.current);
+        placement === "route" || placement === "route-edge" ? origins.route() : origins.capture(trigger?.current);
       if (!source) return;
       sources.set(node, source);
       const box = source.rect;

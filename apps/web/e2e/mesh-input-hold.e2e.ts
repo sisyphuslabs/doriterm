@@ -31,9 +31,10 @@ async function nextLine(prefix: string): Promise<string> {
   return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
 }
 
-async function ask(line: "STOP" | "START"): Promise<void> {
+const ANSWERS = { STOP: "STOPPED", BOOT: "BOOTED", START: "STARTED" } as const;
+async function ask(line: keyof typeof ANSWERS): Promise<void> {
   helper?.stdin?.write(`${line}\n`);
-  await nextLine(`${line === "STOP" ? "STOPPED" : "STARTED"}`);
+  await nextLine(ANSWERS[line]);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -89,12 +90,29 @@ async function bytesReader(name: string, count: number): Promise<string> {
   await page.keyboard.press("Enter");
   // Once the tty is raw, a key typed before head reads waits in the tty for it, so the marker is enough.
   await expect(terminal).toContainText(`${name}-raw-6`, { timeout: 15_000 });
+  // The page asks for the last key at most a second behind the question before it. Until that is answered it cannot know
+  // that the key arrived, and says so when the machine goes away.
+  const typed = await page.evaluate(() => performance.now());
+  await page.waitForFunction((since) => performance.now() - since > 3_000, typed);
   return out;
 }
 
 const hex = (path: string): string => readFileSync(path).toString("hex");
 const notice = () =>
   page.getByRole("status").filter({ hasText: `Reconnecting to ${machine}. Your typing will be sent.` });
+
+/** How far the page's clock was behind the real one before the last pause: by all the time it has stood paused so far. */
+let behindMs = 0;
+/**
+ * Waits until the page's paused clock is as far behind the real one as before the pause. The page knows the host's clock
+ * by its own, from a reading before the pause: a page that has gained on the real clock since then sends keys from ahead
+ * of the host's time, and the host refuses those (#5286).
+ */
+const clockCatchesUp = async (): Promise<void> => {
+  const stands = await page.evaluate(() => Date.now());
+  const timeout = behindMs + PAUSE_LEAD_MS + 2 * HOLD_MS + 5_000;
+  await expect.poll(() => Date.now() - behindMs, { timeout }).toBeGreaterThanOrEqual(stands);
+};
 
 /** One step of the page's clock: its roster reads a watched machine's line once a second (machine-lines.ts). */
 const TICK_MS = 1_000;
@@ -108,7 +126,10 @@ const PAUSE_LEAD_MS = 5_000;
 async function pausePageClock(): Promise<void> {
   // pauseAt only moves forward, and the page's clock runs on while this call travels: the lead keeps the stop ahead of it
   // on a loaded runner. Nothing is held yet, so the page's time skipping that lead changes nothing the specs judge.
-  await page.clock.pauseAt(await page.evaluate((lead) => Date.now() + lead, PAUSE_LEAD_MS));
+  const stands = await page.evaluate(() => Date.now());
+  behindMs = Math.max(0, Date.now() - stands);
+  await page.clock.pauseAt(stands + PAUSE_LEAD_MS);
+  await clockCatchesUp();
 }
 
 /**
@@ -140,6 +161,10 @@ test("keys typed while the machine's line is down are held, said so, and reach i
   await ask("STOP");
   // Soft, so a page that never says it still types the keys below and shows where they went.
   await expect.soft(notice()).toBeVisible({ timeout: 15_000 });
+  // A restart can take longer than b's host lets a key be old (#5286): it is over before the first key, and from there on
+  // only the line is down.
+  await ask("BOOT");
+  await expect(notice()).toBeVisible();
   await pausePageClock();
   await page.keyboard.press("o");
   await page.keyboard.press("m");
@@ -177,7 +202,7 @@ test("keys typed while the machine's line is down are held, said so, and reach i
   expect(await page.evaluate(() => Reflect.get(window, "__dorifaceAttachLog"))).toEqual([address]);
 });
 
-test("keys held past the limit are dropped and said to be not sent, and later keys go through", async () => {
+test("keys held past the limit are dropped and said to be not sent, and keys typed after Type on go through", async () => {
   const out = await bytesReader("late", 1);
   await ask("STOP");
   await expect(notice()).toBeVisible({ timeout: 15_000 });
@@ -185,20 +210,25 @@ test("keys held past the limit are dropped and said to be not sent, and later ke
   await page.keyboard.press("x");
   // The limit passes in page time, at once: the drop is the limit's own, not a race with how long b stays away.
   await page.clock.runFor(HOLD_MS);
-  // The note sits in the status bar with the reason as its detail, outside the terminal (#2257, #2033).
-  const unsent = page.locator("[data-unsent-input]");
-  await expect(unsent).toContainText("Typed input was not sent", { timeout: 15_000 });
-  await expect(unsent).toHaveAttribute(
-    "title",
-    `Typed input was not sent because ${machine} did not reconnect within 10 s. Type it again.`,
-  );
+  const held = page.locator("[data-held-input]");
+  await expect(held).toContainText("Not sent: your last typing", { timeout: 15_000 });
+  // The line that says it reconnects no longer promises that typing is sent (#5286).
+  await expect(notice()).toHaveCount(0);
+  const reconnecting = page.getByRole("status").filter({ hasText: `Reconnecting to ${machine}.` });
+  await expect(reconnecting).toBeVisible();
+  // y could be the rest of the line x began: it is not sent either, however long after, and the notice stays.
+  await page.keyboard.press("y");
+  await page.clock.runFor(HOLD_MS);
+  await clockCatchesUp();
   await page.clock.resume();
   await ask("START");
-  await expect(notice()).toHaveCount(0, { timeout: 15_000 });
-
-  // The stale x never arrives: the first byte the reader gets is the y typed after the machine came back.
+  await expect(reconnecting).toHaveCount(0, { timeout: 15_000 });
   await page.keyboard.press("y");
+  await held.getByRole("button", { name: "Type on", exact: true }).click();
+
+  // Neither x nor y ever arrives: the first byte the reader gets is the z typed after Type on.
+  await page.keyboard.press("z");
   // The reader ends on its first byte, so its marker is the delivery itself; that byte is then read once.
   await expect(terminal).toContainText("late-done-42", { timeout: 15_000 });
-  expect(hex(out)).toBe("79");
+  expect(hex(out)).toBe("7a");
 });

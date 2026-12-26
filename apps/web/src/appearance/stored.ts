@@ -19,8 +19,16 @@ export interface Appearance {
   readonly showWordmark: boolean;
   /** The Animation style; the system's Reduce Motion makes it Off whatever is stored. */
   readonly motion: MotionStyle;
+  /**
+   * How opaque the desktop workspace is over the window's material (macOS vibrancy, Windows 11 Mica), in percent: one
+   * value for the sidebar, the bars and the terminals. Absent until Settings sets it, which is WINDOW_OPACITY.default.
+   */
+  readonly windowOpacity?: number;
   readonly custom: readonly CustomTheme[];
 }
+
+/** The window opacity's bounds and default, as the desktop shell takes them (apps/desktop/src/config/window-material.ts). */
+export const WINDOW_OPACITY = { min: 20, max: 100, default: 100 } as const;
 
 export const DEFAULT_APPEARANCE: Appearance = {
   mode: "dark",
@@ -47,6 +55,11 @@ function isCustomTheme(value: unknown): value is CustomTheme {
   );
 }
 
+const opacity = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value >= WINDOW_OPACITY.min && value <= WINDOW_OPACITY.max
+    ? value
+    : undefined;
+
 const text = (record: object, key: string): string | undefined => {
   const value: unknown = Reflect.get(record, key);
   return typeof value === "string" ? value : undefined;
@@ -55,7 +68,8 @@ const text = (record: object, key: string): string | undefined => {
 /**
  * The stored appearance, from what localStorage held. Before #198 it was `{ theme }`: "system", or one pinned theme,
  * which becomes the pick of its own kind with the mode pinned to that kind. Nothing stored gives the defaults; a stored
- * appearance from before the terminal had its own setting keeps the terminal on the app's theme, as it was then.
+ * appearance from before the terminal had its own setting keeps the terminal on the app's theme, as it was then. A window
+ * opacity is kept only when it is a whole percent within WINDOW_OPACITY.
  */
 export function parseAppearance(stored: unknown): Appearance {
   if (typeof stored !== "object" || stored === null) return DEFAULT_APPEARANCE;
@@ -64,6 +78,7 @@ export function parseAppearance(stored: unknown): Appearance {
   const choices = themeChoices(custom);
   const pick = (id: string | undefined, light: boolean): string | undefined =>
     id !== undefined && choices.get(id)?.theme.light === light ? id : undefined;
+  const windowOpacity = opacity(Reflect.get(stored, "windowOpacity"));
   const base = {
     dark: pick(text(stored, "dark"), false) ?? DEFAULT_APPEARANCE.dark,
     light: pick(text(stored, "light"), true) ?? DEFAULT_APPEARANCE.light,
@@ -71,6 +86,7 @@ export function parseAppearance(stored: unknown): Appearance {
     density: DENSITIES.find((entry) => entry === text(stored, "density")) ?? DEFAULT_APPEARANCE.density,
     showWordmark: Reflect.get(stored, "showWordmark") !== false,
     motion: MOTIONS.find((entry) => entry === text(stored, "motion")) ?? DEFAULT_APPEARANCE.motion,
+    ...(windowOpacity === undefined ? {} : { windowOpacity }),
     custom,
   };
   const mode = MODES.find((entry) => entry === text(stored, "mode"));

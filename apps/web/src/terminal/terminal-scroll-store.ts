@@ -214,7 +214,11 @@ export function createTerminalScrollStore(schedule: (run: () => void) => () => v
     read,
     resized,
     wrote: (wt: WTerm): void => {
-      const view = state.view;
+      // `scroll` events are delivered asynchronously by the browser. Output can be written in the same turn after the
+      // reader has moved the viewport, before the scheduled read has published that move. Read the live box here rather
+      // than relying on the previous snapshot, otherwise the first output batch loses the unread mark (and the overlay
+      // briefly renders the wrong follow-bottom state while the next frame catches up).
+      const view = readView(wt, geometry)?.view ?? state.view;
       if (view !== null && awayFromBottom(view.box)) wroteSince = true;
       read(wt);
     },

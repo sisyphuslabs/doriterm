@@ -1,12 +1,15 @@
-import { CloseCode, generateX25519, pairingSlotOf, rawStaticKey } from "@doriface/crypto";
+import { CloseCode, generateX25519, pairingSlotOf, rawStaticKey, x25519FromSecret } from "@doriface/crypto";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { signCard } from "@doriface/mesh";
+import { DEFAULT_PUSH_PREFS } from "@doriface/protocol";
+import { SubscriptionStore } from "../push/subscriptions.ts";
 import { cardBody } from "../state/mesh.ts";
 import { deviceOf, type Machine, machine, MeshFixture, signPubOf } from "../testing/mesh-history.ts";
 import { codeOf, linkOf, pairingHost, type PairingHost, runSession } from "../testing/pairing-harness.ts";
+import { b64url, fromB64url, receiverKeys } from "../testing/push-receiver.ts";
 import { spendMeshOffer } from "./accept.ts";
 
 const dirs: string[] = [];
@@ -102,6 +105,25 @@ describe("H-1: section 9.2's authorization table", () => {
     expect(host.logs).toContain(
       "e2ee: close code=4401 source=handshake kind=1 stream=push: a mesh member has no push stream",
     );
+  });
+
+  test("a phone's notification key opens no session, though the host holds its public half (#707)", async () => {
+    const { host } = meshed();
+    const phone = generateX25519();
+    host.deps.devices.add(phone.publicKey, "phone");
+    const { privateKey, p256dh, auth } = await receiverKeys();
+    const subscription = { endpoint: "https://push.example/1", p256dh, auth };
+    new SubscriptionStore(host.dir).put(b64url(phone.publicKey), subscription, DEFAULT_PUSH_PREFS);
+
+    const { d } = await crypto.subtle.exportKey("jwk", privateKey);
+    const notificationKey = x25519FromSecret(fromB64url(d ?? ""));
+    const refused = { code: CloseCode.UnknownDevice, sent: 0 };
+    const runs = ([undefined, "mesh", "push"] as const).map((stream) =>
+      outcome(runSession(host, { kind: "lan" }, undefined, { staticKey: rawStaticKey(notificationKey), stream })),
+    );
+    expect(await Promise.all(runs)).toEqual([refused, refused, refused]);
+    const own = runSession(host, { kind: "lan" }, undefined, { staticKey: rawStaticKey(phone) });
+    expect(await outcome(own)).toBe("accepted");
   });
 
   test("a device presenting a member's device key is refused 4401 even with a devices.json entry", async () => {

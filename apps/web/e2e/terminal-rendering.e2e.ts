@@ -1,4 +1,12 @@
-import { encodeFrame, eventAddress, FrameKind, isHcEvent, isJsonObject, pathParts } from "@doriface/protocol";
+import {
+  encodeFrame,
+  eventAddress,
+  FrameKind,
+  type HcEvent,
+  isHcEvent,
+  isJsonObject,
+  pathParts,
+} from "@doriface/protocol";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 
@@ -142,16 +150,18 @@ for (const type of ["foreground", "title"] as const) {
     const channels = new Set<number>();
     const socket = await routeHcSocket(page, {
       received(frame) {
-        const payload = frame.slice(9).split("\n")[0]?.trim() ?? "";
-        if (!payload.startsWith("{")) return;
-        const reply: unknown = JSON.parse(payload);
-        const result = isJsonObject(reply) ? reply["result"] : undefined;
-        if (isJsonObject(result) && typeof result["channel"] === "number" && "seq" in result)
-          channels.add(result["channel"]);
-        const params: unknown = isJsonObject(reply) ? reply["params"] : undefined;
-        if (!isHcEvent(params) || params.type !== "foreground" || params.data === null) return;
-        const terminal = eventAddress(params);
-        if (terminal !== undefined) foregroundOf(terminal).resolve(params.data.cwd);
+        // hc writes events that come together as lines of one frame.
+        for (const line of frame.slice(9).split("\n")) {
+          if (!line.startsWith("{")) continue;
+          const reply: unknown = JSON.parse(line);
+          const result = isJsonObject(reply) ? reply["result"] : undefined;
+          if (isJsonObject(result) && typeof result["channel"] === "number" && "seq" in result)
+            channels.add(result["channel"]);
+          const params: unknown = isJsonObject(reply) ? reply["params"] : undefined;
+          if (!isHcEvent(params) || params.type !== "foreground" || params.data === null) continue;
+          const terminal = eventAddress(params);
+          if (terminal !== undefined) foregroundOf(terminal).resolve(params.data.cwd);
+        }
       },
     });
     // The page reads git facts again every five seconds, and a read that finds them changed draws the whole workspace
@@ -188,26 +198,22 @@ for (const type of ["foreground", "title"] as const) {
     // events) still let one through in a whole-suite run. The roster's ten-second machine read is not sent either.
     const releaseHost = socket.holdFromHost(() => true);
     const release = socket.hold("machine.list");
+    const send = (params: HcEvent): void => {
+      const payload = new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", method: "event", params })}\n`);
+      for (const channel of channels) socket.sendFromHost(Buffer.from(encodeFrame(channel, FrameKind.Data, payload)));
+    };
+    // The last split's size or foreground may already be queued for a batched roster render (#3004).
+    // Rename that split after closing the host gate. Its pane reads live updates immediately, but the
+    // session menu gets labels only from the committed roster, including all earlier setup events.
+    const focused = await page.locator("[data-terminal]").last().getAttribute("data-terminal");
+    if (focused === null || focused === address) throw new Error("missing separate focused split");
+    send({ seq: 999_999, type: "labels", terminal: focused, data: { labels: { "herdr.name": "roster-ready" } } });
+    await expect(page.getByRole("button", { name: "Session actions for roster-ready", exact: true })).toBeVisible();
     for (let i = 0; i < 6; i += 1) {
       const marker = `render-proof-${i}`;
-      const data = type === "title" ? { title: marker } : { pid: 123 + i, name: marker, argv: [marker], cwd };
-      for (const channel of channels) {
-        socket.sendFromHost(
-          Buffer.from(
-            encodeFrame(
-              channel,
-              FrameKind.Data,
-              new TextEncoder().encode(
-                `${JSON.stringify({
-                  jsonrpc: "2.0",
-                  method: "event",
-                  params: { seq: 1_000_000 + i, type, terminal: address, data },
-                })}\n`,
-              ),
-            ),
-          ),
-        );
-      }
+      const base = { seq: 1_000_000 + i, terminal: address };
+      if (type === "title") send({ ...base, type, data: { title: marker } });
+      else send({ ...base, type, data: { pid: 123 + i, name: marker, argv: [marker], cwd } });
       // oxlint-disable-next-line no-await-in-loop -- each event is painted before the next one is sent
       await expect.poll(() => page.evaluate(() => Reflect.get(window, "__terminalPainted").length)).toBe(i + 1);
     }

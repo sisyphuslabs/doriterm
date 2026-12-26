@@ -65,6 +65,10 @@ const CUSTOM = { ...DEFAULT_SETTINGS, relayUrl: "wss://relay.custom.invalid", ho
 /** A file written before the roster existed: its one host becomes a roster of one, selected. */
 const CUSTOM_ROSTER = { ...CUSTOM, members: [{ hostId: "h", hostName: "", hostKey: "k", directUrl: "" }] };
 
+test("the test runner defaults to the release relay policy even when it sets DEV", () => {
+  expect(loadSettings(saved(CUSTOM)).relayUrl).toBe(DEFAULT_RELAY_URL);
+});
+
 test("a release build ignores a saved custom relay address and uses the production relay", () => {
   expect(loadSettings(saved(CUSTOM), { devBuild: false })).toEqual({ ...CUSTOM_ROSTER, relayUrl: DEFAULT_RELAY_URL });
 });

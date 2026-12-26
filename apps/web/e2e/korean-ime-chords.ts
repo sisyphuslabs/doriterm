@@ -2,24 +2,25 @@
  * Ctrl+C and Ctrl+A pressed with a Korean input source active, idle and in the middle of the syllable 한, as each
  * browser delivers them to a page (#748).
  *
- * SYNTHETIC from the sources below, NOT a device recording: no real input method was driven to make these. A recorded
- * log from each platform replaces its entry when one is taken; the replay in korean-ime-ctrl-chord.e2e.ts reads only
- * this shape.
+ * Windows Chromium is RECORDED: Microsoft's Korean input method on Windows 11, real key presses on a plain page in Edge.
+ * The macOS entries are SYNTHETIC from the sources below, NOT a device recording: a recorded log replaces them when one
+ * is taken. The replay in korean-ime-ctrl-chord.e2e.ts reads only this shape.
  *
  * - Chromium on macOS: while the input method has marked text, the keydown goes to the page with the Windows key code
  *   VKEY_PROCESSKEY (229) before the text the input method commits (content/app_shim_remote_cocoa/
  *   render_widget_host_view_cocoa.mm, `-keyEvent:wasKeyEquivalent:`, "To emulate Windows, over-write
  *   |event.windowsKeyCode| to VK_PROCESSKEY while an input method is composing"). The composition is still open
  *   then, so the keydown reads `isComposing: true`. `key` is the letter of the active layout (ㅊ for C, #652).
- * - Chromium on Windows: a key the input method processes is a VK_PROCESSKEY keydown, `key` "Process", keyCode 229
- *   (W3C UI Events, "Determine keydown and keyup keyCode", and its key value "Process"), ahead of the commit.
+ * - Chromium on Windows: a key pressed while composing comes first as the input method's, `key` "Process", keyCode 229.
+ *   One it does not keep (Ctrl, and the chord's letter) comes again as the ordinary key, the letter after the commit.
+ *   Each of the two keydowns has its own keyup.
  * - Safari on macOS: WebKit fires compositionend before the keydown of the key that ended the composition, which then
  *   reads `isComposing: false` and keyCode 229 (WebKit bug 165004).
  * - Idle (nothing composing): the chord is an ordinary keydown with the key's own keyCode; on macOS `key` is still the
  *   Hangul letter (#652), on Windows the input method lets a Ctrl chord through as the Latin key.
  *
  * The mid-syllable entries type 한 with the 2-set layout first: ㅎ (G), ㅏ (K), ㄴ (S), each a keydown with keyCode 229,
- * the preedit growing, then the keyup with the key's own keyCode.
+ * the preedit growing, then the keyup, with the key's own keyCode on macOS and as the input method's key on Windows.
  */
 
 export type ImeStep =
@@ -70,6 +71,11 @@ const HAN: readonly ImeStep[] = [
   up("ㄴ", "KeyS", 83),
 ];
 
+/** The same three jamo as Windows reports them: the input method's key both down and up. */
+const HAN_WINDOWS: readonly ImeStep[] = HAN.map((step) =>
+  step.kind === "keydown" || step.kind === "keyup" ? { ...step, key: "Process", keyCode: 229 } : step,
+);
+
 const HAN_BYTES = "ed 95 9c";
 
 interface Letter {
@@ -86,18 +92,34 @@ const LETTERS: readonly Letter[] = [
 ];
 
 function idle(platform: Platform, letter: Letter): readonly ImeStep[] {
-  const key = platform === "Windows Chromium" ? letter.latin : letter.hangul;
-  return [down(key, letter.code, letter.keyCode, true), up(key, letter.code, letter.keyCode, true)];
+  if (platform === "Windows Chromium")
+    return [
+      down("Control", "ControlLeft", 17, true),
+      down(letter.latin, letter.code, letter.keyCode, true),
+      up(letter.latin, letter.code, letter.keyCode, true),
+      up("Control", "ControlLeft", 17),
+    ];
+  return [down(letter.hangul, letter.code, letter.keyCode, true), up(letter.hangul, letter.code, letter.keyCode, true)];
 }
 
 function midSyllable(platform: Platform, letter: Letter): readonly ImeStep[] {
   const commit: ImeStep = { kind: "commit", text: "한" };
-  const release = up(platform === "Windows Chromium" ? letter.latin : letter.hangul, letter.code, letter.keyCode, true);
+  const release = up(letter.hangul, letter.code, letter.keyCode, true);
   switch (platform) {
     case "macOS Chromium":
       return [...HAN, down(letter.hangul, letter.code, 229, true), commit, release];
     case "Windows Chromium":
-      return [...HAN, down("Process", letter.code, 229, true), commit, release];
+      return [
+        ...HAN_WINDOWS,
+        down("Process", "ControlLeft", 229, true),
+        down("Control", "ControlLeft", 17, true),
+        down("Process", letter.code, 229, true),
+        commit,
+        down(letter.latin, letter.code, letter.keyCode, true),
+        up("Process", letter.code, 229, true),
+        up(letter.latin, letter.code, letter.keyCode, true),
+        up("Control", "ControlLeft", 17),
+      ];
     case "macOS Safari":
       return [...HAN, commit, down(letter.hangul, letter.code, 229, true), release];
   }

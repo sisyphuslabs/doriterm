@@ -1,8 +1,8 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..9b90df2 100644
+index 67c54bff1d5dac142e242fe8b673f20f24fe0042..650644b8c9915c26339c9a178876cc5e462d4a73 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
-@@ -4,13 +4,24 @@ export interface GpuMetrics {
+@@ -4,13 +4,26 @@ export interface GpuMetrics {
      rowHeight: number;
      fontFamily: string;
      fontSize: number;
@@ -12,6 +12,8 @@ index 67c54bf..9b90df2 100644
  export interface GpuPalette {
      fg: number;
      bg: number;
++    /** How much of the default background a frame paints, from --term-bg-alpha: 1 (opaque) unless the page sets less. */
++    bgAlpha?: number;
      cursor: number;
 +    /** The selection's block and its text, as --term-selection-bg and --term-selection-fg give them. */
 +    selectionBg: number;
@@ -27,7 +29,7 @@ index 67c54bf..9b90df2 100644
  export type GpuCursor = {
      row: number;
      col: number;
-@@ -37,6 +48,24 @@ export declare class GpuGrid {
+@@ -37,6 +50,24 @@ export declare class GpuGrid {
      private metrics;
      private palette;
      private cursor;
@@ -52,7 +54,7 @@ index 67c54bf..9b90df2 100644
      static create(): GpuGrid | null;
      private constructor();
      get contextLost(): boolean;
-@@ -52,7 +81,27 @@ export declare class GpuGrid {
+@@ -52,7 +83,27 @@ export declare class GpuGrid {
      /** Whether a grid of this size fits the shared render target. */
      static fits(cols: number, rows: number, charWidth: number, rowHeight: number): boolean;
      setCursor(cursor: GpuCursor | null): void;
@@ -82,7 +84,7 @@ index 67c54bf..9b90df2 100644
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..9d1688b 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..ae59a675a702531fbed25328ddd1b9dd8263c64f 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,34 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -188,8 +190,12 @@ index b754b37..9d1688b 100644
  out vec4 color;
  float block(uint mask, vec2 p) {
    // Eighths of the cell, bit per region: see blockMask().
-@@ -83,26 +138,40 @@ float block(uint mask, vec2 p) {
- void main() {
+@@ -80,30 +135,50 @@ float block(uint mask, vec2 p) {
+   if (kind == 6u) return float(arg) / 4.0;                    // shades
+   return 0.0;
+ }
+-void main() {
++void shade() {
    uint mask = vMisc & 65535u;
    uint deco = vMisc >> 16;
 -  vec4 c = vBg;
@@ -241,9 +247,16 @@ index b754b37..9d1688b 100644
 -    if (edge < max(1.0, floor(cellSize.x / 10.0))) c = cursorColor;
 -  }
    color = c;
++}
++// The target holds premultiplied colour, so a default background drawn see-through (--term-bg-alpha) lets the page
++// behind the terminal show through, and a fully opaque frame is the same as before.
++void main() {
++  shade();
++  color.rgb *= color.a;
  }`;
  /** Returns the procedural block mask for U+2580–U+259F, or 0 for glyphs. */
-@@ -153,22 +222,40 @@ function cubeColor(index) {
+ function blockMask(cp) {
+@@ -153,22 +228,40 @@ function cubeColor(index) {
  class GlyphAtlas {
      constructor(gl, font, dpr, charWidth, rowHeight) {
          this.gl = gl;
@@ -288,7 +301,7 @@ index b754b37..9d1688b 100644
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-@@ -178,64 +265,152 @@ class GlyphAtlas {
+@@ -178,64 +271,152 @@ class GlyphAtlas {
          // Slots 0 and 1 stay empty: blank cells sample nothing.
          this.slots.clear();
          this.nextSlot = 2;
@@ -460,7 +473,7 @@ index b754b37..9d1688b 100644
          if (GpuContext.shared === undefined) {
              try {
                  GpuContext.shared = GpuContext.create();
-@@ -244,14 +419,17 @@ class GpuContext {
+@@ -244,21 +425,24 @@ class GpuContext {
                  GpuContext.shared = null;
              }
          }
@@ -481,7 +494,16 @@ index b754b37..9d1688b 100644
          if (typeof canvas.transferToImageBitmap !== "function")
              return null;
          const gl = canvas.getContext("webgl2", {
-@@ -270,15 +448,32 @@ class GpuContext {
+-            alpha: false,
++            alpha: true,
+             antialias: false,
+             depth: false,
+-            premultipliedAlpha: false,
++            premultipliedAlpha: true,
+             preserveDrawingBuffer: false,
+         });
+         return gl ? new GpuContext(canvas, gl) : null;
+@@ -270,15 +454,32 @@ class GpuContext {
          this.shelfX = 0;
          this.shelfY = 0;
          this.shelfH = 0;
@@ -514,7 +536,7 @@ index b754b37..9d1688b 100644
          });
          this.program = link(gl, VERTEX, FRAGMENT);
          for (const name of [
-@@ -286,6 +481,8 @@ class GpuContext {
+@@ -286,6 +487,8 @@ class GpuContext {
              "viewSize",
              "slotSize",
              "atlasSize",
@@ -523,7 +545,7 @@ index b754b37..9d1688b 100644
              "atlas",
              "cursorColor",
          ])
-@@ -304,65 +501,205 @@ class GpuContext {
+@@ -304,65 +507,208 @@ class GpuContext {
      tile(w, h) {
          if (w > TILE_SIZE || h > TILE_SIZE)
              return null;
@@ -676,6 +698,9 @@ index b754b37..9d1688b 100644
 +                t.grid._frame(false);
 +                continue;
 +            }
++            // A see-through frame would blend over the one before it: the tile replaces the canvas's pixels. Set on every
++            // copy, since sizing the canvas resets its context.
++            t.grid.output.globalCompositeOperation = "copy";
 +            t.grid.output.drawImage(this.canvas, t.x, t.y, t.w, t.h, 0, 0, t.w, t.h);
 +            t.grid._frame(true);
 +        }
@@ -754,7 +779,7 @@ index b754b37..9d1688b 100644
  }
  function link(gl, vs, fs) {
      const compile = (type, src) => {
-@@ -386,6 +723,33 @@ function link(gl, vs, fs) {
+@@ -386,12 +732,39 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -788,7 +813,14 @@ index b754b37..9d1688b 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -405,17 +769,40 @@ export class GpuGrid {
+             return null;
+         const canvas = document.createElement("canvas");
+-        const output = canvas.getContext("2d", { alpha: false });
++        const output = canvas.getContext("2d", { alpha: true });
+         if (!output)
+             return null;
+         try {
+@@ -405,17 +778,40 @@ export class GpuGrid {
          this.atlas = null;
          this.atlasGeneration = -1;
          this.data = new Uint32Array(0);
@@ -829,16 +861,18 @@ index b754b37..9d1688b 100644
          const gl = ctx.gl;
          this.vao = gl.createVertexArray();
          gl.bindVertexArray(this.vao);
-@@ -442,6 +829,8 @@ export class GpuGrid {
+@@ -441,7 +837,10 @@ export class GpuGrid {
+         const paletteChanged = !this.palette ||
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
++            this.palette.bgAlpha !== palette.bgAlpha ||
              this.palette.cursor !== palette.cursor ||
 +            this.palette.selectionBg !== palette.selectionBg ||
 +            this.palette.selectionFg !== palette.selectionFg ||
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +841,11 @@ export class GpuGrid {
+@@ -452,6 +851,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -850,7 +884,7 @@ index b754b37..9d1688b 100644
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -459,15 +853,23 @@ export class GpuGrid {
+@@ -459,15 +863,23 @@ export class GpuGrid {
              this.rows = rows;
              this.dpr = dpr;
              this.data = new Uint32Array(cols * rows * STRIDE);
@@ -877,17 +911,20 @@ index b754b37..9d1688b 100644
      }
      rgb(index, rgb, fallback) {
          if (rgb !== undefined)
-@@ -480,6 +882,8 @@ export class GpuGrid {
+@@ -480,20 +892,30 @@ export class GpuGrid {
      }
      /** Rewrites one row's instances from the core. */
      updateRow(core, row) {
 +        this.drawn = false;
 +        this._staleRow(row);
          const p = this.palette;
++        const bgAlpha = Math.round((p.bgAlpha ?? 1) * 255);
          const atlas = this.atlas;
          const data = this.data;
-@@ -488,6 +892,11 @@ export class GpuGrid {
-             const cell = core.getCell(row, col);
+         let o = row * this.cols * STRIDE;
+         for (let col = 0; col < this.cols; col++, o += STRIDE) {
+-            const cell = core.getCell(row, col);
++            const cell = core.getRenderCell?.(row, col) ?? core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
 +                // A wide glyph's second cell draws nothing of its own: its slot and decorations are cleared with its span,
@@ -898,7 +935,15 @@ index b754b37..9d1688b 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +924,8 @@ export class GpuGrid {
+             const flags = cell.flags;
+             let fg = this.rgb(cell.fg, cell.fgRgb, p.fg);
+             let bg = this.rgb(cell.bg, cell.bgRgb, p.bg);
++            // Only the default background is see-through: a colour the program chose, or a reversed cell, stays opaque.
++            const seeThrough = cell.bgRgb === undefined && cell.bg === DEFAULT_COLOR && !(flags & FLAG_REVERSE);
+             if (flags & FLAG_REVERSE)
+                 [fg, bg] = [bg, fg];
+             // Concealed cells paint only their background, like visibility:hidden
+@@ -515,12 +937,13 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -908,7 +953,13 @@ index b754b37..9d1688b 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -543,28 +953,118 @@ export class GpuGrid {
+             }
+-            data[o + 1] = ((bg << 8) | 0xff) >>> 0;
++            data[o + 1] = ((bg << 8) | (seeThrough ? bgAlpha : 0xff)) >>> 0;
+             data[o + 2] = ((fg << 8) | 0xff) >>> 0;
+             data[o + 3] = slot;
+             data[o + 4] = (mask | (deco << 16)) >>> 0;
+@@ -543,28 +966,118 @@ export class GpuGrid {
              Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
      }
      setCursor(cursor) {
@@ -1033,7 +1084,7 @@ index b754b37..9d1688b 100644
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,39 +1073,89 @@ export class GpuGrid {
+@@ -573,39 +1086,89 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -1075,7 +1126,7 @@ index b754b37..9d1688b 100644
 +        gl.uniform1i(ctx.uniforms.stage, 0);
 +        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances);
 +        gl.enable(gl.BLEND);
-+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
++        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 +        gl.uniform1i(ctx.uniforms.stage, 1);
 +        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances);
 +        if (o >= 0) {
@@ -1136,7 +1187,7 @@ index b754b37..9d1688b 100644
      }
  }
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
-index 118caa6..c425e0a 100644
+index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8ab7d7fd45 100644
 --- a/dist/graphics-layer.js
 +++ b/dist/graphics-layer.js
 @@ -71,7 +71,9 @@ export class GraphicsLayer {
@@ -1223,8 +1274,123 @@ index 118caa6..c425e0a 100644
          return true;
      }
      /** One reusable canvas for scaling and cropping; images paint one at a time. */
+diff --git a/dist/history-selection.d.ts b/dist/history-selection.d.ts
+index b75f1c05b3d789c12ecf908ed0e074e8a61cb249..6f870a2a38ace1ebe624f57816eb2ff7e1fa60d6 100644
+--- a/dist/history-selection.d.ts
++++ b/dist/history-selection.d.ts
+@@ -9,8 +9,9 @@ export declare class HistorySelection {
+     private resolve;
+     private status;
+     private rectangle;
+-    private decorated;
+-    constructor(element: HTMLElement);
++    private changed;
++    /** `changed` runs whenever what is selected does. */
++    constructor(element: HTMLElement, changed: () => void);
+     get pending(): boolean;
+     get active(): boolean;
+     /** Height the sticky status line adds to the terminal's scroll height. */
+@@ -18,11 +19,11 @@ export declare class HistorySelection {
+     getText(): string | null;
+     select(): Promise<boolean>;
+     selectRectangle(rectangle: RectangleSelection): void;
+-    paintRectangle(rows: Iterable<{
+-        row: number;
+-        element: HTMLElement;
+-    }>, charWidth: number): void;
+-    private clearDecorations;
++    /** The columns selected on a retained row, or null: the whole row for Select all, once its text is complete. */
++    columns(row: number, cols: number): {
++        from: number;
++        to: number;
++    } | null;
+     private claim;
+     /** WTerm calls this only once its current frame has painted. */
+     resume(core: TerminalCore): void;
+diff --git a/dist/history-selection.js b/dist/history-selection.js
+index 67ddd4f62613e6b2a6e6549871418d4078899e9f..3917e7a39a1192c7edb5c3d417a37da398809a62 100644
+--- a/dist/history-selection.js
++++ b/dist/history-selection.js
+@@ -3,14 +3,15 @@ import { markSelectionChanged, selectionMayExist } from "./selection-state.js";
+ const owners = new WeakMap();
+ /** A complete, immutable selection; no partial text is exposed while scanning. */
+ export class HistorySelection {
+-    constructor(element) {
++    /** `changed` runs whenever what is selected does. */
++    constructor(element, changed) {
+         this.element = element;
++        this.changed = changed;
+         this.text = null;
+         this.scan = null;
+         this.timer = null;
+         this.resolve = null;
+         this.rectangle = null;
+-        this.decorated = new Set();
+         this.onPointerDown = (event) => {
+             // A secondary click should not discard a pending keyboard Copy.
+             if (event.button === 2 && this.element.contains(event.target))
+@@ -72,29 +73,16 @@ export class HistorySelection {
+         this.claim();
+         this.rectangle = rectangle;
+         this.text = rectangle.text;
++        this.changed();
+     }
+-    paintRectangle(rows, charWidth) {
+-        this.clearDecorations();
+-        if (!this.rectangle || charWidth <= 0)
+-            return;
+-        const first = this.rectangle.rows[0].row;
+-        for (const { row, element } of rows) {
+-            const range = this.rectangle.rows[row - first];
+-            if (!range)
+-                continue;
+-            element.classList.add("term-rectangle-row");
+-            element.style.setProperty("--term-selection-left", `${range.left * charWidth}px`);
+-            element.style.setProperty("--term-selection-width", `${(range.right - range.left) * charWidth}px`);
+-            this.decorated.add(element);
+-        }
+-    }
+-    clearDecorations() {
+-        for (const element of this.decorated) {
+-            element.classList.remove("term-rectangle-row");
+-            element.style.removeProperty("--term-selection-left");
+-            element.style.removeProperty("--term-selection-width");
+-        }
+-        this.decorated.clear();
++    /** The columns selected on a retained row, or null: the whole row for Select all, once its text is complete. */
++    columns(row, cols) {
++        if (this.text === null)
++            return null;
++        if (!this.rectangle)
++            return { from: 0, to: cols };
++        const range = this.rectangle.rows[row - this.rectangle.rows[0].row];
++        return range ? { from: range.left, to: range.right } : null;
+     }
+     claim() {
+         const doc = this.element.ownerDocument;
+@@ -126,8 +114,8 @@ export class HistorySelection {
+                     if (next.done) {
+                         this.scan = null;
+                         this.text = next.value;
+-                        this.element.classList.add("term-select-all");
+                         this.status.textContent = "";
++                        this.changed();
+                         const resolve = this.resolve;
+                         this.resolve = null;
+                         resolve?.(true);
+@@ -156,9 +144,8 @@ export class HistorySelection {
+         this.scan = null;
+         this.text = null;
+         this.rectangle = null;
+-        this.clearDecorations();
+-        this.element.classList.remove("term-select-all");
+         this.status.textContent = message;
++        this.changed();
+         if (owners.get(this.element.ownerDocument) === this)
+             owners.delete(this.element.ownerDocument);
+         const resolve = this.resolve;
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 689b31a..e0475a2 100644
+index 689b31aa1aef3468aeff93c7fd331cbcd770880a..e0475a2a9ba9e44b96f8c2ea80739a2283f900e2 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -3,6 +3,7 @@ export type { WTermOptions } from "./wterm.js";
@@ -1236,7 +1402,7 @@ index 689b31a..e0475a2 100644
  export { InputHandler } from "./input.js";
  export { DebugAdapter } from "./debug.js";
 diff --git a/dist/input.d.ts b/dist/input.d.ts
-index 3bc52a7..b274627 100644
+index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..b27462731291b37ad8479560339ab4e614111f06 100644
 --- a/dist/input.d.ts
 +++ b/dist/input.d.ts
 @@ -18,8 +18,10 @@ export declare class InputHandler {
@@ -1292,7 +1458,7 @@ index 3bc52a7..b274627 100644
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..7d03838 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..b95504f86ee2ce7dc8522960ba3b93621199a8fd 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,58 @@ const FIXED_KEYS = {
@@ -1354,7 +1520,7 @@ index 78a86ff..7d03838 100644
  function isAltGraphTextInput(event, pressedModifiers) {
      if (event.metaKey ||
          !(event.getModifierState("AltGraph") ||
-@@ -84,8 +133,50 @@ export class InputHandler {
+@@ -84,8 +133,51 @@ export class InputHandler {
      constructor(element, onData, getBridge, getCellSize = () => null, prepareComposition = () => { }, onBinary, selectionActions) {
          this.selectionActions = selectionActions;
          this.composing = false;
@@ -1367,6 +1533,7 @@ index 78a86ff..7d03838 100644
          this.recentCompositionCommit = null;
 +        // The preedit the host took mid-composition, until the browser reports that composition's end.
 +        this.takenComposition = null;
++        this.imePrefix = "";
 +        // WebKit's Korean input without composition events: what of the field's run of Hangul was sent, and the
 +        // syllable still being typed after it, which is drawn at the cursor and sent once the next one starts.
 +        this.localSent = "";
@@ -1406,7 +1573,7 @@ index 78a86ff..7d03838 100644
          // The first native deletion mirrors the Backspace already sent on keydown.
          this.suppressNextTouchDeleteInput = false;
          this.mouseButtons = 0;
-@@ -104,6 +195,10 @@ export class InputHandler {
+@@ -104,6 +196,10 @@ export class InputHandler {
          this.touchPrimary =
              element.ownerDocument.defaultView?.matchMedia?.("(pointer: coarse)")
                  .matches ?? false;
@@ -1417,7 +1584,7 @@ index 78a86ff..7d03838 100644
          this.textarea = document.createElement("textarea");
          this.textarea.setAttribute("autocapitalize", "off");
          this.textarea.setAttribute("autocomplete", "off");
-@@ -153,13 +248,20 @@ export class InputHandler {
+@@ -153,15 +249,23 @@ export class InputHandler {
              this.positionTextarea();
              this.element.classList.add("focused");
              if (this.getBridge()?.focusEvents?.())
@@ -1438,8 +1605,11 @@ index 78a86ff..7d03838 100644
 +            this.recomposedWord = null;
              this.suppressNextTouchDeleteInput = false;
              this.hideComposition();
++            this.imePrefix = "";
              this.textarea.value = "";
-@@ -169,7 +271,7 @@ export class InputHandler {
+             this.element.classList.remove("focused");
+             this.stopMouseCapture();
+@@ -169,7 +273,7 @@ export class InputHandler {
              this.pressedModifiers.clear();
              this.deliveredKeys.clear();
              if (this.getBridge()?.focusEvents?.())
@@ -1448,7 +1618,7 @@ index 78a86ff..7d03838 100644
          };
          this._onMouseDown = (event) => {
              this.tabExitArmed = false;
-@@ -224,11 +326,51 @@ export class InputHandler {
+@@ -224,11 +328,51 @@ export class InputHandler {
          this.textarea.focus({ preventScroll: true });
      }
      syncInputPosition() {
@@ -1501,7 +1671,7 @@ index 78a86ff..7d03838 100644
          this.textarea.removeEventListener("keydown", this._onKeyDown);
          this.textarea.removeEventListener("keyup", this._onKeyUp);
          this.textarea.removeEventListener("paste", this._onPaste);
-@@ -245,21 +387,81 @@ export class InputHandler {
+@@ -245,21 +389,83 @@ export class InputHandler {
          this.element.classList.remove("focused");
          this.textarea.remove();
      }
@@ -1537,6 +1707,8 @@ index 78a86ff..7d03838 100644
 +        // A late commit belongs to the key that opened the composition, never a later key in it.
 +        this.punctuatedSyllable = undefined;
 +        const composingKey = this.composing || e.isComposing || e.keyCode === 229;
++        if (this.imePrefix && !composingKey)
++            this.resetInputValue();
 +        // A key pressed while the first key's held composition is still open ends that composition: its commit is
 +        // still the first key's text, already sent (doriterm #3948).
 +        if (!(this.composing && this.keyedText?.held))
@@ -1585,7 +1757,7 @@ index 78a86ff..7d03838 100644
          const bridge = this.getBridge();
          const kittyFlags = bridge?.kittyKeyboardFlags?.() ?? 0;
          const kittyOwnsModifier = physicalModifier && Boolean(kittyFlags & KITTY_REPORT_ALL);
-@@ -320,8 +522,12 @@ export class InputHandler {
+@@ -320,8 +526,12 @@ export class InputHandler {
              this.selectionActions.clearSelection();
              return;
          }
@@ -1599,7 +1771,7 @@ index 78a86ff..7d03838 100644
              !e.altKey &&
              e.key.toLowerCase() === "c") {
              const sel = window.getSelection();
-@@ -338,13 +544,16 @@ export class InputHandler {
+@@ -338,13 +548,16 @@ export class InputHandler {
          }
          if (!delivered && (e.metaKey || e.ctrlKey) && e.key === "v") {
              this.suppressedKeyUps.add(keyId);
@@ -1607,7 +1779,8 @@ index 78a86ff..7d03838 100644
 +            this.textarea.focus({ preventScroll: true });
              return;
          }
-         if (!delivered && !kittyOwnsModifier && e.metaKey && !e.ctrlKey) {
+-        if (!delivered && !kittyOwnsModifier && e.metaKey && !e.ctrlKey) {
++        if (!delivered && !kittyOwnsModifier && e.metaKey && !e.ctrlKey && !(kittyFlags && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c")) {
              this.suppressedKeyUps.add(keyId);
              if (e.key === "Backspace") {
                  e.preventDefault();
@@ -1617,7 +1790,7 @@ index 78a86ff..7d03838 100644
                  this.selectionActions?.clearSelection();
                  this.onData("\x15");
              }
-@@ -371,6 +580,8 @@ export class InputHandler {
+@@ -371,6 +584,8 @@ export class InputHandler {
          if (kittyFlags !== 0) {
              const seq = encodeKittyKey(e, kittyFlags, e.repeat ? "repeat" : "press", this.pressedModifiers, bridge?.cursorKeysApp?.() ?? false);
              if (seq) {
@@ -1626,7 +1799,7 @@ index 78a86ff..7d03838 100644
                  if (!physicalModifier)
                      this.selectionActions?.clearSelection();
                  if (nativeTouchDelete)
-@@ -385,6 +596,7 @@ export class InputHandler {
+@@ -385,6 +600,7 @@ export class InputHandler {
          }
          const seq = this.keyToSequence(e);
          if (seq) {
@@ -1634,7 +1807,7 @@ index 78a86ff..7d03838 100644
              this.selectionActions?.clearSelection();
              if (nativeTouchDelete)
                  this.suppressNextTouchDeleteInput = true;
-@@ -392,11 +604,17 @@ export class InputHandler {
+@@ -392,11 +608,21 @@ export class InputHandler {
                  e.preventDefault();
              e.stopPropagation();
              this.onData(seq);
@@ -1649,10 +1822,14 @@ index 78a86ff..7d03838 100644
          const keyId = e.code || e.key;
          this.pressedModifiers.delete(e.code);
 +        this.clearReleasedModifiers(e);
++        // Windows releases a chord's key twice, the input method's "Process" first: the ordinary release, which can be
++        // reported, is still to come (doriterm #748).
++        if (e.key === "Process" && this.deliveredKeys.has(keyId))
++            return;
          const delivered = this.deliveredKeys.delete(keyId);
          if (this.suppressedKeyUps.delete(keyId))
              return;
-@@ -420,7 +638,12 @@ export class InputHandler {
+@@ -420,7 +646,12 @@ export class InputHandler {
          this.tabExitArmed = false;
          this.recentCompositionCommit = null;
          this.suppressNextTouchDeleteInput = false;
@@ -1665,7 +1842,7 @@ index 78a86ff..7d03838 100644
          // Some mobile browsers leave clipboardData empty but insert the paste
          // into the textarea. Let that input event carry the text instead.
          if (!text)
-@@ -462,32 +685,147 @@ export class InputHandler {
+@@ -462,32 +693,156 @@ export class InputHandler {
      }
      handleCompositionStart() {
          this.tabExitArmed = false;
@@ -1717,11 +1894,19 @@ index 78a86ff..7d03838 100644
 +        }
          this.composing = false;
          this.hideComposition();
-         this.resetInputValue();
+-        this.resetInputValue();
 -        if (e.data) {
 -            this.recentCompositionCommit = { text: e.data, at: performance.now() };
 -            this.onData(e.data);
 +        const text = e.data ?? "";
++        // macOS 2-Set starts the next syllable on the key that commits this one. Replacing the
++        // field here can cancel its initial consonant, even across a space (#2734). Keep the IME's
++        // range until an ordinary key or blur, but send the commit now and exclude it from preedit.
++        if (!this.touchPrimary && /^[가-힣ㄱ-ㅣ]+ ?$/u.test(text) && /^Mac/.test(navigator.platform) &&
++            this.textarea.value === this.imePrefix + text)
++            this.imePrefix = this.textarea.value;
++        else
++            this.resetInputValue();
 +        if (text)
 +            this.recentCompositionCommit = { text, at: performance.now() };
 +        const held = this.keyedText?.held ? this.keyedText.text : null;
@@ -1792,6 +1977,8 @@ index 78a86ff..7d03838 100644
 +    /** The field's text while a composition is in progress: the input method's preedit. */
 +    composingText() {
 +        const raw = this.textarea.value;
++        if (this.imePrefix && raw.startsWith(this.imePrefix))
++            return raw.slice(this.imePrefix.length);
 +        return this.touchPrimary && raw.startsWith(TOUCH_INPUT_PLACEHOLDER)
 +            ? raw.slice(TOUCH_INPUT_PLACEHOLDER.length)
 +            : raw;
@@ -1823,7 +2010,7 @@ index 78a86ff..7d03838 100644
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +840,8 @@ export class InputHandler {
+@@ -502,8 +857,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -1834,7 +2021,7 @@ index 78a86ff..7d03838 100644
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -514,28 +852,176 @@ export class InputHandler {
+@@ -514,29 +869,178 @@ export class InputHandler {
          const cursor = bridge.getCursor();
          const col = Math.max(0, Math.min(cursor.col, bridge.getCols() - 1));
          const row = Math.max(0, Math.min(cursor.row, bridge.getRows() - 1));
@@ -1928,10 +2115,10 @@ index 78a86ff..7d03838 100644
 -            ? Math.max(charWidth, this.textarea.scrollWidth + charWidth)
 -            : charWidth;
 +        this.compositionCols = this.compositionCells();
-         this.positionTextarea();
-     }
++        this.positionTextarea();
++    }
 +    compositionCells() {
-+        const value = this.textarea.value;
++        const value = this.imePrefix ? this.composingText() : this.textarea.value;
 +        if (!value)
 +            return 1;
 +        return Math.max(1, textCells(value));
@@ -2016,16 +2203,18 @@ index 78a86ff..7d03838 100644
 +        s.caretColor = "transparent";
 +        // A syllable takes two cells; one more is left for the caret.
 +        this.compositionCols = 3;
-+        this.positionTextarea();
+         this.positionTextarea();
 +        this.notifyPreedit();
 +    }
 +    notifyPreedit() {
 +        this.preeditListener?.(this.localPreedit);
-+    }
+     }
      resetInputValue() {
++        this.imePrefix = "";
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
          if (this.touchPrimary)
-@@ -556,7 +1042,43 @@ export class InputHandler {
+             this.textarea.setSelectionRange(1, 1);
+@@ -556,23 +1060,93 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -2069,10 +2258,12 @@ index 78a86ff..7d03838 100644
              this.sizeComposition();
              return;
          }
-@@ -565,14 +1087,51 @@ export class InputHandler {
-         const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
-             ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
-             : rawValue;
+         const inputType = event.inputType;
+-        const rawValue = this.textarea.value;
+-        const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
+-            ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
+-            : rawValue;
++        const value = this.composingText();
 +        const repeatsCommit = this.recentCompositionCommit !== null &&
 +            value === this.recentCompositionCommit.text &&
 +            performance.now() - this.recentCompositionCommit.at < COMPOSITION_INPUT_DEDUP_MS;
@@ -2121,7 +2312,7 @@ index 78a86ff..7d03838 100644
                  this.sendTouchDelete();
              }
              return;
-@@ -582,10 +1141,14 @@ export class InputHandler {
+@@ -582,10 +1156,14 @@ export class InputHandler {
              return;
          // Some browsers emit the committed text again as an ordinary input
          // event immediately after compositionend, with varying inputType values.
@@ -2137,7 +2328,7 @@ index 78a86ff..7d03838 100644
          if (inputType === "insertFromPaste")
              this.sendPaste(value);
          else {
-@@ -821,7 +1384,7 @@ export class InputHandler {
+@@ -821,7 +1399,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -2146,16 +2337,18 @@ index 78a86ff..7d03838 100644
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1418,24 @@ export class InputHandler {
+@@ -855,6 +1433,26 @@ export class InputHandler {
          return null;
      }
  }
 +/**
 + * A Ctrl chord on a physical letter key, which the browser reports as an input method's key (keyCode 229, or
 + * `isComposing`) while a word composes: Chromium sends it before the input method's commit, WebKit after it.
++ * Not on Windows, where that key is named "Process": a chord the input method does not keep comes again after the
++ * commit as the ordinary key, and that one is sent (doriterm #748).
 + */
 +function isComposingCtrlChord(e) {
-+    return e.ctrlKey && !e.altKey && !e.metaKey && /^Key[A-Z]$/.test(e.code ?? "");
++    return e.ctrlKey && !e.altKey && !e.metaKey && e.key !== "Process" && /^Key[A-Z]$/.test(e.code ?? "");
 +}
 +/**
 + * The control byte of a Ctrl chord whose key is not an ASCII character, read from the physical letter key: an input
@@ -2172,7 +2365,7 @@ index 78a86ff..7d03838 100644
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff026..0777bb1 100644
+index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..c068000006f8e13baa8b70faa5ee3dec16408cd9 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
 @@ -1,6 +1,8 @@
@@ -2184,10 +2377,14 @@ index dbff026..0777bb1 100644
  export interface RenderViewport {
      scrollTop: number;
      clientHeight: number;
-@@ -15,7 +17,25 @@ export interface RenderViewport {
+@@ -15,7 +17,29 @@ export interface RenderViewport {
      /** Following live output at the bottom; lets the GPU path paint the grid. */
      live?: boolean;
  }
++/** Cells of one mounted row that Select all or a rectangle holds, with their text. */
++export interface HistoryCells extends SelectedCells {
++    text: Range;
++}
 +/** Selected cells of one grid row: columns `from` up to, not including, `to`. */
 +export interface SelectedCells {
 +    row: HTMLElement;
@@ -2206,11 +2403,11 @@ index dbff026..0777bb1 100644
 +     * trims nor shrinks until every hold is let go, and the first hold grows it once for every terminal on screen.
 +     * Returns the function that lets go.
 +     */
-+    static holdGpuTarget(): () => void;
++    static holdGpuTarget(liveElement?: HTMLElement): () => void;
      private container;
      private rows;
      private cols;
-@@ -29,6 +49,7 @@ export declare class Renderer {
+@@ -29,6 +53,7 @@ export declare class Renderer {
      private _scrollbackRowHeight;
      private _scrollbackGapSpacers;
      private _renderedScrollbackCount;
@@ -2218,7 +2415,7 @@ index dbff026..0777bb1 100644
      private _renderedDiscardedCount;
      private _scrollbackTopSpacer;
      private _scrollbackBottomSpacer;
-@@ -83,6 +104,38 @@ export declare class Renderer {
+@@ -83,6 +108,38 @@ export declare class Renderer {
      private syncCellCanvas;
      /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
      private releaseCellImage;
@@ -2257,16 +2454,24 @@ index dbff026..0777bb1 100644
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      private ensureCellImage;
      /** Expands one row's cell colors into its canvas band and uploads it. */
-@@ -103,6 +156,8 @@ export declare class Renderer {
+@@ -103,7 +160,16 @@ export declare class Renderer {
      }>;
      /** Plain text for the native selection, or null when this terminal does not own it. */
      getSelectionText(): string | null;
 +    /** A range over the painted rows pinned to its cells; see WTerm.pinRange. */
 +    pinRange(core: TerminalCore, range: Range, moved: () => void): PinnedRange | null;
++    /** The text of a range over the drawn rows; see WTerm.rangeText. */
++    rangeText(range: Range): string | null;
      private selectionRows;
++    /** The cells `columns` selects on the mounted rows, each with its text as a range. */
++    cellsOf(columns: (row: number, cols: number) => {
++        from: number;
++        to: number;
++    } | null): HistoryCells[];
      beforeMutation(core: TerminalCore): void;
      /** Resolve a mounted row hit using cell geometry, including wide glyphs. */
-@@ -114,6 +169,8 @@ export declare class Renderer {
+     positionAt(target: Element, clientX: number, charWidth: number): TerminalPosition | null;
+@@ -114,6 +180,8 @@ export declare class Renderer {
      /** Turns the color canvas off so block cells keep their own colored spans. */
      setCanvasSuspended(suspended: boolean): void;
      requestSetup(): void;
@@ -2275,7 +2480,7 @@ index dbff026..0777bb1 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors(): void;
      /** Replaces decorations only, preserving native text selection. */
-@@ -122,8 +179,13 @@ export declare class Renderer {
+@@ -122,8 +190,13 @@ export declare class Renderer {
      get textStale(): boolean;
      /** The next render rebuilds DOM text even when the GPU path could paint. */
      requestText(): void;
@@ -2290,7 +2495,7 @@ index dbff026..0777bb1 100644
      /** The GPU path can show this frame: live output with nothing that needs DOM. */
      private _gpuEligible;
      private _gpuFrame;
-@@ -135,6 +197,7 @@ export declare class Renderer {
+@@ -135,6 +208,7 @@ export declare class Renderer {
      private _blinkedCursor;
      private _syncBlink;
      private _placeGpuCanvas;
@@ -2299,20 +2504,41 @@ index dbff026..0777bb1 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..f2fb15a 100644
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..c21a0153754e3421ef5e33d299ded620cd9cd286 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,29 @@
  import { GraphicsLayer } from "./graphics-layer.js";
  import { GpuGrid } from "./gpu-renderer.js";
 -import { getSelectionText, offsetAtCell, textPoint, } from "./selection.js";
 +/** How often GPU frames resize a growing history; see _gpuFrame. */
 +const GPU_HISTORY_SIZE_MS = 1000;
++const SELECTION_TEXT_CONTRAST = 4.5;
++const channel = (rgb, shift) => (rgb >> shift) & 255;
++const luminance = (rgb) => {
++    const linear = (value) => {
++        const s = value / 255;
++        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
++    };
++    return 0.2126 * linear(channel(rgb, 16)) + 0.7152 * linear(channel(rgb, 8)) + 0.0722 * linear(channel(rgb, 0));
++};
++const colorContrast = (a, b) => {
++    const [la, lb] = [luminance(a), luminance(b)];
++    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
++};
++/** Never let a custom theme/configuration make selected glyphs disappear into the selection block. */
++const readableSelectionForeground = (background, foreground) => {
++    if (colorContrast(background, foreground) >= SELECTION_TEXT_CONTRAST)
++        return foreground;
++    const black = 0x000000;
++    const white = 0xffffff;
++    return colorContrast(background, white) >= colorContrast(background, black) ? white : black;
++};
 +import { cellAtOffset, getSelectionText, offsetAtCell, readRange, textPoint, } from "./selection.js";
  import { selectionRange } from "./selection-range.js";
  import { rectangleSelection } from "./rectangle-selection.js";
  import { markSelectionChanged, selectionMayExist } from "./selection-state.js";
-@@ -16,6 +18,45 @@ const FLAG_REVERSE = 0x20;
+@@ -16,6 +39,45 @@ const FLAG_REVERSE = 0x20;
  const FLAG_INVISIBLE = 0x40;
  const FLAG_STRIKETHROUGH = 0x80;
  const DEFAULT_SCROLLBACK_OVERSCAN_ROWS = 10;
@@ -2358,7 +2584,7 @@ index 05c9353..f2fb15a 100644
  function rgbToCSS(packed) {
      const r = (packed >> 16) & 0xff;
      const g = (packed >> 8) & 0xff;
-@@ -151,6 +192,11 @@ function cellSpanPart(className, style, text) {
+@@ -151,6 +213,11 @@ function cellSpanPart(className, style, text) {
          style = style.replace("text-decoration:underline line-through;", "text-decoration:underline;");
          content = `<span style="text-decoration:line-through solid currentColor;">${content}</span>`;
      }
@@ -2370,7 +2596,7 @@ index 05c9353..f2fb15a 100644
      const classAttr = className ? ` class="${className}"` : "";
      const styleAttr = style ? ` style="${style}"` : "";
      const opening = `<span${classAttr}${styleAttr}>`;
-@@ -158,8 +204,42 @@ function cellSpanPart(className, style, text) {
+@@ -158,8 +225,42 @@ function cellSpanPart(className, style, text) {
          html: `${opening}${content}</span>`,
          opening: flat ? opening : undefined,
          text: flat ? text : undefined,
@@ -2413,18 +2639,26 @@ index 05c9353..f2fb15a 100644
  function safeLinkHref(uri) {
      if (!uri)
          return undefined;
-@@ -356,6 +436,10 @@ for (const [codepoint, corner] of Object.entries(ROUNDED_BOX_CORNERS)) {
+@@ -356,6 +457,18 @@ for (const [codepoint, corner] of Object.entries(ROUNDED_BOX_CORNERS)) {
      };
  }
  export class Renderer {
 +    /** Holds the shared WebGL target's size through a move of terminal boxes; see GpuGrid.holdTarget. */
-+    static holdGpuTarget() {
-+        return GpuGrid.holdTarget();
++    static liveFits = new WeakSet();
++    static holdGpuTarget(liveElement) {
++        const release = GpuGrid.holdTarget();
++        if (!liveElement)
++            return release;
++        Renderer.liveFits.add(liveElement);
++        return () => {
++            Renderer.liveFits.delete(liveElement);
++            release();
++        };
 +    }
      get hasImageFlow() {
          return (this.container.parentElement?.classList.contains("has-image-flow") ??
              false);
-@@ -371,9 +455,13 @@ export class Renderer {
+@@ -371,9 +484,13 @@ export class Renderer {
          this._scrollbackRowEls = [];
          this._scrollbackKeys = [];
          this._scrollbackRowHeight = 0;
@@ -2438,7 +2672,7 @@ index 05c9353..f2fb15a 100644
          this._scrollbackTopSpacer = null;
          this._scrollbackBottomSpacer = null;
          this.rowText = new WeakMap();
-@@ -395,7 +483,12 @@ export class Renderer {
+@@ -395,7 +512,12 @@ export class Renderer {
          this.searchActive = false;
          this.gpuPalette = null;
          this.gpuCursor = null;
@@ -2451,7 +2685,7 @@ index 05c9353..f2fb15a 100644
          this.hostObserver = null;
          this.blinkTimer = null;
          this.cellContext = null;
-@@ -409,6 +502,16 @@ export class Renderer {
+@@ -409,6 +531,16 @@ export class Renderer {
          this.cellSuspended = false;
          this.cellRowHeight = 0;
          this.cellCharWidth = 0;
@@ -2468,7 +2702,29 @@ index 05c9353..f2fb15a 100644
          this.container = container;
          this.gpuWanted = options.renderer === "webgl";
          this.colorHost = options.colorHost ?? container;
-@@ -438,6 +541,7 @@ export class Renderer {
+@@ -425,6 +557,21 @@ export class Renderer {
+         });
+     }
+     setup(cols, rows) {
++        // A local drag only changed the column count. Keep row nodes so the part diff can
++        // reuse unchanged spans. Redraw the cells and invalidate history for the new width.
++        if (cols !== this.cols && rows === this.rows && rows > 0 &&
++            Renderer.liveFits.has(this.container.parentElement) && !this.hasImageFlow && !this.searchActive) {
++            this.cols = cols;
++            this.cellEnabled = false;
++            this._renderedScrollbackCount = -1;
++            this._renderedDiscardedCount = -1;
++            this._spacedScrollbackCount = -1;
++            this.rowIds = [];
++            this.gpuAllDirty = true;
++            this.prevCursorRow = -1;
++            this.prevCursorCol = -1;
++            return;
++        }
+         this.cols = cols;
+         this.rows = rows;
+         this.container.innerHTML = "";
+@@ -438,6 +585,7 @@ export class Renderer {
          this._scrollbackGapSpacers = [];
          this._renderedScrollbackCount = -1;
          this._renderedDiscardedCount = -1;
@@ -2476,7 +2732,7 @@ index 05c9353..f2fb15a 100644
          this.cellEnabled = false;
          this.cellRowHeight = 0;
          this.cellCharWidth = 0;
-@@ -482,6 +586,10 @@ export class Renderer {
+@@ -482,6 +630,10 @@ export class Renderer {
              charWidth > 0 &&
              !this.hasImageFlow &&
              !this.cellSuspended &&
@@ -2487,7 +2743,7 @@ index 05c9353..f2fb15a 100644
              (this.cellContext ?? (this.cellContext = this.cellCanvas.getContext("2d"))) !== null;
          if (!enabled) {
              const changed = this.cellEnabled;
-@@ -515,6 +623,101 @@ export class Renderer {
+@@ -515,6 +667,101 @@ export class Renderer {
          this.cellCanvas.height = 0;
          this.cellCanvas.hidden = true;
      }
@@ -2589,7 +2845,7 @@ index 05c9353..f2fb15a 100644
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      ensureCellImage() {
          if (this.cellImage)
-@@ -571,6 +774,8 @@ export class Renderer {
+@@ -571,6 +818,8 @@ export class Renderer {
          // Keeping their boundaries lets a redraw preserve unchanged Unicode cells.
          const parts = [];
          let linkHtml = "";
@@ -2598,7 +2854,7 @@ index 05c9353..f2fb15a 100644
          const content = {
              text: "",
              specialCells: [],
-@@ -612,14 +817,18 @@ export class Renderer {
+@@ -612,14 +861,18 @@ export class Renderer {
              const nextLinkKey = href ? linkKey : "";
              if (nextLinkKey !== outputLinkKey) {
                  if (outputLinkKey)
@@ -2619,7 +2875,20 @@ index 05c9353..f2fb15a 100644
              else
                  parts.push(content);
          };
-@@ -768,7 +977,10 @@ export class Renderer {
+@@ -644,7 +897,11 @@ export class Renderer {
+                 }
+             }
+             else {
+-                const style = columnStyle(runCells.length) + runStyle;
++                // No decoration or following cell needs the right edge of a plain final run.
++                // Let the text size it so adding blank cells needs only a text update.
++                const plainTail = rowIndex >= 0 && endCol === this.cols && !runStyle && !runLinkKey &&
++                    runStart + runCells.length === this.cols && /^[ -~]+$/.test(runText);
++                const style = plainTail ? "width:max-content;" : columnStyle(runCells.length) + runStyle;
+                 append("", style, runText);
+             }
+             runText = "";
+@@ -768,7 +1025,10 @@ export class Renderer {
                  }
                  const ch = cell.chars ?? (cp >= 32 ? String.fromCodePoint(cp) : " ");
                  recordText(ch, col, 2);
@@ -2631,7 +2900,7 @@ index 05c9353..f2fb15a 100644
                  const cursor = cursorCol >= col && cursorCol < col + 2;
                  const cls = cursor ? "term-wide term-cursor" : "term-wide";
                  appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri);
-@@ -840,7 +1052,7 @@ export class Renderer {
+@@ -840,7 +1100,7 @@ export class Renderer {
          flushRun(this.cols);
          flushCanvasRun();
          if (outputLinkKey)
@@ -2640,19 +2909,40 @@ index 05c9353..f2fb15a 100644
          this.updateRowParts(rowEl, parts);
          this.rowText.set(rowEl, content);
          if (canvasTop)
-@@ -893,9 +1105,9 @@ export class Renderer {
+@@ -869,6 +1129,19 @@ export class Renderer {
+                 oldEnd--;
+                 newEnd--;
+             }
++            // When a wrap moves a run onto the next row, a plain suffix still has
++            // the same geometry. Keep its text node across the middle insertion.
++            if (oldEnd !== newEnd && oldEnd > start && newEnd > start &&
++                Renderer.liveFits.has(this.container.parentElement)) {
++                const next = parts[newEnd - 1];
++                const tail = row.childNodes[oldEnd - 1];
++                if (next.opening !== undefined && next.opening === previous[oldEnd - 1].opening &&
++                    tail?.childNodes.length === 1 && tail.firstChild?.nodeType === 3) {
++                    tail.firstChild.nodeValue = next.text;
++                    oldEnd--;
++                    newEnd--;
++                }
++            }
+         }
+         if (start === oldEnd && start === newEnd)
+             return;
+@@ -893,9 +1166,9 @@ export class Renderer {
          }
          const retained = start + parts.length - newEnd;
          const replaced = Math.max(oldEnd - start, newEnd - start);
 -        // Parsing the whole row is cheaper when there is little to retain.
-+        // Rebuilding the whole row is cheaper when there is little to retain.
-         if (retained < replaced) {
+-        if (retained < replaced) {
 -            row.innerHTML = parts.map((part) => part.html).join("");
++        // Rebuilding the whole row is cheaper when there is little to retain.
++        if (retained < replaced && (!retained || !Renderer.liveFits.has(this.container.parentElement))) {
 +            row.replaceChildren(...parts.map((part) => partNode(row.ownerDocument, part)));
          }
          else {
              // Replace only the changed middle, retaining the native text nodes and
-@@ -904,12 +1116,12 @@ export class Renderer {
+@@ -904,18 +1177,18 @@ export class Renderer {
              range.setStart(row, start);
              range.setEnd(row, oldEnd);
              range.deleteContents();
@@ -2671,7 +2961,14 @@ index 05c9353..f2fb15a 100644
          }
          this.rowParts.set(row, parts);
      }
-@@ -1045,8 +1257,10 @@ export class Renderer {
+     _updateScrollbackRow(core, sbOffset, rowEl) {
+         const lineLen = core.getScrollbackLineLen(sbOffset);
+-        this._buildRowContent(rowEl, (col) => core.getScrollbackCell(sbOffset, col), lineLen, -1, -1);
++        this._buildRowContent(rowEl, (col) => core.getRenderCell?.(sbOffset, col, true) ?? core.getScrollbackCell(sbOffset, col), lineLen, -1, -1);
+         const content = this.rowText.get(rowEl);
+         const metadata = core.getScrollbackRowMetadata?.(sbOffset);
+         content.metadata =
+@@ -1045,8 +1318,10 @@ export class Renderer {
          this._scrollbackRowEls = nextRows;
          this._scrollbackKeys = keys;
          this._renderedScrollbackCount = scrollbackCount;
@@ -2682,7 +2979,7 @@ index 05c9353..f2fb15a 100644
          if (this._scrollbackTopSpacer) {
              this._scrollbackTopSpacer.style.height = `${(ordered[0] ?? scrollbackCount) * rowHeight}px`;
          }
-@@ -1054,6 +1268,35 @@ export class Renderer {
+@@ -1054,6 +1329,35 @@ export class Renderer {
              this._scrollbackBottomSpacer.style.height = `${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px`;
          }
      }
@@ -2718,7 +3015,7 @@ index 05c9353..f2fb15a 100644
      /** Applies application color overrides; true when any changed. */
      syncColorOverrides(colors = {}) {
          let changed = false;
-@@ -1149,15 +1392,22 @@ export class Renderer {
+@@ -1149,15 +1453,26 @@ export class Renderer {
              this.needsSetup = false;
              resized = true;
          }
@@ -2726,6 +3023,10 @@ index 05c9353..f2fb15a 100644
 -        if (gpuEligible &&
 -            !this.forceText &&
 -            this._gpuFrame(core, viewport, resized))
++        if (viewport?.live && !this.hasImageFlow && Renderer.liveFits.has(this.container.parentElement)) {
++            // Follow the bottom at the new width. The old pixel offset may point far into history after reflow.
++            viewport = { ...viewport, scrollTop: core.getScrollbackCount() * viewport.rowHeight, overscanRows: 0 };
++        }
 +        const skipGpu = this._skipGpuOnce;
 +        this._skipGpuOnce = false;
 +        const gpuEligible = !skipGpu && this._gpuEligible(core, viewport);
@@ -2748,7 +3049,16 @@ index 05c9353..f2fb15a 100644
          this.syncScrollback(core, viewport && {
              ...viewport,
              selectedRows: positions
-@@ -1218,10 +1468,14 @@ export class Renderer {
+@@ -1200,7 +1515,7 @@ export class Renderer {
+             const hasCursor = r === cursor.row;
+             if (isDirty || hadCursor || (hasCursor && needsCursorUpdate)) {
+                 const cCol = hasCursor && cursorVisible ? cursor.col : -1;
+-                this._buildRowContent(this.rowEls[r], (col) => core.getCell(r, col), this.cols, cCol, r);
++                this._buildRowContent(this.rowEls[r], (col) => core.getRenderCell?.(r, col) ?? core.getCell(r, col), this.cols, cCol, r);
+             }
+             const content = this.rowText.get(this.rowEls[r]);
+             if (content) {
+@@ -1218,10 +1533,14 @@ export class Renderer {
          // Newly mounted history moves the live rows; keep the canvas over them.
          if (this.gpuShown)
              this._placeGpuCanvas();
@@ -2764,10 +3074,15 @@ index 05c9353..f2fb15a 100644
      }
      /** Mounted rows in chronological, retained-buffer coordinates. */
      *searchRows() {
-@@ -1245,6 +1499,57 @@ export class Renderer {
+@@ -1245,6 +1564,62 @@ export class Renderer {
              return null;
          return getSelectionText(terminal, this.selectionRows());
      }
++    /** The text of a range over the drawn rows, line by line; see WTerm.rangeText. */
++    rangeText(range) {
++        const terminal = this.container.parentElement;
++        return (terminal && readRange(terminal, this.selectionRows(), range, true)?.text) ?? null;
++    }
 +    /**
 +     * Pins a range over the painted rows to the cells it selects, as the native selection is tracked, for a selection a
 +     * host keeps off the document. `range()` rebuilds it over the rows mounted now, so it follows scrolling, reflow and
@@ -2822,7 +3137,35 @@ index 05c9353..f2fb15a 100644
      *selectionRows() {
          for (const row of this.searchRows()) {
              const content = this.rowText.get(row.element);
-@@ -1330,6 +1635,11 @@ export class Renderer {
+@@ -1252,6 +1627,27 @@ export class Renderer {
+                 yield { ...row, content };
+         }
+     }
++    /** The cells `columns` selects on the mounted rows, each with its text as a range. */
++    cellsOf(columns) {
++        const cells = [];
++        for (const { row, element, content } of this.selectionRows()) {
++            const span = columns(row, this.cols);
++            if (!span || span.to <= span.from)
++                continue;
++            const range = element.ownerDocument.createRange();
++            range.selectNodeContents(element);
++            const start = textPoint(element, offsetAtCell(content, span.from, false));
++            const end = textPoint(element, offsetAtCell(content, span.to - 1, true));
++            if (start)
++                range.setStart(...start);
++            else
++                range.collapse(false);
++            if (end)
++                range.setEnd(...end);
++            cells.push({ row: element, from: span.from, to: span.to, text: range });
++        }
++        return cells;
++    }
+     beforeMutation(core) {
+         this.selection?.beforeMutation(core, this.selectionRows());
+         this.painted = false;
+@@ -1330,6 +1726,11 @@ export class Renderer {
      requestSetup() {
          this.needsSetup = true;
      }
@@ -2834,7 +3177,7 @@ index 05c9353..f2fb15a 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1349,15 +1659,34 @@ export class Renderer {
+@@ -1349,15 +1750,34 @@ export class Renderer {
      requestText() {
          this.forceText = true;
      }
@@ -2872,7 +3215,7 @@ index 05c9353..f2fb15a 100644
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1372,28 +1701,47 @@ export class Renderer {
+@@ -1372,28 +1792,47 @@ export class Renderer {
          if (!this.gpu) {
              this.gpu = GpuGrid.create();
              if (!this.gpu) {
@@ -2924,7 +3267,7 @@ index 05c9353..f2fb15a 100644
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +1765,62 @@ export class Renderer {
+@@ -1417,16 +1856,62 @@ export class Renderer {
                  return false;
              }
          }
@@ -2989,7 +3332,7 @@ index 05c9353..f2fb15a 100644
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1440,6 +1834,9 @@ export class Renderer {
+@@ -1440,6 +1925,9 @@ export class Renderer {
              this.gpu.canvas.hidden = false;
              this.container.classList.add("term-gpu-active");
              this.gpuShown = true;
@@ -2999,7 +3342,7 @@ index 05c9353..f2fb15a 100644
          }
          this.painted = true;
          return true;
-@@ -1460,10 +1857,14 @@ export class Renderer {
+@@ -1460,10 +1948,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -3016,7 +3359,7 @@ index 05c9353..f2fb15a 100644
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1471,15 +1872,20 @@ export class Renderer {
+@@ -1471,15 +1963,20 @@ export class Renderer {
          const host = this.container.parentElement;
          if (!host || this.hostObserver)
              return;
@@ -3039,7 +3382,7 @@ index 05c9353..f2fb15a 100644
          });
      }
      /** The cursor with the CSS blink phase applied: on for the first half second. */
-@@ -1500,23 +1906,110 @@ export class Renderer {
+@@ -1500,23 +1997,110 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -3152,17 +3495,31 @@ index 05c9353..f2fb15a 100644
          this.gpuShown = false;
      }
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
-@@ -1534,6 +2027,9 @@ export class Renderer {
+@@ -1529,12 +2113,23 @@ export class Renderer {
+             const m = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
+             return m ? (Number(m[0]) << 16) | (Number(m[1]) << 8) | Number(m[2]) : 0;
+         };
++        // A page that draws a material behind the terminal sets --term-bg-alpha below 1, and the GPU frame leaves that
++        // much of the default background for the page to show.
++        const named = Number.parseFloat(getComputedStyle(this.colorHost).getPropertyValue("--term-bg-alpha"));
++        const alpha = Number.isFinite(named) ? Math.min(1, Math.max(0, named)) : 1;
+         const palette = {
+             // Application overrides win over the theme, as in the CSS.
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
 +            // A selection is the window's colours inverted unless the theme names its own, as in Ghostty.
 +            selectionBg: read("--term-selection-bg", "var(--term-app-fg, var(--term-fg, #e5e5e5))"),
-+            selectionFg: read("--term-selection-fg", "var(--term-app-bg, var(--term-bg, #000))"),
++            selectionFg: readableSelectionForeground(
++                read("--term-selection-bg", "var(--term-app-fg, var(--term-fg, #e5e5e5))"),
++                read("--term-selection-fg", "var(--term-app-bg, var(--term-bg, #000))"),
++            ),
              ansi: Array.from({ length: 16 }, (_, i) => read(`--term-color-${i}`, "#000")),
++            bgAlpha: alpha,
          };
          probe.remove();
-@@ -1542,6 +2038,9 @@ export class Renderer {
+         return palette;
+@@ -1542,6 +2137,9 @@ export class Renderer {
      destroy() {
          this.hostObserver?.disconnect();
          this.hostObserver = null;
@@ -3173,7 +3530,7 @@ index 05c9353..f2fb15a 100644
          this.gpu?.destroy();
          this.gpu = null;
 diff --git a/dist/selection.d.ts b/dist/selection.d.ts
-index 6c796cf..d8589d9 100644
+index 6c796cf057cc277086d38e869cd0b3fd07acdd74..c5562be3373433cfd0ec79ef97689ed1e532abd3 100644
 --- a/dist/selection.d.ts
 +++ b/dist/selection.d.ts
 @@ -35,6 +35,18 @@ export declare function readSelection(terminal: HTMLElement, rows: Iterable<Sele
@@ -3181,7 +3538,7 @@ index 6c796cf..d8589d9 100644
      backward: boolean;
  } | null;
 +/** The text and edges of `range` over the mounted rows, or null when the terminal does not wholly own it. */
-+export declare function readRange(terminal: HTMLElement, rows: Iterable<SelectedRow>, range: Range): {
++export declare function readRange(terminal: HTMLElement, rows: Iterable<SelectedRow>, range: Range, keepBlanks?: boolean): {
 +    text: string;
 +    first: {
 +        row: SelectedRow;
@@ -3196,7 +3553,7 @@ index 6c796cf..d8589d9 100644
  export declare function cellAtOffset(content: RenderedRowText, offset: number, end: boolean): {
      col: number;
 diff --git a/dist/selection.js b/dist/selection.js
-index e7d2955..76c3ff5 100644
+index e7d295561a05873e27f17b962141cafe4e49f932..7f7aed314338bc3f355ea843d69e8189ffcec4e5 100644
 --- a/dist/selection.js
 +++ b/dist/selection.js
 @@ -35,9 +35,6 @@ export function readSelection(terminal, rows) {
@@ -3223,14 +3580,34 @@ index e7d2955..76c3ff5 100644
 +        : null;
 +}
 +/** The text and edges of `range` over the mounted rows, or null when the terminal does not wholly own it. */
-+export function readRange(terminal, rows, range) {
++export function readRange(terminal, rows, range, keepBlanks = false) {
 +    if (!terminal.contains(range.startContainer) ||
 +        !terminal.contains(range.endContainer))
 +        return null;
      const parts = [];
      let first;
      let last;
-@@ -88,15 +99,7 @@ export function readSelection(terminal, rows) {
+@@ -64,8 +75,9 @@ export function readSelection(terminal, rows) {
+         before.setEnd(selected.startContainer, selected.startOffset);
+         const start = before.toString().length;
+         const end = start + selected.toString().length;
+-        // A host modifying terminal-owned text makes the saved offsets invalid.
+-        if (element.textContent !== content.text)
++        // A host modifying terminal-owned text makes the saved offsets invalid; its text is then what the row shows.
++        const changed = element.textContent !== content.text;
++        if (changed && !keepBlanks)
+             return null;
+         first ?? (first = { row: current, offset: start });
+         last = {
+@@ -82,21 +94,13 @@ export function readSelection(terminal, rows) {
+             if (!wrapped)
+                 parts.push("\n");
+         }
+-        let text = start === end ? "" : selectedText(content, start, end);
+-        if (end === content.text.length && !content.metadata?.wrapsToNext)
++        let text = start === end ? "" : changed ? selected.toString() : selectedText(content, start, end);
++        if (!keepBlanks && end === content.text.length && !content.metadata?.wrapsToNext)
+             text = text.replace(/ +$/, "");
          parts.push(text);
          previous = current;
      }
@@ -3248,13 +3625,13 @@ index e7d2955..76c3ff5 100644
  /** Anchor an edge to an included cell, so an end at a wrap follows that cell. */
  export function cellAtOffset(content, offset, end) {
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index f4a9d5d..606f1e1 100644
+index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..ebd89b3692594937174206fc066ba4d2f009c621 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -1,5 +1,6 @@
  import { type TerminalCore, type TerminalPosition, type TerminalThemeColors, type ShellIntegrationState } from "@wterm/core";
  import { DebugAdapter } from "./debug.js";
-+import { type PinnedRange, type SelectedCells } from "./renderer.js";
++import { type HistoryCells, type PinnedRange, type SelectedCells } from "./renderer.js";
  import { type SearchOptions, type SearchState } from "./search.js";
  import { type WebMCPOptions } from "./webmcp.js";
  export interface WTermOptions {
@@ -3278,7 +3655,7 @@ index f4a9d5d..606f1e1 100644
      private _destroyed;
      private _rendererOption;
      private _textSyncTimer;
-@@ -111,10 +116,18 @@ export declare class WTerm {
+@@ -111,10 +116,25 @@ export declare class WTerm {
      private _workingDirectory;
      private _shellIntegration;
      onData: ((data: string) => void) | null;
@@ -3294,10 +3671,17 @@ index f4a9d5d..606f1e1 100644
 +     * layer; the GPU path draws them in the selection colours (--term-selection-bg, --term-selection-fg), as Ghostty does.
 +     */
 +    setSelectedCells(cells: readonly SelectedCells[]): void;
++    /**
++     * Runs `listener` when Select all or a rectangle changes, and after each render while one is held, as the mounted
++     * rows may differ then. The host paints `historyCells()` with its own selection; returns how to stop.
++     */
++    onHistorySelection(listener: () => void): () => void;
++    /** The cells Select all or a rectangle holds on the mounted rows; none without one. */
++    historyCells(): HistoryCells[];
      onShellIntegration: ((state: ShellIntegrationState) => void) | null;
      onClipboardWrite: ((text: string) => void) | null;
      onResize: ((cols: number, rows: number) => void) | null;
-@@ -138,6 +151,22 @@ export declare class WTerm {
+@@ -138,6 +158,22 @@ export declare class WTerm {
       * change right away, so the reply goes out without waiting for output.
       */
      private _deliverThemeReport;
@@ -3320,7 +3704,7 @@ index f4a9d5d..606f1e1 100644
      write(data: string | Uint8Array): void;
      /**
       * Whether this chunk's query reply reports the new scheme by itself:
-@@ -169,6 +198,21 @@ export declare class WTerm {
+@@ -169,6 +205,21 @@ export declare class WTerm {
      getSearchState(): SearchState;
      /** Scroll to the previous (-1) or next (1) shell prompt from the viewport top. */
      scrollToPrompt(direction: -1 | 1): boolean;
@@ -3342,7 +3726,7 @@ index f4a9d5d..606f1e1 100644
      /** Enable or stop polite announcements without changing terminal focus. */
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
-@@ -178,12 +222,19 @@ export declare class WTerm {
+@@ -178,12 +229,24 @@ export declare class WTerm {
      private _deliverInput;
      /** Pause pane painting without buffering output or stopping terminal effects. */
      setRenderingPaused(paused: boolean): void;
@@ -3359,10 +3743,15 @@ index f4a9d5d..606f1e1 100644
      /** Read the terminal selection with terminal line and cell semantics. */
 +    /** Pins a host-kept range to the cells it selects; see PinnedRange. Null when this terminal does not own it. */
 +    pinRange(range: Range, moved: () => void): PinnedRange | null;
++    /**
++     * The text of a range over the drawn rows: a line break after each line, none where a line wraps, and the blanks after
++     * a line's text left in, since trimming them is a setting. Null when some of its rows are not drawn.
++     */
++    rangeText(range: Range): string | null;
      getSelectionText(): string | null;
      /** Select retained history and the active screen without mounting extra rows. */
      selectAll(): Promise<boolean>;
-@@ -204,6 +255,8 @@ export declare class WTerm {
+@@ -204,6 +267,8 @@ export declare class WTerm {
      private _syncText;
      private _scheduleRender;
      private _cancelScheduledRender;
@@ -3371,7 +3760,7 @@ index f4a9d5d..606f1e1 100644
      private static _flushRenders;
      private _updateSynchronizedOutput;
      private _armSynchronizedOutputFallback;
-@@ -230,10 +283,14 @@ export declare class WTerm {
+@@ -230,10 +295,14 @@ export declare class WTerm {
      private _windowSizeResponse;
      private _pixelSize;
      private _lockHeight;
@@ -3387,7 +3776,7 @@ index f4a9d5d..606f1e1 100644
      /** Reserves the part of the element the keyboard covers, below the grid. */
      private _keyboardSpacer;
      private _keyboardInset;
-@@ -248,6 +305,7 @@ export declare class WTerm {
+@@ -248,6 +317,7 @@ export declare class WTerm {
      private _visibleContentHeight;
      /** Keeps the grid's last row above the keyboard while the element scrolls to the bottom. */
      private _setKeyboardInset;
@@ -3396,7 +3785,7 @@ index f4a9d5d..606f1e1 100644
      destroy(): void;
  }
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e..e32cae7 100644
+index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a9486b4ef5983e89bdb3b19e635480284a31813a 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,7 +13,28 @@ import { SearchController, } from "./search.js";
@@ -3537,7 +3926,31 @@ index 581372e..e32cae7 100644
      }
  }
  /** 0xRRGGBB for a computed CSS color, or null when it cannot be read. */
-@@ -108,20 +196,70 @@ export class WTerm {
+@@ -95,6 +183,23 @@ function parseCssColor(color) {
+         return null;
+     }
+ }
++/**
++ * How far apart two layout lengths of the same cell may read and still be one length. A fractional translation of the
++ * terminal moves the probes' rounding by a few millionths of a pixel (#4592); a real font, zoom or advance change moves a
++ * cell by far more than this.
++ */
++const LENGTH_TOLERANCE_PX = 0.001;
++const sameLength = (a, b) => Math.abs(a - b) < LENGTH_TOLERANCE_PX;
++const LAYOUT_UNITS = 64;
++const snapLayoutUnit = (value) => {
++    const snapped = Math.round(value * LAYOUT_UNITS) / LAYOUT_UNITS;
++    return sameLength(value, snapped) ? snapped : value;
++};
++/** Writes an inline custom property only when its value changes: each write restyles every row that reads it. */
++function setStyleVariable(element, name, value) {
++    if (element.style.getPropertyValue(name) !== value)
++        element.style.setProperty(name, value);
++}
+ export class WTerm {
+     constructor(element, options = {}) {
+         this.bridge = null;
+@@ -108,20 +213,70 @@ export class WTerm {
          this._synchronizedOutputTimer = null;
          this._synchronizedOutputState = "idle";
          this._synchronizedOutputGeneration = 0;
@@ -3613,7 +4026,7 @@ index 581372e..e32cae7 100644
          this._rowHeight = 0;
          this._charWidth = 0;
          this._windowSizeQueryState = 0;
-@@ -163,6 +301,8 @@ export class WTerm {
+@@ -163,6 +318,8 @@ export class WTerm {
              }
          };
          this._lastContainerRect = null;
@@ -3622,7 +4035,7 @@ index 581372e..e32cae7 100644
          /** Reserves the part of the element the keyboard covers, below the grid. */
          this._keyboardSpacer = null;
          this._keyboardInset = 0;
-@@ -184,10 +324,16 @@ export class WTerm {
+@@ -184,10 +341,16 @@ export class WTerm {
          this.wasmUrl = options.wasmUrl;
          this._rendererOption = options.renderer ?? "dom";
          if (this._rendererOption === "webgl") {
@@ -3642,7 +4055,7 @@ index 581372e..e32cae7 100644
              });
          }
          if (options.scrollbackLines !== undefined) {
-@@ -203,10 +349,13 @@ export class WTerm {
+@@ -203,10 +366,14 @@ export class WTerm {
          this._renderingPaused = options.renderingPaused ?? false;
          this._webmcp = webmcpOptions(options.webmcp);
          this.onData = options.onData || null;
@@ -3653,10 +4066,11 @@ index 581372e..e32cae7 100644
          this.onWorkingDirectory = options.onWorkingDirectory || null;
          this.onBell = options.onBell || null;
 +        this._gpuDrawListeners = new Set();
++        this._historySelectionListeners = new Set();
          this.onShellIntegration = options.onShellIntegration || null;
          this.onClipboardWrite = options.onClipboardWrite || null;
          this.onResize = options.onResize || null;
-@@ -217,6 +366,7 @@ export class WTerm {
+@@ -217,6 +384,7 @@ export class WTerm {
                  const match = this._search.matches[this.getSearchState().activeIndex];
                  if (match) {
                      this._shouldScrollToBottom = false;
@@ -3664,7 +4078,16 @@ index 581372e..e32cae7 100644
                      this._pendingResizeScrollTop = null;
                      this._setScrollTop((match.start.row + 0.5) * this._rowHeight -
                          this.element.clientHeight / 2);
-@@ -263,6 +413,10 @@ export class WTerm {
+@@ -230,7 +398,7 @@ export class WTerm {
+         this._container.className = "term-grid";
+         this.element.appendChild(this._container);
+         this.element.classList.add("wterm");
+-        this._historySelection = new HistorySelection(this.element);
++        this._historySelection = new HistorySelection(this.element, () => this._historySelectionChanged());
+         this._rectangleDrag = new RectangleDrag(this.element, {
+             start: (event) => {
+                 if (!(event.target instanceof Element) ||
+@@ -263,6 +431,10 @@ export class WTerm {
                  this._rectangleDrag.cancel();
                  this._cancelScheduledRender();
                  this._outputAnnouncements.invalidate();
@@ -3675,7 +4098,7 @@ index 581372e..e32cae7 100644
              }
          };
          this.element.ownerDocument.addEventListener("visibilitychange", this._onVisibilityChange);
-@@ -323,9 +477,58 @@ export class WTerm {
+@@ -323,9 +495,58 @@ export class WTerm {
          this._onAfterPrint = () => this._setPrintMode(false);
          this.element.ownerDocument.defaultView?.addEventListener("beforeprint", this._onBeforePrint);
          this.element.ownerDocument.defaultView?.addEventListener("afterprint", this._onAfterPrint);
@@ -3734,7 +4157,7 @@ index 581372e..e32cae7 100644
              const atBottom = this._isScrolledToBottom();
              if (this._shouldScrollToBottom && atBottom) {
                  this._programmaticScrollTop = null;
-@@ -335,10 +538,27 @@ export class WTerm {
+@@ -335,10 +556,27 @@ export class WTerm {
                  Math.abs(this.element.scrollTop - this._programmaticScrollTop) <=
                      PROGRAMMATIC_SCROLL_TOLERANCE) {
                  this._programmaticScrollTop = null;
@@ -3762,7 +4185,7 @@ index 581372e..e32cae7 100644
              this._scheduleRender();
          };
          this.element.addEventListener("scroll", this._onScroll, { passive: true });
-@@ -377,7 +597,7 @@ export class WTerm {
+@@ -377,7 +615,7 @@ export class WTerm {
              this.bridge.setUpdateListener?.(this._onCoreUpdate);
              const initialCols = this.cols;
              const initialRows = this.rows;
@@ -3771,7 +4194,7 @@ index 581372e..e32cae7 100644
              if (this.autoResize) {
                  const size = this._measureGridSize();
                  if (size) {
-@@ -408,8 +628,14 @@ export class WTerm {
+@@ -408,8 +646,14 @@ export class WTerm {
                  maxImageHeight: this.maxImageHeight,
                  renderer: this._rendererOption,
              });
@@ -3787,7 +4210,7 @@ index 581372e..e32cae7 100644
                  ? { charWidth: this._charWidth, rowHeight: this._rowHeight }
                  : null, () => {
                  this._rectangleDrag.cancel();
-@@ -439,11 +665,11 @@ export class WTerm {
+@@ -439,11 +683,11 @@ export class WTerm {
                      this._historySelection.clear();
                  },
              });
@@ -3800,7 +4223,7 @@ index 581372e..e32cae7 100644
              this._initialRender();
              this._registerWebMCP();
              if (this.cols !== initialCols || this.rows !== initialRows)
-@@ -455,14 +681,79 @@ export class WTerm {
+@@ -455,14 +699,79 @@ export class WTerm {
          }
          return this;
      }
@@ -3880,7 +4303,7 @@ index 581372e..e32cae7 100644
      _setScrollTop(value, frame) {
          if (!frame) {
              const before = this.element.scrollTop;
-@@ -475,7 +766,8 @@ export class WTerm {
+@@ -475,7 +784,8 @@ export class WTerm {
          }
          const maxScrollTop = frame.maxScrollTop;
          const target = Math.max(0, Math.min(value, maxScrollTop));
@@ -3890,7 +4313,7 @@ index 581372e..e32cae7 100644
          if (target !== frame.viewportScrollTop || frame.restoreScroll) {
              this._programmaticScrollTop = target;
          }
-@@ -498,6 +790,39 @@ export class WTerm {
+@@ -498,6 +808,39 @@ export class WTerm {
              throw new Error("This terminal core cannot change its scrollback");
          this.bridge.setScrollbackLines(this._scrollbackLines);
      }
@@ -3930,7 +4353,7 @@ index 581372e..e32cae7 100644
      /**
       * Apply host colors without writing terminal input or restarting the session.
       * Pass `null` to drop them and answer color queries from the page's CSS again.
-@@ -554,7 +879,7 @@ export class WTerm {
+@@ -554,7 +897,7 @@ export class WTerm {
          this.renderer?.beforeMutation(this.bridge);
          if (this.debug)
              this.debug.traceWrite(data);
@@ -3939,7 +4362,7 @@ index 581372e..e32cae7 100644
          // Answer theme color queries with the colors the page shows right now.
          // The scanner carries sequence state across writes. A reply that reports
          // the new scheme on its own is enough, so only then does the update skip
-@@ -597,7 +922,7 @@ export class WTerm {
+@@ -597,7 +940,7 @@ export class WTerm {
              listener();
          for (const query of windowSizeQueries) {
              try {
@@ -3948,7 +4371,7 @@ index 581372e..e32cae7 100644
              }
              catch (error) {
                  recordDeliveryError(error);
-@@ -714,6 +1039,8 @@ export class WTerm {
+@@ -714,6 +1057,8 @@ export class WTerm {
      fit() {
          if (!this.bridge || this._destroyed)
              return;
@@ -3957,7 +4380,7 @@ index 581372e..e32cae7 100644
          const size = this._measureGridSize();
          if (size && (size.cols !== this.cols || size.rows !== this.rows))
              this.resize(size.cols, size.rows);
-@@ -741,7 +1068,10 @@ export class WTerm {
+@@ -741,7 +1086,10 @@ export class WTerm {
              scrollbarHeight;
          if (width <= 0 || height <= 0)
              return null;
@@ -3969,7 +4392,7 @@ index 581372e..e32cae7 100644
          const rows = Math.max(1, Math.floor(height / measured.rowHeight));
          return { cols, rows };
      }
-@@ -753,9 +1083,30 @@ export class WTerm {
+@@ -753,9 +1101,30 @@ export class WTerm {
          this._rectangleDrag.cancel();
          this._historySelection.invalidate();
          this.renderer?.beforeMutation(this.bridge);
@@ -4002,7 +4425,7 @@ index 581372e..e32cae7 100644
          this._outputAnnouncements.invalidate();
          this.cols = this.bridge.getCols();
          this.rows = this.bridge.getRows();
-@@ -772,6 +1123,19 @@ export class WTerm {
+@@ -772,6 +1141,19 @@ export class WTerm {
          if (this.onResize)
              this.onResize(this.cols, this.rows);
      }
@@ -4022,7 +4445,7 @@ index 581372e..e32cae7 100644
      /** Search retained history and the active screen, using plain text. */
      search(query, options = {}) {
          if (this._destroyed)
-@@ -819,6 +1183,7 @@ export class WTerm {
+@@ -819,6 +1201,7 @@ export class WTerm {
              return false;
          const before = this.element.scrollTop;
          this._shouldScrollToBottom = false;
@@ -4030,7 +4453,7 @@ index 581372e..e32cae7 100644
          this._searchReveal = false;
          this._pendingResizeScrollTop = target * this._rowHeight;
          this._doRender();
-@@ -890,6 +1255,11 @@ export class WTerm {
+@@ -890,6 +1273,11 @@ export class WTerm {
              },
          };
      }
@@ -4042,7 +4465,7 @@ index 581372e..e32cae7 100644
      _deliverInput(data, preserveScroll = false) {
          if (!preserveScroll) {
              this._outputAnnouncements.input();
-@@ -904,16 +1274,47 @@ export class WTerm {
+@@ -904,16 +1292,63 @@ export class WTerm {
      }
      /** Pause pane painting without buffering output or stopping terminal effects. */
      setRenderingPaused(paused) {
@@ -4088,10 +4511,26 @@ index 581372e..e32cae7 100644
 +    setSelectedCells(cells) {
 +        this.renderer?.setSelectedCells(cells);
 +    }
++    /**
++     * Runs `listener` when Select all or a rectangle changes, and after each render while one is held, as the mounted
++     * rows may differ then. The host paints `historyCells()` with its own selection; returns how to stop.
++     */
++    onHistorySelection(listener) {
++        this._historySelectionListeners.add(listener);
++        return () => this._historySelectionListeners.delete(listener);
++    }
++    _historySelectionChanged() {
++        for (const listener of this._historySelectionListeners)
++            listener();
++    }
++    /** The cells Select all or a rectangle holds on the mounted rows; none without one. */
++    historyCells() {
++        return this.renderer?.cellsOf((row, cols) => this._historySelection.columns(row, cols)) ?? [];
++    }
      /** Capture retained history and the active screen without changing selection. */
      readText(options = {}) {
          if (this._destroyed || !this.renderer || !this.bridge)
-@@ -923,6 +1324,15 @@ export class WTerm {
+@@ -923,6 +1358,18 @@ export class WTerm {
          return captured;
      }
      /** Read the terminal selection with terminal line and cell semantics. */
@@ -4104,10 +4543,21 @@ index 581372e..e32cae7 100644
 +            return null;
 +        return this.renderer?.pinRange(this.bridge, range, moved) ?? null;
 +    }
++    rangeText(range) {
++        return this.renderer?.rangeText(range) ?? null;
++    }
      getSelectionText() {
          if (this._destroyed)
              return null;
-@@ -1070,12 +1480,25 @@ export class WTerm {
+@@ -957,7 +1404,6 @@ export class WTerm {
+         if (!rectangle)
+             return false;
+         this._historySelection.selectRectangle(rectangle);
+-        this._historySelection.paintRectangle(this.renderer.searchRows(), this._charWidth);
+         return true;
+     }
+     _selectUnit(position, unit) {
+@@ -1070,12 +1516,25 @@ export class WTerm {
      }
      /** Brings the DOM text current once GPU-painted output goes quiet. */
      _scheduleTextSync() {
@@ -4136,7 +4586,7 @@ index 581372e..e32cae7 100644
      }
      _syncText() {
          if (!this.renderer?.textStale || this._destroyed)
-@@ -1102,6 +1525,12 @@ export class WTerm {
+@@ -1102,6 +1561,12 @@ export class WTerm {
              renderFrameId = null;
          }
      }
@@ -4149,7 +4599,7 @@ index 581372e..e32cae7 100644
      static _flushRenders() {
          renderFrameId = null;
          const frames = new Map();
-@@ -1148,14 +1577,20 @@ export class WTerm {
+@@ -1148,14 +1613,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -4172,7 +4622,7 @@ index 581372e..e32cae7 100644
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1165,9 +1600,10 @@ export class WTerm {
+@@ -1165,9 +1636,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -4184,7 +4634,7 @@ index 581372e..e32cae7 100644
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1178,7 +1614,7 @@ export class WTerm {
+@@ -1178,7 +1650,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -4193,7 +4643,7 @@ index 581372e..e32cae7 100644
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1243,8 +1679,9 @@ export class WTerm {
+@@ -1243,8 +1715,9 @@ export class WTerm {
          const rowHeight = this._rowHeight || 17;
          const viewportScrollTop = this.element.scrollTop;
          const clientHeight = this.element.clientHeight;
@@ -4205,7 +4655,7 @@ index 581372e..e32cae7 100644
          const style = getComputedStyle(this.element);
          const padding = (parseFloat(style.paddingTop) || 0) +
              (parseFloat(style.paddingBottom) || 0);
-@@ -1325,6 +1762,8 @@ export class WTerm {
+@@ -1325,6 +1798,8 @@ export class WTerm {
              !this._canRender() ||
              this._synchronizedOutputState === "held")
              return;
@@ -4214,7 +4664,17 @@ index 581372e..e32cae7 100644
          this.input?.syncInputPosition();
          if (this._searchReveal) {
              this._searchReveal = false;
-@@ -1364,8 +1803,7 @@ export class WTerm {
+@@ -1343,7 +1818,8 @@ export class WTerm {
+         this._paintSearch();
+         this._search.resume(this.bridge);
+         this._historySelection.resume(this.bridge);
+-        this._historySelection.paintRectangle(this.renderer.searchRows(), this._charWidth);
++        if (this._historySelection.active)
++            this._historySelectionChanged();
+         this._textCapture.resume(this.bridge);
+         this._outputAnnouncements.rendered();
+         this._deliverTitle();
+@@ -1364,8 +1840,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -4224,7 +4684,7 @@ index 581372e..e32cae7 100644
              }
              catch (error) {
                  if (!hasError) {
-@@ -1471,21 +1909,27 @@ export class WTerm {
+@@ -1471,21 +1946,27 @@ export class WTerm {
          }
          this.element.style.height = `${gridHeight + extra}px`;
      }
@@ -4266,33 +4726,46 @@ index 581372e..e32cae7 100644
          const row = document.createElement("div");
          row.className = "term-row";
          row.style.visibility = "hidden";
-@@ -1500,15 +1944,23 @@ export class WTerm {
+@@ -1500,23 +1981,67 @@ export class WTerm {
          block.style.letterSpacing = "0";
          block.textContent = "\u2580";
          row.appendChild(block);
 -        this._container.appendChild(row);
+-        const charWidth = probe.getBoundingClientRect().width;
+-        const blockWidth = block.getBoundingClientRect().width;
+-        const rowHeight = row.getBoundingClientRect().height;
 +        // Measure on this.element rather than .term-grid so fit-to-width scaling never distorts cell metrics (#3406).
 +        this.element.appendChild(row);
-         const charWidth = probe.getBoundingClientRect().width;
-         const blockWidth = block.getBoundingClientRect().width;
-         const rowHeight = row.getBoundingClientRect().height;
-+        const plainHeight = plain?.getBoundingClientRect().height ?? 0;
++        const measuredWidth = snapLayoutUnit(probe.getBoundingClientRect().width);
++        const blockWidth = snapLayoutUnit(block.getBoundingClientRect().width);
++        const measuredHeight = snapLayoutUnit(row.getBoundingClientRect().height);
++        const plainHeight = plain ? snapLayoutUnit(plain.getBoundingClientRect().height) : 0;
          row.remove();
+-        if (charWidth === 0 || rowHeight === 0)
 +        plain?.remove();
 +        if (plainHeight > 0) {
 +            this._rowHeight = plainHeight;
 +            this.element.style.setProperty("--term-row-height", `${plainHeight}px`);
 +        }
-         if (charWidth === 0 || rowHeight === 0)
++        if (measuredWidth === 0 || measuredHeight === 0)
              return null;
++        // A measurement a rounding apart from the last one is the same cell: a panel moved by a fraction of a pixel
++        // lays the probes out a few millionths of a pixel apart, and writing that back restyles every row (#4592).
++        const charWidth = this._charWidth > 0 && sameLength(measuredWidth, this._charWidth) ? this._charWidth : measuredWidth;
++        const rowHeight = this._rowHeight > 0 && sameLength(measuredHeight, this._rowHeight) ? this._rowHeight : measuredHeight;
          const changed = this._charWidth > 0 &&
              (charWidth !== this._charWidth || rowHeight !== this._rowHeight);
 +        this._keepReaderLine(rowHeight);
          this._charWidth = charWidth;
          this._rowHeight = rowHeight;
-         this.element.style.setProperty("--term-cell-width", `${charWidth}px`);
-@@ -1516,7 +1968,37 @@ export class WTerm {
-         this.element.style.setProperty("--term-block-spacing", Math.abs(drift) > 0.01 ? `${drift}px` : "0px");
+-        this.element.style.setProperty("--term-cell-width", `${charWidth}px`);
+-        const drift = blockWidth > 0 ? charWidth - blockWidth : 0;
+-        this.element.style.setProperty("--term-block-spacing", Math.abs(drift) > 0.01 ? `${drift}px` : "0px");
++        setStyleVariable(this.element, "--term-cell-width", `${charWidth}px`);
++        const measuredDrift = blockWidth > 0 ? charWidth - blockWidth : 0;
++        const drift = sameLength(measuredDrift, this._blockDrift ?? 0) ? (this._blockDrift ?? 0) : measuredDrift;
++        this._blockDrift = drift;
++        setStyleVariable(this.element, "--term-block-spacing", Math.abs(drift) > 0.01 ? `${drift}px` : "0px");
          if (changed && this.renderer)
              this._scheduleRender();
 -        return { charWidth, rowHeight };
@@ -4330,7 +4803,7 @@ index 581372e..e32cae7 100644
      }
      _setupResizeObserver() {
          // This probe survives grid rebuilds and changes size when a web font loads
-@@ -1526,20 +2008,12 @@ export class WTerm {
+@@ -1526,20 +2051,12 @@ export class WTerm {
          probe.setAttribute("aria-hidden", "true");
          probe.textContent = "W";
          this.element.appendChild(probe);
@@ -4357,7 +4830,7 @@ index 581372e..e32cae7 100644
          // A software keyboard shrinks the visual viewport without resizing the
          // element, so rows behind it would stay in the grid and hide the cursor.
          const viewport = this.element.ownerDocument.defaultView?.visualViewport;
-@@ -1549,6 +2023,20 @@ export class WTerm {
+@@ -1549,6 +2066,24 @@ export class WTerm {
              viewport.addEventListener("scroll", this._onVisualViewportChange);
          }
      }
@@ -4371,14 +4844,18 @@ index 581372e..e32cae7 100644
 +        const probe = this._probeSize;
 +        // A font that changed between the measurement and the first report shows in no difference, so the
 +        // first report measures again too; after it, only a change of the probe's size is a new font.
-+        if (probe === null || width !== probe.width || height !== probe.height)
++        // A panel moved by a fraction of a pixel reports the same probe a rounding apart: that is no new font (#4592).
++        // The size compared stays the one the metrics were dropped at, so steps each under the tolerance that add up past
++        // it (a smooth zoom) still drop them, rather than each step being compared with the last.
++        if (probe === null || !sameLength(width, probe.width) || !sameLength(height, probe.height)) {
 +            this._cellMetrics = null;
-+        this._probeSize = { width, height };
++            this._probeSize = { width, height };
++        }
 +    }
      /**
       * Height of the element's content box not hidden by a software keyboard: the
       * band between the visual viewport's bottom and the layout viewport's bottom.
-@@ -1587,24 +2075,31 @@ export class WTerm {
+@@ -1587,24 +2122,31 @@ export class WTerm {
          }
          this._keyboardSpacer.style.height = `${px}px`;
      }
@@ -4417,7 +4894,7 @@ index 581372e..e32cae7 100644
      }
      destroy() {
          this._destroyed = true;
-@@ -1625,10 +2120,17 @@ export class WTerm {
+@@ -1625,10 +2167,17 @@ export class WTerm {
          if (this._textSyncTimer !== null)
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
@@ -4439,7 +4916,7 @@ index 581372e..e32cae7 100644
          if (this._visualViewportFrame)
              cancelAnimationFrame(this._visualViewportFrame);
          this._visualViewport?.removeEventListener("resize", this._onVisualViewportChange);
-@@ -1641,6 +2143,16 @@ export class WTerm {
+@@ -1641,6 +2190,16 @@ export class WTerm {
          this.element.removeEventListener("click", this._onClickFocus);
          this.element.removeEventListener("click", this._onMouseSelect);
          this.element.removeEventListener("scroll", this._onScroll);
@@ -4457,10 +4934,39 @@ index 581372e..e32cae7 100644
          this.element.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
          this.element.ownerDocument.removeEventListener("keydown", this._onModifierChange);
 diff --git a/src/terminal.css b/src/terminal.css
-index f6e216811bfde7dee96c02347c1cce55b91a498d..641be338b382a3e97c55721934763984a9e74031 100644
+index f6e216811bfde7dee96c02347c1cce55b91a498d..e0271fad154c515cb2479e3cb39edae7e527a1cd 100644
 --- a/src/terminal.css
 +++ b/src/terminal.css
-@@ -477,3 +477,20 @@
+@@ -129,28 +129,6 @@
+   contain: layout style;
+ }
+ 
+-.term-select-all .term-row,
+-.term-rectangle-row {
+-  position: relative;
+-}
+-
+-.term-select-all .term-row::after,
+-.term-rectangle-row::after {
+-  content: "";
+-  position: absolute;
+-  inset: 0;
+-  background: var(--term-selection-bg, rgb(80 140 255 / 30%));
+-  pointer-events: none;
+-  user-select: none;
+-  z-index: 3;
+-}
+-
+-.term-rectangle-row::after {
+-  left: var(--term-selection-left);
+-  width: var(--term-selection-width);
+-  right: auto;
+-}
+-
+ .term-selection-status {
+   position: sticky;
+   bottom: 0;
+@@ -477,3 +455,20 @@
    /* Above the grid rows, below images, search marks and selection. */
    z-index: 0;
  }

@@ -53,3 +53,33 @@ test("the update channel handlers refuse other origins and any channel but stabl
   expect(() => handlers.channel({ senderFrame: null })).toThrow("a detached frame");
   expect(kept).toEqual(["beta"]);
 });
+
+test("the automatic install handlers refuse other origins, keep only a boolean, and hand a notice over once", () => {
+  const switched: boolean[] = [];
+  let waiting: { kind: "installed"; version: string } | null = { kind: "installed", version: "0.2.0" };
+  const handlers = updateHandlers({
+    origin: APP_ORIGIN,
+    status: () => null,
+    channel: () => null,
+    setChannel: () => false,
+    check: () => undefined,
+    autoInstall: () => switched.at(-1) ?? false,
+    setAutoInstall: (enabled) => switched.push(enabled) > 0,
+    takeNotice: () => {
+      const notice = waiting;
+      waiting = null;
+      return notice;
+    },
+  });
+  const app = { senderFrame: { url: `${APP_ORIGIN}/settings` } };
+  const other = { senderFrame: { url: "https://example.com/" } };
+  expect(handlers.autoInstall(app)).toBe(false);
+  expect(handlers.setAutoInstall(app, true)).toBe(true);
+  expect(handlers.setAutoInstall(app, "on")).toBe(false);
+  expect(handlers.autoInstall(app)).toBe(true);
+  expect(() => handlers.setAutoInstall(other, false)).toThrow("refused IPC from https://example.com/");
+  expect(() => handlers.takeNotice(other)).toThrow("refused IPC from https://example.com/");
+  expect(switched).toEqual([true]);
+  expect(handlers.takeNotice(app)).toEqual({ kind: "installed", version: "0.2.0" });
+  expect(handlers.takeNotice(app)).toBeNull();
+});

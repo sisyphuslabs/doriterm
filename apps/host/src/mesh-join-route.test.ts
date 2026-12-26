@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "./auth.ts";
 import { type Host, startHost } from "./host.ts";
+import { inMeshAlready, meshLeaveCommand } from "./mesh/join-dial.ts";
 import { machineInviteOf } from "./owner-routes.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
+import { MeshStore } from "./state/mesh.ts";
 import { createHcSession, type HcSession } from "./testing/hc-session.ts";
 
 // #3416: the desktop app joins its own host to another host's mesh with a machine invite, over the loopback gateway.
@@ -75,6 +77,16 @@ describe("this computer's host joining a mesh on the loopback gateway", () => {
     expect(await refused.json()).toEqual({
       error: "this invite is this host's own: run mesh join on the machine that joins",
     });
+  });
+
+  test("a host in a mesh already refuses with its leave command beside the error", async () => {
+    const identity = loadHostIdentity(stateDir);
+    const store = new MeshStore(stateDir, { log: () => {} });
+    expect(store.found(identity, { name: "here", hcId: "core-here" })).toBe(true);
+    const expected = inMeshAlready(store.read()?.meshId ?? "", store.authorizeIndex(), stateDir);
+    const refused = await post({ link: ownInvite(true) });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: expected.message, leave: meshLeaveCommand(stateDir) });
   });
 });
 

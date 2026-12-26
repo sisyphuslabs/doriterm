@@ -58,9 +58,7 @@ export function nearest(
 }
 
 export type PaneMove =
-  | { readonly kind: "pass" }
-  | { readonly kind: "bump" }
-  | { readonly kind: "go"; readonly to: string };
+  { readonly kind: "pass" } | { readonly kind: "bump" } | { readonly kind: "go"; readonly to: string };
 
 /**
  * What a pane move key does: a lone pane leaves the key to its program (`pass`, as Ghostty does); in a split it goes

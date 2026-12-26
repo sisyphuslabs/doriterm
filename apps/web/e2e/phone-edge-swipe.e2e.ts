@@ -78,14 +78,18 @@ test("a swipe that does not start at the edge is the terminal's, not Back", asyn
 });
 
 // The sheet once vanished where the finger let go, over an empty page: the workspace under it stayed hidden for the swipe.
-test("Settings on a phone goes back by the same swipe, sliding off over the workspace from where the finger let go", async ({
-  page,
-}) => {
+async function checkSettingsSwipe(page: Page, fade: boolean) {
   await page.goto("/");
   await expect(agents(page)).toBeVisible({ timeout: 20_000 });
   await page.getByRole("link", { name: "Settings" }).first().click();
   await expect(page.locator("[data-settings-sheet]")).toBeVisible();
   await atRest(page);
+  if (fade) {
+    // An unrelated effect started first must not take over the slide when the sheet leaves the page.
+    await page.locator("[data-settings-sheet]").evaluate((sheet) => {
+      sheet.animate([{ opacity: 1 }, { opacity: 0.99 }], { duration: 5000, iterations: Infinity });
+    });
+  }
   await page.evaluate(() => {
     const frames = { lefts: [] as number[], hidden: 0 };
     Reflect.set(window, "settingsFrames", frames);
@@ -112,7 +116,14 @@ test("Settings on a phone goes back by the same swipe, sliding off over the work
   expect(leftward(frames.lefts)).toEqual([]);
   expect(frames.lefts.at(-1)).toBeGreaterThanOrEqual(389);
   expect(frames.hidden).toBe(0);
-});
+}
+
+test("Settings on a phone goes back by the same swipe, sliding off over the workspace from where the finger let go", async ({
+  page,
+}) => checkSettingsSwipe(page, false));
+
+test("Settings continues the swipe when an unrelated animation is running", async ({ page }) =>
+  checkSettingsSwipe(page, true));
 
 // A swipe that started while the sheet still arrived could not move the workspace: the push's slide held it a third of the
 // way off under the finger, still dimmed.

@@ -118,6 +118,61 @@ describe("usage_day", () => {
     ]);
   });
 
+  test("a late write from another tab cannot reopen a day already queued at midnight", async () => {
+    const storage = memoryStorage();
+    const lock = sharedLock();
+    const first = rig({ storage, lock });
+    const pending: (() => void)[] = [];
+    const other = rig({
+      lock,
+      storage: {
+        ...storage,
+        setItem(key, value) {
+          pending.push(() => storage.setItem(key, value));
+        },
+      },
+    });
+    // The other tab read yesterday's counts before the terminal opened, but its write finishes after the flush.
+    other.usage.add("active_ms", 240_000);
+    first.usage.add("terminals_opened");
+    first.clock.now += 60_000;
+    await first.flush();
+    expect(pending).toHaveLength(1);
+    for (const write of pending) write();
+    const restart = rig({ storage, lock });
+    restart.clock.now = first.clock.now;
+    await restart.flush();
+    expect([...first.sent, ...restart.sent].map((day) => day["omo.terminals_opened_count"])).toEqual([1]);
+  });
+
+  test("forgetting the install also forgets the date queued by the previous install", async () => {
+    const { usage, clock, flush, sent } = rig();
+    usage.add("terminals_opened");
+    clock.now += 60_000;
+    await flush();
+    usage.forget();
+    clock.now = LATE;
+    usage.add("terminals_opened", 2);
+    clock.now += 60_000;
+    await flush();
+    expect(sent.map((day) => day["omo.terminals_opened_count"])).toEqual([1, 2]);
+  });
+
+  test("a slower tab crossing midnight cannot replace the new day's counts", async () => {
+    const storage = memoryStorage();
+    const lock = sharedLock();
+    const fast = rig({ storage, lock });
+    const slow = rig({ storage, lock });
+    fast.usage.add("terminals_opened");
+    fast.clock.now += 60_000;
+    await fast.flush();
+    fast.usage.add("terminals_opened", 2);
+    slow.usage.add("active_ms", 60_000);
+    fast.clock.now += DAY;
+    await fast.flush();
+    expect(fast.sent.map((day) => day["omo.terminals_opened_count"])).toEqual([1, 2]);
+  });
+
   test("a day that ended while the app was closed goes out on the next start; today's counts stay for today", async () => {
     const storage = memoryStorage();
     const before = rig({ storage });

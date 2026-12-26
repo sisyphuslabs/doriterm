@@ -8,7 +8,7 @@ import { agentRow, startIdleShell } from "./agents.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { ACTION_GRACE_MS } from "../src/workspace/machine-grace.ts";
+import { ACTION_GRACE_MS } from "../src/roster/machine-grace.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import {
   blip,
@@ -26,6 +26,8 @@ import {
 
 test.use({ serviceWorkers: "block" });
 
+/** What a screen reader is told of why a line is down, with nothing opened. */
+const heardReason = (page: Page) => page.getByRole("status").and(page.locator("[data-heard-reason]"));
 const focused = (page: Page) => page.locator('[data-focused="true"] [data-terminal]');
 const selectedTab = (page: Page) => page.locator('[data-tab-id]:has([role="tab"][aria-selected="true"])');
 
@@ -135,9 +137,12 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     switchTo("drop");
     await expect.poll(machineState, { timeout: 5_000 }).toBe("unreachable");
     const status = page.getByRole("status").filter({ hasText: `Reconnecting to ${MACHINE_NAME}` });
+    const bar = page.getByRole("contentinfo");
+    // The machine list says at once that it reconnects; the bar says so later, but no longer that it is connected (#5314).
+    await expect(bar).not.toContainText("Connected", { timeout: ACTION_GRACE_MS / 2 });
+    await expect(status).toHaveCount(0);
     await expect(status.first()).toBeVisible({ timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
     await capture(page, "reconnecting-desktop");
-    const bar = page.getByRole("contentinfo");
     await expect(bar).not.toContainText("Connected");
     // Past the grace the one item says why in its tooltip, with nothing to press, while hc keeps redialing (#2033): no
     // warning is raised (#1686), and the machine reads offline only once its redial grace is over (#904).
@@ -145,6 +150,9 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
       timeout: ACTION_GRACE_MS + STATE_BOUND_MS,
     });
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    // A tooltip says nothing by itself: a screen reader has the same reason in a live region (#2617).
+    await expect(heardReason(page)).toHaveText((await status.first().getAttribute("title")) ?? "");
+    await expect(heardReason(page)).not.toBeEmpty();
     expect(await shownWhole(status.first())).toBe(true);
     const pane = page.locator('[data-focused="true"]');
     await capture(page, "machine-down-desktop");
@@ -276,6 +284,8 @@ test.describe("the host link in view stays down past its grace (#2464 review)", 
     const bar = page.getByRole("contentinfo");
     const reconnecting = bar.getByRole("status").filter({ hasText: "Reconnecting" });
     await expect(reconnecting).toHaveAttribute("title", /Your host/, { timeout: ACTION_GRACE_MS + 10_000 });
+    // The reason alone, never the seconds the line counts down (#2617).
+    await expect(heardReason(page)).toHaveText(/^Your host/);
     expect(await shownWhole(reconnecting)).toBe(true);
     // A redial the page makes by itself is no failure a person must fix: no separate line, nothing to press.
     await expect(bar.locator("[data-host-down]")).toHaveCount(0);
@@ -287,6 +297,7 @@ test.describe("the host link in view stays down past its grace (#2464 review)", 
     // At a phone's width the list's one line says it reconnects, its whole sentence (with why) in its detail.
     const line = page.getByRole("status").filter({ hasText: "Reconnecting" }).filter({ visible: true }).first();
     await expect(line.locator("[title]").first()).toHaveAttribute("title", /Your host/);
+    await expect(heardReason(page)).toHaveText(/^Your host/);
     await expect(page.getByRole("button", { name: "Try again", exact: true }).filter({ visible: true })).toHaveCount(0);
     await capture(page, "host-down-phone");
 

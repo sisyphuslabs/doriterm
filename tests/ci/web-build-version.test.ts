@@ -42,10 +42,16 @@ async function builtManifest(given?: string, commit?: string): Promise<Record<st
 // #1556: the deployed app could not say which build it is. The static host serves dist as is, so the version is a member
 // of the manifest it already ships. Each build takes most of a minute; bun runs the two tests one after the other, each
 // into its own dir.
-test("the built manifest carries the version apps/desktop/package.json declares", async () => {
-  const built = await builtManifest();
-  expect(built["version"]).toBe(declared);
-  expect(built["build"]).toMatchObject({ version: declared, sha: null });
+// #4697: production served a commit after v0.1.129 as "0.1.129": deploy-web.yml sets the commit and no version.
+test("a local build carries the declared version, and a deployed commit that version with -dev", async () => {
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  // One after the other: Vite refuses a second build of the same project.
+  const local = await builtManifest();
+  const deployed = await builtManifest(undefined, sha);
+  expect(local["version"]).toBe(declared);
+  expect(local["build"]).toMatchObject({ version: declared, sha: null });
+  expect(deployed["version"]).toBe(`${declared}-dev`);
+  expect(deployed["build"]).toMatchObject({ version: `${declared}-dev`, sha });
 }, 180_000);
 
 // release.yml's desktop job sets DORIFACE_BUILD_VERSION to the resolved version, prerelease included; it wins over the

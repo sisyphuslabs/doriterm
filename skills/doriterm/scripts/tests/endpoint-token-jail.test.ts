@@ -35,12 +35,42 @@ describe("a path is resolved on the machine before the jail check", () => {
     expect(reasonOf("fs.write", { path: join(jail, "door", "new") }, jail)).toBe(
       "path_outside_jail",
     );
+    expect(reasonOf("fs.edit", { path: join(jail, "door", "secret") }, jail)).toBe(
+      "path_outside_jail",
+    );
   });
 
   test("a symlink outside the jail that points into it is inside", () => {
     const { jail, outside } = layout();
     symlinkSync(join(jail, "sub"), join(outside, "way-in"));
     expect(reasonOf("fs.read", { path: join(outside, "way-in", "file") }, jail)).toBe("inside");
+  });
+
+  test("a name is judged by where it leads", () => {
+    const { root, jail, outside } = layout();
+    symlinkSync(join(outside, "new"), join(jail, "absolute"));
+    symlinkSync("../outside/new", join(jail, "relative"));
+    symlinkSync("absolute", join(jail, "twice"));
+    symlinkSync("sub/new", join(jail, "stays"));
+    symlinkSync("loop", join(jail, "loop"));
+    const at = (name: string) => reasonOf("fs.write", { path: join(jail, name) }, jail, root);
+
+    for (const name of ["absolute", "relative", "twice", "loop"])
+      expect([name, at(name)]).toEqual([name, "path_outside_jail"]);
+    expect(at("stays")).toBe("inside");
+  });
+
+  test("a search is judged by the folder it starts in", () => {
+    const { jail, outside } = layout();
+    symlinkSync(outside, join(jail, "door"));
+    const by = (pattern: string, cwd = jail) => reasonOf("fs.glob", { pattern }, jail, cwd);
+
+    expect(by(join(outside, "*"))).toBe("path_outside_jail");
+    expect(by(`${jail}/../outside/*`)).toBe("path_outside_jail");
+    expect(by(join(jail, "door", "*"))).toBe("path_outside_jail");
+    expect(by("*.ts", outside)).toBe("path_outside_jail");
+    expect(by(join(jail, "**", "*.ts"))).toBe("inside");
+    expect(by("sub/*")).toBe("inside");
   });
 
   test("a path that does not exist yet resolves through its nearest existing folder", () => {

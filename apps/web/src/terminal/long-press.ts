@@ -33,6 +33,7 @@ export interface Word {
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 function textNodes(row: HTMLElement): Text[] {
   const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -127,6 +128,22 @@ const before = (a: Caret, b: Caret): boolean => {
 };
 
 /**
+ * The edge of a character that `at` is nearest to, as a browser places a caret for a mouse drag: before the character
+ * under the point, or after it once the point is past its middle. An emoji or a wide character is one character here.
+ */
+export function edgeAt(terminal: Element, at: Point): Caret | null {
+  const caret = caretAt(terminal, at);
+  if (caret === null) return null;
+  const { row } = caret;
+  const character = graphemes.segment(wholeText(row)).containing(caret.index);
+  if (character === undefined) return caret;
+  const start = { row, index: character.index };
+  const end = { row, index: character.index + character.segment.length };
+  const box = rangeOf(terminal.ownerDocument, start, end)?.getBoundingClientRect();
+  return box !== undefined && at.x > box.left + box.width / 2 ? end : start;
+}
+
+/**
  * The word under `at`: the word a text field would select there, its punctuation left out, and one character when it
  * landed on spacing. Null when the point holds no terminal text.
  */
@@ -140,9 +157,10 @@ export function wordRangeAt(terminal: Element, at: Point): { readonly range: Ran
   for (const segment of segmenter.segment(text)) {
     if (caret.index < segment.index) break;
     if (caret.index >= segment.index + segment.segment.length) continue;
-    const word = segment.isWordLike === true;
-    start = word ? segment.index : caret.index;
-    end = word ? segment.index + segment.segment.length : Math.min(text.length, caret.index + 1);
+    // A run of spaces is one segment; an emoji is one too, of several characters that only make it together.
+    const spacing = /^\s/.test(segment.segment);
+    start = spacing ? caret.index : segment.index;
+    end = spacing ? caret.index + 1 : segment.index + segment.segment.length;
     break;
   }
   if (end <= start) {

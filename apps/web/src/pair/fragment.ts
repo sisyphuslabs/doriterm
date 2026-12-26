@@ -40,8 +40,7 @@ export function fingerprintOf(noiseStaticPub: Uint8Array): string {
 
 /** How this offer pairs: the typed code (CPace over `?pair`) or the link secret from a QR/URL (contract v1.3). */
 export type OfferSecret =
-  | { readonly mode: "code"; readonly code: string }
-  | { readonly mode: "link"; readonly linkSecret: Uint8Array };
+  { readonly mode: "code"; readonly code: string } | { readonly mode: "link"; readonly linkSecret: Uint8Array };
 
 /** What a link admits: this browser as a device of the host, or a machine joining the host's mesh (`&m=1`). */
 export type PairingTarget = "device" | "mesh";
@@ -57,8 +56,7 @@ export interface PairingOffer {
 }
 
 export type PairingParse =
-  | { readonly ok: true; readonly offer: PairingOffer }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true; readonly offer: PairingOffer } | { readonly ok: false; readonly reason: string };
 
 const OLDER_HOST = "This pairing link comes from an older doriface-host. Run doriface-host pair again.";
 /** A secret that failed its own checks after the paste was normalised (#3253): the invite changed on its way here. */

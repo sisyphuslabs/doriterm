@@ -63,11 +63,17 @@ for (const mode of ["light", "dark"] as const) {
             const output = element.lastElementChild;
             if (title === undefined || title === null || output === null)
               throw new Error("preview title or output missing");
+            const view = element.ownerDocument.defaultView;
+            if (view === null) throw new Error("preview window missing");
             const background = (node: Element): string => {
-              const color = getComputedStyle(node).backgroundColor;
-              return color === "rgba(0, 0, 0, 0)" && node.parentElement !== null
-                ? background(node.parentElement)
-                : color;
+              let current = node;
+              while (
+                current.parentElement !== null &&
+                view.getComputedStyle(current).backgroundColor === "rgba(0, 0, 0, 0)"
+              ) {
+                current = current.parentElement;
+              }
+              return view.getComputedStyle(current).backgroundColor;
             };
             return {
               title: getComputedStyle(title).color,

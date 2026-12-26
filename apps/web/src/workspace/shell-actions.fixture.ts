@@ -28,7 +28,11 @@ export const tab: LayoutTab = {
   spaceKey: "space:spc1",
   machine: null,
   name: "",
-  root: { children: [{ content: { terminal: "t1" }, id: "p1", type: "block" }], id: "tb1", type: "row" },
+  root: {
+    children: [{ content: { terminal: "t1" }, id: "p1", type: "block" }],
+    id: "tb1",
+    type: "row",
+  },
   panes: [pane],
   readOnly: null,
   pinned: false,
@@ -37,6 +41,7 @@ export const tab: LayoutTab = {
 export const layout: Layout = {
   tabs: [tab],
   shown: [tab],
+  selectedSpace: null,
   selectSpace: noop,
   active: tab,
   focused: pane,
@@ -54,6 +59,7 @@ export const layout: Layout = {
   split: noop,
   dropPane: noop,
   closeTab: noop,
+  closeTabSet: noop,
   go: () => false,
   bumped: null,
   fresh: null,
@@ -78,6 +84,6 @@ export const layout: Layout = {
   pinTab: () => Promise.resolve(),
   closeSetOf: () => [],
   restored: true,
-  unread: null,
+  unread: [],
   lastMove: null,
 };

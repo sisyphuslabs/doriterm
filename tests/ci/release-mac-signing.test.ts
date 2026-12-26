@@ -77,8 +77,9 @@ test("one Mac build holds no signing key and hands both architectures' unsigned 
   // The Mac packages nothing: electron-builder runs only on the signing Mac.
   const pack = build.steps.find((step) => step.run?.includes("electron-builder"));
   expect(pack?.if).toBe("matrix.os != 'mac'");
-  // No Intel runner builds anything any more.
-  expect(JSON.stringify(release)).not.toContain("macos-15-intel");
+  // No Intel runner builds or signs anything any more; the x64 smoke alone runs on one (#4721).
+  const intel = Object.entries(release.jobs).filter(([, job]) => JSON.stringify(job).includes("macos-15-intel"));
+  expect(intel.map(([id]) => id)).toEqual(["smoke-mac-x64"]);
 });
 
 for (const [signId, arch, runner] of pairs) {
@@ -182,6 +183,7 @@ test("every smoke records the sha256 it tested, and attach-bench refuses a draft
   const smokes = {
     "smoke-linux": ["version", "desktop"],
     "smoke-mac": ["version", "sign-mac-arm64"],
+    "smoke-mac-x64": ["version", "sign-mac-x64"],
     "smoke-windows": ["version", "desktop"],
   };
   for (const [id, needs] of Object.entries(smokes)) {
@@ -193,7 +195,10 @@ test("every smoke records the sha256 it tested, and attach-bench refuses a draft
     expect(upload?.uses).toStartWith("actions/upload-artifact");
   }
   const attach = must(release.jobs["attach-bench"], "attach-bench");
-  expect(attach.needs).toEqual(["version", "release", "render-bench", "smoke-linux", "smoke-mac", "smoke-windows"]);
+  expect(attach.needs).toEqual(["version", "release", "render-bench", ...Object.keys(smokes)]);
+  // A red smoke keeps the release a draft: neither the signature nor Publish comes without every one of them.
+  for (const id of ["sign", "publish", "mirror-staging"])
+    expect(must(release.jobs[id], id).needs).toEqual(expect.arrayContaining(Object.keys(smokes)));
   const check = stepIndex(attach, (step) => step.name === "The draft's checksums list exactly what the smokes tested");
   const upload = stepIndex(attach, (step) => step.run?.includes("gh release upload") ?? false);
   expect(check).toBeGreaterThanOrEqual(0);
@@ -206,6 +211,9 @@ test("every smoke records the sha256 it tested, and attach-bench refuses a draft
     "arm64-mac.zip",
     "arm64.dmg",
     "doriface-host-mac-arm64",
+    "x64-mac.zip",
+    "x64.dmg",
+    "doriface-host-mac-x64",
   ])
     expect(attach.steps[check]?.run).toContain(name);
 });
@@ -288,6 +296,7 @@ function runAssessment(details: string, acceptAt: number): { code: number; outpu
     stderr: "pipe",
   });
   const calls = join(dir, "spctl-calls");
+  if (result.exitCode === null) throw new Error(`Child process terminated by ${result.signalCode}`);
   return {
     code: result.exitCode,
     output: result.stdout.toString() + result.stderr.toString(),

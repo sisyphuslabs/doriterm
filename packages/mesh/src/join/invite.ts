@@ -2,9 +2,7 @@ import { JoinRefused } from "./refused.ts";
 
 /** What a joiner was handed: a pairing link (its `m=1` flag says whether it is a mesh offer), a typed code, or a bare hostId. */
 export type JoinTarget =
-  | { readonly kind: "link"; readonly mesh: boolean }
-  | { readonly kind: "code" }
-  | { readonly kind: "host" };
+  { readonly kind: "link"; readonly mesh: boolean } | { readonly kind: "code" } | { readonly kind: "host" };
 
 export type InviteKind = "link" | "code";
 

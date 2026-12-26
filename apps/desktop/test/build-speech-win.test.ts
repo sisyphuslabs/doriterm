@@ -32,7 +32,7 @@ describe("the Windows addon build (#749)", () => {
   });
 });
 
-describe("the Windows addon is optional until its build is proven on the release runners (#749)", () => {
+describe("the Windows addon is optional on a contributor's PC (#749)", () => {
   test("a build that throws or exits non-zero is reported with its reason and does not fail the build", async () => {
     const lines: string[] = [];
     await buildWindowsSpeechOptional(

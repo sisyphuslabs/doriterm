@@ -89,6 +89,12 @@ export class ResumableSessions {
     for (const session of kept) if (session.detached) session.close(code, reason);
   }
 
+  /** The session a resume request names, if it is kept here. */
+  named(request: Uint8Array): SecureSession | undefined {
+    const id = resumeRequestId(request);
+    return id === undefined ? undefined : this.#sessions.get(base64urlEncode(id));
+  }
+
   /**
    * Answers a resume request (the first message on `wire`) from the session it names; false when it cannot, or when
    * `allows` says the session's key is no longer authorized (a revoke written while it was detached, #2530).
@@ -99,9 +105,8 @@ export class ResumableSessions {
     pending: readonly Uint8Array[],
     allows: (session: SecureSession) => boolean,
   ): boolean {
-    const id = resumeRequestId(request);
-    if (id === undefined) return false;
-    const session = this.#sessions.get(base64urlEncode(id));
+    if (resumeRequestId(request) === undefined) return false;
+    const session = this.named(request);
     if (session === undefined) {
       this.#log("resume refused: no such session");
       return false;

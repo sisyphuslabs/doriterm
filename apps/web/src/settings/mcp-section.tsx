@@ -6,7 +6,7 @@ import { desktopPairOffer } from "../desktop/pair-bridge.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { McpConnectDialog } from "./mcp-connect-dialog.tsx";
 import { clientName, mcpView, turnOffLine, type McpView } from "./mcp-view.ts";
-import { listRowClass } from "./settings-layout.tsx";
+import { listRowClass } from "./row-classes.ts";
 
 const DESCRIPTION =
   "Lets a paired device speak MCP to this computer, so an assistant can use its terminals. Off closes every MCP session.";

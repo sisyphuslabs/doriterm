@@ -15,8 +15,7 @@ import type { StaticKey } from "./static-key.ts";
  * `kemKey`, session-pq-eph (`0x08`) without one, and pair-code-pq or pair-link-pq for a pairing.
  */
 export type ClientSuite =
-  | { readonly kind: "opt-in" }
-  | { readonly kind: "hybrid"; readonly kemKey?: Uint8Array | undefined };
+  { readonly kind: "opt-in" } | { readonly kind: "hybrid"; readonly kemKey?: Uint8Array | undefined };
 
 /** How a device pairs: with the typed code (CPace) or with the link secret from the pairing URL. */
 export type PairingSecret =

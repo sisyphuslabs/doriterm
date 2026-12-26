@@ -34,7 +34,7 @@ import { base64urlEncode, generateX25519, rawStaticKey } from "@doriface/crypto"
 import { pairWithHost } from "../src/pair/handshake.ts";
 import { lookupCode } from "../src/pair/lookup.ts";
 import { endSession, sessionCalls } from "../src/workspace/session-actions.ts";
-import { MACHINE_REFRESH_MS } from "../src/workspace/use-machines.ts";
+import { MACHINE_REFRESH_MS } from "../src/roster/use-machines.ts";
 import { inOrder } from "./in-order.ts";
 import { firstOutput } from "./remote-ops-stream.ts";
 import { attachAhead, openingCallsOf, runWithAttach, takeOpeningAttach } from "../src/terminal/opening-attach.ts";

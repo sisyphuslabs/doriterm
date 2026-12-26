@@ -1,6 +1,6 @@
 import { reducedMotion, SPRING, springTiming, useCommittedRef } from "@doriface/ui";
 import { type RefObject, useEffect } from "react";
-import { SWIPED } from "./leave-motion.ts";
+import { SWIPED, SWIPE_EXIT } from "./leave-motion.ts";
 import { motionsOf } from "./motion-target.ts";
 import { PARALLAX } from "./push-motion.ts";
 import { type PeekBack, usePeekBack } from "./peek-back.ts";
@@ -134,6 +134,7 @@ function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () =>
   moves.play(
     screen.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${width}px)` }], {
       ...timing,
+      id: SWIPE_EXIT,
       fill: "forwards",
     }),
   );

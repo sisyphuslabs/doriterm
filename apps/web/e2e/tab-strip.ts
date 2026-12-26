@@ -34,13 +34,14 @@ export const titlesIn = (items: Locator): Promise<string[]> =>
 
 /**
  * The strip's tab whose panel shows the terminal: a tab reads its name or its number, as herdr-app's, so a spec finds a
- * terminal's tab by what it shows. None (count 0) while that tab is not in the selected space.
+ * terminal's tab by what it shows. None (count 0) while that tab is not in the selected space. Saving a transient tab
+ * gives its panel a new id, so the locator finds the panel by its terminal each time and keeps no id (#2623).
  */
 export async function tabOf(page: Page, address: string): Promise<Locator> {
   const panel = page.locator(`[role="tabpanel"]:has([data-terminal="${address}"])`);
   await expect(panel).toHaveCount(1, { timeout: 20_000 });
-  const id = (await panel.getAttribute("id")) ?? "";
-  return strip(page).locator(`[role="tab"][aria-controls="${id}"]`);
+  const shown = `//*[@role="tabpanel"][.//*[@data-terminal="${address}"]]`;
+  return strip(page).locator(`xpath=.//*[@role="tab"][@aria-controls=${shown}/@id]`);
 }
 /** The selected tab's panel showing the terminal: none (count 0) while another tab is selected. */
 export const selectedPane = (page: Page, address: string) =>

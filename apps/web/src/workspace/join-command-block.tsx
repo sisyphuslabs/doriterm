@@ -1,8 +1,9 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Notice, SegmentedControl, Spinner } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
+import { AddThisComputer } from "./add-this-computer.tsx";
 import { joinShown, type JoinOffer, type JoinSystem, useJoinOffer } from "./join-command.ts";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 const STEPS = [
   { where: "On the machine to add, start a pairing. It prints a link and a code.", command: "doriface-host pair" },
@@ -72,6 +73,11 @@ export function JoinCommandBlock({
   const shown = offer.phase === "ready" ? joinShown(system, offer) : null;
   return (
     <div className="flex flex-col gap-4">
+      <AddThisComputer link={offer.phase === "ready" ? offer.link : null} machines={machines} />
+      <p className="max-w-measure text-prose text-muted-foreground">
+        One command installs doriface-host and herdr-core if they are missing, runs the host as a service, and joins
+        this mesh through the relay, end to end encrypted, with no ssh or open port.
+      </p>
       {shown !== null ? (
         <div className="flex flex-col gap-2">
           <SegmentedControl

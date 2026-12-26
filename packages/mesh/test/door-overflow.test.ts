@@ -1,38 +1,62 @@
 import { describe, expect, test } from "bun:test";
 import { base64urlEncode } from "@doriface/crypto";
 import { mergeAtDoor } from "../src/dangling.ts";
-import { hashOf } from "../src/records/codec.ts";
+import { hashOf, signCard, signRecord } from "../src/records/codec.ts";
 import {
   MAX_OPEN_RECORDS,
   MAX_RECORDS,
   MAX_STORED_RECORDS,
   OVERFLOW_PER_SIGNER,
+  RESERVE_PER_LINEAGE,
   type RevokeReason,
   type Signed,
 } from "../src/records/types.ts";
 import { viewOf } from "../src/view/engine.ts";
-import { A, aB, B, F, reason, record } from "./fixtures/door-set.ts";
+import { A, aB, B, cardBody, F, MESH, reason, record } from "./fixtures/door-set.ts";
+import { keyOf } from "./fixtures/signed.ts";
 
 const base: readonly Signed[] = [F, aB];
 const neverAdmitted = (i: number): string => base64urlEncode(new Uint8Array(32).fill(i % 251).map((b, j) => b ^ j));
 
-/** B's chain of records on top of `base`: acks up to `acks`, then revokes naming keys never admitted up to `total`. */
+/** B's chain of acks up to `acks`, then revokes across enough lineages to fill the reserve up to `total`. */
 function chainOfB(acks: number, total: number): Signed[] {
   const out: Signed[] = [];
   let prev = hashOf(aB);
-  for (let i = base.length; i < total; i++) {
-    const n = i - base.length + 1;
-    const body =
-      i < acks
-        ? ({ type: "ack", by: B.pub, n, prev: [prev] } as const)
-        : ({
-            type: "revoke",
-            by: B.pub,
-            n,
-            prev: [prev],
-            subject: { signPubs: [neverAdmitted(i)], reason: "revoke" },
-          } as const);
-    const r = record(body, B);
+  const reserveCount = total - acks;
+  const lineagesNeeded = Math.ceil(reserveCount / RESERVE_PER_LINEAGE);
+  const extraSigners = Array.from({ length: Math.max(0, lineagesNeeded - 1) }, (_, i) => keyOf(`L${i}`));
+  let nA = 3;
+  for (const k of extraSigners) {
+    const card = signCard(cardBody(k, MESH, A.pub, 100 + nA), k.secret);
+    const admit = signRecord(
+      { v: 2, mesh: MESH, type: "admit", by: A.pub, n: nA++, prev: [prev], subject: { card } },
+      A.secret,
+    );
+    out.push(admit);
+    prev = hashOf(admit);
+  }
+  const openTarget = acks - base.length - extraSigners.length;
+  for (let i = 0; i < openTarget; i++) {
+    const r = record({ type: "ack", by: B.pub, n: i + 1, prev: [prev] }, B);
+    out.push(r);
+    prev = hashOf(r);
+  }
+  const reserveSigners = [B, ...extraSigners];
+  const counters = new Map<string, number>([[B.pub, openTarget]]);
+  for (let i = 0; i < reserveCount; i++) {
+    const signer = reserveSigners[Math.floor(i / RESERVE_PER_LINEAGE)] ?? B;
+    const n = (counters.get(signer.pub) ?? 0) + 1;
+    counters.set(signer.pub, n);
+    const r = record(
+      {
+        type: "revoke",
+        by: signer.pub,
+        n,
+        prev: [prev],
+        subject: { signPubs: [neverAdmitted(acks + i)], reason: "revoke" },
+      },
+      signer,
+    );
     out.push(r);
     prev = hashOf(r);
   }
@@ -97,6 +121,6 @@ describe("removing an admitted member fits whatever the log already holds", () =
   test("below the cap a revoke naming a key never admitted is stored, as before", () => {
     const short = full.slice(0, MAX_RECORDS - 1);
     const last = short.at(-1) as Signed;
-    expect(reason(removal(B, 4094, [hashOf(last)], [neverAdmitted(2000)], "revoke"), short)).toBeUndefined();
+    expect(reason(removal(A, 4094, [hashOf(last)], [neverAdmitted(2000)], "revoke"), short)).toBeUndefined();
   });
 });

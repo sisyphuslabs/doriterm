@@ -18,7 +18,7 @@ current release, and check it against [`SHA256SUMS.txt`](https://get.doriterm.co
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | macOS (Apple silicon) | [Doriterm for Apple silicon](https://get.doriterm.com/dl/mac-arm64.dmg)                                                                                                                                                                            |
 | macOS (Intel)         | [Doriterm for Intel](https://get.doriterm.com/dl/mac-x64.dmg)                                                                                                                                                                                      |
-| Windows (x64, arm64)  | [x64](https://get.doriterm.com/dl/win-x64.exe) or [arm64](https://get.doriterm.com/dl/win-arm64.exe) installer                                                                                                                                     |
+| Windows (x64, arm64)  | [x64 installer](https://get.doriterm.com/dl/win-x64.exe), [arm64 installer](https://get.doriterm.com/dl/win-arm64.exe)                                                                                                                             |
 | Linux (x64, arm64)    | [x64 AppImage](https://get.doriterm.com/dl/linux-x64.AppImage), [arm64 AppImage](https://get.doriterm.com/dl/linux-arm64.AppImage), [x64 deb](https://get.doriterm.com/dl/linux-x64.deb), [arm64 deb](https://get.doriterm.com/dl/linux-arm64.deb) |
 
 macOS: from v0.1.1 the app is signed and notarized, so it opens like any other app. Windows: the installer is not code
@@ -27,7 +27,7 @@ signed yet, so SmartScreen warns about an unknown publisher; choose **More info*
 ## 2. Use this computer
 
 Open the app and choose **Use this computer**. The app starts its host and herdr-core (`hc`) on this computer; when
-herdr-core is missing or too old, it offers **Install herdr-core**, for your user only. The workspace opens with **New tab**.
+herdr-core is missing, it installs it first, for your user only, and shows the steps; when it is too old, it offers **Install herdr-core**. The workspace opens with **New tab**.
 
 ## 3. Pair your phone
 

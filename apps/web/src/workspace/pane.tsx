@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { ApprovalOverlay } from "../approval/approval-overlay.tsx";
 import { RegionBoundary } from "../crash/region-boundary.tsx";
 import { useTerminal } from "../roster/use-terminal.ts";
-import type { TerminalEnd } from "../terminal/terminal-end.ts";
+import type { TerminalEnd, TerminalEndFacts } from "../terminal/terminal-end.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { TerminalView } from "../terminal/terminal-view.tsx";
 import { KeepScreenOffline } from "./machine-offline.tsx";
@@ -25,7 +25,7 @@ export interface PaneProps extends PaneFrameActions {
   /** True when the tab holds more than one pane: unfocused-split-opacity dims only those, and each gets a header. */
   readonly split: boolean;
   readonly onFocus: () => void;
-  readonly onEnd: (address: string, end: TerminalEnd, started: boolean) => void;
+  readonly onEnd: (address: string, end: TerminalEnd, started: boolean, facts?: TerminalEndFacts) => void;
   /** The view showed that its program had already ended when it attached: there is no terminal left to type into. */
   readonly onEnded: (address: string, pid: number | null) => void;
   /** The view's input path, for input from outside the pane (dictation); null once the view unmounts. */
@@ -61,7 +61,7 @@ export function Pane(props: PaneProps) {
   const sessionMenuFocus = useSessionMenuFocus();
   // The title as it stands: the list this pane came from changes only with the terminals' shape (#2607). A pane in a
   // hidden tab or behind a zoom draws nothing for a new title, and shows the title it has now when it is shown.
-  const title = terminalTitle(useTerminal(connection, terminal.address, shown) ?? terminal);
+  const title = useTerminal(connection, terminal.address, terminalTitle, shown) ?? terminalTitle(terminal);
   const machine = machineOf(terminal.address);
   // A restarted program (a kept terminal's loss) has a new pid: its view attaches to it afresh.
   const view = (below: ReactNode) => (
@@ -83,6 +83,7 @@ export function Pane(props: PaneProps) {
   return (
     <PaneFrame
       kind="terminal"
+      machine={machine}
       title={title}
       icon={<SquareTerminal aria-hidden className="size-3.5 shrink-0" />}
       label={`${title} terminal`}

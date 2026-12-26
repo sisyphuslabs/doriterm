@@ -1,3 +1,4 @@
+import { qualify } from "./address.ts";
 import type { Foreground, Status, Terminal } from "./__generated__/hc-api.ts";
 import { EVENT_DATA_GUARDS, isTerminal } from "./event-guards.ts";
 import { isJsonObject } from "./json.ts";
@@ -81,7 +82,7 @@ export function eventAddress(event: HcEvent): string | undefined {
   if (event.terminal === undefined) return undefined;
   return event.machine === undefined || event.terminal.includes("/")
     ? event.terminal
-    : `${event.machine}/${event.terminal}`;
+    : qualify(event.terminal, event.machine);
 }
 
 export function isHcEvent(value: unknown): value is HcEvent {

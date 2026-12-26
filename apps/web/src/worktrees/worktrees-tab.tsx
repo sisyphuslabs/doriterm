@@ -4,7 +4,7 @@ import { Badge, Button, cn, Dialog, EmptyState, IconButton, Input, Spinner } fro
 import { FolderX, GitBranch, GitFork, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
-import { useMachinesContext } from "../workspace/use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { addWorktree, removeWorktree, useWorktrees } from "./use-worktrees.ts";

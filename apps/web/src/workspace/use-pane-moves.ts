@@ -101,7 +101,7 @@ export function usePaneMoves({ active, focused, layoutOf, show, setView, history
       const layout = layoutOf(active.machine);
       if (layout === undefined || layout.readOnly !== null) return null;
       const id = active.id;
-      return layout.edit((doc) => (doc === null ? null : editTab(doc, id, change)));
+      return layout.edit((doc) => (doc === null ? null : editTab(doc, id, change, active.spot)));
     },
     [active, layoutOf],
   );

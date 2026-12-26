@@ -3,10 +3,10 @@ import { Button, EmptyState, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { PlugZap } from "lucide-react";
 import { hostFailure } from "../connection/host-failure.ts";
-import { heldOffline, isConfigured } from "../connection/settings.ts";
+import { heldOffline } from "../connection/settings.ts";
 import { type ConnectionState, connectionStore, useConnection } from "../connection/store.ts";
 import { desktopBridge, type HostStartFailure } from "../desktop/bridge.ts";
-import { startFailure, startThisComputer } from "../desktop/local-host.ts";
+import { opensOnWorkspace, startFailure, startThisComputer } from "../desktop/local-host.ts";
 import { FirstRun } from "../pair/first-run.tsx";
 import { HostStartNotice } from "../pair/host-start-notice.tsx";
 import { useOnline } from "../pwa/use-online.ts";
@@ -20,6 +20,7 @@ import { restoreMembership } from "../mesh/membership-lifecycle.ts";
 import { useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
 
 import { preloadable } from "./preloadable.tsx";
+import { UpdateBannerSlot } from "../update/update-banner-slot.tsx";
 
 const workspace = preloadable(() => import("../workspace/workspace.tsx").then((module) => module.Workspace));
 const Workspace = workspace.Component;
@@ -40,11 +41,7 @@ const RestoreMemberNotices = lazy(() =>
 // not suspend and then wait out React's 300 ms Suspense fallback throttle (#3459 S5, a desktop launch's largest step).
 // The desktop app restarts its local host on boot for a saved loopback link (bootConnection, desktop/local-host.ts), even
 // after the old URL and token were cleared, so that launch preloads too.
-if (
-  isConfigured(connectionStore.settings) ||
-  (connectionStore.settings.mode === "loopback" && desktopBridge() !== null)
-)
-  void workspace.preload();
+if (opensOnWorkspace(connectionStore.settings, desktopBridge() !== null)) void workspace.preload();
 
 /** This computer's host did not start at launch: why, with Retry to start it again and Settings to choose another. */
 function HostStartFailed({ failure }: { readonly failure: HostStartFailure }) {
@@ -137,9 +134,14 @@ export function WorkspaceRoute() {
     );
   }
 
+  const launchBanner = (
+    <UpdateBannerSlot className="fixed inset-x-0 top-(--safe-top) z-30 pl-(--titlebar-inset-start,0.75rem) [-webkit-app-region:no-drag]" />
+  );
+
   if (state.phase === "host-failed")
     return (
       <>
+        {launchBanner}
         <HostStartFailed failure={state.failure} />
         {notices}
       </>
@@ -148,12 +150,14 @@ export function WorkspaceRoute() {
   if (state.phase === "unconfigured")
     return (
       <>
+        {launchBanner}
         <FirstRun offline={!online} />
         {notices}
       </>
     );
   return (
     <>
+      {launchBanner}
       <main className="grid min-h-dvh place-items-center p-6">
         {/* Keep the title still as the retry actions appear and the message wraps (#2420). */}
         <div className="flex w-full max-w-md flex-col gap-4 self-start pt-[max(0px,50dvh-9.5rem)]">

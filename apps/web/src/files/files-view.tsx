@@ -4,8 +4,9 @@ import { Button, DelayedSpinner, EmptyState, useCommittedRef } from "@doriface/u
 import { Unplug, WifiOff } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RetryButton } from "../workspace/retry-button.tsx";
-import { useMachinesContext } from "../workspace/use-machines.ts";
-import type { Panels } from "../workspace/use-panels.ts";
+import { useCutOff } from "../roster/line-wait.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
+import type { Panels } from "../panels/use-panels.ts";
 import { FilesPathBar } from "./files-breadcrumbs.tsx";
 import { FilesMachineChip, FilesMachineRail } from "./files-machine-rail.tsx";
 import { filesMachines, machineUnavailable } from "./files-machines.ts";
@@ -66,9 +67,10 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
 
   const currentOn = active.on === undefined || active.on === "" ? null : active.on;
   const unavailable = machineUnavailable(currentOn, entries, views, machinesListed);
+  const cutOff = useCutOff() !== null;
   const machines = useMemo(
-    () => filesMachines(entries, connection.hello.core, currentOn),
-    [entries, connection.hello.core, currentOn],
+    () => filesMachines(entries, connection.hello.core, currentOn, cutOff),
+    [entries, connection.hello.core, currentOn, cutOff],
   );
   const homes = useMachineHome(connection, currentOn, unavailable === null);
 

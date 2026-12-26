@@ -8,8 +8,28 @@ const TRIED = "doriterm.chunk-reload";
 const LOAD_FAILURE =
   /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|not a valid JavaScript MIME type for module script|Unable to preload CSS/i;
 
+// WebKit rejects pending imports between beforeunload and pagehide, while the document is still visible.
+// Reloading it then cancels the destination. A page restored from history can recover imports again.
+export function trackPageExit(page: EventTarget): () => boolean {
+  let departure: Event | undefined;
+  page.addEventListener("beforeunload", (event) => {
+    departure = event;
+  });
+  page.addEventListener("pageshow", () => {
+    departure = undefined;
+  });
+  return () => departure !== undefined && !departure.defaultPrevented;
+}
+
 /** One reload per entry bundle in this tab, even when several imports fail together. */
-export function recoverChunk(event: Event, entry: string, storage: StorageLike, reload: () => void): void {
+export function recoverChunk(
+  event: Event,
+  entry: string,
+  storage: StorageLike,
+  reload: () => void,
+  leaving = false,
+): void {
+  if (leaving) return;
   const error: unknown = Reflect.get(event, "payload");
   if (!(error instanceof Error) || !LOAD_FAILURE.test(error.message)) return;
   if (storage.getItem(TRIED) === entry) return;

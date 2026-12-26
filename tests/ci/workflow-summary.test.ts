@@ -42,6 +42,7 @@ function runStep(script: string, populate: (temp: string) => void): { code: numb
     stdout: "pipe",
     stderr: "pipe",
   });
+  if (result.exitCode === null) throw new Error(`Child process terminated by ${result.signalCode}`);
   return { code: result.exitCode, summary: readFileSync(summary, "utf8") };
 }
 

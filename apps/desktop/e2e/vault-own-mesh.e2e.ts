@@ -76,7 +76,8 @@ test("the app joins its own computer's mesh, keeps its loopback session, and its
       const hostId: unknown = raw === null ? undefined : Reflect.get(Object(JSON.parse(raw)), "hostId");
       return typeof hostId === "string" ? hostId : "";
     });
-  await expect.poll(saved, { timeout: 120_000 }).not.toBe("");
+  // The host shows the join as it starts to wait; at its ten-second round this took over nine seconds.
+  await expect.poll(saved, { timeout: 6_000 }).not.toBe("");
   expect(await saved()).toBe(hostIdOnCore());
   await expect(bar).toBeVisible({ timeout: 30_000 });
   // Recording the host id keeps the open loopback session instead of tearing down the workspace to reconnect (#3381).

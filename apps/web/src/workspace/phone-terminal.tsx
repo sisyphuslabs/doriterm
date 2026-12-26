@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 import { useConnectionSettings } from "../connection/store.ts";
 import type { HcConnection } from "@doriface/client";
@@ -25,11 +26,13 @@ import { focusPair } from "./split-focus.ts";
 import { SplitFocusView } from "./split-focus-view.tsx";
 import { PhoneSessionExtrasContext } from "./phone-session-extras.ts";
 import { PhoneTabsChip, useTabsPlace } from "./phone-tab-switcher.tsx";
-import { KEYS_BAR_HEIGHT, keysBottom, PhoneKeys } from "./phone-keys.tsx";
-import { keysPlacement } from "./phone-keys-placement.ts";
+import { PhoneKeys } from "./phone-keys.tsx";
+import { KEYS_BAR_HEIGHT, keysBottom, keysPlacement } from "./phone-keys-placement.ts";
+import { useKeyboardBeforeDictation } from "./keyboard-before-dictation.ts";
 import { afterEnd } from "./session-actions.ts";
 import { afterGrace } from "./use-dead-panes.ts";
 import { useQuietKeyboard } from "./use-quiet-keyboard.ts";
+import { recordFinished } from "./ended-notice.ts";
 import { useStickyKeys } from "./use-sticky-keys.ts";
 import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
 import { takeTyping } from "./pending-typing.ts";
@@ -77,7 +80,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   const speech = usePhoneVoice(props.dictate, offline || ended || browsing);
   const keyboard = usePhoneKeyboard(scope, sessionState, speech.dictating);
   const controls = { screen: props, session: sessionState, speech, keyboard };
-  const { keysAt, barHeight, placed } = keyboard;
+  const { keysAt, barHeight, placed, cramped } = keyboard;
   const view = (session: Session, focused: boolean) => (
     <PhoneOutput
       session={session}
@@ -98,8 +101,9 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
         {...(arrive ? {} : { "data-arrived": "" })}
         className="motion-arrive relative isolate flex h-dvh min-h-0 flex-col bg-card pr-(--safe-right) pl-(--safe-left) motion-push"
       >
-        <SessionHeader {...controls} split={split} />
-        {pair === null || panes.length > 2 ? (
+        {/* With no room for both, the terminal takes the header's place until the keyboard closes (#4745). */}
+        {cramped ? null : <SessionHeader {...controls} split={split} />}
+        {!cramped && (pair === null || panes.length > 2) ? (
           <PaneSwitcher panes={panes} open={terminal.address} onOpen={onOpen} />
         ) : null}
         {/* The page's one main landmark: the terminal, under its header (#1378). */}
@@ -115,7 +119,10 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
         >
           {/* The pane gutter (DESIGN.md: 8 px) between the header and the first row and at both edges, in the terminal's
               own colour, so the text never sits on the header or the screen's edge (Q's photo, IMG_2292). */}
-          <div data-terminal-gutter className="flex min-h-0 flex-1 flex-col bg-term-bg px-2 pt-2">
+          <div
+            data-terminal-gutter
+            className={`flex min-h-0 flex-1 flex-col bg-term-bg px-2 ${cramped ? "pt-[max(0.5rem,var(--safe-top))]" : "pt-2"}`}
+          >
             {pair === null ? (
               view(terminal, true)
             ) : (
@@ -227,6 +234,7 @@ function usePhoneKeyboard(
   // A mouse-only device has no soft keyboard to ride on: its keys bar is opened and closed by hand (#287).
   const mouseOnly = useMouseOnly();
   useQuietKeyboard(port, scope, keyboard.up);
+  const upBeforeDictation = useKeyboardBeforeDictation(keyboard.up, dictating);
   const [keysShown, setKeysShown] = useState(false);
   const [menu, setMenu] = useState(false);
   // Whether the keys rode on the keyboard as the session menu or the packs panel opened: either takes the focus, and with
@@ -251,6 +259,8 @@ function usePhoneKeyboard(
     sticky,
     mouseOnly,
     inset: keyboard.inset,
+    cramped: keyboard.cramped,
+    upBeforeDictation,
     keysAt,
     barHeight,
     placed,
@@ -335,11 +345,11 @@ function PhoneOutput({ session, focused, connection, current, keyboard, onEnded 
               // An End of this session leaves the screen only once it has removed the terminal (see afterEnd), and
               // a program that ended in its first seconds before it started stays for the just-born grace, so its
               // failure shows (afterGrace).
-              onEnd={(address, end, started) =>
-                closesTab(end)
-                  ? afterGrace(session.created_ms, started, () => afterEnd(address, () => onEnded(address)))
-                  : undefined
-              }
+              onEnd={(address, end, started, facts) => {
+                if (!closesTab(end)) return undefined;
+                if (end === "finished") recordFinished(connection, address, facts);
+                return afterGrace(session.created_ms, started, () => afterEnd(address, () => onEnded(address)));
+              }}
               // The header already has Back; this one closes the ended session.
               closeLabel="Close"
               below={below}
@@ -369,6 +379,7 @@ function SessionHeader({
     screen;
   const attachedName = useMachineName(connection);
   const { full, back, toggleSplit } = split;
+  const splitWaiting = useLines().of(machineOf(terminal.address) ?? null);
   const { browsing, setBrowsing, ended, offline, title } = session;
   const { voice, mic, untyped } = speech;
   // The session sheet's rows from this screen: Read-only for a touch terminal that takes typing (browse-mode.ts), and
@@ -395,7 +406,7 @@ function SessionHeader({
         onOpen={onOpen}
         connection={offline ? undefined : connection}
         panes={panes.length}
-        split={<SplitButton split={panes.length > 1} full={full} onClick={toggleSplit} />}
+        split={<SplitButton split={panes.length > 1} full={full} waiting={splitWaiting} onClick={toggleSplit} />}
         action={
           <>
             {place === null ? null : (
@@ -419,7 +430,7 @@ function SessionHeader({
 }
 
 function PhoneInputDock({ screen, session, speech, keyboard }: SessionControls) {
-  const { port, sticky, inset, keysAt, packs, onPacksChange, placed } = keyboard;
+  const { port, sticky, inset, keysAt, packs, onPacksChange, placed, upBeforeDictation } = keyboard;
   const { terminal, terminals, onOpen } = screen;
   const { browsing, ended, offline, title, host } = session;
   const { voice, mic, dictating, untyped } = speech;
@@ -438,9 +449,14 @@ function PhoneInputDock({ screen, session, speech, keyboard }: SessionControls) 
             port.current?.send(text);
             port.current?.focus();
           }}
-          // The mic is the card's again once the dock goes (the card comes back), else the header's: focused after
-          // that render, so the focus never falls to the page with the one it would have reached.
-          onClose={() => requestAnimationFrame(() => mic.current?.focus())}
+          // A keyboard that was up as the dictation began comes back: the terminal takes the focus inside the Cancel
+          // tap, as iOS raises a keyboard only for a focus in the gesture that asks, and a focused mic raises none
+          // (#2638). Else the mic is the card's again once the dock goes (the card comes back), else the header's:
+          // focused after that render, so the focus never falls to the page with the one it would have reached.
+          onClose={() => {
+            if (upBeforeDictation.current) port.current?.focus();
+            else requestAnimationFrame(() => mic.current?.focus());
+          }}
           className="pb-[max(0.5rem,var(--safe-bottom))]"
           {...(inset > 0 ? { style: { marginBottom: `${inset}px` } } : {})}
         />

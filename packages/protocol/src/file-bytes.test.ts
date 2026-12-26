@@ -72,7 +72,7 @@ const text = (out: Uint8Array) => new TextDecoder().decode(parseFileBytes(out).d
 function contained() {
   const base = mkdtempSync(join(tmpdir(), "contained-bytes-"));
   const home = join(base, "home");
-  mkdirSync(join(home, "projects/repo/.git"), { recursive: true });
+  put(join(home, "projects/repo/.git/HEAD"), "ref: refs/heads/main\n");
   put(join(home, "projects/repo/docs/README.md"), "# readme");
   put(join(home, "projects/repo/docs/img.png"), "img");
   put(join(home, "projects/repo/docs/sub/x.png"), "sub");
@@ -142,10 +142,9 @@ test("a Markdown image inside its project reads the file's bytes, through subfol
 
 /** A contained read on a machine whose home is `home`: unset when undefined. */
 function readWithHome(home: string | undefined, root: ReadRoot, path: string) {
-  const { HOME: _, ...rest } = process.env;
-  const done = Bun.spawnSync([...containedBytesArgv(root, path, 0, 100)], {
-    env: home === undefined ? rest : { ...rest, HOME: home },
-  });
+  // Through `env`: a test's own processes always get a home (apps/host/src/testing/scratch-home.ts).
+  const at = home === undefined ? ["-u", "HOME"] : [`HOME=${home}`];
+  const done = Bun.spawnSync(["env", ...at, ...containedBytesArgv(root, path, 0, 100)]);
   return { code: done.exitCode, out: new Uint8Array(done.stdout) };
 }
 
@@ -180,6 +179,36 @@ test.each([
   ["the filesystem root", "/"],
 ])("with the machine's home at %s, notes read images only from their own folder", (_, home) => {
   expectHeldWithout(home);
+});
+
+test("an empty .git folder above the notes is no repository, so it widens nothing", () => {
+  const { base, read, done } = contained();
+  try {
+    mkdirSync(join(base, ".git"));
+    mkdirSync(join(base, "home/notes/.git"));
+    const daily = { kind: "project", file: "~/notes/daily/a.md" } as const;
+    expect(read(daily, "~/notes/daily/../assets/x.png").code).toBe(0);
+    expect(read(daily, "~/.ssh/key.png").code).toBe(OUTSIDE_ROOT_EXIT);
+    const shared = { kind: "project", file: join(base, "shared/notes/a.md") } as const;
+    expect(read(shared, join(base, "home/.ssh/key.png")).code).toBe(OUTSIDE_ROOT_EXIT);
+    expect(readWithHome(undefined, shared, join(base, "home/.ssh/key.png")).code).toBe(OUTSIDE_ROOT_EXIT);
+  } finally {
+    done();
+  }
+});
+
+test("a worktree, whose .git is a file, is a project of its own", () => {
+  const { home, read, done } = contained();
+  try {
+    put(join(home, "projects/tree/.git"), "gitdir: ../repo/.git/worktrees/tree\n");
+    put(join(home, "projects/tree/docs/a.md"), "# tree");
+    put(join(home, "projects/tree/logo.png"), "tree logo");
+    const doc = { kind: "project", file: "~/projects/tree/docs/a.md" } as const;
+    expect(read(doc, "~/projects/tree/docs/../logo.png").code).toBe(0);
+    expect(read(doc, "~/projects/repo/assets/logo.png").code).toBe(OUTSIDE_ROOT_EXIT);
+  } finally {
+    done();
+  }
 });
 
 test("notes kept outside any repository read images from their own top folder and no further", () => {

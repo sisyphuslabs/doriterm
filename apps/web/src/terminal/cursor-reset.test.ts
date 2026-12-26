@@ -5,7 +5,7 @@ const SHAPE = "\u001b[1 q";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const insert = (scanner: CursorResets, text: string) =>
-  decoder.decode(scanner.insert(encoder.encode(text), encoder.encode(SHAPE)));
+  decoder.decode(scanner.insert(encoder.encode(text), () => encoder.encode(SHAPE)));
 const once = (text: string) => insert(new CursorResets(), text);
 
 describe("CursorResets", () => {
@@ -38,5 +38,23 @@ describe("CursorResets", () => {
     expect(insert(scanner, "text \u001b[")).toBe("text \u001b[");
     expect(insert(scanner, "0 q more")).toBe(`0 q${SHAPE} more`);
     expect(insert(scanner, "plain")).toBe("plain");
+  });
+
+  test("the shape is asked only when a reset completes, so it is the configured one by then (#4584)", () => {
+    const scanner = new CursorResets();
+    let shape = SHAPE;
+    let asked = 0;
+    const chunk = (text: string): string =>
+      decoder.decode(
+        scanner.insert(encoder.encode(text), () => {
+          asked += 1;
+          return encoder.encode(shape);
+        }),
+      );
+    expect(chunk("\u001b[32mplain\u001b[0m \u001b[")).toBe("\u001b[32mplain\u001b[0m \u001b[");
+    expect(asked).toBe(0);
+    shape = "\u001b[5 q";
+    expect(chunk("!p")).toBe("!p\u001b[5 q");
+    expect(asked).toBe(1);
   });
 });

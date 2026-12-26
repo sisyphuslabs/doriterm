@@ -49,7 +49,8 @@ export function copySelectionText(
   trim: boolean,
   clipboard: Pick<Clipboard, "writeText"> | undefined = navigator.clipboard,
 ): void {
-  if (text === "") return;
-  void clipboard?.writeText(copiedText(text, trim)).catch(() => undefined);
+  const copied = copiedText(text, trim);
+  if (copied === "") return;
+  void clipboard?.writeText(copied).catch(() => undefined);
   if (element !== undefined) pulseCopy(element);
 }

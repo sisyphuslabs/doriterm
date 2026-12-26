@@ -310,6 +310,7 @@ describe("app facts map onto the closed schema", () => {
 
   test("versions, transports, and integer bounds are normalized", () => {
     expect(safeServiceVersion("v0.1.38")).toBe("0.1.38");
+    expect(safeServiceVersion("0.1.38-dev")).toBe("0.1.38");
     expect(safeServiceVersion("0.1.38 (debug build on alice-mbp)")).toBe("0.0.0");
     expect(sessionTransportOf("loopback")).toBe("local");
     expect(clampLatencyMs(-5)).toBeUndefined();

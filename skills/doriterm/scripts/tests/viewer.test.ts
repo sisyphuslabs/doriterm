@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { browserOpen } from "../src/browser-open.ts";
+import { browserZoom } from "../src/browser-zoom.ts";
 import { isRaw, list, rawOf, type Raw } from "../src/json.ts";
 import { viewerApi } from "../src/viewer.ts";
 import { workspaceApi } from "../src/workspace.ts";
@@ -57,6 +59,24 @@ test("a second open of the same file keeps the viewer there and writes nothing",
   expect((await viewer.list()).map((each) => each.as)).toEqual(["pdf"]);
 });
 
+test("a file or page opened again after its view changed keeps the pane it has", async () => {
+  const core = home();
+  const deps = depsFor(core);
+  const viewer = viewerApi(deps);
+  const image = await viewer.open("/srv/hero.png");
+  await viewer.setZoom(image.pane, 2);
+  const page = await browserOpen(deps)("http://localhost:5173/");
+  await browserZoom(deps)(page.pane, 1.5);
+
+  const again = await viewer.open("/srv/hero.png");
+  const elsewhere = await viewer.open("/srv/hero.png", { from: "box" });
+  const reopened = await browserOpen(deps)("http://localhost:5173/");
+
+  expect(again).toMatchObject({ written: false, pane: image.pane });
+  expect(reopened).toMatchObject({ written: false, pane: page.pane });
+  expect(elsewhere.written).toBe(true);
+});
+
 test("open beside a pane splits that tab, and close takes only the viewer out", async () => {
   const core = home();
   const viewer = viewerApi(depsFor(core));
@@ -92,8 +112,8 @@ test("closing a viewer that is its tab's only pane removes the tab, and undo bri
 
 test("close refuses a terminal pane, and open refuses a relative path", async () => {
   const viewer = viewerApi(depsFor(home()));
-  expect(viewer.close("local/tb-web/p-tb-web")).rejects.toMatchObject({ code: "usage" });
-  expect(viewer.open("notes.md")).rejects.toMatchObject({ code: "usage" });
+  await expect(viewer.close("local/tb-web/p-tb-web")).rejects.toMatchObject({ code: "usage" });
+  await expect(viewer.open("notes.md")).rejects.toMatchObject({ code: "usage" });
 });
 
 test("a dry run plans the tab and writes nothing; a window with no space gets Home", async () => {

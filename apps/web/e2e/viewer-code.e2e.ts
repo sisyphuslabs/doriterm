@@ -236,11 +236,12 @@ for (const theme of ["night", "day"]) {
       const group = svg.querySelector(".pele-cluster rect");
       const label = svg.querySelector(".pele-node text");
       if (canvas === null || box === null || group === null || label === null) throw new Error("no diagram box");
-      const behind = (node: Element | null): string => {
-        if (node === null) throw new Error("no opaque background");
-        const colour = getComputedStyle(node).backgroundColor;
-        return colour === "rgba(0, 0, 0, 0)" ? behind(node.parentElement) : colour;
-      };
+      let surface: Element | null = svg;
+      while (surface !== null && getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") {
+        surface = surface.parentElement;
+      }
+      if (surface === null) throw new Error("no opaque background");
+      const under = getComputedStyle(surface).backgroundColor;
       const flat = (...layers: string[]): [number, number, number] => {
         canvas.clearRect(0, 0, 1, 1);
         for (const layer of layers) {
@@ -250,7 +251,6 @@ for (const theme of ["night", "day"]) {
         const [r = 0, g = 0, b = 0] = canvas.getImageData(0, 0, 1, 1).data;
         return [r, g, b];
       };
-      const under = behind(svg);
       const { fill, stroke } = getComputedStyle(box);
       return {
         page: flat(under),

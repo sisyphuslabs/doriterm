@@ -189,6 +189,46 @@ test("a divider/sidebar hold release sends the settled size even when it matches
   expect(host.pty()).toEqual({ cols: 60, rows: 40 });
 });
 
+/** A desktop pane attached at its 80x24 box, not focused, with a drag holding its size. */
+function heldPane() {
+  const host = core();
+  const pane = new HostSize(false);
+  let stream: SizedStream | null = null;
+  const box = { cols: 80, rows: 24 };
+  const view = wiredGrid(box, (cols, rows) => pane.resize(stream, cols, rows));
+  const asked = pane.asks(view);
+  const answer = host.attach("pane", asked, false);
+  stream = answer.stream;
+  pane.attached(stream, view, { asked, size: answer.size, reattach: null });
+  pane.hold("move");
+  // The grid follows the drag to a 90x24 box; the host hears nothing until the release.
+  Object.assign(box, { cols: 90 });
+  view.fit();
+  return { host, pane, view, stream };
+}
+
+test("a drag's held size is dropped when another viewer takes the pty mid-drag: nothing at release, the box's fit at focus (#3753 review)", () => {
+  const { host, pane, view, stream } = heldPane();
+  const other = host.attach("other", { cols: 120, rows: 30 }, false);
+  pane.ptySized(stream, view, other.size);
+  pane.release(stream, "move");
+  expect(pane.followingPty).toBe(true);
+  expect({ cols: view.cols, rows: view.rows }).toEqual({ cols: 120, rows: 30 });
+  expect(framesOf(host, "pane")).toEqual([]);
+  expect(host.pty()).toEqual({ cols: 120, rows: 30 });
+
+  pane.focus(stream, true);
+  expect(framesOf(host, "pane")).toEqual(["pane resize 90x24", "pane focus true"]);
+  expect(host.pty()).toEqual({ cols: 90, rows: 24 });
+});
+
+test("a drag no other viewer interrupts sends the size it settled on once at release (#3753 review)", () => {
+  const { host, pane, stream } = heldPane();
+  pane.release(stream, "move");
+  expect(framesOf(host, "pane")).toEqual(["pane resize 90x24"]);
+  expect(host.pty()).toEqual({ cols: 90, rows: 24 });
+});
+
 test("a headless size event while disconnected (stream === null) never locks an unfocused pane to 200x120 (#2390, #3594)", () => {
   const pane = new HostSize(false);
   const box = { cols: 72, rows: 40 };

@@ -2,8 +2,10 @@ import type { TelemetryAttributes } from "@doriface/telemetry";
 import type { StorageLike } from "../storage/guarded.ts";
 import { type ExclusiveLock, originLock, utcDay } from "./daily-once.ts";
 
-/** This install's counts for today and for the last day that ended unsent, and the last day a summary went out for. */
+/** This install's counts for today and for the last day that ended unsent. */
 export const USAGE_DAY_KEY = "doriface.telemetry.usage-day.v1";
+// Only a successful flush under the origin lock advances this date. A late counter write cannot overwrite it.
+const SENT_DAY_KEY = "doriface.telemetry.usage-day-sent.v1";
 
 /** What a day counts, each named after the `omo.doriterm_usage_day` attribute it becomes. */
 export type UsageCounter =
@@ -114,8 +116,11 @@ export class UsageDay {
       this.#write(record);
       const ended = record.ended;
       if (ended === undefined) return;
-      if (ended.day === record.lastSent) return this.#write({ ...record, ended: undefined });
+      if (record.lastSent !== undefined && ended.day <= record.lastSent) {
+        return this.#write({ ...record, ended: undefined });
+      }
       if (!(await send(usageDayAttributes(ended)))) return;
+      this.#storage.setItem(SENT_DAY_KEY, ended.day);
       // Re-read: another count may have landed on today while the send was out.
       const now = this.#read();
       this.#write({ ...now, ended: now.ended?.day === ended.day ? undefined : now.ended, lastSent: ended.day });
@@ -132,6 +137,7 @@ export class UsageDay {
   /** Forgetting the install starts a new one, which has sent nothing. */
   forget(): void {
     this.#storage.removeItem(USAGE_DAY_KEY);
+    this.#storage.removeItem(SENT_DAY_KEY);
   }
 
   #change(at: number, change: (day: DayCounts) => DayCounts): void {
@@ -151,7 +157,7 @@ export class UsageDay {
   /** The record as of today: a day that has ended moves to `ended` (replacing an older one that never went out). */
   #rolled(record: UsageRecord): UsageRecord {
     const today = utcDay(this.#now());
-    if (record.open?.day === today) return record;
+    if (record.open !== undefined && record.open.day >= today) return record;
     const ended = record.open !== undefined && record.open.day < today ? record.open : record.ended;
     return { ...record, open: { day: today, counts: {}, reached: [] }, ended };
   }
@@ -160,7 +166,8 @@ export class UsageDay {
     try {
       const parsed: unknown = JSON.parse(this.#storage.getItem(USAGE_DAY_KEY) ?? "{}");
       if (typeof parsed !== "object" || parsed === null) return {};
-      const lastSent: unknown = Reflect.get(parsed, "lastSent");
+      // Older installs kept the date in the counts record alone.
+      const lastSent: unknown = this.#storage.getItem(SENT_DAY_KEY) ?? Reflect.get(parsed, "lastSent");
       return {
         open: dayOf(Reflect.get(parsed, "open")),
         ended: dayOf(Reflect.get(parsed, "ended")),

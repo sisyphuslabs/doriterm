@@ -85,7 +85,7 @@ jobs:
           fi
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       # tsc and the web build run under Node; the same Node 24 as the relay job.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -93,8 +93,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          key: bun-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ github.workspace }}-
       - name: Install herdr-core
         env:
           HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
@@ -172,7 +172,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: bun run verify
 
@@ -196,15 +196,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Verify the committed Ghostty wasm against wasm/build.json
         run: bun packages/ghostty-wasm/scripts/verify.ts
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() }}
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          key: bun-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ github.workspace }}-
       - if: ${{ !cancelled() }}
         run: bun install --frozen-lockfile
       # A runner job has no login session, so no systemd user manager answers until the runner user lingers.
@@ -243,7 +243,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Decide the macOS targets
         id: scope
         env:
@@ -291,7 +291,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: needs.macos-scope.outputs.install == 'true'
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
         if: needs.macos-scope.outputs.install == 'true'
       - name: The installer installs, starts and pairs
@@ -405,7 +405,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       # The relay suites run the private relay under wrangler dev, which needs Node 22 or newer.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -413,8 +413,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          key: bun-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ github.workspace }}-
       - name: Install herdr-core
         env:
           HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
@@ -494,11 +494,12 @@ jobs:
             ${{ runner.temp }}/relay-timings.json
           if-no-files-found: ignore
           retention-days: 1
-      # mesh-attach.e2e.ts, mesh-input-hold.e2e.ts and mesh-join-browser.e2e.ts are browser specs that need this job's relay
+      # mesh-attach, mesh-input-hold, mesh-late-input and mesh-join-browser (.e2e.ts) are browser specs that need this job's relay
       # checkout: the web app paired with one mesh member attaches to a terminal on another, through the mesh (G009 C004);
-      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489); and a browser joins
+      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489), mesh-late-input.e2e.ts
+      # while it stands still for up to a minute (#5286); and a browser joins
       # a two-machine mesh as its own member with its own WebCrypto and IndexedDB (#1413). Web e2e has no relay, so it
-      # skips all three. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
+      # skips all four. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
       # those at once do not fit one runner's cores.
       - name: Playwright version
         if: matrix.shard == 3
@@ -511,7 +512,7 @@ jobs:
         if: matrix.shard == 3
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
+          key: playwright-${{ runner.os }}-${{ github.workspace }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
       # The .deb files of the system packages Chromium is missing on the image (doriterm#1012); the install step decides
       # whether they are enough, so this only restores them.
       - name: Restore the Playwright system packages
@@ -521,8 +522,8 @@ jobs:
         with:
           path: ~/.cache/playwright-apt
           # One key per run: a set saved after an archive update can never overwrite an older one, so the newest wins by prefix.
-          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
-          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
+          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
+          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
       - name: Install Chromium
         if: matrix.shard == 3
         id: chromium
@@ -553,7 +554,7 @@ jobs:
       # in no such step, or when a step names a file that does not exist (#2376).
       - name: Browser spec through the mesh
         if: matrix.shard == 3
-        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts --workers=1
+        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-late-input.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts --workers=1
         working-directory: apps/web
         env:
           CI: "1"
@@ -655,8 +656,9 @@ jobs:
           key: relay-timings-${{ github.run_id }}
 
   web-e2e-shard:
-    # The browser suite against a real hc, in six shards on six runners. Each runner uses half its cores as workers
-    # (at least two) to reduce CPU contention; the extra shards keep wall time low (#4104). `Web e2e` below is the
+    # The browser suite against a real hc, in six shards on six runners. Each worker runs Chromium, an e2e host and a
+    # core, so each runner uses at most one worker per three cores (at least two) to keep memory and CPU contention
+    # bounded. The extra shards keep wall time low (#4104, #2390). `Web e2e` below is the
     # required context and reports the shards together.
     name: Web e2e (${{ matrix.shard }}/6)
     needs: shard-plan
@@ -679,12 +681,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          key: bun-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ github.workspace }}-
       - name: Install herdr-core
         env:
           HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
@@ -708,7 +710,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
+          key: playwright-${{ runner.os }}-${{ github.workspace }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
       # The .deb files of the system packages Chromium is missing on the image (doriterm#1012); the install step decides
       # whether they are enough, so this only restores them.
       - name: Restore the Playwright system packages
@@ -717,8 +719,8 @@ jobs:
         with:
           path: ~/.cache/playwright-apt
           # One key per run: a set saved after an archive update can never overwrite an older one, so the newest wins by prefix.
-          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
-          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
+          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
+          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
       - name: Install Chromium
         id: chromium
         working-directory: apps/web
@@ -762,18 +764,18 @@ jobs:
         env:
           CI: "1"
           E2E_JSON_REPORT: ${{ runner.temp }}/e2e-report.json
+      # Keep the default success() condition on both steps. After a canceled shard,
+      # an empty redirected file can shadow its retry's report in the coverage job (#4408).
       - name: The files this shard ran and their times
-        if: always()
         working-directory: apps/web
         run: |
           mkdir -p "$RUNNER_TEMP/e2e-ran"
           bun scripts/e2e-shards.ts record "$RUNNER_TEMP/e2e-report.json" > "$RUNNER_TEMP/e2e-ran/shard-${{ matrix.shard }}.json"
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-ran-${{ matrix.shard }}
           path: ${{ runner.temp }}/e2e-ran/shard-${{ matrix.shard }}.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 1
       # Once per run, not per shard: it starts two short suites of its own.
       - name: Two e2e runs at once, each on its own ports (#37)
@@ -822,12 +824,12 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          key: bun-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ github.workspace }}-
       - name: Restore the built herdr-core
         id: core-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -901,7 +903,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: e2e-ran-*
@@ -932,7 +934,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -964,7 +966,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: needs.macos-scope.outputs.ios == 'true'
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.macos-scope.outputs.ios == 'true'
         with:
@@ -1003,12 +1005,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          key: bun-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ github.workspace }}-
       - name: Install herdr-core
         env:
           HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
@@ -1082,7 +1084,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: needs.macos-scope.outputs.desktop == 'true'
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       # bun's install cache and Electron's own downloads; the packed app itself is rebuilt every run.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.macos-scope.outputs.desktop == 'true'
@@ -1091,8 +1093,8 @@ jobs:
             ~/.bun/install/cache
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
-          key: macos-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: macos-${{ runner.arch }}-
+          key: macos-${{ runner.arch }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
+          restore-keys: macos-${{ runner.arch }}-${{ github.workspace }}-
       - name: Install herdr-core
         if: needs.macos-scope.outputs.desktop == 'true'
         env:
@@ -1194,52 +1196,8 @@ jobs:
           echo "skipped: no desktop/iOS change (Desktop (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
   windows-private-state:
-    # Host key custody on Windows (#406): ACLs, not POSIX mode bits. Both supported Windows architectures run the
-    # real-ACL suite and the compiled host, so bun:ffi is proven in the packaged binary too.
-    name: Windows private state (${{ matrix.arch }})
-    # After the merge, not on the pull request, like the rest of the platform jobs.
+    name: Windows private state
+    # After the merge, not on the pull request, like the rest of the platform jobs. A maintainer can start the same job
+    # alone for one commit before its merge (#1886).
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: windows-latest, target: win-x64 }
-          - { arch: arm64, runner: windows-11-arm, target: win-arm64 }
-    concurrency:
-      group: ${{ github.event_name == 'push' && format('ci-dev-windows-private-state-{0}', matrix.arch) || format('ci-{0}-windows-private-state-{1}', github.run_id, matrix.arch) }}
-      cancel-in-progress: false
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          # setup-bun's cache restore on windows-11-arm comes back without bun.exe and the job re-saves the same key, so the arm64 leg opts out
-          no-cache: ${{ matrix.arch == 'arm64' }}
-      - run: bun install --frozen-lockfile
-      - name: Real-ACL suite (every case must run; a skip fails the job)
-        shell: bash
-        run: |
-          bun test apps/host/src/state/win32 2>&1 | tee win32.log
-          grep -E '^ +0 fail' win32.log
-          if grep -qE '^ +[1-9][0-9]* skip' win32.log; then
-            echo "a case was skipped"
-            exit 1
-          fi
-          grep -E '^\(pass\) .*W[0-9]+ ' win32.log
-      - name: The state units on Windows
-        run: bun test apps/host/src/state/host-keys.test.ts apps/host/src/state/known-hosts.test.ts
-      # host.sock reads its caller's user from Winsock and the caller's token on Windows (#4079); the own user must pass.
-      - name: host.sock takes requests from the host's own user on Windows
-        run: bun test apps/host/src/peer-credentials.test.ts
-      - name: Compiled host keeps its keys across two starts
-        shell: bash
-        run: |
-          bun run --cwd apps/desktop build:host ${{ matrix.target }}
-          host="apps/desktop/dist/host/${{ matrix.target }}/doriface-host.exe"
-          state="$USERPROFILE/.doriterm-406-state"  # under the profile: $RUNNER_TEMP sits on runner paths other accounts may re-permission, which the namespace rule refuses
-          first=$("$host" fingerprint --state-dir "$state")
-          second=$("$host" fingerprint --state-dir "$state")
-          echo "$first"
-          test -n "$first" && test "$first" = "$second"
+    uses: ./.github/workflows/windows-private-state.yml

@@ -30,3 +30,10 @@ export function spacesShowing(address: string, on?: string): string[] {
     space.tabs.filter((tab) => JSON.stringify(tab.root).includes(`"terminal":"${address}"`)).map(() => space.name),
   );
 }
+
+/** A leaf of the saved tab's split tree is one pane. */
+export function countPanes(node: unknown): number {
+  if (typeof node !== "object" || node === null) return 0;
+  if (!("children" in node) || !Array.isArray(node.children)) return 1;
+  return node.children.reduce<number>((sum, child: unknown) => sum + countPanes(child), 0);
+}

@@ -49,7 +49,7 @@ export class EventFeed implements ChannelHandler {
   constructor(wire: StreamWire, channel: number, snapshot: HcSnapshot, heartbeatTimeoutMs: number) {
     this.#wire = wire;
     this.channel = channel;
-    this.#credit = new CreditReturn(channel, (frame) => wire.sendBytes(frame));
+    this.#credit = new CreditReturn(channel, (frame) => wire.sendBytes(frame, "microtask"));
     this.#snapshot = snapshot;
     this.#seq = snapshot.seq;
     this.#heartbeatTimeoutMs = heartbeatTimeoutMs;

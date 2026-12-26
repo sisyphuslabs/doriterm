@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { AA_TEXT, contrast, parseRgb } from "@doriface/ui";
 import { terminalCss } from "./render-css.ts";
 
 describe("terminalCss font families", () => {
@@ -47,5 +48,35 @@ describe("terminalCss right-edge clearance and cell-width probe (#3594)", () => 
     const css = terminalCss(new Map([["adjust-cell-width", ["1"]]]));
     expect(css).toContain(".term-size-probe");
     expect(css).toContain("letter-spacing: calc(var(--term-native-spacing, 0px) + 1px);");
+  });
+});
+
+describe("terminalCss selection contrast", () => {
+  test("raises a custom selection foreground to readable contrast", () => {
+    const css = terminalCss(
+      new Map([
+        ["selection-background", ["243a48"]],
+        ["selection-foreground", ["243a48"]],
+      ]),
+    );
+    const background = css.match(/--term-selection-bg:\s*(#[0-9a-f]+);/)?.[1];
+    const foreground = css.match(/--term-selection-fg:\s*(#[0-9a-f]+);/)?.[1];
+    expect(background).toBe("#243a48");
+    expect(foreground).toBeDefined();
+    expect(contrast(parseRgb(foreground ?? "") ?? 0, parseRgb(background ?? "") ?? 0)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+
+  test("keeps custom-background selections readable without an explicit foreground", () => {
+    const css = terminalCss(
+      new Map([
+        ["theme", ["Night"]],
+        ["selection-background", ["243a48"]],
+      ]),
+    );
+    const background = css.match(/--term-selection-bg:\s*(#[0-9a-f]+);/)?.[1];
+    const foreground = css.match(/--term-selection-fg:\s*(#[0-9a-f]+);/)?.[1];
+    expect(background).toBe("#243a48");
+    expect(foreground).toBeDefined();
+    expect(contrast(parseRgb(foreground ?? "") ?? 0, parseRgb(background ?? "") ?? 0)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 });

@@ -37,6 +37,15 @@ describe("the macOS app's dictation through the system recognizer", () => {
     },
   );
 
+  test("a recognizer that fails to start shows its own message", async () => {
+    const shell = new Shell();
+    const { dictation } = desktop(shell);
+    await dictation.start();
+    const failed = until(dictation, (state) => state.kind === "error");
+    shell.reply({ refused: "start-failed", detail: "cannot create SAPI worker" });
+    expect(await failed).toEqual({ kind: "error", reason: "start-failed", detail: "cannot create SAPI worker" });
+  });
+
   test("a busy shell reads as the service refusing", async () => {
     const busy = new Shell();
     const { dictation } = desktop(busy);

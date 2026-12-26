@@ -7,7 +7,7 @@ import {
   type Terminal,
   terminalSpaceName,
 } from "@doriface/protocol";
-import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
+import { panesOf, spaceEntries, tabEntries, type EntrySpot } from "@doriface/protocol/layout";
 import { hasAgentMark, STATUS_ORDER, type Agent, type AgentStatus, type Space } from "@doriface/ui";
 import { spaceKey, tabKey } from "../layout/view.ts";
 import { agentKind, commandWords } from "./agent-kind.ts";
@@ -207,6 +207,8 @@ export type ListedSpace = Space & {
   readonly tabShapes?: readonly (TabShape | null)[];
   /** Each tab's key in the layout (`tabKey`), in the order of `tabPanes`: what opens a pane of it that shows no terminal. */
   readonly tabKeys?: readonly string[];
+  /** Its place among the spaces sharing its id in the layout document (#5388). */
+  readonly spot?: EntrySpot;
   readonly dir: string;
 };
 
@@ -231,9 +233,10 @@ export function layoutSpaces(
   const entries = ordered.flatMap((source) => {
     const { doc } = source;
     if (doc === null) return [];
-    const tabs = tabsOf(doc, source.pins);
-    return docSpaces(doc).map((space) => {
-      const own = tabs.filter((tab) => tab.space === space.id);
+    const spaces = spaceEntries(doc);
+    const tabs = tabEntries(doc, source.pins);
+    return spaces.map(({ space, spot }, spaceAt) => {
+      const own = tabs.filter((entry) => entry.space === spaceAt).map((entry) => entry.tab);
       const tabPins = own.map((tab) => tab.pinned);
       const tabPanes = own.map((tab) =>
         panesOf(tab.root).flatMap((pane) =>
@@ -272,6 +275,7 @@ export function layoutSpaces(
         tabShapes,
         tabKeys,
         statuses: new Set(live.map(agentStatus)),
+        spot,
       };
     });
   });
@@ -291,6 +295,7 @@ export function layoutSpaces(
       tabShapes: entry.tabShapes,
       tabKeys: entry.tabKeys,
       dir: entry.dir,
+      spot: entry.spot,
     };
     if (entry.machine !== undefined) Object.assign(space, { machine: entry.machine });
     const attention = ATTENTION.find((status) => entry.statuses.has(status));

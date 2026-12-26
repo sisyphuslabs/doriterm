@@ -129,7 +129,7 @@ public class DorifacePushPlugin extends Plugin {
             // keeping a host subscription that still holds the old keys.
             NoticeKeys.load(getContext());
             String token = NoticeKeys.prefs(getContext()).getString("token", null);
-            out.put("registration", token == null ? null : registration(token));
+            if (token != null) out.put("registration", registration(token));
             call.resolve(out);
         } catch (Exception error) {
             call.reject("The notification keys could not be read", "keys", error);
@@ -146,8 +146,7 @@ public class DorifacePushPlugin extends Plugin {
     @PluginMethod
     public void takeLaunchTap(PluginCall call) {
         JSObject out = new JSObject();
-        if (launchUrl == null) out.put("tap", null);
-        else {
+        if (launchUrl != null) {
             JSObject tap = new JSObject();
             tap.put("url", launchUrl);
             out.put("tap", tap);

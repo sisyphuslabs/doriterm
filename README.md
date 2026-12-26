@@ -102,7 +102,7 @@ app; and the **relay** between them, which is already deployed. The shortest pat
 ### The desktop app
 
 [get.doriterm.com](https://get.doriterm.com) carries the app for every supported platform, one link each that always
-answers with the current release (every release is also on [GitHub Releases](https://github.com/sisyphuslabs/doriterm/releases/latest)):
+answers with the current release:
 
 | Platform                          | Download                                                                                                                                                                                                                                           |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -113,15 +113,21 @@ answers with the current release (every release is also on [GitHub Releases](htt
 | Linux, x64 and arm64              | [x64 AppImage](https://get.doriterm.com/dl/linux-x64.AppImage), [arm64 AppImage](https://get.doriterm.com/dl/linux-arm64.AppImage), [x64 deb](https://get.doriterm.com/dl/linux-x64.deb), [arm64 deb](https://get.doriterm.com/dl/linux-arm64.deb) |
 | The web client, to serve yourself | [zip](https://get.doriterm.com/dl/web.zip)                                                                                                                                                                                                         |
 
+On a Mac with [Homebrew](https://brew.sh), one command installs the same app, on Apple silicon or Intel:
+
+```sh
+brew install --cask code-yeongyu/tap/doriterm
+```
+
+If a download stops in Safari, press the resume button beside it in the downloads list.
+
 The macOS app is signed with a Developer ID certificate and notarized, and its disk image is stapled. The Windows installers
 are not code signed yet, so SmartScreen warns about an unknown publisher: choose **More info**, then **Run anyway**.
 [`SHA256SUMS.txt`](https://get.doriterm.com/dl/SHA256SUMS.txt) lists every file's checksum, and `SHA256SUMS.txt.sig` beside
 it is its Ed25519 signature by the release key in `packages/crypto/src/release.ts`. The app updates itself from the same
 host: Settings > This device > Update channel picks Stable or Beta.
 
-On Windows, check **Settings > System > About > System type** before downloading. The arm64 setup requires an ARM64
-machine and refuses x64 Windows. The x64 setup also works on Windows on ARM through x64 emulation; prefer the native arm64
-setup there.
+On Windows on ARM, take the arm64 installer. It requires an ARM64 machine; the x64 installer works there too.
 
 The desktop app starts a host on the computer it runs on, so that computer's terminals appear as soon as it opens.
 
@@ -292,7 +298,7 @@ This table describes `dev`. [Download the latest release](https://get.doriterm.c
 
 ## Development
 
-Requires [Bun](https://bun.sh) 1.4.5 or newer, and [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) 0.1.22 on
+Requires [Bun](https://bun.sh) 1.5.0 or newer, and [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`) 0.1.22 on
 `PATH` to run the host, the desktop app, `bun run check` and the end-to-end tests. On a machine with neither, follow
 [CONTRIBUTING.md, "From zero"](CONTRIBUTING.md#from-zero): every step is public, and the `From zero` workflow runs it as
 written on a clean runner with no secrets.
@@ -315,7 +321,8 @@ stops. `bun run check` does not need it. `bun run relay:dev` serves that relay l
 Pull requests into `dev` are gated by `Check`, `Relay e2e` and `Web e2e`. [CONTRIBUTING.md](CONTRIBUTING.md) covers what each
 one runs, and what a pull request from a fork does about `Relay e2e`, which needs a secret that forks never receive. The
 platform jobs (`Desktop`, `Desktop (macOS)`, `Windows private state` on both architectures) run after the merge, on the push
-to `dev`, and never on a pull request. `Install (Linux) and wasm provenance` runs on every event. On a push to `dev` and the
+to `dev`, and never on a pull request. A maintainer can run the Windows job alone on any commit before its merge
+([windows-private-state.yml](.github/workflows/windows-private-state.yml)). `Install (Linux) and wasm provenance` runs on every event. On a push to `dev` and the
 nightly run, the Linux jobs run on single-job runners in E2B sandboxes ([e2b-runners.yml](.github/workflows/e2b-runners.yml),
 [#3257](https://github.com/sisyphuslabs/doriterm/issues/3257)). A re-run, a manual run off `dev` and a pull request a team
 member opens from this repository run the jobs that build and test on InstaBox machines instead; a pull request from a fork or an outside author, and

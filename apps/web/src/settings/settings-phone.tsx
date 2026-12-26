@@ -1,7 +1,8 @@
 import { Button, cn } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
-import { LinkRow, SettingsCard, captionClass, sectionStackClass } from "./settings-layout.tsx";
+import { captionClass, sectionStackClass } from "./row-classes.ts";
+import { LinkRow, SettingsCard } from "./settings-layout.tsx";
 import { SettingsTitle } from "./settings-nav.tsx";
 import { groupSections, type SectionId, type SettingsSection } from "./settings-sections.tsx";
 

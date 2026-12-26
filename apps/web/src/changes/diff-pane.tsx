@@ -3,7 +3,7 @@ import { Button, cn, EmptyState, IconButton, SegmentedControl, Spinner } from "@
 import { FileText, FileWarning, GitBranch } from "lucide-react";
 import { CopyButton, WrapToggle } from "../viewer/text-controls.tsx";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
-import type { Panels } from "../workspace/use-panels.ts";
+import type { Panels } from "../panels/use-panels.ts";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
 import type { DiffMode } from "./diff-view.tsx";

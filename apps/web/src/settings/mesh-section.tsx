@@ -14,7 +14,8 @@ import { useMesh } from "../mesh/use-mesh.ts";
 import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { MeshPicker } from "./mesh-picker.tsx";
 import { useNow } from "../workspace/use-now.ts";
-import { Subgroup, sectionStackClass } from "./settings-layout.tsx";
+import { sectionStackClass } from "./row-classes.ts";
+import { Subgroup } from "./settings-layout.tsx";
 
 interface MeshGroupProps {
   readonly id: string;

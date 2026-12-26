@@ -57,7 +57,7 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
     const { clock, machines, mesh } = runtime();
     machines.seed({ name: "b", target: meshVia(PROGRAM, STATE, b.hostId), via: true, state: "unreachable" });
     await mesh.start();
-    mesh.presence(b.signPub);
+    mesh.presence(b.signPub, "hc");
     await clock.advance(2_000);
     const connects = timesOf(machines.calls, "connect b");
     expect(connects.length).toBe(1);
@@ -68,7 +68,7 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
     const { clock, machines, mesh } = runtime();
     machines.seed({ name: "b", target: meshVia(PROGRAM, STATE, b.hostId), via: true, state: "unreachable" });
     await mesh.start();
-    mesh.presence(b.signPub);
+    mesh.presence(b.signPub, "hc");
     mesh.stop();
     await clock.advance(10 * 60_000);
     expect(timesOf(machines.calls, "connect b")).toEqual([]);

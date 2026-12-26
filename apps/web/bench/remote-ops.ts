@@ -15,11 +15,13 @@
 // URL and start time, the samples, and each failed step's error message (which may name the relay path and host id).
 // Whatever a round opens (sockets, sessions, feeds, streams, the terminal it started) is closed or ended on every path.
 import { HcConnection, type TerminalStream } from "@doriface/client";
-import { base64urlDecode, base64urlEncode, generateX25519, rawStaticKey, secureLink } from "@doriface/crypto";
-import { connectRelayClient } from "@doriface/relay-client";
+import { base64urlEncode, earlyAllowed, generateX25519, rawStaticKey, secureLink } from "@doriface/crypto";
+import { clientSocketCount, connectRelayClient } from "@doriface/relay-client";
 import { parseArgs } from "node:util";
 import { connect } from "../src/connection/connect.ts";
 import type { RelayDeps } from "../src/connection/relay-deps.ts";
+import { DialBudget, RELAY_UPGRADES_PER_MINUTE } from "../src/connection/relay-dial-budget.ts";
+import { openSessionOn } from "../src/connection/session-open.ts";
 import { SuitePins } from "../src/connection/suite-pins.ts";
 import { memoryStore } from "../src/storage/idb.ts";
 import { DEFAULT_SETTINGS, type ConnectionSettings } from "../src/connection/settings.ts";
@@ -28,6 +30,8 @@ import { slotOf } from "../src/pair/code.ts";
 import { lookupCode } from "../src/pair/lookup.ts";
 import { endSession, sessionCalls } from "../src/workspace/session-actions.ts";
 import { onLink } from "./remote-ops-link.ts";
+import { budgetRoom } from "./remote-ops-pace.ts";
+import { now, recorder } from "./remote-ops-record.ts";
 import { echo, firstOutput, inTurn, quiet } from "./remote-ops-stream.ts";
 
 const { values, positionals } = parseArgs({
@@ -52,26 +56,13 @@ if (
   process.exit(2);
 }
 const relayUrl = values.relay;
-const samples: Record<string, number[]> = {};
-const failures: Record<string, string[]> = {};
-const note = (op: string, ms: number): void => {
-  (samples[op] ??= []).push(Math.round(ms * 10) / 10);
-};
-const failed = (op: string, error: unknown): void => {
-  (failures[op] ??= []).push(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
-};
-const now = (): number => performance.now();
-
-async function timed<T>(op: string, run: () => Promise<T>): Promise<T> {
-  const started = now();
-  const value = await run();
-  note(op, now() - started);
-  return value;
-}
+const { samples, failures, note, timed, step } = recorder();
 
 /** One device's static key, as the browser's device-key store would hand it out. */
 const device = rawStaticKey(generateX25519());
-const deps: RelayDeps = { loadDeviceKey: async () => device, pins: new SuitePins(memoryStore()) };
+const pins = new SuitePins(memoryStore());
+const dials = new DialBudget(RELAY_UPGRADES_PER_MINUTE);
+const deps: RelayDeps = { loadDeviceKey: async () => device, pins, dials };
 // Mark every connect()/pairWithHost() call from this benchmark as test traffic (#3463).
 Reflect.set(globalThis, "doriface", { relayTraffic: "test" });
 
@@ -100,26 +91,32 @@ async function appConnect(settings: ConnectionSettings, op: string): Promise<HcC
   return opened.connection;
 }
 
-/** The same connect in its three stages, to see where the time goes. */
+/**
+ * The same connect in its three stages, to see where the time goes. It offers the kind the host's pin calls for, as the
+ * app does: the host refuses X25519 from a device that has connected with the hybrid exchange.
+ */
 async function stagedConnect(settings: ConnectionSettings): Promise<void> {
-  const started = now();
   // One socket: this connect is timed in stages and closed, and nothing on it gains from a nearer ingress (#1418).
-  const link = await timed("connect.socket", () =>
-    connectRelayClient({ relayUrl, hostId: settings.hostId, bestOf: 1, traffic: "test" }),
+  await dials.acquire(1);
+  await pins.dial(
+    settings.hostId,
+    async (suite) => {
+      const started = now();
+      const link = await timed("connect.socket", () =>
+        connectRelayClient({ relayUrl, hostId: settings.hostId, bestOf: 1, traffic: "test" }),
+      );
+      return onLink(link, async () => {
+        const secure = await timed("connect.noise", () => openSessionOn(link, settings, deps, suite));
+        const connection = await timed("connect.hello", () =>
+          HcConnection.open(secure, { helloSent: earlyAllowed(suite) }),
+        );
+        note("connect.staged", now() - started);
+        connection.close();
+        return secure;
+      });
+    },
+    (secure) => secure,
   );
-  await onLink(link, async () => {
-    const secure = await timed("connect.noise", () =>
-      secureLink(link, {
-        role: "initiator",
-        hostId: settings.hostId,
-        staticKey: device,
-        remoteStatic: base64urlDecode(settings.hostKey),
-      }),
-    );
-    const connection = await timed("connect.hello", () => HcConnection.open(secure));
-    note("connect.staged", now() - started);
-    connection.close();
-  });
 }
 
 /** What the workspace asks for as it opens: the terminal list, the event feed and the machine list, in parallel. */
@@ -142,6 +139,8 @@ async function listWorkspace(connection: HcConnection, started: number): Promise
 
 /** The workspace on a fresh connect; the connection is closed when its first calls fail. */
 async function openWorkspace(settings: ConnectionSettings): Promise<HcConnection> {
+  // Back-to-back rounds spend the page's upgrade budget, which one person's connect does not: wait for it untimed.
+  await budgetRoom(dials, clientSocketCount({ relayUrl }));
   const started = now();
   const connection = await appConnect(settings, "workspace.connect");
   try {
@@ -172,20 +171,14 @@ async function sessionRound(connection: HcConnection): Promise<void> {
       step("type.echo", async () => note("type.echo", await echo(attached, char, 5000))),
     );
     attached.write("\u0015");
+    // A shell still handling Ctrl+U as the kill lands often takes a second to go, which no End should be timed with.
+    await quiet(attached, 400, 5000);
   } finally {
     // The terminal this round started ends whatever failed, so no run leaves one behind for the next to measure beside.
     await step("close.end_session", () =>
       timed("close.end_session", () => endSession(sessionCalls(connection), address)),
     );
     await stream?.close().catch(() => undefined);
-  }
-}
-
-async function step(op: string, run: () => Promise<void>): Promise<void> {
-  try {
-    await run();
-  } catch (error) {
-    failed(op, error);
   }
 }
 

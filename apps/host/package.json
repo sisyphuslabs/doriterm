@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./control-socket-path": "./src/control-socket-path.ts",
     "./hc-keep-current": "./src/hc-keep-current.ts",
     "./hc-install": "./src/hc-install.ts",
     "./state-dir": "./src/state/files.ts",
@@ -31,7 +32,8 @@
     "@doriface/relay-client": "workspace:*",
     "@doriface/sentry": "workspace:*",
     "@doriface/telemetry": "workspace:*",
-    "hono": "4.13.16",
+    "@hono/bun": "1.0.2",
+    "hono": "5.0.3",
     "uqr": "0.1.3"
   },
   "devDependencies": {

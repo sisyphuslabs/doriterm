@@ -26,12 +26,7 @@ export const DEFAULT_TELEMETRY_PREFERENCES: TelemetryPreferences = {
 };
 
 export type TelemetryGateReason =
-  | "allowed"
-  | "feature_disabled"
-  | "ci_or_test"
-  | "env_disabled"
-  | "consent_unset"
-  | "opted_out";
+  "allowed" | "feature_disabled" | "ci_or_test" | "env_disabled" | "consent_unset" | "opted_out";
 
 export interface TelemetryGateResult {
   readonly analyticsAllowed: boolean;

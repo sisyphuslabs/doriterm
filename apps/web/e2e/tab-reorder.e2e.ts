@@ -52,6 +52,7 @@ test("a press that wobbles 2 px is a click that selects, and Escape puts a dragg
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 12 });
   await expect(strip(page).locator("[data-dragging]")).toHaveCount(1);
+  await expect(strip(page).locator("[data-tab-drop-indicator]")).toHaveCSS("border-radius", "10px");
   // Hovered under the pointer, the lifted tab still hides the tab it passes over.
   const fill = await strip(page)
     .locator("[data-dragging]")

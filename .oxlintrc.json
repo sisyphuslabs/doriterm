@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "$schema": "https://oxc.rs/schemas/oxlint.json",
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise"],
   "categories": {
     "correctness": "error",
@@ -12,7 +12,14 @@
     "typescript/consistent-type-imports": "error",
     "import/no-cycle": "error"
   },
-  "ignorePatterns": ["**/dist/**", "**/types/**", "**/.wrangler/**", ".relay/**", "skills/doriterm/scripts/**"],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/types/**",
+    "**/.wrangler/**",
+    ".relay/**",
+    "skills/doriterm/scripts/**",
+    "extensions/**"
+  ],
   "overrides": [
     {
       "files": ["apps/web/src/**/*.ts", "apps/web/src/**/*.tsx"],

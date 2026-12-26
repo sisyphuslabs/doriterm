@@ -73,7 +73,8 @@ export function errorFor(code: string, local: boolean): VoiceError | null {
       return local ? "device" : "language";
     case "service-not-allowed":
       return local ? "device" : "service";
-    // The macOS desktop recognizer's own reasons (#726), kept as they are.
+    // The desktop recognizers' own reasons (#726, #749), kept as they are.
+    case "start-failed":
     case "mic-system":
     case "speech-system":
     case "device-mac":

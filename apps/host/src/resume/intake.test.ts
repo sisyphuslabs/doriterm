@@ -121,4 +121,29 @@ describe("takeReport", () => {
     expect(await take(report(101))).toBe("rejected");
     expect(store.entry("t1")?.record).toBeUndefined();
   });
+
+  test("skips cwd lookup when the report already carries cwd, and avoids re-querying the reported pid", async () => {
+    const store = ResumeStore.open(join(scratch, `s${(dirs += 1)}`));
+    store.track("t1", { token: TOKEN, name: null, env: {} });
+    const calls: Array<{ pid: number; cwd: boolean | undefined }> = [];
+    const deps: IntakeDeps = {
+      store,
+      factsOf: (pid, options) => {
+        calls.push({ pid, cwd: options?.cwd });
+        return Promise.resolve(FACTS[pid]);
+      },
+      nowS: () => NOW,
+      uid: UID,
+      log: () => undefined,
+    };
+
+    expect(await takeReport(deps, "t1", ROOT, new TextEncoder().encode(report(101, `:cwd=${b64("/srv/app")}`)))).toBe(
+      "accepted",
+    );
+    expect(calls).toEqual([{ pid: 101, cwd: false }]);
+
+    calls.length = 0;
+    expect(await takeReport(deps, "t1", ROOT, new TextEncoder().encode(report(101)))).toBe("accepted");
+    expect(calls).toEqual([{ pid: 101, cwd: true }]);
+  });
 });

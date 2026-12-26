@@ -51,10 +51,10 @@ test("a control the viewer has not, or a value it cannot show, is refused before
   const { viewer } = window();
   const text = await viewer.open("/srv/notes.md");
   const image = await viewer.open("/srv/hero.png");
-  expect(viewer.setZoom(text.pane, 2)).rejects.toMatchObject({ code: "unsupported" });
-  expect(viewer.gotoPage(image.pane, 2)).rejects.toMatchObject({ code: "unsupported" });
-  expect(viewer.setZoom(image.pane, 20)).rejects.toMatchObject({ code: "usage" });
-  expect(viewer.gotoPage(image.pane, 0)).rejects.toMatchObject({ code: "usage" });
+  await expect(viewer.setZoom(text.pane, 2)).rejects.toMatchObject({ code: "unsupported" });
+  await expect(viewer.gotoPage(image.pane, 2)).rejects.toMatchObject({ code: "unsupported" });
+  await expect(viewer.setZoom(image.pane, 20)).rejects.toMatchObject({ code: "usage" });
+  await expect(viewer.gotoPage(image.pane, 0)).rejects.toMatchObject({ code: "usage" });
   expect((await viewer.state(image.pane)).props).toEqual({ path: "/srv/hero.png" });
-  expect(viewer.state("local/tb/p-gone")).rejects.toMatchObject({ code: "missing" });
+  await expect(viewer.state("local/tb/p-gone")).rejects.toMatchObject({ code: "missing" });
 });

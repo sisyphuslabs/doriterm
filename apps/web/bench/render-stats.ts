@@ -111,7 +111,7 @@ export function median(values: readonly number[]): number {
 }
 
 /**
- * How far a candidate's median may move from the baseline's before the gate fails. A metric that grows when worse fails
+ * How far a candidate may move from the baseline in a pair. A metric that grows when worse fails
  * past `ratio` times the baseline AND `floor` above it (so a tiny absolute change on a tiny value is noise); one that
  * shrinks when worse (drawn bytes per second) has a ratio below 1 and fails under `ratio` times the baseline.
  * A metric with a `ceiling` cannot pass it (a share of wall time cannot pass 1): where the limit is at or past it, the
@@ -152,34 +152,58 @@ export interface Row {
   readonly metric: Gated;
   readonly baseline: number;
   readonly candidate: number;
-  readonly limit: number;
+  readonly pairedRatio: number;
+  readonly threshold: Limit;
   /** False where the limit is at or past the metric's ceiling: the row is reported, but it cannot fail. */
   readonly gated: boolean;
   readonly regressed: boolean;
 }
 
-/** Every gated metric at every pane count the candidate ran, as medians over the runs; the regressions apart. */
+/**
+ * Use candidate / baseline, with the absolute floor applied to each pair. For a small baseline, scale the change
+ * by the baseline at which the floor and ratio allow the same increase. This keeps equal readings at 1, handles
+ * zero long-task time and crosses the ratio exactly when both the ratio and the floor are exceeded.
+ */
+function pairRatio(b: number, c: number, metric: Gated, { ratio, floor }: Limit): number {
+  if (!Number.isFinite(b) || !Number.isFinite(c) || b < 0 || c < 0) throw new Error(`invalid reading for ${metric}`);
+  if (ratio > 1 && b * (ratio - 1) < floor) return 1 + ((c - b) * (ratio - 1)) / floor;
+  if (b === 0) throw new Error(`zero baseline for ${metric}`);
+  return c / b;
+}
+
+/** Each build's runs arrive in round order within a pane count. Keep the pairing until after division (#4025). */
 export function compareRuns(
   baseline: readonly BenchRun[],
   candidate: readonly BenchRun[],
   thresholds: Thresholds,
 ): { rows: Row[]; regressions: Row[] } {
-  const counts = [...new Set(candidate.map((run) => run.panes))].toSorted((a, b) => a - b);
-  const rows = counts.flatMap((panes) => {
-    const base = baseline.filter((run) => run.panes === panes);
-    if (base.length === 0) throw new Error(`no baseline run with ${panes} panes to compare with`);
-    const cand = candidate.filter((run) => run.panes === panes);
-    return GATED.map((metric): Row => {
-      const { ratio, floor, ceiling, max = Number.POSITIVE_INFINITY } = thresholds[metric];
-      const b = median(base.map((run) => read(run, metric)));
-      const c = median(cand.map((run) => read(run, metric)));
-      const shrinks = ratio < 1;
-      const limit = shrinks ? b * ratio : Math.min(Math.max(b * ratio, b + floor), max);
-      const gated = ceiling === undefined || limit < ceiling;
-      const regressed = gated && (shrinks ? c < limit : c > limit);
-      return { panes, metric, baseline: b, candidate: c, limit, gated, regressed };
-    });
-  });
+  const counts = [...new Set([...candidate, ...baseline].map((run) => run.panes))];
+  if (!counts.length) throw new Error("no runs to compare");
+  const rows = counts
+    .flatMap((panes) => {
+      const base = baseline.filter((run) => run.panes === panes);
+      if (base.length === 0) throw new Error(`no baseline run with ${panes} panes to compare with`);
+      const cand = candidate.filter((run) => run.panes === panes);
+      if (base.length !== cand.length)
+        throw new Error(`unmatched rounds at ${panes} panes: ${base.length} vs ${cand.length}`);
+      return GATED.map((metric): Row => {
+        const threshold = thresholds[metric];
+        const { ratio, floor, ceiling, max } = threshold;
+        const pairs = base.map((run, i) => {
+          const other = cand[i];
+          if (!other) throw new Error(`missing candidate round ${i + 1}`);
+          return pairRatio(read(run, metric), read(other, metric), metric, threshold);
+        });
+        const pairedRatio = median(pairs);
+        const b = median(base.map((run) => read(run, metric)));
+        const c = median(cand.map((run) => read(run, metric)));
+        const gated = ceiling === undefined || Math.max(b * ratio, b + floor) < ceiling;
+        const outside = ratio < 1 ? pairedRatio < ratio : pairedRatio > ratio;
+        const regressed = (gated && outside) || (max !== undefined && c > max);
+        return { panes, metric, baseline: b, candidate: c, pairedRatio, threshold, gated, regressed };
+      });
+    })
+    .toSorted((a, b) => a.panes - b.panes);
   return { rows, regressions: rows.filter((row) => row.regressed) };
 }
 
@@ -216,12 +240,13 @@ const verdictOf = (row: Row): string => {
   return row.regressed ? "REGRESSED" : "ok";
 };
 
-/** The gate's verdict table: every gated metric's medians and limit, regressions marked. */
+/** Show both raw medians for context and the paired value the gate actually uses. */
 export function renderVerdict(rows: readonly Row[], baseline: string, candidate: string): string {
-  const head = `| Panes | Metric | ${baseline} | ${candidate} | Limit | Verdict |`;
-  const lines = rows.map(
-    (row) =>
-      `| ${row.panes} | ${row.metric} | ${fixed(row.baseline, 3)} | ${fixed(row.candidate, 3)} | ${fixed(row.limit, 3)} | ${verdictOf(row)} |`,
-  );
-  return [head, "| --- | --- | --- | --- | --- | --- |", ...lines].join("\n");
+  const head = `| Panes | Metric | ${baseline} median | ${candidate} median | Paired ratio (median, floor applied) | Required | Verdict |`;
+  const lines = rows.map((row) => {
+    const { ratio, max } = row.threshold;
+    const required = `${ratio < 1 ? "≥" : "≤"} ${ratio}×${max === undefined ? "" : ` and median ≤ ${max}`}`;
+    return `| ${row.panes} | ${row.metric} | ${fixed(row.baseline, 3)} | ${fixed(row.candidate, 3)} | ${fixed(row.pairedRatio, 3)}× | ${required} | ${verdictOf(row)} |`;
+  });
+  return [head, "| --- | --- | --- | --- | --- | --- | --- |", ...lines].join("\n");
 }

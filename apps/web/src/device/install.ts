@@ -18,9 +18,7 @@ export interface InstallFacts {
 
 /** What Settings offers: the browser's install prompt, the iOS instructions, or nothing. */
 export type InstallOffer =
-  | { readonly kind: "prompt"; readonly prompt: InstallPrompt }
-  | { readonly kind: "ios" }
-  | null;
+  { readonly kind: "prompt"; readonly prompt: InstallPrompt } | { readonly kind: "ios" } | null;
 
 export function installOffer(facts: InstallFacts): InstallOffer {
   if (facts.installed || facts.desktop) return null;

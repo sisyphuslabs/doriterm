@@ -174,7 +174,7 @@ test("8c: on a Mac, a trackpad gesture over the strip never selects a tab, and a
   await expect.poll(() => selectedIndex(page)).toBe(1);
 });
 
-test("9: a tab is 29 px tall with radius 7, 3 px apart, its label capped at 170 px", async ({ page }) => {
+test("9: a tab is 29 px tall with radius 10, 3 px apart, its label capped at 170 px", async ({ page }) => {
   await openFour(page);
   await tabs(page).nth(0).click();
   const items = strip(page).locator("[data-tab-id]");
@@ -196,7 +196,7 @@ test("9: a tab is 29 px tall with radius 7, 3 px apart, its label capped at 170 
   });
   for (const tab of measured) {
     expect.soft(tab.height).toBe(29);
-    expect.soft(tab.radius).toBe("7px");
+    expect.soft(tab.radius).toBe("10px");
     expect.soft(tab.labelMax).toBe("170px");
   }
   for (let index = 1; index < measured.length; index += 1) {

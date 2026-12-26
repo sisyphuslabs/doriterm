@@ -85,6 +85,12 @@ export class LayoutKeyboard {
   }
 }
 
+/**
+ * Less height than this left over the keyboard has no room for a header as well as the keys and a few lines of the
+ * terminal (#4745): a phone in landscape keeps 140 to 200 px, one in portrait 400 px and more.
+ */
+const CRAMPED_BELOW = 240;
+
 const layoutKeyboard = new LayoutKeyboard();
 
 const typingIn = (scope: HTMLElement | null, active: EventTarget | null = document.activeElement): boolean => {
@@ -97,11 +103,16 @@ const typingIn = (scope: HTMLElement | null, active: EventTarget | null = docume
  * viewport over the page (the inset) or the layout viewport itself (the page is shorter, so the inset stays 0). The
  * focus alone never counts: a focus without a tap raises no keyboard on iOS, and a fine pointer has none to raise, so
  * the keys say Show keyboard until one takes room (#274). A keyboard that closes by its own key while the terminal
- * keeps focus (Android's back, iPadOS's hide key) blurs the terminal, so the page agrees with the screen.
+ * keeps focus (Android's back, iPadOS's hide key) blurs the terminal, so the page agrees with the screen. `cramped`:
+ * it is up and leaves less than CRAMPED_BELOW, whatever a pinch zoom shows of that.
  */
-export function useSoftKeyboard(scope: HTMLElement | null): { readonly up: boolean; readonly inset: number } {
+export function useSoftKeyboard(scope: HTMLElement | null): {
+  readonly up: boolean;
+  readonly inset: number;
+  readonly cramped: boolean;
+} {
   const [typing, setTyping] = useState(false);
-  const [keyboard, setKeyboard] = useState({ open: false, inset: 0 });
+  const [keyboard, setKeyboard] = useState({ open: false, inset: 0, cramped: false });
   useEffect(() => {
     const abort = new AbortController();
     // Native focus moves through body between focusout and focusin. Its destination already names the next field,
@@ -142,7 +153,11 @@ export function useSoftKeyboard(scope: HTMLElement | null): { readonly up: boole
         document.activeElement.blur();
       }
       wasOpen = open;
-      setKeyboard((was) => (was.open === open && was.inset === inset ? was : { open, inset }));
+      const room = viewport === null ? layoutHeight : viewport.height * viewport.scale;
+      const cramped = open && room < CRAMPED_BELOW;
+      setKeyboard((was) =>
+        was.open === open && was.inset === inset && was.cramped === cramped ? was : { open, inset, cramped },
+      );
     };
     window.addEventListener("resize", measure, { signal: abort.signal });
     // The inset reads pageTop, which a document scroll moves with no visualViewport event: WebKit fires that scroll only
@@ -154,7 +169,7 @@ export function useSoftKeyboard(scope: HTMLElement | null): { readonly up: boole
     measure();
     return () => abort.abort();
   }, [scope]);
-  return { up: typing && keyboard.open, inset: keyboard.inset };
+  return { up: typing && keyboard.open, inset: keyboard.inset, cramped: typing && keyboard.cramped };
 }
 
 const ANY_TOUCH = "(any-pointer: coarse)";

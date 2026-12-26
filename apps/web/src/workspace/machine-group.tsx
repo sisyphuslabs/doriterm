@@ -16,7 +16,8 @@ import type { Keymap } from "../keys/defaults.ts";
 import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
 import { currentPlatform } from "../keys/trigger.ts";
-import { RemoveMachineDialog, removeLabel } from "./remove-machine.tsx";
+import { RemoveMachineDialog } from "./remove-machine.tsx";
+import { removeLabel } from "./machine-removal.ts";
 import { reorderKeys, reorderStep } from "./reorder-keys.ts";
 
 /** What a machine's group needs to move: present only when more than one machine is listed. */

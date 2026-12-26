@@ -1,5 +1,6 @@
 import { parsePairingLink } from "@doriface/crypto";
 import { JoinRefused } from "@doriface/mesh/join";
+import { InMeshRefused } from "./mesh/in-mesh-refused.ts";
 import { type Context, type Hono, type Next } from "hono";
 import { checkBearer } from "./auth.ts";
 import { AmbiguousDeviceError, type DeviceSurface, UnknownDeviceError } from "./device-surface.ts";
@@ -53,6 +54,8 @@ export interface MeshJoinAnswer {
   readonly meshId: string;
   readonly hostId: string;
   readonly withdrewOffer: boolean;
+  readonly already?: true;
+  readonly leave?: string;
 }
 
 /** Far above a real invite link (about 250 characters). */
@@ -76,6 +79,7 @@ export function machineInviteOf(
 
 export interface OwnerRoutes {
   readonly token: string;
+  readonly log: (line: string) => void;
   readonly pair?: PairRoute | undefined;
   readonly meshJoin?: MeshJoinRoute | undefined;
   readonly meshRevoke?: MeshRevokeRoute | undefined;
@@ -116,7 +120,7 @@ function parseTelemetryUpdate(body: unknown): HostTelemetryUpdate | { readonly e
  */
 export function mountOwnerRoutes(
   app: Hono,
-  { token, pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface }: OwnerRoutes,
+  { token, log, pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface }: OwnerRoutes,
 ): void {
   if ([pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface].every((route) => route === undefined)) return;
   const pairGate = async (c: Context, next: Next) => {
@@ -129,7 +133,11 @@ export function mountOwnerRoutes(
     // `?agent=1` opens an agent offer, whose device waits for an owner's approval before it is paired (#2939).
     app.post("/v1/pair", pairGate, async (c) => {
       try {
-        return c.json(await pair.open(c.req.query("agent") === "1"));
+        const agent = c.req.query("agent") === "1";
+        const answer = await pair.open(agent);
+        // Without its link or code, as the control socket's opens are logged: a replaced offer left no trace (#5180).
+        log(`pair: opened a single-use ${agent ? "agent" : "device"} offer for the app that runs this host`);
+        return c.json(answer);
       } catch (error) {
         if (error instanceof LocalOnlyError) return c.json({ error: error.message }, 409);
         throw error;
@@ -145,7 +153,10 @@ export function mountOwnerRoutes(
         return c.json(await meshJoin.join(invite.link, invite.name));
       } catch (error) {
         if (error instanceof JoinRefused || error instanceof LocalOnlyError)
-          return c.json({ error: error.message }, 409);
+          return c.json(
+            { error: error.message, ...(error instanceof InMeshRefused ? { leave: error.leave } : {}) },
+            409,
+          );
         throw error;
       }
     });

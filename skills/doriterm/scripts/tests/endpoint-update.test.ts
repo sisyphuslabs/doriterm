@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESTART_EXIT_CODE, WIRE_VERSION } from "../src/bunshin/wire.ts";
 import { callWorker } from "../endpoint/call.ts";
 import type { Handlers } from "../endpoint/handlers.ts";
 import { endpointPaths, type EndpointPaths } from "../endpoint/paths.ts";
-import { IDLE_CHECK_MS, TREE_KEEP_MS } from "../endpoint/tree-update.ts";
+import { realClock } from "../endpoint/clock.ts";
+import { ownedPaths } from "../endpoint/owned-paths.ts";
+import { IDLE_CHECK_MS, pruneTrees, TREE_KEEP_MS } from "../endpoint/tree-update.ts";
 import { startWorker } from "../endpoint/worker.ts";
+import { SDK_ROOT } from "../src/bunshin/endpoint-install.ts";
+import { TREE_GENERATION } from "../src/bunshin/tree-generation.ts";
+import { call, endpointEnv } from "./support/endpoint-procs.ts";
 import { heldHandler, invokeRequest, table, virtualClock } from "./support/endpoint-rig.ts";
 import { socketDir } from "./support/scratch.ts";
 
@@ -14,8 +19,18 @@ const OWN = "aaaa";
 
 const treeDir = (paths: EndpointPaths, name: string): string => join(paths.endpoint, "tree", name);
 
-const install = (paths: EndpointPaths, name: string, withFolder = true): void => {
-  if (withFolder) mkdirSync(treeDir(paths, name), { recursive: true });
+const install = (
+  paths: EndpointPaths,
+  name: string,
+  withFolder = true,
+  generation: number | "none" = TREE_GENERATION,
+): void => {
+  if (withFolder) mkdirSync(join(treeDir(paths, name), "src", "bunshin"), { recursive: true });
+  if (withFolder && generation !== "none")
+    writeFileSync(
+      join(treeDir(paths, name), "src", "bunshin", "tree-generation.ts"),
+      `export const TREE_GENERATION = ${generation};\n`,
+    );
   mkdirSync(paths.endpoint, { recursive: true });
   writeFileSync(join(paths.endpoint, "current"), `${name}\n`);
 };
@@ -92,6 +107,22 @@ describe("the worker moves to a newer tree only when idle", () => {
     }
   });
 
+  test.each([
+    ["of a lower generation", TREE_GENERATION - 1],
+    ["from before generations", "none"],
+  ] as const)("a tree %s, as an older client installs, is not moved to", async (_, generation) => {
+    const rig = await boot(table({}), (paths) => install(paths, OWN));
+    try {
+      install(rig.paths, "old", true, generation);
+      rig.time.advance(IDLE_CHECK_MS);
+      expect(await rig.ask(ping)).toMatchObject({ ok: true, kind: "ping" });
+      expect(rig.left).toEqual([]);
+      expect(readFileSync(join(rig.paths.endpoint, "current"), "utf8")).toBe(`${OWN}\n`);
+    } finally {
+      rig.worker.stop(0);
+    }
+  });
+
   test("a current naming a folder that does not exist, or the worker's own tree, is ignored", async () => {
     const rig = await boot(table({}));
     try {
@@ -108,6 +139,23 @@ describe("the worker moves to a newer tree only when idle", () => {
 });
 
 describe("the prune at start", () => {
+  test("keeps an old tree a client still calls through", async () => {
+    const env = endpointEnv();
+    const paths = endpointPaths(env, "");
+    const old = new Date(Date.now() - TREE_KEEP_MS - 60_000);
+    for (const name of ["cccc", "dddd"]) {
+      for (const folder of ["endpoint", "src", "schema"]) {
+        cpSync(join(SDK_ROOT, folder), join(treeDir(paths, name), folder), { recursive: true });
+      }
+      utimesSync(treeDir(paths, name), old, old);
+    }
+    await call(env, ping, join(treeDir(paths, "cccc"), "endpoint", "main.ts"));
+
+    const gone = pruneTrees(ownedPaths(paths.state), OWN, realClock);
+
+    expect(gone).toEqual(["dddd"]);
+  });
+
   test("removes old trees and keeps the worker's own, the current one and young ones", async () => {
     const aged = (paths: EndpointPaths, name: string, mtimeMs: number): void => {
       mkdirSync(treeDir(paths, name), { recursive: true });

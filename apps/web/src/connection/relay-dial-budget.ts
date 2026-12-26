@@ -6,10 +6,12 @@
  * another tab or device behind the same address.
  *
  * One machine never waits on it: its fresh-connect ladder (store.ts) dials about 12 times in its first minute, 36
- * upgrades, and a resume's ladder (session-resume.ts) about 24, 24 upgrades. Two or more machines down at once, as when
- * the network goes, share it.
+ * upgrades, and a resume's ladder (session-resume.ts) about 24, 24 upgrades. Two or more machines down at once share it.
+ * When the relay itself is not reached, as when the network goes, one asks for all of them (#5381, {@link DialBudget.acquire}).
  */
 export const RELAY_UPGRADES_PER_MINUTE = 45;
+/** While a relay is not reached, one of the machines out of view dials it this often. */
+export const UNREACHED_TURN_MS = 10_000;
 
 const MINUTE_MS = 60_000;
 
@@ -18,11 +20,43 @@ interface Spent {
   readonly cost: number;
 }
 
+/** Whether a machine is the one the workspace shows; a dial that waits hears when that changes. */
+export class DialPlace {
+  #inView = true;
+  readonly #listeners = new Set<() => void>();
+
+  get inView(): boolean {
+    return this.#inView;
+  }
+
+  set(inView: boolean): void {
+    if (inView === this.#inView) return;
+    this.#inView = inView;
+    for (const listener of this.#listeners) listener();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+}
+
+/** Where a dial goes, and for which machine. */
+export interface DialTarget {
+  readonly relayUrl: string;
+  readonly place?: DialPlace | undefined;
+}
+
 /** A sliding minute of upgrades: a dial waits until its sockets fit in it, then counts them. */
 export class DialBudget {
   readonly #perMinute: number;
   readonly #now: () => number;
   #spent: Spent[] = [];
+  /** The relays the last dial did not reach, and when the turn of the machines out of view began. */
+  readonly #unreached = new Map<string, number>();
+  readonly #waiting = new Set<() => void>();
+  /** Dials that opened: one that fails later than another opened says nothing about the relay any more. */
+  #opened = 0;
 
   constructor(perMinute: number, now: () => number = Date.now) {
     this.#perMinute = perMinute;
@@ -43,34 +77,57 @@ export class DialBudget {
     return 0;
   }
 
-  /** Waits until `cost` upgrades fit, then counts them; rejects with the signal's reason if the dial is cancelled first. */
-  async acquire(cost: number, signal?: AbortSignal): Promise<void> {
-    for (let wait = this.waitMs(cost); wait > 0; wait = this.waitMs(cost)) {
+  /**
+   * Waits until `cost` upgrades fit, then counts them; rejects with the signal's reason if the dial is cancelled first.
+   * While `to`'s relay is not reached, another dial would only meet the same: the machine in view goes on, and the others
+   * wait for the first dial that opens ({@link watch}) or for their turn ({@link UNREACHED_TURN_MS}).
+   */
+  async acquire(cost: number, signal?: AbortSignal, to?: DialTarget): Promise<void> {
+    for (let wait = this.#waitFor(cost, to); wait > 0; wait = this.#waitFor(cost, to)) {
       // oxlint-disable-next-line no-await-in-loop -- the budget is asked again once the wait is over
-      await sleep(wait, signal);
+      await this.#sleep(wait, signal, to?.place);
     }
     signal?.throwIfAborted();
     this.#spent.push({ at: this.#now(), cost });
+    if (to?.place?.inView === false && this.#unreached.has(to.relayUrl)) this.#unreached.set(to.relayUrl, this.#now());
   }
-}
 
-function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  if (signal?.aborted === true) {
-    reject(signal.reason);
-    return promise;
+  /** Learns from a dial whether the relay is reached. Its refusals come on an open socket, so one that refuses is. */
+  async watch<T>(relayUrl: string, opening: Promise<T>, signal?: AbortSignal): Promise<T> {
+    const before = this.#opened;
+    try {
+      const opened = await opening;
+      this.#opened += 1;
+      if (this.#unreached.delete(relayUrl)) for (const wake of this.#waiting) wake();
+      return opened;
+    } catch (error) {
+      const says = signal?.aborted !== true && before === this.#opened;
+      if (says && !this.#unreached.has(relayUrl)) this.#unreached.set(relayUrl, this.#now());
+      throw error;
+    }
   }
-  const timer = setTimeout(done, ms);
-  function done(): void {
-    signal?.removeEventListener("abort", aborted);
-    resolve();
+
+  #waitFor(cost: number, to: DialTarget | undefined): number {
+    const asked = to?.place?.inView === false ? this.#unreached.get(to.relayUrl) : undefined;
+    return Math.max(this.waitMs(cost), asked === undefined ? 0 : asked + UNREACHED_TURN_MS - this.#now());
   }
-  function aborted(): void {
-    clearTimeout(timer);
-    reject(signal?.reason);
+
+  /** Ends early when a relay is reached or the machine comes into view. */
+  #sleep(ms: number, signal: AbortSignal | undefined, place: DialPlace | undefined): Promise<void> {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const aborted = (): void => reject(signal?.reason);
+    if (signal?.aborted === true) aborted();
+    const timer = setTimeout(resolve, ms);
+    this.#waiting.add(resolve);
+    const unsubscribe = place?.subscribe(resolve);
+    signal?.addEventListener("abort", aborted, { once: true });
+    return promise.finally(() => {
+      clearTimeout(timer);
+      this.#waiting.delete(resolve);
+      unsubscribe?.();
+      signal?.removeEventListener("abort", aborted);
+    });
   }
-  signal?.addEventListener("abort", aborted, { once: true });
-  return promise;
 }
 
 /** The page's one budget: every relay dial the page makes acquires from it (connect.ts). */

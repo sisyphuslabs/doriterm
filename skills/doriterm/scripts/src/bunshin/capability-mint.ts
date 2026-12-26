@@ -39,7 +39,7 @@ const noExecutor = (alias: string): CapabilityUnavailableError =>
   direct(
     new CapabilityUnavailableError(
       "mintCapabilityToken",
-      `tokens are minted and enforced by the executor, which ${alias} does not run (it needs Bun 1.4 or newer)`,
+      `tokens are minted and enforced by the executor, which ${alias} does not run (it needs Bun 1.5 or newer)`,
     ),
   );
 

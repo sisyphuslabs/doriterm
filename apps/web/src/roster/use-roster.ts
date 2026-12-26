@@ -41,6 +41,6 @@ export function shownSnapshot(roster: Roster): RosterSnapshot {
 /** The shared roster of the core this connection reaches, and its snapshot as of this render (`shownSnapshot`). */
 export function useRoster(connection: HcConnection): { readonly roster: Roster; readonly snapshot: RosterSnapshot } {
   const roster = useMemo(() => rosterFor(connection), [connection]);
-  const snapshot = useSyncExternalStore(roster.subscribe, () => shownSnapshot(roster));
+  const snapshot = useSyncExternalStore(roster.subscribeDisplay, () => shownSnapshot(roster));
   return { roster, snapshot };
 }

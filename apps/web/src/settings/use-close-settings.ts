@@ -14,15 +14,30 @@ const TEXT_INPUTS: ReadonlySet<string> = new Set(["text", "search", "url", "emai
 const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
 
 /**
- * Whether a focused text field takes this Escape instead of Settings: a search with text clears itself (the browser's
- * own Escape action, so the key is left alone), and any other text field gives up focus first.
+ * Empties a search field the way typing would, so a controlled field's owner hears it: React tracks the value it set, so
+ * the value is written through the prototype's setter and an `input` event follows.
  */
-function fieldTakesEscape(event: KeyboardEvent): boolean {
+function clearSearch(field: HTMLInputElement): void {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, "");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/**
+ * Whether a focused text field takes this Escape instead of Settings: a search with text is cleared, and any other text
+ * field gives up focus first. The search is cleared here rather than left to the browser, which WebKit does not do
+ * (#5400).
+ */
+export function fieldTakesEscape(event: KeyboardEvent): boolean {
   const target = event.target;
   const field =
     target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type));
   if (!field) return false;
-  if (target instanceof HTMLInputElement && target.type === "search") return target.value !== "";
+  if (target instanceof HTMLInputElement && target.type === "search") {
+    if (target.value === "") return false;
+    event.preventDefault();
+    clearSearch(target);
+    return true;
+  }
   event.preventDefault();
   target.blur();
   return true;

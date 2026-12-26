@@ -4,7 +4,7 @@ import { addPack, removePack } from "../keybar/operations.ts";
 import { FAVORITES_PACK_ID, PACKS } from "../keybar/packs.ts";
 import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
-import { listRowClass, rowDetailClass, rowValueClass } from "./settings-layout.tsx";
+import { listRowClass, rowDetailClass, rowValueClass } from "./row-classes.ts";
 
 export interface PacksSheetProps {
   readonly open: boolean;

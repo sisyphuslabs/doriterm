@@ -4,9 +4,10 @@ import { parseArgs } from "node:util";
 import { requestControl } from "../control.ts";
 import { installSkill, NoBundledSkill, type SkillBundle, uninstallSkill } from "../skill/agent-skill.ts";
 // The one module that imports the bundle: Bun 1.4.4 leaves a macro call unreplaced in a module two others import.
-import { BUNDLED_SKILL, BUNDLED_SKILLS } from "../skill/bundled.ts";
+import { BUNDLED_FOR_AGENTS, BUNDLED_SKILL, BUNDLED_SKILLS } from "../skill/bundled.ts";
+import type { OmoSessionProbe } from "../skill/omo-sessions.ts";
 import { type AgentSkill, agentSkill } from "../skill/skill-host.ts";
-import { skillTargets } from "../skill/skill-targets.ts";
+import { bundleTargets, skillTargets } from "../skill/skill-targets.ts";
 import { forgetSkillDirs, managedTargets, recordSkillDirs } from "../skill/skill-dirs.ts";
 import { fileUpdateStore, memoryUpdateStore } from "../skill/skill-update.ts";
 import { defaultStateDir } from "../state/files.ts";
@@ -16,8 +17,10 @@ export const SKILL_USAGE = `usage: doriface-host skill install [--dir <skills di
        doriface-host skill uninstall [--dir <skills dir>]...
 
   Installs the agent skill this host carries (doriterm) into the agent skill directories found here: ~/.agents/skills
-  (made when absent) and ~/.claude/skills when Claude Code is set up, or each --dir given. A skill directory the host
-  did not write, or one it wrote that was changed since, is reported and never overwritten or removed.
+  (made when absent) and ~/.claude/skills when Claude Code is set up, or each --dir given. It also installs the omo
+  extension that draws omo's conversation in a Doriterm pane (doriterm-dsp) under ~/.omo/agent/extensions when omo is
+  set up. A directory the host did not write, or one it wrote that was changed since, is reported and never
+  overwritten or removed.
 
   --dir <dir>          an agent skill directory to use instead of the ones found (repeatable)
   --json               status: print the status as JSON
@@ -26,20 +29,23 @@ export const SKILL_USAGE = `usage: doriface-host skill install [--dir <skills di
 export { BUNDLED_SKILL, BUNDLED_SKILLS };
 
 /**
- * The agent skills a running host manages: the bundled ones, in the directories found under this user's home and every
- * directory `skill install --dir` named; the last update it made is kept in its state dir, so a restart with nothing
- * new reports nothing new.
+ * What a running host manages for the agents: the bundled skills, in the directories found under this user's home and
+ * every directory `skill install --dir` named, and the omo extension, in omo's; the last update it made is kept in its
+ * state dir, so a restart with nothing new reports nothing new.
  */
 export const hostAgentSkill = (
   stateDir?: string,
   home: string = homedir(),
-  bundles: readonly SkillBundle[] = BUNDLED_SKILLS,
+  bundles: readonly SkillBundle[] = BUNDLED_FOR_AGENTS,
+  probe: Partial<OmoSessionProbe> = {},
 ): AgentSkill =>
   agentSkill(
     bundles,
-    () => (stateDir === undefined ? skillTargets(home) : managedTargets(home, stateDir)),
+    (bundle) =>
+      bundleTargets(bundle, home, () => (stateDir === undefined ? skillTargets(home) : managedTargets(home, stateDir))),
     () => new Date(),
     stateDir === undefined ? memoryUpdateStore() : fileUpdateStore(stateDir),
+    probe,
   );
 
 export interface SkillCommandEnv {
@@ -109,8 +115,10 @@ export async function skillCommand(
       "state-dir": { type: "string" },
     },
   });
-  const bundles = env.bundles ?? BUNDLED_SKILLS;
-  const targets = skillTargets(env.home ?? homedir(), values.dir);
+  const bundles = env.bundles ?? BUNDLED_FOR_AGENTS;
+  const home = env.home ?? homedir();
+  const targets = skillTargets(home, values.dir);
+  const targetsOf = (bundle: SkillBundle) => bundleTargets(bundle, home, () => targets);
   const now = env.now ?? (() => new Date());
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const notify = (): Promise<unknown> => (env.notify ?? notifyHost)(stateDir);
@@ -132,7 +140,7 @@ export async function skillCommand(
   };
   switch (action) {
     case "status": {
-      const status = await agentSkill(bundles, () => targets, now, memoryUpdateStore()).status();
+      const status = await agentSkill(bundles, targetsOf, now, memoryUpdateStore()).status();
       out(values.json ? `${JSON.stringify(status, null, 2)}\n` : statusLines(status));
       return 0;
     }
@@ -140,13 +148,14 @@ export async function skillCommand(
       try {
         if (bundles.every((bundle) => bundle.files.length === 0)) throw new NoBundledSkill();
         const lines = await each(
-          (bundle) => installSkill(bundle, targets, now),
+          (bundle) => installSkill(bundle, targetsOf(bundle), now),
           (bundle) => ({
             written: `installed v${bundle.version}`,
             updated: `updated to v${bundle.version}`,
             unchanged: "already current",
             edited: "left alone: it was changed by hand since it was installed",
             foreign: "left alone: a skill this host did not write is there",
+            waiting: "waits until no omo session is open",
           }),
         );
         if (values.dir.length > 0) recordSkillDirs(stateDir, targets);
@@ -162,7 +171,7 @@ export async function skillCommand(
     case "uninstall":
       try {
         const lines = await each(
-          (bundle) => uninstallSkill(bundle, targets),
+          (bundle) => uninstallSkill(bundle, targetsOf(bundle)),
           () => ({ removed: "removed", missing: "not installed", foreign: "left alone: this host did not write it" }),
         );
         if (values.dir.length > 0) forgetSkillDirs(stateDir, targets);

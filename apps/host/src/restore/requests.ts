@@ -7,8 +7,7 @@ export interface RestoreClient {
 }
 
 type Decision =
-  | { readonly kind: "empty" | "denied" | "waiting" }
-  | { readonly kind: "approved"; readonly proof: ReadmitSubject };
+  { readonly kind: "empty" | "denied" | "waiting" } | { readonly kind: "approved"; readonly proof: ReadmitSubject };
 
 const EMPTY: Decision = { kind: "empty" };
 const WAITING: Decision = { kind: "waiting" };

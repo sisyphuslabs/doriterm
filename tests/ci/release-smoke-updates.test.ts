@@ -20,6 +20,6 @@ test("the variable the smokes set is the one the app reads", () => {
 
 test("every release smoke job launches its app with updates off", () => {
   const smokes = Object.entries(release.jobs).filter(([id]) => id.startsWith("smoke-"));
-  expect(smokes.map(([id]) => id).toSorted()).toEqual(["smoke-linux", "smoke-mac", "smoke-windows"]);
+  expect(smokes.map(([id]) => id).toSorted()).toEqual(["smoke-linux", "smoke-mac", "smoke-mac-x64", "smoke-windows"]);
   for (const [id, job] of smokes) expect([id, job.env?.["DORITERM_UPDATES"]]).toEqual([id, "off"]);
 });

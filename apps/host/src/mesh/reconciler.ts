@@ -81,9 +81,7 @@ export class Reconciler {
   constructor(options: ReconcilerOptions) {
     this.#options = options;
     this.#listed = new ListedLines(options);
-    this.#retries = new ProbeBackoff(options.clock, () => {
-      if (this.#latest !== undefined) void this.reconcile(this.#latest);
-    });
+    this.#retries = new ProbeBackoff(options.clock, this.#retry);
   }
 
   /** Coalesces: while one run is busy, the next runs once with the newest view. */
@@ -208,7 +206,7 @@ export class Reconciler {
     const key = JSON.stringify([view.members.map((m) => [m.hostId, m.name]), list.map((m) => m.name).toSorted()]);
     await Promise.all(missing.map((member) => this.#add(member, list, key)));
     await this.#listed.read();
-    this.#armRetry(view);
+    this.#armRetry();
   }
 
   async #add(member: MemberEntry, list: readonly MachineView[], key: string): Promise<void> {
@@ -301,9 +299,14 @@ export class Reconciler {
     this.#options.log(`mesh: STUCK ${member.name}: ${reason}`);
   }
 
-  #armRetry(view: MeshView): void {
+  #armRetry(): void {
     this.#cancelRetry();
-    if (this.#stuck.size === 0) return;
-    this.#cancelRetry = this.#options.clock.after(STUCK_RETRY_MS, () => void this.reconcile(this.#latest ?? view));
+    if (this.#latest === undefined || this.#stuck.size === 0) return;
+    this.#cancelRetry = this.#options.clock.after(STUCK_RETRY_MS, this.#retry);
   }
+
+  /** A timer already due when the host stops must not restore the view that armed it. */
+  readonly #retry = (): void => {
+    if (this.#latest !== undefined) void this.reconcile(this.#latest);
+  };
 }

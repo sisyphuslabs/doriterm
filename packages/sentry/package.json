@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@doriface/telemetry": "workspace:*",
-    "@sentry/browser": "11.23.0",
-    "@sentry/core": "11.23.0"
+    "@sentry/browser": "11.28.0",
+    "@sentry/core": "11.28.0"
   }
 }

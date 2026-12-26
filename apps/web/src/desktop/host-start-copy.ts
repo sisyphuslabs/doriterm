@@ -12,6 +12,22 @@ export const HERDR_CORE_URL = "https://github.com/herdrdev/herdr-core";
 const listOf = (items: readonly string[]): string =>
   items.length === 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
 
+/** No hc was ever set up here: none on PATH or in the usual folders, and none chosen that has since gone. */
+export const neverInstalled = ({ code, path }: HostStartFailure): boolean =>
+  code === "hc-binary-missing" && (path === undefined || !/[\\/]/.test(path));
+
+/** What each step of installing herdr-core shows while it runs. */
+const INSTALL_STEPS: Readonly<Record<string, string>> = {
+  manifest: "Finding the latest herdr-core…",
+  signature: "Checking that Doriterm signed this herdr-core release…",
+  download: "Downloading herdr-core…",
+  verify: "Checking the download's checksum…",
+  extract: "Unpacking herdr-core…",
+  check: "Checking that herdr-core runs on this computer…",
+  install: "Installing herdr-core…",
+};
+export const installStepCopy = (step: string): string => INSTALL_STEPS[step] ?? "Installing herdr-core…";
+
 const AGAIN = "If it keeps happening, Details shows what the host printed.";
 
 /** The words for a failed start, from its code alone: the host's own output stays behind Details. */
@@ -19,7 +35,7 @@ export function hostStartCopy(failure: HostStartFailure): HostStartCopy {
   const { path, address, searched } = failure;
   switch (failure.code) {
     case "hc-binary-missing":
-      return path === undefined || !/[\\/]/.test(path)
+      return neverInstalled(failure)
         ? {
             cause: "herdr-core was not found on this computer.",
             // The folders the shell searched on this platform; a desktop app started from the Dock or Start menu reads no
@@ -71,6 +87,11 @@ export function hostStartCopy(failure: HostStartFailure): HostStartCopy {
       };
     case "host-timeout":
       return { cause: "The host took too long to start.", next: `Retry. ${AGAIN}` };
+    case "state-path-too-long":
+      return {
+        cause: failure.message,
+        next: "Set DORIFACE_HOST_STATE_DIR to a shorter one.",
+      };
     default:
       return { cause: "The host stopped while it was starting.", next: `Retry. ${AGAIN}` };
   }

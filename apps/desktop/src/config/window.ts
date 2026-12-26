@@ -1,5 +1,5 @@
 import type { BrowserWindowConstructorOptions, WebPreferences } from "electron";
-import { DICTATION_ARG, RELAY_TRAFFIC_ARG, VERSION_ARG, type DesktopPlatform } from "../shared/bridge.ts";
+import { DICTATION_ARG, MATERIAL_ARG, RELAY_TRAFFIC_ARG, VERSION_ARG, type DesktopPlatform } from "../shared/bridge.ts";
 import { TRANSPARENT_BACKGROUND, type WindowMaterial } from "./window-material.ts";
 
 /** The web app's top row (sidebar and Settings headers, h-11) that the window buttons share. */
@@ -139,7 +139,11 @@ export function windowOptions(
     ...(material !== undefined && "vibrancy" in material
       ? { ...material, visualEffectState: "followWindow" as const }
       : material),
-    webPreferences,
+    // A window over a material tells its page so: only there does the preload offer the workspace's opacity over it.
+    webPreferences:
+      material === undefined
+        ? webPreferences
+        : { ...webPreferences, additionalArguments: [...(webPreferences.additionalArguments ?? []), MATERIAL_ARG] },
   };
   if (platform !== "darwin") return base;
   return { ...base, titleBarStyle: "hiddenInset", trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION } };

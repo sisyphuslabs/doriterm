@@ -1,7 +1,7 @@
-import { Button, EmptyState } from "@doriface/ui";
+import { Button, EmptyState, type Waiting } from "@doriface/ui";
 import { SquareTerminal } from "lucide-react";
 
-export function NoTerminal({ onNew }: { readonly onNew: () => void }) {
+export function NoTerminal({ onNew, waiting }: { readonly onNew: () => void; readonly waiting: Waiting | null }) {
   return (
     <EmptyState
       className="flex-1"
@@ -9,7 +9,7 @@ export function NoTerminal({ onNew }: { readonly onNew: () => void }) {
       title="No terminal open"
       description="Start a shell on this host, or pick an agent or a space."
       actions={
-        <Button variant="primary" onClick={onNew}>
+        <Button variant="primary" waiting={waiting} onClick={onNew}>
           New terminal
         </Button>
       }

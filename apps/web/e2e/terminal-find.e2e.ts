@@ -129,46 +129,67 @@ test("a resize that reflows the scrollback with no new output moves the marks wi
     .toBe(true);
 });
 
-test("text written after a Kitty PNG decodes is found once it reaches the terminal (#1207)", async ({ page }) => {
-  test.setTimeout(120_000);
-  // Every PNG decode waits until the spec lets it go, so the text queued behind the image is held for certain.
-  await page.addInitScript(() => {
-    const decode = window.createImageBitmap.bind(window);
-    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-    Reflect.set(window, "__releaseDecode", release);
-    Reflect.set(window, "__decodeStarted", false);
-    Reflect.set(window, "createImageBitmap", async (...args: Parameters<typeof createImageBitmap>) => {
-      Reflect.set(window, "__decodeStarted", true);
-      await gate;
-      return decode(...args);
-    });
-  });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  const terminal = await openNewTerminal(page);
-  const dir = mkdtempSync(join(tmpdir(), "dh-find-"));
-  const out = join(dir, "out");
-  const go = join(dir, "go");
-  writeFileSync(out, `${graphics("a=T,f=100", png(RED).toString("base64"))}needle-k\n`, "latin1");
-  // The shell waits for the spec before printing, so the find bar is open with its query when the output comes.
-  await page.keyboard.type(`until [ -e ${go} ]; do sleep 0.1; done; cat ${out}; sleep 600`);
-  await page.keyboard.press("Enter");
-  await pressShortcut(page, "terminal.search");
-  await page.keyboard.type("needle-k");
-  const status = findBar(page).getByRole("status");
-  await expect(status).toHaveText("No matches");
+for (const mode of ["default", "bitmap fallback"] as const) {
+  test(`text written after a Kitty PNG decodes is found once it reaches the terminal (#1207, ${mode})`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    // The plain RGB fixture takes WebCodecs when available. Hold the real decoder before it can flush queued text.
+    await page.addInitScript((bitmapOnly) => {
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      Reflect.set(window, "__releaseDecode", release);
+      if (bitmapOnly) Reflect.deleteProperty(window, "ImageDecoder");
+      if (typeof ImageDecoder !== "undefined") {
+        const decode = ImageDecoder.prototype.decode;
+        ImageDecoder.prototype.decode = async function (...args) {
+          Reflect.set(window, "__decodeStarted", "webcodecs");
+          await gate;
+          return decode.apply(this, args);
+        };
+      }
+      const bitmap = window.createImageBitmap.bind(window);
+      Reflect.set(window, "createImageBitmap", async (...args: Parameters<typeof createImageBitmap>) => {
+        if (args[0] instanceof Blob && args[0].type === "image/png") {
+          Reflect.set(window, "__decodeStarted", "bitmap");
+          await gate;
+        }
+        return bitmap(...args);
+      });
+    }, mode === "bitmap fallback");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    const dir = mkdtempSync(join(tmpdir(), "dh-find-"));
+    const out = join(dir, "out");
+    const go = join(dir, "go");
+    writeFileSync(out, `${graphics("a=T,f=100", png(RED).toString("base64"))}needle-k\n`, "latin1");
+    // The shell waits for the spec before printing, so the find bar is open with its query when the output comes.
+    await page.keyboard.type(`until [ -e ${go} ]; do sleep 0.1; done; cat ${out}; sleep 600`);
+    await page.keyboard.press("Enter");
+    await pressShortcut(page, "terminal.search");
+    await page.keyboard.type("needle-k");
+    const status = findBar(page).getByRole("status");
+    await expect(status).toHaveText("No matches");
 
-  writeFileSync(go, "");
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, "__decodeStarted")), { timeout: 30_000 }).toBe(true);
-  // Two painted frames with the text still held behind the image: the find bar has redrawn since the output came.
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))),
-  );
-  await expect(terminal).not.toContainText("needle-k");
-  await page.evaluate(() => (Reflect.get(window, "__releaseDecode") as () => void)());
-  await expect(terminal).toContainText("needle-k");
-  await expect(status).toHaveText("1 of 1");
-});
+    writeFileSync(go, "");
+    const expected =
+      mode === "bitmap fallback"
+        ? "bitmap"
+        : await page.evaluate(() => (typeof ImageDecoder === "undefined" ? "bitmap" : "webcodecs"));
+    await expect
+      .poll(() => page.evaluate(() => Reflect.get(window, "__decodeStarted")), { timeout: 30_000 })
+      .toBe(expected);
+    // Two painted frames with the text still held behind the image: the find bar has redrawn since the output came.
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))),
+    );
+    await expect(terminal).not.toContainText("needle-k");
+    await expect(status).toHaveText("No matches");
+    await page.evaluate(() => (Reflect.get(window, "__releaseDecode") as () => void)());
+    await expect(terminal).toContainText("needle-k");
+    await expect(status).toHaveText("1 of 1");
+  });
+}
 
 test("the palette's Find in terminal opens the bar over the terminal in view", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

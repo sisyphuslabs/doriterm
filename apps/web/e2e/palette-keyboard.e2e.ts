@@ -11,7 +11,9 @@ test.use({ serviceWorkers: "block" });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
 const combobox = (page: Page) => page.getByRole("combobox", { name: "Command" });
 const focusInDialog = (page: Page) =>
-  page.evaluate(() => document.activeElement?.closest('[role="dialog"][aria-label="Command palette"]') != null);
+  page.evaluate(
+    () => document.activeElement?.closest('dialog[open][aria-modal="true"][aria-label="Command palette"]') != null,
+  );
 
 test("focus stays inside the open palette and returns to the terminal that opened it", async ({ page }) => {
   await page.goto("/");
@@ -28,6 +30,18 @@ test("focus stays inside the open palette and returns to the terminal that opene
 
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test("the palette backdrop dismisses the native dialog and restores terminal focus", async ({ page }) => {
+  await page.goto("/");
+  const opener = (await openNewTerminal(page)).getByRole("textbox");
+  await opener.focus();
+  await pressShortcut(page, "app.palette");
+  await expect(combobox(page)).toBeFocused();
+  await expect(dialog(page)).toHaveJSProperty("open", true);
+  await page.mouse.click(4, 4);
+  await expect(dialog(page)).toHaveCount(0);
   await expect(opener).toBeFocused();
 });
 

@@ -51,7 +51,7 @@ export async function startMachineHost(
   env: Record<string, string | undefined>,
   session: string,
   root: string,
-): Promise<{ readonly url: string; readonly stop: () => Promise<void> }> {
+): Promise<{ readonly pid: number; readonly url: string; readonly stop: () => Promise<void> }> {
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
   const cli = join(import.meta.dir, "../../host/src/cli.ts");
@@ -73,6 +73,7 @@ export async function startMachineHost(
       pipe.addEventListener("error", () => reject(new Error("the machine's host refused a pipe")), { once: true });
     });
     return {
+      pid: host.pid,
       url,
       stop: async () => {
         pipe.close();

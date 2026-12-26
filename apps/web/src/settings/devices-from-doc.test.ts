@@ -1,6 +1,6 @@
 import { PAIRED_DEVICES_DOC } from "@doriface/protocol";
 import { expect, test } from "bun:test";
-import { devicesFromDoc } from "./use-paired-devices.tsx";
+import { devicesFromDoc } from "./paired-devices.ts";
 
 const reading = (value: unknown) => async (name: string) => {
   expect(name).toBe(PAIRED_DEVICES_DOC);

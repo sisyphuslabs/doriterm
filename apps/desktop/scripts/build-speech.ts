@@ -6,15 +6,14 @@ import { buildWindowsSpeech, buildWindowsSpeechOptional } from "./build-speech-w
 /**
  * Builds the dictation addon (native/speech/speech.mm, #726) from source with clang: macOS only, universal (arm64 and
  * x86_64), Node-API so one build serves every Electron. electron-builder ships it under Resources/native and signs it
- * with the app. On Windows the SAPI addon (#749) is built with MSVC, and until that build is proven on the release
- * runners its failure is a warning, not a failed build. Elsewhere there is nothing to build: the app has no system
- * recognizer there.
+ * with the app. On Windows the SAPI addon (#749) is built with MSVC: a failure fails the build on GitHub Actions, so no
+ * release goes out without dictation, and is a warning on a contributor's PC, which may have no MSVC. Elsewhere there is
+ * nothing to build: the app has no system recognizer there.
  */
 export async function buildSpeech(root: string): Promise<boolean> {
   if (process.platform === "win32") {
-    // On GitHub Actions the line is an annotation on the run, so a release without dictation is seen.
-    const prefix = process.env["GITHUB_ACTIONS"] === "true" ? "::warning title=Windows dictation::" : "";
-    await buildWindowsSpeechOptional(root, buildWindowsSpeech, (line) => console.error(prefix + line));
+    if (process.env["GITHUB_ACTIONS"] === "true") return buildWindowsSpeech(root);
+    await buildWindowsSpeechOptional(root, buildWindowsSpeech, console.error);
     return true;
   }
   if (process.platform !== "darwin") return true;

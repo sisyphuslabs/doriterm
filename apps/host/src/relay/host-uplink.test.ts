@@ -12,6 +12,8 @@ import {
   type SessionLink,
 } from "@doriface/relay-client";
 import type { ServerWebSocket } from "bun";
+import { IDLE_COALESCE_WINDOW_MS, INTERACTIVE_WINDOW_MS, OutputCoalescer } from "../output-coalescer.ts";
+import { VirtualClock } from "../testing/virtual-clock.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { HostUplink } from "./host-uplink.ts";
 
@@ -146,6 +148,8 @@ test("a watch hears the state the uplink is in when it starts, then each state t
   await uplink.start({ onSession: () => {}, onConnected: () => up.resolve() });
   try {
     await up.promise;
+    // Wait for this socket on the server before the next test replaces the shared answer promise.
+    await answered.promise;
     expect(phases).toEqual(["connecting", "connecting", "answered"]);
     const late: string[] = [];
     uplink.watch((phase) => late.push(phase));
@@ -155,4 +159,56 @@ test("a watch hears the state the uplink is in when it starts, then each state t
     await uplink.stop();
   }
   expect(phases).toEqual(["connecting", "connecting", "answered"]);
+});
+
+test("four staggered idle pipes leave as one real uplink batch with separate ordered payloads", async () => {
+  answered = Promise.withResolvers();
+  const uplink = new HostUplink({ relayUrl: `http://127.0.0.1:${relay.port}`, identity, log: () => {} });
+  const sessions: SessionLink[] = [];
+  const opened = Promise.withResolvers<void>();
+  await uplink.start({
+    onConnected: () => {},
+    onSession(session) {
+      sessions.push(session);
+      if (sessions.length === 4) opened.resolve();
+    },
+  });
+  const first = Promise.withResolvers<Uint8Array>();
+  afterAnswer = (message) => first.resolve(message);
+  const clock = new VirtualClock();
+  const idleWindow = { deadline: 0 };
+  const pending: Promise<void>[] = [];
+  try {
+    const peer = await answered.promise;
+    for (const id of [1, 2, 3, 4]) peer.send(encodeOpen(id));
+    await opened.promise;
+    const pipes = sessions.map(
+      (session) =>
+        new OutputCoalescer(
+          (bytes) => {
+            const sent = session.send(bytes);
+            pending.push(sent);
+            return sent;
+          },
+          { idleWindow, now: clock.now, schedule: clock.schedule, cancel: clock.cancel },
+        ),
+    );
+    await clock.advance(INTERACTIVE_WINDOW_MS);
+    await pipes.reduce(async (previous, pipe, index) => {
+      await previous;
+      await pipe.push(Uint8Array.of(index + 1));
+      await clock.advance(10);
+    }, Promise.resolve());
+    await clock.advance(IDLE_COALESCE_WINDOW_MS - 40);
+    expect(pending).toHaveLength(4);
+    await Promise.all(pending);
+    const message = await first.promise;
+    expect(decodeMux(message).type).toBe(MuxType.Batch);
+    expect(decodeBatch(message.subarray(MUX_HEADER_BYTES))).toEqual(
+      sessions.map((session, index) => encodeData(session.sessionId, Uint8Array.of(index + 1))),
+    );
+  } finally {
+    afterAnswer = () => {};
+    await uplink.stop();
+  }
 });

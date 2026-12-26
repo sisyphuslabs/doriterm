@@ -1,51 +1,104 @@
 import { connect } from "node:net";
-import { join } from "node:path";
+import { controlSocketPath, controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import type { PairOffer } from "../shared/bridge.ts";
 import { pairOfferAnswer } from "./pair-offer.ts";
 
-const ANSWER_TIMEOUT_MS = 10_000;
-const MAX_ANSWER_BYTES = 64 * 1024;
+const DEFAULT_ANSWER_TIMEOUT_MS = 10_000;
+const MAX_ANSWER_BYTES = 1024 * 1024;
+
+export type RunningHostReply =
+  | { readonly kind: "ok"; readonly result: unknown }
+  | { readonly kind: "error"; readonly message: string; readonly leave?: string }
+  | { readonly kind: "no-host" }
+  | { readonly kind: "unavailable"; readonly reason: string };
 
 /**
- * Asks the doriface-host already running on `stateDir` (a service the install line set up, #2805) to open one device
- * offer over its control socket (`host.sock`, in the 0700 state dir): one JSON request line, one JSON answer line. It is
- * the offer the app's own `/v1/pair` gives, so the app pairs with that host as a device (LEAD ruling C) and never holds
- * its client token. Undefined when no host answers there or its answer is not a pending offer.
+ * Sends one control request line to a `doriface-host` already listening on `<stateDir>/host.sock` (peer-uid guarded,
+ * mode 0600 inside the 0700 state dir). Returns `no-host` only when no live listener accepts the connection, so stale
+ * sockets and absent services fall through to starting the bundled host while live host refusals stay reported. A state
+ * folder whose socket path is longer than the system accepts is `unavailable` with the shared limit and remedy (#5390).
  */
-export function runningHostOffer(stateDir: string): Promise<PairOffer | undefined> {
+export function requestRunningHost(
+  stateDir: string,
+  request: Readonly<Record<string, unknown>>,
+  timeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
+): Promise<RunningHostReply> {
+  const problem = controlSocketPathProblem(stateDir);
+  if (problem !== undefined) return Promise.resolve({ kind: "unavailable", reason: problem.message });
   return new Promise((resolve) => {
-    const socket = connect(join(stateDir, "host.sock"));
+    const socket = connect(controlSocketPath(stateDir));
     let text = "";
+    let connected = false;
     let settled = false;
-    const done = (offer: PairOffer | undefined): void => {
+    const done = (reply: RunningHostReply): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       socket.destroy();
-      resolve(offer);
+      resolve(reply);
     };
-    const timer = setTimeout(() => done(undefined), ANSWER_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => done({ kind: "unavailable", reason: "This computer's host did not answer in time." }),
+      timeoutMs,
+    );
     socket.setEncoding("utf8");
-    socket.once("connect", () => socket.write(`${JSON.stringify({ op: "pair-offer" })}\n`));
+    socket.once("connect", () => {
+      connected = true;
+      socket.write(`${JSON.stringify(request)}\n`);
+    });
     socket.on("data", (chunk: string) => {
       text += chunk;
-      if (text.length > MAX_ANSWER_BYTES) return done(undefined);
+      if (text.length > MAX_ANSWER_BYTES) {
+        return done({ kind: "unavailable", reason: "This computer's host sent an answer that was too large." });
+      }
       const end = text.indexOf("\n");
-      if (end !== -1) done(offerOf(text.slice(0, end)));
+      if (end !== -1) done(parseControlReply(text.slice(0, end)));
     });
-    socket.once("error", () => done(undefined));
-    socket.once("close", () => done(offerOf(text)));
+    socket.once("error", (error) =>
+      done(connected ? { kind: "unavailable", reason: error.message } : { kind: "no-host" }),
+    );
+    socket.once("close", () => {
+      if (!connected) return done({ kind: "no-host" });
+      if (text === "") {
+        return done({ kind: "unavailable", reason: "This computer's host closed the connection without answering." });
+      }
+      done(parseControlReply(text));
+    });
   });
 }
 
-function offerOf(line: string): PairOffer | undefined {
+function parseControlReply(line: string): RunningHostReply {
   let reply: unknown;
   try {
     reply = JSON.parse(line);
   } catch {
-    return undefined;
+    return { kind: "unavailable", reason: "This computer's host sent an answer this app does not understand." };
   }
-  if (typeof reply !== "object" || reply === null || Reflect.get(reply, "ok") !== true) return undefined;
-  const answer = pairOfferAnswer(Reflect.get(reply, "result"));
+  if (typeof reply !== "object" || reply === null) {
+    return { kind: "unavailable", reason: "This computer's host sent an answer this app does not understand." };
+  }
+  const ok: unknown = Reflect.get(reply, "ok");
+  if (ok === true) return { kind: "ok", result: Reflect.get(reply, "result") };
+  if (ok === false) {
+    const error: unknown = Reflect.get(reply, "error");
+    const leave: unknown = Reflect.get(reply, "leave");
+    return {
+      kind: "error",
+      message: typeof error === "string" && error !== "" ? error : "This computer's host refused the request.",
+      ...(typeof leave === "string" ? { leave } : {}),
+    };
+  }
+  return { kind: "unavailable", reason: "This computer's host sent an answer this app does not understand." };
+}
+
+/**
+ * Asks the doriface-host already running on `stateDir` (a service the install line set up, #2805) to open one device
+ * offer over its control socket (`host.sock`, in the 0700 state dir). The app pairs with that host as a device (LEAD
+ * ruling C) and never holds its client token.
+ */
+export async function runningHostOffer(stateDir: string): Promise<PairOffer | undefined> {
+  const reply = await requestRunningHost(stateDir, { op: "pair-offer" });
+  if (reply.kind !== "ok") return undefined;
+  const answer = pairOfferAnswer(reply.result);
   return answer?.state === "pending" ? answer.offer : undefined;
 }

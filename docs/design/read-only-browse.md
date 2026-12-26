@@ -28,7 +28,7 @@ it only removes the plain drag as a way out.
   `mousedown`, `mousemove`, `mouseup`, `click`, `dblclick`, `auxclick` and `wheel` before wterm's own input
   listeners, marks the element
   `data-browsing="true"`, and blurs the textarea so the keyboard goes down. CSS gives the textarea `pointer-events:
-  none` while browsing, so a press lands on the rows and the browser moves focus nowhere that raises a keyboard.
+none` while browsing, so a press lands on the rows and the browser moves focus nowhere that raises a keyboard.
   `mayTakeFocus` answers false for a browsing terminal, so nothing in the app (a pane becoming focused, a press ending,
   a menu closing) hands the keyboard back until browsing ends. Pointer events are untouched: the held-press selection
   (`use-long-press-select.ts`, #664) and the browser's own one-finger scroll keep working, and a tap on a link still
@@ -113,7 +113,7 @@ is not gated by browsing.
   one-finger pan that rule keeps, and the held-press drag cancels `touchmove` itself once it has picked. The terminal
   keeps the more specific `touch-action: pan-y pinch-zoom` (`styles.css`), and #1382 is not edited (LEAD ruling).
   `e2e/phone-browse-guards.e2e.ts` asserts the pair in two cases. **Proven now:** the terminal computes `pan-y
-  pinch-zoom` (unconditional). **Pending #1382:** the rest of the page computes `manipulation`; until #1382 is on the
+pinch-zoom` (unconditional). **Pending #1382:** the rest of the page computes `manipulation`; until #1382 is on the
   base that case skips with a message naming #1382, and the pair completes when #1382 lands.
 
 ## Proof

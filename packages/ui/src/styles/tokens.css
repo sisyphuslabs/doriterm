@@ -97,6 +97,7 @@
   --color-avatar-ink: var(--avatar-ink);
   --color-term-fg: var(--term-fg);
   --color-term-bg: var(--term-bg);
+  --color-term-cursor: var(--term-cursor);
   /* Diff rows: the theme's own ANSI red and green as a wash, always beside a - or + glyph (screen 2). */
   --color-diff-added: color-mix(in oklab, var(--term-color-2) 16%, transparent);
   --color-diff-removed: color-mix(in oklab, var(--term-color-1) 16%, transparent);
@@ -126,6 +127,7 @@
 
   --radius-xs: 4px;
   --radius-sm: 6px;
+  --radius-workspace: 10px;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 14px;

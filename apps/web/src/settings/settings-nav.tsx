@@ -1,6 +1,6 @@
 import { ROW_FEEL, ScrollArea, cn } from "@doriface/ui";
 import { useId, type ReactNode } from "react";
-import { captionClass } from "./settings-layout.tsx";
+import { captionClass } from "./row-classes.ts";
 import { groupSections, type SectionId, type SettingsSection } from "./settings-sections.tsx";
 
 /** The title row's own heading: one size per pointer from `--settings-title`, on every surface Settings has. */

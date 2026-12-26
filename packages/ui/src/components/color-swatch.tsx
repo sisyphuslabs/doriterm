@@ -25,14 +25,14 @@ export function ColorSwatch({ color, label, value, selected = false, className, 
       aria-pressed={selected}
       className={cn(
         "group flex min-w-0 flex-col items-stretch gap-1 rounded-md p-1 text-left outline-none",
-        "hover:bg-hover active:bg-selected focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none",
-        selected && "bg-selected",
+        "transition-colors duration-(--duration-color) hover:bg-hover active:bg-selected focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none",
+        selected && "bg-selected hover:bg-selected",
         className,
       )}
     >
       <span
         aria-hidden
-        className="relative flex h-8 items-center justify-center rounded-sm border border-input coarse:h-11"
+        className="relative flex h-8 items-center justify-center rounded-[calc(var(--radius-md)-0.25rem)] border border-input coarse:h-11"
         style={{ background: color }}
       >
         {selected ? (

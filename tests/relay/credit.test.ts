@@ -1,10 +1,12 @@
-import { CloseCode, encodeAck, encodeCredit, encodeData, MuxType } from "@doriface/relay-client";
+import { generateHostIdentity, rawStaticKey, secureLink } from "@doriface/crypto";
+import { CloseCode, connectRelayClient, encodeAck, encodeCredit, encodeData, MuxType } from "@doriface/relay-client";
 import { afterEach, describe, expect, test } from "bun:test";
 import { defer, runDeferred } from "./support/cleanup.ts";
-import { testIp } from "./support/probe.ts";
+import { socketFrom, testIp } from "./support/probe.ts";
 import { AsyncQueue } from "./support/queue.ts";
 import { type RawHost, startRawHost } from "./support/raw-host.ts";
 import { useLocalRelay } from "./support/relay-fixture.ts";
+import { startTestHost } from "./support/test-host.ts";
 
 const relay = useLocalRelay();
 
@@ -105,6 +107,45 @@ describe("end-to-end session credit (v1.4)", () => {
     expect(await client.messages.take()).toBe(70_000);
     client.socket.send(encodeAck(70_000));
     expect(await host.frame()).toEqual({ type: MuxType.Credit, sessionId, bytes: 70_000 });
+  });
+
+  test("a client that sent 100 KiB sends 2 MiB more at once, and the relay keeps its session", async () => {
+    const [identity, phone] = [generateHostIdentity(), generateHostIdentity()];
+    const host = await startTestHost(relay.url, testIp(), { secretKey: identity.sign.secretKey });
+    const taken = new AsyncQueue<number>();
+    const serve = async (): Promise<void> => {
+      const secure = await secureLink(await host.sessions.take(), {
+        role: "responder",
+        hostId: identity.hostId,
+        staticKey: rawStaticKey(identity.noise),
+        authorize: () => ({ accept: true }),
+        recordBatching: true,
+      });
+      secure.onData((bytes) => taken.push(bytes.byteLength));
+      secure.onClose((error) => taken.end(error ?? new Error("the session ended")));
+    };
+    void serve();
+    const wire = await connectRelayClient({
+      relayUrl: relay.url,
+      hostId: identity.hostId,
+      createSocket: socketFrom(testIp()),
+    });
+    const client = await secureLink(wire, {
+      role: "initiator",
+      hostId: identity.hostId,
+      staticKey: rawStaticKey(phone.noise),
+      remoteStatic: identity.noise.publicKey,
+      recordBatching: true,
+    });
+    defer(() => client.close());
+    const arrived = async (bytes: number): Promise<void> => {
+      if (bytes > 0) return arrived(bytes - (await taken.take()));
+      expect(bytes).toBe(0);
+    };
+    client.send(new Uint8Array(100 * 1024));
+    await arrived(100 * 1024);
+    client.send(new Uint8Array(2 * 1024 * 1024));
+    await arrived(2 * 1024 * 1024);
   });
 
   test("an uplink that did not ask for credit never gets CREDIT, nor does its credit client get c:", async () => {

@@ -13,6 +13,7 @@ import {
   type TerminalAttachParams,
   type TerminalRunParams,
 } from "@doriface/protocol";
+import { HISTORY_LINES, lineLoadingLimitStore } from "./line-loading-limit.ts";
 
 export interface OpeningAttach {
   readonly cols: number;
@@ -26,10 +27,15 @@ export interface OpeningAttach {
 /** Names this page gives the terminals it starts, so the attach can name the terminal before the run has answered. */
 export const OPENING_NAME_PREFIX = "opened-";
 
-export const HISTORY_LINES = 2_000;
+export { HISTORY_LINES };
 
-const DEFAULT_SIZE = { cols: 80, rows: 24 } as const;
-let lastSize: { readonly cols: number; readonly rows: number } = DEFAULT_SIZE;
+/** Configured scrollback lines to request per attach batch (defaults to `HISTORY_LINES`). */
+export function historyLinesLimit(): number {
+  return lineLoadingLimitStore.effective;
+}
+
+/** The grid a view last fitted to; null until one has, and then nothing is attached ahead (#4695). */
+let lastSize: { readonly cols: number; readonly rows: number } | null = null;
 const opening = new WeakMap<object, Map<string, OpeningAttach>>();
 /** Opening attaches not yet answered, by connection and by the machine their address names (null: the core itself). */
 const unanswered = new WeakMap<object, Map<string | null, Set<Promise<unknown>>>>();
@@ -117,7 +123,11 @@ export function openingTerminal(params: TerminalRunParams): Opening | null {
  *
  * Only a run this page names itself gets the attach: a name the caller chose (a template's) may already be a live
  * terminal's, and an attach by it would reach that terminal when the run is refused, so such a run goes alone and its
- * view attaches once it has started.
+ * view attaches once it has started. So does the first run of a page, which knows no view's size yet.
+ *
+ * The attach is offered from the moment it is sent, under the name its run gave the terminal: the feed can list the
+ * terminal, and its view mount, before the run answers. A view that found no attach then sent a second one, and the core
+ * gave the pty the size of whichever it handled last (#4695).
  */
 export async function runWithAttach(
   connection: object,
@@ -128,22 +138,27 @@ export async function runWithAttach(
 ): Promise<{ readonly address: string }> {
   if (attempt === null) return calls.run(params);
   const { name, address: terminal } = attempt;
+  if (lastSize === null) return calls.run({ ...params, name });
   const { cols, rows } = lastSize;
   const ran = calls.run({ ...params, name, size: { cols, rows } });
   const stream = calls.attach(
-    { terminal, cols, rows, history: HISTORY_LINES, ...(display === undefined ? {} : { display }) },
+    { terminal, cols, rows, history: historyLinesLimit(), ...(display === undefined ? {} : { display }) },
     { autoCredit: false },
   );
   // Settled by whoever takes it, or closed here when nobody will: never an unhandled rejection.
   stream.catch(() => undefined);
   track(connection, terminal, stream);
+  const byAddress = opening.get(connection) ?? new Map<string, OpeningAttach>();
+  opening.set(connection, byAddress);
+  const ahead: OpeningAttach = { cols, rows, display, stream, fresh: true };
+  byAddress.set(terminal, ahead);
   try {
     const { address } = await ran;
-    const byAddress = opening.get(connection) ?? new Map<string, OpeningAttach>();
-    opening.set(connection, byAddress);
-    byAddress.set(address, { cols, rows, display, stream, fresh: true });
+    if (byAddress.delete(terminal)) byAddress.set(address, ahead);
     return { address };
   } catch (error) {
+    // A view that took it already closes it itself.
+    if (!byAddress.delete(terminal)) throw error;
     void stream.then(
       (attached) => attached.close(),
       () => undefined,
@@ -162,12 +177,13 @@ export function attachAhead(
   address: string,
   display: Display,
 ): void {
+  if (lastSize === null) return;
   const byAddress = opening.get(connection) ?? new Map<string, OpeningAttach>();
   opening.set(connection, byAddress);
   if (byAddress.has(address)) return;
   const { cols, rows } = lastSize;
   const stream = calls.attach(
-    { terminal: address, cols, rows, history: HISTORY_LINES, display },
+    { terminal: address, cols, rows, history: historyLinesLimit(), display },
     { autoCredit: false },
   );
   stream.catch(() => undefined);
@@ -175,12 +191,25 @@ export function attachAhead(
   byAddress.set(address, { cols, rows, display, stream, fresh: false });
 }
 
-/** The attach sent with this terminal's run, once: the first view to open it on that connection takes it. */
-export function takeOpeningAttach(connection: object, address: string): OpeningAttach | undefined {
+/**
+ * The attach sent with this terminal's run, once: the first view to open it on that connection takes it. Until the run
+ * answers it is held under the `name` the run gave the terminal, which the feed lists.
+ */
+export function takeOpeningAttach(
+  connection: object,
+  address: string,
+  name?: string | null,
+): OpeningAttach | undefined {
   const byAddress = opening.get(connection);
-  const found = byAddress?.get(address);
-  byAddress?.delete(address);
-  return found;
+  const machine = machineOfAddress(address);
+  const named = machine === null ? name : `${machine}/${name}`;
+  for (const key of [address, named]) {
+    const found = key == null ? undefined : byAddress?.get(key);
+    if (key == null || found === undefined) continue;
+    byAddress?.delete(key);
+    return found;
+  }
+  return undefined;
 }
 
 interface Asked {
@@ -190,6 +219,8 @@ interface Asked {
   readonly history?: number;
   readonly resumed?: boolean;
   readonly since?: OutputPosition | null;
+  /** The terminal's name as the feed lists it, for an attach whose run has not answered (#4695). */
+  readonly name?: string | null | undefined;
 }
 
 /**
@@ -210,9 +241,9 @@ export async function viewAttach(
   readonly fresh: boolean;
   readonly exact: boolean;
 }> {
-  const early = first ? takeOpeningAttach(connection, address) : undefined;
+  const early = first ? takeOpeningAttach(connection, address, asked.name) : undefined;
   const own = async () => {
-    const { since, ...view } = asked;
+    const { since, name: _name, ...view } = asked;
     const resume = since != null && connection.features.has(POSITIONS_FEATURE);
     const stream = await openingCallsOf(connection).attach(
       { terminal: address, ...view, ...(resume ? { since } : {}) },

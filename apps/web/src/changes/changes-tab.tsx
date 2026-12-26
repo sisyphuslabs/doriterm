@@ -5,7 +5,7 @@ import { trackFeatureUsed } from "../telemetry/track.ts";
 import { CHANGES_MOD } from "./changes-kind.ts";
 import { ChangesList } from "./changes-list.tsx";
 import { DiffCard } from "./diff-pane.tsx";
-import type { Panels } from "../workspace/use-panels.ts";
+import type { Panels } from "../panels/use-panels.ts";
 
 /** What the Changes tab needs from the inspector (CONTRACT.md InspectorContext, narrowed to this tab). */
 export interface ChangesTabContext {

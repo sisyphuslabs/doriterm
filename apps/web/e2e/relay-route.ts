@@ -28,6 +28,8 @@ export interface FakeRelayHost {
   readonly devices: () => Promise<readonly PairedDevice[]>;
   /** The pty's size the host's core holds for the terminal at `address`, as "rows cols" (core-size.ts's form). */
   readonly ptySize: (address: string) => Promise<string>;
+  /** The permanent id of this host's own core, as the app lists the computer. */
+  readonly coreId: () => Promise<string>;
   readonly pendingJoin: () => Promise<{ readonly nonce: string; readonly code: string; readonly name: string }>;
   readonly answerJoin: (nonce: string, code: string, approve: boolean) => Promise<void>;
   /** The host's LAN listener, the address a person sets as the Direct address (#446); empty unless `direct` was asked. */
@@ -50,6 +52,13 @@ export interface RelayObserver {
   readonly fromRelay?: (bytes: number, socket: number) => void;
   readonly opened?: (socket: {
     readonly drop: (code: number, reason: string) => void;
+    /** From now on nothing passes either way, and nobody is told: a line that went silent. */
+    readonly silence: () => void;
+    /** Holds what passes either way until `goOn`: a line that stalls and loses nothing. */
+    readonly pause: () => void;
+    /** Holds only what comes from the host until `goOn`: input still arrives, and the page hears nothing of it. */
+    readonly pauseAnswers: () => void;
+    readonly goOn: () => void;
     /** This socket's id, in the order the page opened them, and the relay path it dialed. */
     readonly id: number;
     readonly path: string;
@@ -100,20 +109,31 @@ export async function routeRelaySockets(
     relay.binaryType = "arraybuffer";
     const early: (string | Uint8Array<ArrayBuffer>)[] = [];
     let dropped = false;
+    let silent = false;
+    let held: (() => void)[] | null = null;
+    let answersOnly = false;
+    /** Delivers a frame now, or behind those the pause holds. */
+    const pass = (deliver: () => void, fromHost = false): void => {
+      if (held === null || (answersOnly && !fromHost)) deliver();
+      else held.push(deliver);
+    };
     relay.addEventListener("open", () => {
       for (const frame of early.splice(0)) relay.send(frame);
     });
     socket.onMessage((message) => {
-      if (dropped) return;
+      if (dropped || silent) return;
       const frame = typeof message === "string" ? message : Uint8Array.from(message);
       if (typeof frame !== "string") observer.toRelay?.(frame.byteLength, id);
-      if (relay.readyState === WebSocket.OPEN) relay.send(frame);
-      else early.push(frame);
+      pass(() => {
+        if (relay.readyState === WebSocket.OPEN) relay.send(frame);
+        else early.push(frame);
+      });
     });
     relay.addEventListener("message", (event: MessageEvent<string | ArrayBuffer>) => {
-      if (dropped) return;
+      if (dropped || silent) return;
       if (typeof event.data !== "string") observer.fromRelay?.(event.data.byteLength, id);
-      socket.send(typeof event.data === "string" ? event.data : Buffer.from(event.data));
+      const { data } = event;
+      pass(() => socket.send(typeof data === "string" ? data : Buffer.from(data)), true);
     });
     relay.addEventListener("close", (event) => {
       if (!dropped) void socket.close({ code: event.code, reason: event.reason });
@@ -122,6 +142,22 @@ export async function routeRelaySockets(
     observer.opened?.({
       id,
       path: target.pathname,
+      silence: () => {
+        silent = true;
+      },
+      pause: () => {
+        answersOnly = false;
+        held ??= [];
+      },
+      pauseAnswers: () => {
+        answersOnly = true;
+        held ??= [];
+      },
+      goOn: () => {
+        const waiting = held ?? [];
+        held = null;
+        for (const deliver of waiting) deliver();
+      },
       drop: (code, reason) => {
         if (dropped) return;
         dropped = true;
@@ -395,6 +431,12 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
         if (typeof size !== "string") throw new Error("the fake relay host printed no pty size");
         return size;
       },
+      async coreId() {
+        input.write("core\n");
+        const { core } = await protocol.next("the host's core id");
+        if (typeof core !== "string" || core === "") throw new Error("the fake relay host printed no core id");
+        return core;
+      },
       async pendingJoin() {
         input.write("pending\n");
         const { pending } = await protocol.next("a pending browser join", 30_000);
@@ -444,6 +486,8 @@ export function startFakeRelayHost(
     readonly machine?: boolean;
     /** The host's core already runs one shell, named `existing`, before any device pairs. */
     readonly terminal?: boolean;
+    /** Where the host writes its own log, for a spec that reads it. */
+    readonly logFile?: string;
     readonly stageDeadlineMs?: number;
     /** Where the host's first space starts. A capture points this at a plain directory so no git state reaches the shot. */
     readonly cwd?: string;
@@ -464,6 +508,7 @@ export function startFakeRelayHost(
       ...(options.machine === true ? ["--machine"] : []),
       ...(options.terminal === true ? ["--terminal"] : []),
       ...(options.direct === true ? ["--direct"] : []),
+      ...(options.logFile === undefined ? [] : [`--log=${options.logFile}`]),
     ],
     cwd: options.cwd ?? join(import.meta.dirname, ".."),
     stageDeadlineMs: options.stageDeadlineMs ?? STAGE_DEADLINE_MS,

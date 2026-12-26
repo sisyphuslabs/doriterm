@@ -274,8 +274,7 @@ function alive(pid: number): boolean {
  */
 async function stopCore(): Promise<void> {
   const status = (await connection.call("server.status", {}, { timeoutMs: STEP_MS }).catch(() => undefined)) as
-    | { pid?: number; holders?: readonly { pid: number }[] }
-    | undefined;
+    { pid?: number; holders?: readonly { pid: number }[] } | undefined;
   const pids = [status?.pid, ...(status?.holders ?? []).map((holder) => holder.pid)].filter(
     (pid): pid is number => typeof pid === "number",
   );

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scratchHcSession } from "./hc-session.ts";
 import { atRest } from "./at-rest.ts";
-import { clickInside, INSIDE, pressInside, shownPaths, viewBounds } from "./browser-views-drive.ts";
+import { clickInside, INSIDE, pressInside, shownPaths, viewBounds, viewPath } from "./browser-views-drive.ts";
 import { launchOptions } from "./launch.ts";
 
 const page = (title: string): string =>
@@ -77,6 +77,11 @@ async function splitAndClose(app: ElectronApplication, window: Page, side: strin
 }
 
 const focused = (window: Page, title: string) => expect(frameOf(window, title)).toHaveAttribute("data-focused", "true");
+
+test("a view waiting on its first navigation counts as attached without matching a page", () => {
+  expect(["", "https://example.org/a"].map(viewPath)).toEqual(["", "/a"]);
+  expect(() => viewPath("invalid")).toThrow(TypeError);
+});
 
 test("a browser pane does what every pane does in the desktop app (#3330, #3331)", async () => {
   test.setTimeout(240_000);

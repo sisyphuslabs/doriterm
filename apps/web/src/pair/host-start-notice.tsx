@@ -1,22 +1,16 @@
 import { Button, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { desktopHcChooser, desktopHcInstaller, type HostStartFailure } from "../desktop/bridge.ts";
-import { HERDR_CORE_URL, hostStartCopy } from "../desktop/host-start-copy.ts";
+import {
+  desktopHcChooser,
+  desktopHcInstaller,
+  type HcInstallFailure,
+  type HostStartFailure,
+} from "../desktop/bridge.ts";
+import { HERDR_CORE_URL, hostStartCopy, installStepCopy } from "../desktop/host-start-copy.ts";
 
 /** The failures a different hc can fix. */
 const HC_FAILURES: ReadonlySet<string> = new Set(["hc-binary-missing", "hc-version-failed"]);
-
-/** What each phase of Install herdr-core shows while it runs. */
-const INSTALL_PHASES: Readonly<Record<string, string>> = {
-  manifest: "Finding the latest herdr-core…",
-  signature: "Checking that Doriterm signed this herdr-core release…",
-  download: "Downloading herdr-core…",
-  verify: "Checking the download's checksum…",
-  extract: "Unpacking herdr-core…",
-  check: "Checking that herdr-core runs on this computer…",
-  install: "Installing herdr-core…",
-};
 
 interface HostStartNoticeProps {
   readonly failure: HostStartFailure;
@@ -24,16 +18,24 @@ interface HostStartNoticeProps {
   readonly onRetry: () => void;
   /** Offers Settings beside Retry, where another connection can be chosen instead. */
   readonly settings?: boolean;
+  /** Why the install that ran before this notice failed, when one did. */
+  readonly installFailure?: HcInstallFailure | null;
 }
 
 /** This computer's host did not start: the plain cause, what to do, Retry, and the host's own output behind Details. */
-export function HostStartNotice({ failure, retrying, onRetry, settings = false }: HostStartNoticeProps) {
+export function HostStartNotice({
+  failure,
+  retrying,
+  onRetry,
+  settings = false,
+  installFailure = null,
+}: HostStartNoticeProps) {
   const copy = hostStartCopy(failure);
   // A desktop app started from the Dock or Start menu reads no HC_BIN: Choose hc is how it is pointed at herdr-core.
   const chooseHc = HC_FAILURES.has(failure.code) ? desktopHcChooser() : null;
   const installHc = HC_FAILURES.has(failure.code) ? desktopHcInstaller() : null;
   const [installing, setInstalling] = useState<string | null>(null);
-  const [installError, setInstallError] = useState<string | null>(null);
+  const [installError, setInstallError] = useState(installFailure);
   // A finished install starts the host again through Retry, which then shows the attempt.
   const install = (run: NonNullable<typeof installHc>): void => {
     setInstalling("manifest");
@@ -41,11 +43,11 @@ export function HostStartNotice({ failure, retrying, onRetry, settings = false }
     run(setInstalling)
       .then((outcome) => {
         setInstalling(null);
-        return "error" in outcome ? setInstallError(outcome.error) : onRetry();
+        return "error" in outcome ? setInstallError(outcome) : onRetry();
       })
       .catch((error: unknown) => {
         setInstalling(null);
-        setInstallError(error instanceof Error ? error.message : String(error));
+        setInstallError({ error: error instanceof Error ? error.message : String(error) });
       });
   };
   return (
@@ -71,12 +73,12 @@ export function HostStartNotice({ failure, retrying, onRetry, settings = false }
       </p>
       {installing === null ? null : (
         <p role="status" data-hc-install-phase={installing} className="mt-2 text-foreground">
-          {INSTALL_PHASES[installing] ?? "Installing herdr-core…"}
+          {installStepCopy(installing)}
         </p>
       )}
       {installError === null ? null : (
         <p data-hc-install-error className="mt-2 text-foreground [overflow-wrap:anywhere]">
-          herdr-core was not installed: {installError}
+          herdr-core was not installed: {installError.error}
         </p>
       )}
       {/* Under the message, not beside it: beside, Retry and Open settings left the message about 120 px at 390 (#265). */}

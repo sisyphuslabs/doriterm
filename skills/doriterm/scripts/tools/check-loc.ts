@@ -3,7 +3,7 @@
 // comments do not count; generated code under __generated__ is exempt.
 import { Glob } from "bun";
 import { join } from "node:path";
-import ts from "typescript";
+import { parseSync } from "oxc-parser";
 
 const LIMIT = 250;
 const PATTERNS = [
@@ -18,32 +18,21 @@ const PATTERNS = [
   "tests/**/*.ts",
 ];
 
-// A line is code when a token of the parsed file has a non-blank character on it. Comments are
-// trivia, not tokens, so they never count; a regex, a string or a template is one token, whatever
-// slashes, stars or quotes it holds. JSDoc is parsed into nodes of its own and skipped like any
-// other comment.
-const isJsDoc = (node: ts.Node): boolean =>
-  node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode;
-
-/** Counts the lines that hold code, from the tokens the TypeScript parser reads. */
+/** Mask only parser-recognized comments, preserving every line boundary and literal. */
 export const codeLines = (source: string): number => {
-  const file = ts.createSourceFile("count.ts", source, ts.ScriptTarget.Latest, true);
-  const code = new Set<number>();
-  const mark = (start: number, end: number): void => {
-    const lines = source.slice(start, end).split("\n");
-    const first = file.getLineAndCharacterOfPosition(start).line;
-    lines.forEach((text, at) => {
-      if (text.trim() !== "") code.add(first + at);
-    });
-  };
-  const visit = (node: ts.Node): void => {
-    if (isJsDoc(node)) return;
-    const children = node.getChildren(file);
-    if (children.length === 0) mark(node.getStart(file), node.getEnd());
-    else children.forEach(visit);
-  };
-  visit(file);
-  return code.size;
+  const { comments, errors } = parseSync("count.ts", source);
+  if (errors.length > 0) throw new Error(errors.map((error) => error.message).join("\n"));
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const { start, end } of comments) {
+    parts.push(source.slice(cursor, start), source.slice(start, end).replace(/[^\n]/g, ""));
+    cursor = end;
+  }
+  parts.push(source.slice(cursor));
+  return parts
+    .join("")
+    .split("\n")
+    .filter((line) => line.trim() !== "").length;
 };
 
 if (import.meta.main) {

@@ -175,6 +175,9 @@ test.describe("desktop, fine pointer", () => {
       const pkg = page.getByRole("treeitem", { name: "package.json", exact: true });
       await readme.click();
       await expect(readme).toHaveAttribute("aria-selected", "true");
+      // Selection precedes the viewer split, which moves both rows under the pointer.
+      const viewer = page.getByRole("region", { name: "README.md viewer" });
+      await expect(viewer).toContainText("Files Explorer test document");
       await check(page, browserName, [
         { row: "file tree row", target: pkg },
         { row: "file tree row (selected)", target: readme, selected: true },

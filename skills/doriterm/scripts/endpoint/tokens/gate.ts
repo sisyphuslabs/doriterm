@@ -8,7 +8,7 @@ import type {
 import type { Clock } from "../clock.ts";
 import type { Denial } from "./denial.ts";
 import type { Issuer } from "./issuer.ts";
-import type { JailFs } from "./path-jail.ts";
+import { placedArgs, type JailFs } from "./path-jail.ts";
 import type { Revocations } from "./revocations.ts";
 import { tokenDecider } from "./verify.ts";
 
@@ -44,7 +44,8 @@ export const tokenGate = (options: TokenGateOptions) => {
 
   return {
     ready: built.then(() => undefined),
-    refusal: async (request: InvokeRequest): Promise<WireError | undefined> => {
+    /** Why the call may not run, or the arguments it runs with. */
+    admit: async (request: InvokeRequest): Promise<{ error: WireError } | { args: unknown }> => {
       const { decide } = await built;
       const decision = await decide({
         token: request.capabilityToken,
@@ -54,7 +55,9 @@ export const tokenGate = (options: TokenGateOptions) => {
         machineId: options.machineId,
         now: options.clock.now(),
       });
-      return decision === "allow" ? undefined : denied(decision);
+      return decision === "allow"
+        ? { args: placedArgs(request.op, request.args, options.fs.cwd) }
+        : { error: denied(decision) };
     },
     mint: async (request: MintRequest): Promise<EndpointReply> => {
       if (request.capabilityToken !== undefined) {

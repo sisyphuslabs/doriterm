@@ -53,7 +53,9 @@ export const openLines = (
       drain: flush,
       data(_socket, chunk) {
         if (ended) return;
-        const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n");
+        // Only the new chunk is split: a line of many chunks must not be scanned again for each.
+        const [head = "", ...rest] = decoder.decode(chunk, { stream: true }).split("\n");
+        const lines = [pending + head, ...rest];
         pending = lines.pop() ?? "";
         for (const line of lines) deliver(line);
       },
@@ -84,6 +86,8 @@ export type Exchange = {
   readonly unix: string;
   readonly request: Raw;
   readonly budgetMs: number;
+  /** Aborting it closes the connection and rejects with the signal's reason. */
+  readonly signal?: AbortSignal | undefined;
   readonly settle: (line: Raw) => { readonly value: unknown } | Error | undefined;
   readonly unreachable: (error: DoritermError) => DoritermError;
   readonly closed: (detail: string) => DoritermError;
@@ -91,6 +95,8 @@ export type Exchange = {
 };
 
 export const exchange = async (call: Exchange): Promise<unknown> => {
+  const { signal } = call;
+  signal?.throwIfAborted();
   const wire = wireLine(call.request);
   const answer = Promise.withResolvers<unknown>();
   const line = await openLines(
@@ -106,10 +112,15 @@ export const exchange = async (call: Exchange): Promise<unknown> => {
   });
   const ms = Math.min(Math.max(call.budgetMs, 0), MAX_TIMER_MS);
   const timer = setTimeout(() => answer.reject(call.timedOut(ms)), ms);
-  line.send(wire);
+  const abort = (): void => answer.reject(signal?.reason);
+  signal?.addEventListener("abort", abort, { once: true });
   try {
+    // It may have aborted while the socket opened, before there was a listener.
+    if (signal?.aborted === true) abort();
+    else line.send(wire);
     return await answer.promise;
   } finally {
+    signal?.removeEventListener("abort", abort);
     clearTimeout(timer);
     line.close();
   }

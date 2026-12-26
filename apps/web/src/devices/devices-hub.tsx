@@ -6,8 +6,9 @@ import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-dev
 import { guardedLocalStorage } from "../storage/guarded.ts";
 import { useNow } from "../workspace/use-now.ts";
 import { useHostInfoOf } from "../workspace/host-facts.ts";
-import { useMachinesContext } from "../workspace/use-machines.ts";
-import { LiveTerminalsContext } from "../workspace/use-shown.ts";
+import { useCutOff } from "../roster/line-wait.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
 import { machineCounts } from "./machine-counts.ts";
 import { useMachineCounts } from "./use-machine-counts.ts";
@@ -18,19 +19,16 @@ import { DisconnectMachineDialog } from "../mesh/disconnect-machine.tsx";
 import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import type { MachineRow } from "./devices-model.ts";
 import { MACHINE_TONE } from "./machine-tone.ts";
-import { machineIcon } from "./map-detail.tsx";
+import { MachineIcon } from "./map-detail.tsx";
 import { machineGroups } from "./machine-groups.ts";
+import { HUB_VIEWS } from "./hub-views.ts";
 import { SegmentView } from "../workspace/segment-view.tsx";
 
 type HubView = "map" | "list";
 
 const VIEW_KEY = "doriterm.devices.view";
 
-/** The hub's two ways to list devices. */
-export const HUB_VIEWS = [
-  { value: "map", label: "Map" },
-  { value: "list", label: "List" },
-] as const;
+export { HUB_VIEWS } from "./hub-views.ts";
 
 /** A phone reads the list first: state before geography (audit F3). */
 const PHONE_VIEWS = [HUB_VIEWS[1], HUB_VIEWS[0]] as const;
@@ -79,9 +77,10 @@ export function DevicesHub({
   );
   const counts = useMachineCounts(machines.entries, counted);
   const hostOf = useHostInfoOf();
+  const cutOff = useCutOff();
   const rows = useMemo(
-    () => machineRows(machines.entries, machines.views, counts, now, hostOf),
-    [machines, counts, now, hostOf],
+    () => machineRows(machines.entries, machines.views, counts, now, hostOf, cutOff),
+    [machines, counts, now, hostOf, cutOff],
   );
   const devices = useMemo(
     () => (paired.view.kind === "listed" ? deviceRows(paired.view.devices, now) : []),
@@ -111,14 +110,7 @@ export function DevicesHub({
             onAdd={() => machines.openConnect("computer")}
           />
         )}
-        <SegmentedControl
-          label="Show devices as"
-          options={phone ? PHONE_VIEWS : HUB_VIEWS}
-          value={view}
-          onValueChange={setView}
-          sliding={phone}
-          {...(phone ? {} : { className: "self-start" })}
-        />
+        <HubViewSwitch phone={phone} view={view} setView={setView} />
         <SegmentView activeKey={view} order={phone ? PHONE_ORDER : HUB_ORDER} grow={phone}>
           {view === "map" ? (
             <DevicesMap
@@ -139,7 +131,7 @@ export function DevicesHub({
                   {group.rows.map((row) => (
                     <Row
                       key={row.id}
-                      icon={machineIcon(row)}
+                      icon={<MachineIcon row={row} />}
                       name={row.name}
                       subline={row.subline}
                       detail={row.detail}
@@ -166,5 +158,26 @@ export function DevicesHub({
         />
       )}
     </section>
+  );
+}
+
+function HubViewSwitch({
+  phone,
+  view,
+  setView,
+}: {
+  readonly phone: boolean;
+  readonly view: HubView;
+  readonly setView: (view: HubView) => void;
+}) {
+  return (
+    <SegmentedControl
+      label="Show devices as"
+      options={phone ? PHONE_VIEWS : HUB_VIEWS}
+      value={view}
+      onValueChange={setView}
+      sliding={phone}
+      {...(phone ? {} : { className: "self-start" })}
+    />
   );
 }

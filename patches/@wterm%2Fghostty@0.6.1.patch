@@ -1,5 +1,5 @@
 diff --git a/dist/ghostty-core.d.ts b/dist/ghostty-core.d.ts
-index 60246e3d36bc4a5bff3a0040c0a3305603bf0bb0..7d27aa8f66814f6a60dedfe6f0877ae1cb3189c5 100644
+index 60246e3d36bc4a5bff3a0040c0a3305603bf0bb0..55d48bb01fe63529da4b147eeebeba2e5e797382 100644
 --- a/dist/ghostty-core.d.ts
 +++ b/dist/ghostty-core.d.ts
 @@ -1,4 +1,5 @@
@@ -8,7 +8,14 @@ index 60246e3d36bc4a5bff3a0040c0a3305603bf0bb0..7d27aa8f66814f6a60dedfe6f0877ae1
  /** Maximum decoded bytes accepted for one direct Kitty image. */
  export declare const MAX_IMAGE_BYTES: number;
  export interface GhosttyOptions {
-@@ -63,6 +64,12 @@ export declare class GhosttyCore implements TerminalCore {
+@@ -57,20 +58,42 @@ export declare class GhosttyCore implements TerminalCore {
+     private _graphicsState;
+     private _disposed;
+     private _positionOwner;
++    private _kittyRgba;
+     private constructor();
+     /**
+      * Load the ghostty-vt WASM binary and create a new `GhosttyCore`.
       * The returned core is ready to be passed as the `core` option to `WTerm`.
       */
      static load(options?: GhosttyOptions): Promise<GhosttyCore>;
@@ -21,7 +28,30 @@ index 60246e3d36bc4a5bff3a0040c0a3305603bf0bb0..7d27aa8f66814f6a60dedfe6f0877ae1
      init(cols: number, rows: number): void;
      resize(cols: number, rows: number): void;
      getColorOverrides(): TerminalColorOverrides;
-@@ -87,7 +94,7 @@ export declare class GhosttyCore implements TerminalCore {
+     writeString(str: string, afterChunk?: () => void): void;
+     writeRaw(data: Uint8Array, afterChunk?: () => void): void;
++    /**
++     * Pair a Kitty graphics command header with pixels decoded outside the
++     * core. Returns `header` itself; passing that same array to `writeRaw`
++     * (which `WTerm.write` does with byte arrays) hands both in one call to the
++     * WASM export bound here: `write_kitty_rgba` for RGBA (the default) or
++     * `write_kitty_bgrx` for opaque BGRX, which the core converts to RGBA. A
++     * pairing serves one write and is keyed by the array object, never its
++     * bytes, so terminal output cannot select this path. Returns `null` when
++     * the WASM build lacks the export for `format`.
++     */
++    kittyRgbaCommand(header: Uint8Array, rgba: Uint8Array, format?: "RGBA" | "BGRX"): Uint8Array | null;
++    private _writeKittyRgba;
+     trackPosition(position: TerminalPosition): TrackedTerminalPosition | null;
+     getRowMetadata(row: number): TerminalRowMetadata | null;
+     getCell(row: number, col: number): CellData;
++    /** Read-only renderer snapshot. With history set, row is the newest-first scrollback offset. */
++    getRenderCell(row: number, col: number, history?: boolean): Readonly<CellData>;
++    private _readCell;
+     isDirtyRow(row: number): boolean;
+     clearDirty(): void;
+     getCols(): number;
+@@ -87,7 +110,7 @@ export declare class GhosttyCore implements TerminalCore {
      synchronizedOutputGeneration(): number;
      modifyOtherKeys(): 0 | 2;
      kittyKeyboardFlags(): number;
@@ -31,10 +61,53 @@ index 60246e3d36bc4a5bff3a0040c0a3305603bf0bb0..7d27aa8f66814f6a60dedfe6f0877ae1
      getResourceState(): TerminalResourceState;
      dispose(): void;
 diff --git a/dist/ghostty-core.js b/dist/ghostty-core.js
-index 6b7a800dc02aa1c5add07b68257d80a50ee280fb..3567b34226df48c5580f34944ce2a2535b94e746 100644
+index 6b7a800dc02aa1c5add07b68257d80a50ee280fb..97ddf8c885bc88c96748607e84b82b30317fd15f 100644
 --- a/dist/ghostty-core.js
 +++ b/dist/ghostty-core.js
-@@ -143,6 +143,14 @@ export class GhosttyCore {
+@@ -1,4 +1,4 @@
+-import { loadGhosttyWasm, parseCell, writeString as wasmWriteString, writeBytes as wasmWriteBytes, allocBuffer, freeBuffer, CELL_BYTES, CELL_BYTES_V2, GRAPHICS_IMAGE_BYTES, GRAPHICS_PLACEMENT_BYTES, readGraphicsImages, readGraphicsPlacements, } from "./wasm-bindings.js";
++import { loadGhosttyWasm, parseCell, plainCodepoint, writeString as wasmWriteString, writeBytes as wasmWriteBytes, allocBuffer, freeBuffer, CELL_BYTES, CELL_BYTES_V2, GRAPHICS_IMAGE_BYTES, GRAPHICS_PLACEMENT_BYTES, readGraphicsImages, readGraphicsPlacements, } from "./wasm-bindings.js";
+ const DEFAULT_COLOR = 256;
+ const GRAPHEME_BUFFER_BYTES = 256;
+ const HYPERLINK_BUFFER_BYTES = 1024;
+@@ -41,13 +41,20 @@ void _FLAG_SANITY_CHECK;
+ function packRgb(r, g, b) {
+     return (r << 16) | (g << 8) | b;
+ }
+-const BLANK_CELL = {
+-    char: 32,
+-    fg: DEFAULT_COLOR,
+-    bg: DEFAULT_COLOR,
+-    flags: 0,
+-    width: 1,
+-};
++// Empty viewport and missing cells omit underlineStyle, unlike V2 history blanks and explicit spaces.
++function blankCell() {
++    return { char: 32, fg: DEFAULT_COLOR, bg: DEFAULT_COLOR, flags: 0, width: 1 };
++}
++function asciiCell(char) {
++    return { char, fg: DEFAULT_COLOR, bg: DEFAULT_COLOR, flags: 0, width: 1, underlineStyle: "none" };
++}
++// Renderers may retain adjacent cells at once. Share only immutable values,
++// never positions or the mutable results of public reads.
++const BLANK_CELL = Object.freeze(blankCell());
++const RENDER_ASCII = Array.from({ length: 95 }, (_, i) => Object.freeze(asciiCell(i + 32)));
++function readBlankCell(render) {
++    return render ? BLANK_CELL : blankCell();
++}
+ const DEFAULT_SCROLLBACK_LINES = 1000;
+ function assertScrollbackLines(lines) {
+     if (!Number.isInteger(lines) || lines < 0 || lines > 0xffffffff)
+@@ -115,6 +122,8 @@ export class GhosttyCore {
+         this._graphicsState = null;
+         this._disposed = false;
+         this._positionOwner = {};
++        // Pixels, and the export that takes them, waiting for the one write of the header they were paired with.
++        this._kittyRgba = new WeakMap();
+         this.wasm = wasm;
+         this._cellBytes =
+             wasm.exports.get_viewport_v2 && wasm.exports.get_scrollback_line_v2
+@@ -143,6 +152,14 @@ export class GhosttyCore {
          const wasm = await loadGhosttyWasm(options.wasmPath);
          return new GhosttyCore(wasm, options);
      }
@@ -49,7 +122,141 @@ index 6b7a800dc02aa1c5add07b68257d80a50ee280fb..3567b34226df48c5580f34944ce2a253
      // -- Lifecycle --
      init(cols, rows) {
          if (this._disposed)
-@@ -398,12 +406,12 @@ export class GhosttyCore {
+@@ -201,9 +218,59 @@ export class GhosttyCore {
+     writeRaw(data, afterChunk) {
+         if (this._disposed || this.termPtr === 0)
+             return;
+-        wasmWriteBytes(this.wasm, this.termPtr, data, afterChunk);
++        const pixels = this._kittyRgba.get(data);
++        if (pixels === undefined) {
++            wasmWriteBytes(this.wasm, this.termPtr, data, afterChunk);
++        }
++        else {
++            this._kittyRgba.delete(data);
++            this._writeKittyRgba(data, pixels, afterChunk);
++        }
+         this._invalidate();
+     }
++    /**
++     * Pair a Kitty graphics command header with pixels decoded outside the
++     * core. Returns `header` itself; passing that same array to `writeRaw`
++     * (which `WTerm.write` does with byte arrays) hands both in one call to the
++     * WASM export bound here: `write_kitty_rgba` for RGBA (the default) or
++     * `write_kitty_bgrx` for opaque BGRX, which the core converts to RGBA. A
++     * pairing serves one write and is keyed by the array object, never its
++     * bytes, so terminal output cannot select this path. Returns `null` when
++     * the WASM build lacks the export for `format`.
++     */
++    kittyRgbaCommand(header, rgba, format = "RGBA") {
++        // A preceding partial escape, UTF-8 character or chunked upload needs the original wire payload.
++        if (!this.termPtr || this.wasm.exports.can_write_kitty_rgba?.(this.termPtr) !== 1)
++            return null;
++        const write = format === "RGBA"
++            ? this.wasm.exports.write_kitty_rgba
++            : format === "BGRX"
++                ? this.wasm.exports.write_kitty_bgrx
++                : undefined;
++        if (!write)
++            return null;
++        this._kittyRgba.set(header, { rgba, write });
++        return header;
++    }
++    _writeKittyRgba(header, { rgba, write }, afterChunk) {
++        const headerPtr = allocBuffer(this.wasm, header.length);
++        const rgbaPtr = allocBuffer(this.wasm, rgba.length);
++        try {
++            if (headerPtr === 0 || rgbaPtr === 0)
++                return;
++            // Either allocation can grow memory and detach an older buffer, so
++            // both copies go through the buffer as it is now.
++            const memory = this.wasm.exports.memory.buffer;
++            new Uint8Array(memory, headerPtr, header.length).set(header);
++            new Uint8Array(memory, rgbaPtr, rgba.length).set(rgba);
++            write(this.termPtr, headerPtr, header.length, rgbaPtr, rgba.length);
++        }
++        finally {
++            freeBuffer(this.wasm, rgbaPtr, rgba.length);
++            freeBuffer(this.wasm, headerPtr, header.length);
++        }
++        afterChunk?.();
++    }
+     // -- Grid --
+     trackPosition(position) {
+         const { track_position, resolve_position, release_position } = this.wasm.exports;
+@@ -248,27 +315,47 @@ export class GhosttyCore {
+         return this._readRowMetadata(this.wasm.exports.get_row_wraps, row);
+     }
+     getCell(row, col) {
++        return this._readCell(row, col, false, false);
++    }
++    getRenderCell(row, col, history = false) {
++        return this._readCell(row, col, history, true);
++    }
++    _readCell(row, col, history, render) {
+         if (this._disposed || this.termPtr === 0)
+-            return BLANK_CELL;
+-        this._ensureViewport();
+-        const view = this._viewportView;
+-        if (!view)
+-            return BLANK_CELL;
+-        const idx = row * this._cols + col;
+-        const byteOffset = idx * this._cellBytes;
+-        if (byteOffset + this._cellBytes > this._viewportBufSize)
+-            return BLANK_CELL;
++            return readBlankCell(render);
++        let view, byteOffset;
++        if (history) {
++            const len = this._ensureScrollbackLine(row);
++            view = this._scrollbackView;
++            if (!view || col >= len)
++                return readBlankCell(render);
++            byteOffset = col * this._cellBytes;
++        }
++        else {
++            this._ensureViewport();
++            view = this._viewportView;
++            byteOffset = (row * this._cols + col) * this._cellBytes;
++            if (!view || byteOffset + this._cellBytes > this._viewportBufSize)
++                return readBlankCell(render);
++        }
++        const codepoint = plainCodepoint(view, byteOffset, this._cellBytes);
++        if (codepoint === 0 && !history)
++            return readBlankCell(render);
++        if (codepoint !== undefined) {
++            const char = codepoint || 32;
++            return render ? RENDER_ASCII[char - 32] : asciiCell(char);
++        }
+         const cell = parseCell(view, byteOffset, this._cellBytes);
+         // A continuation cell carries no content of its own, so the blank test
+         // matches it. Returning BLANK_CELL would hide the width the renderer
+         // needs to skip it.
+-        if (cell.codepoint === 0 &&
++        if (!history && cell.codepoint === 0 &&
+             cell.flags === 0 &&
+             cell.colorFlags === 0 &&
+             !cell.hasHyperlink &&
+             !cell.spacerHead &&
+             cell.width !== 0)
+-            return BLANK_CELL;
++            return readBlankCell(render);
+         const result = {
+             char: cell.codepoint || 32,
+             fg: DEFAULT_COLOR,
+@@ -281,11 +368,11 @@ export class GhosttyCore {
+         if (cell.underlineRgb !== undefined)
+             result.underlineRgb = cell.underlineRgb;
+         if (cell.hasGrapheme)
+-            result.chars = this._readGrapheme(row, col);
++            result.chars = history ? this._readScrollbackGrapheme(row, col) : this._readGrapheme(row, col);
+         if (cell.spacerHead)
+             result.spacerHead = true;
+         if (cell.hasHyperlink)
+-            Object.assign(result, this._readHyperlink(row, col, false));
++            Object.assign(result, this._readHyperlink(row, col, history));
+         if (cell.colorFlags & 1)
+             result.fgRgb = packRgb(cell.fgR, cell.fgG, cell.fgB);
+         if (cell.colorFlags & 2)
+@@ -398,12 +485,12 @@ export class GhosttyCore {
              return 0;
          return this.wasm.exports.kitty_keyboard_flags?.(this.termPtr) ?? 0;
      }
@@ -64,7 +271,7 @@ index 6b7a800dc02aa1c5add07b68257d80a50ee280fb..3567b34226df48c5580f34944ce2a253
          if (generation === undefined || !Number.isSafeInteger(generation))
              return null;
          if (!Number.isSafeInteger(imageCount) ||
-@@ -448,7 +456,7 @@ export class GhosttyCore {
+@@ -448,7 +535,7 @@ export class GhosttyCore {
              return null;
          try {
              const images = readGraphicsImages(this.wasm, this.termPtr, this._graphicsBufPtr, imageCapacity);
@@ -73,6 +280,71 @@ index 6b7a800dc02aa1c5add07b68257d80a50ee280fb..3567b34226df48c5580f34944ce2a253
              const result = {
                  generation,
                  images: images.map((image) => ({ ...image })),
+@@ -483,6 +570,27 @@ export class GhosttyCore {
+             !Number.isSafeInteger(expectedSize) ||
+             size !== expectedSize)
+             return null;
++        // Verified RGBA is copied straight out of the image store: the view is
++        // made over the current buffer right after the export and never kept.
++        const rgbaPtr = this.wasm.exports.graphics_image_rgba_ptr;
++        if (rgbaPtr) {
++            try {
++                const at = rgbaPtr(this.termPtr, imageId, version) >>> 0;
++                if (at !== 0) {
++                    const rgba = new Uint8Array(this.wasm.exports.memory.buffer, at, size).slice();
++                    return {
++                        imageId,
++                        version,
++                        width: image.width,
++                        height: image.height,
++                        rgba,
++                    };
++                }
++            }
++            catch {
++                // An unusable address falls back to the copy below.
++            }
++        }
+         const ptr = allocBuffer(this.wasm, size);
+         if (ptr === 0)
+             return null;
+@@ -667,35 +775,7 @@ export class GhosttyCore {
+         return this.wasm.exports.get_scrollback_discarded_count(this.termPtr);
+     }
+     getScrollbackCell(offset, col) {
+-        if (this._disposed || this.termPtr === 0)
+-            return BLANK_CELL;
+-        const len = this._ensureScrollbackLine(offset);
+-        const view = this._scrollbackView;
+-        if (!view || col >= len)
+-            return BLANK_CELL;
+-        const cell = parseCell(view, col * this._cellBytes, this._cellBytes);
+-        const result = {
+-            char: cell.codepoint || 32,
+-            fg: DEFAULT_COLOR,
+-            bg: DEFAULT_COLOR,
+-            flags: cell.flags,
+-            width: cell.width,
+-        };
+-        if (cell.underlineStyle !== undefined)
+-            result.underlineStyle = cell.underlineStyle;
+-        if (cell.underlineRgb !== undefined)
+-            result.underlineRgb = cell.underlineRgb;
+-        if (cell.hasGrapheme)
+-            result.chars = this._readScrollbackGrapheme(offset, col);
+-        if (cell.spacerHead)
+-            result.spacerHead = true;
+-        if (cell.hasHyperlink)
+-            Object.assign(result, this._readHyperlink(offset, col, true));
+-        if (cell.colorFlags & 1)
+-            result.fgRgb = packRgb(cell.fgR, cell.fgG, cell.fgB);
+-        if (cell.colorFlags & 2)
+-            result.bgRgb = packRgb(cell.bgR, cell.bgG, cell.bgB);
+-        return result;
++        return this._readCell(offset, col, true, false);
+     }
+     getScrollbackLineLen(offset) {
+         if (this._disposed || this.termPtr === 0)
 diff --git a/dist/index.d.ts b/dist/index.d.ts
 index fddb2070f5eb1f4347fccd2f1b91c200a7d561a8..01c609338da33ffad804cde313c277f111a58951 100644
 --- a/dist/index.d.ts
@@ -94,10 +366,22 @@ index 15813d3dac55364a65029cd6b2362490318cb0c7..4d6d47b3d3043fd33ef0675ed2d0a1bc
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
 diff --git a/dist/wasm-bindings.d.ts b/dist/wasm-bindings.d.ts
-index 89afca06c98db098d11c368160c65f4ea4829dd4..de6b8c8d28f25163370e1c0e9d0618600e4e2423 100644
+index 89afca06c98db098d11c368160c65f4ea4829dd4..7e00e459bb2f65177953acc8f36d12ba40a700b3 100644
 --- a/dist/wasm-bindings.d.ts
 +++ b/dist/wasm-bindings.d.ts
-@@ -45,13 +45,13 @@ export interface GhosttyExports {
+@@ -14,6 +14,11 @@ export interface GhosttyExports {
+     /** Keep at least this many rows of history at the current width. */
+     set_scrollback_lines?(ptr: number, lines: number): void;
+     write(ptr: number, data_ptr: number, data_len: number): void;
++    /** A Kitty graphics command header and its RGBA pixel payload in one call. Optional for older binaries. */
++    write_kitty_rgba?(ptr: number, header_ptr: number, header_len: number, rgba_ptr: number, rgba_len: number): void;
++    /** Same arguments as write_kitty_rgba with opaque BGRX pixels, converted to RGBA on input. Optional for older binaries. */
++    write_kitty_bgrx?(ptr: number, header_ptr: number, header_len: number, bgrx_ptr: number, bgrx_len: number): void;
++    can_write_kitty_rgba?(ptr: number): number;
+     update(ptr: number): void;
+     /** Host foreground/background/cursor and 16 palette entries as 19 little-endian u32s. */
+     set_theme_colors?(ptr: number, colors_ptr: number, quiet: number): void;
+@@ -45,15 +50,17 @@ export interface GhosttyExports {
      modify_other_keys?(ptr: number): number;
      graphics_generation?(ptr: number): number;
      graphics_image_count?(ptr: number): number;
@@ -112,8 +396,20 @@ index 89afca06c98db098d11c368160c65f4ea4829dd4..de6b8c8d28f25163370e1c0e9d061860
 +    graphics_placements?(ptr: number, buf_ptr: number, max_records: number, firstRow?: number, endRow?: number): number;
      graphics_image_size?(ptr: number, image_id: number, version: number): number;
      graphics_image_copy?(ptr: number, image_id: number, version: number, buf_ptr: number, buf_len: number): number;
++    /** Address of the image's pixels when stored as verified RGBA of `graphics_image_size` bytes, else 0 (missing, stale or RGB). Read it before any other call into the module. */
++    graphics_image_rgba_ptr?(ptr: number, image_id: number, version: number): number;
      get_cols(ptr: number): number;
-@@ -154,7 +154,7 @@ export interface WasmGraphicsPlacement {
+     get_rows(ptr: number): number;
+     /** Bit 0: wraps to next; bit 1: continues previous. -1 for an invalid row. */
+@@ -115,6 +122,7 @@ export interface WasmCellData {
+     hasHyperlink: boolean;
+     spacerHead: boolean;
+ }
++export declare function plainCodepoint(view: DataView, byteOffset: number, cellBytes: number): number | undefined;
+ /**
+  * Parse a single cell from the viewport buffer at the given byte offset.
+  * The buffer layout matches the selected cell export from wasm_api.zig.
+@@ -154,7 +162,7 @@ export interface WasmGraphicsPlacement {
      z: number;
  }
  export declare function readGraphicsImages(wasm: GhosttyWasm, termPtr: number, bufPtr: number, capacity: number): WasmGraphicsImage[];
@@ -123,10 +419,26 @@ index 89afca06c98db098d11c368160c65f4ea4829dd4..de6b8c8d28f25163370e1c0e9d061860
   * Write a UTF-8 string into WASM memory and call the terminal's write
   * function. Handles allocation/deallocation of the transfer buffer.
 diff --git a/dist/wasm-bindings.js b/dist/wasm-bindings.js
-index 20d056624ab36a1d669bef399e5177bfe38e8be6..2324b994a72cb5acec03d6ff3994b28afcf60e3e 100644
+index 20d056624ab36a1d669bef399e5177bfe38e8be6..737681726403b53f90010483cd62676a0be4d6d6 100644
 --- a/dist/wasm-bindings.js
 +++ b/dist/wasm-bindings.js
-@@ -219,13 +219,13 @@ export function readGraphicsImages(wasm, termPtr, bufPtr, capacity) {
+@@ -120,6 +120,15 @@ export async function loadGhosttyWasm(wasmUrl) {
+     const exports = instance.exports;
+     return { exports, instance };
+ }
++// Classify before allocating a parsed cell. V2 bytes 10..13 in order:
++// flags 0, width 1, color flags 0, content flags 0. Byte 16: no underline.
++export function plainCodepoint(view, byteOffset, cellBytes) {
++    if (cellBytes !== CELL_BYTES_V2 || view.getUint32(byteOffset + 10, true) !== 0x100 ||
++        view.getUint8(byteOffset + 16) !== 0)
++        return undefined;
++    const cp = view.getUint32(byteOffset, true);
++    return cp === 0 || (cp >= 32 && cp <= 126) ? cp : undefined;
++}
+ /**
+  * Parse a single cell from the viewport buffer at the given byte offset.
+  * The buffer layout matches the selected cell export from wasm_api.zig.
+@@ -219,13 +228,13 @@ export function readGraphicsImages(wasm, termPtr, bufPtr, capacity) {
      }
      return result;
  }
@@ -142,7 +454,7 @@ index 20d056624ab36a1d669bef399e5177bfe38e8be6..2324b994a72cb5acec03d6ff3994b28a
      }
      catch {
          return [];
-@@ -248,18 +248,27 @@ export function readGraphicsPlacements(wasm, termPtr, bufPtr, capacity) {
+@@ -248,18 +257,27 @@ export function readGraphicsPlacements(wasm, termPtr, bufPtr, capacity) {
          const imageId = view.getUint32(offset, true);
          const placementId = view.getUint32(offset + 4, true);
          const placementTag = view.getUint32(offset + 56, true);

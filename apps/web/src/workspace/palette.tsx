@@ -14,15 +14,13 @@ import { type FileRoot, fileOfRow, filesGroup } from "./palette-files.ts";
 import { useSpaceFiles } from "./use-space-files.ts";
 import { changeOfRow, changesGroup, useSpaceChanges } from "./palette-changes.ts";
 import type { ListedSpace } from "./model.ts";
+import type { PaletteMode } from "./palette-store.ts";
 import { useShown } from "./use-shown.ts";
 import type { ShellAction } from "./shell-actions.ts";
 import { jumpCommands } from "./palette-jumps.ts";
 import { useSpaceSelection } from "./space-selection.ts";
 import { useOverlayTransition } from "../transitions/overlay.ts";
 import { useOverlayFocus } from "./use-overlay-focus.ts";
-
-/** What the palette lists: everything, or only the space's files (+ File, Open file), or its changed files (+ Diff). */
-export type PaletteMode = "all" | "files" | "changes";
 
 export interface PaletteProps {
   readonly mode?: PaletteMode;
@@ -93,7 +91,7 @@ export function Palette({
     panel: frame,
     surface,
     scrim,
-  } = useOverlayTransition("palette", () => router.state.location.pathname === "/");
+  } = useOverlayTransition<HTMLDialogElement>("palette", () => router.state.location.pathname === "/");
   useOverlayFocus(frame, '[role="combobox"]');
   const run = (id: string): void => {
     const changed = changeOfRow(id);
@@ -124,9 +122,9 @@ export function Palette({
         aria-hidden
         onClick={onClose}
       />
-      <div
-        role="dialog"
-        aria-modal
+      <dialog
+        open
+        aria-modal="true"
         aria-label="Command palette"
         ref={surface}
         onKeyDown={(event) => {
@@ -134,7 +132,7 @@ export function Palette({
           event.stopPropagation();
           onClose();
         }}
-        className="motion-arrive pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
+        className="motion-arrive pointer-events-none fixed inset-x-0 top-0 z-50 m-0 flex w-full max-w-none justify-center overflow-visible border-0 bg-transparent p-0 px-3 pt-[calc(var(--safe-top)+0.75rem)] text-inherit md:pt-[12vh] [&>*]:pointer-events-auto"
       >
         <CommandPalette
           commands={commands}
@@ -143,7 +141,7 @@ export function Palette({
           onRun={run}
           onCancel={onClose}
         />
-      </div>
+      </dialog>
     </>
   ) : null;
 }

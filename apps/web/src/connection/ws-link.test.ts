@@ -1,6 +1,7 @@
+import { CloseCode } from "@doriface/crypto";
 import { afterEach, expect, jest, test } from "bun:test";
 import { type FakeSocket, fakeWebSockets } from "./fake-websocket.test-support.ts";
-import { openWebSocketLink } from "./ws-link.ts";
+import { LinkAbortedError, openWebSocketLink } from "./ws-link.ts";
 
 const URL = "ws://127.0.0.1:7767/v1/e2ee";
 const PROTOCOLS = ["doriface.v1"];
@@ -39,6 +40,16 @@ test("a closed link stops pinging and clears its interval (#1114)", async () => 
   expect(jest.getTimerCount()).toBe(0);
 });
 
+test("a link given up as silent says so: the host keeps the session for a resume, and ends it at any other close", async () => {
+  const silent = await opened();
+  silent.link.close(CloseCode.IdleTimeout);
+  expect(silent.socket.closedWith).toBe(CloseCode.IdleTimeout);
+  sockets?.restore();
+  const failed = await opened();
+  failed.link.close(CloseCode.CryptoFailure);
+  expect(failed.socket.closedWith).toBe(1000);
+});
+
 test("an abort after the link opened stops pinging and clears its interval (#1114)", async () => {
   jest.useFakeTimers();
   const cancelled = new AbortController();
@@ -47,8 +58,33 @@ test("an abort after the link opened stops pinging and clears its interval (#111
   expect(socket.sent).toEqual(["ping"]);
 
   cancelled.abort();
-  expect(socket.closedWith).toBe(1005);
+  expect(socket.closedWith).toBe(1000);
   jest.advanceTimersByTime(PING_MS * 4);
   expect(socket.sent).toEqual(["ping"]);
   expect(jest.getTimerCount()).toBe(0);
+});
+
+test("an abort after the link opened closes it as link.close does, and its close listeners run once (#1841)", async () => {
+  const cancelled = new AbortController();
+  const { link, socket } = await opened({ signal: cancelled.signal });
+  const closes: (Error | undefined)[] = [];
+  link.onClose((error) => closes.push(error));
+
+  cancelled.abort();
+  expect(socket.closedWith).toBe(1000);
+  // No error: the page closed the link itself, as for link.close().
+  expect(closes).toEqual([undefined]);
+
+  // What ConnectionStore.stop() does next.
+  link.close();
+  expect(closes).toEqual([undefined]);
+});
+
+test("an abort while the socket is still connecting closes it and rejects the attempt", async () => {
+  sockets = fakeWebSockets();
+  const cancelled = new AbortController();
+  const opening = openWebSocketLink(URL, PROTOCOLS, { signal: cancelled.signal });
+  cancelled.abort();
+  await expect(opening).rejects.toBeInstanceOf(LinkAbortedError);
+  expect(sockets.created[0]?.closedWith).toBe(1005);
 });

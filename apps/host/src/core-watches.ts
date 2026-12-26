@@ -1,5 +1,7 @@
 import { endSweeper } from "./end-sweeper.ts";
+import { stopWriter } from "./host-writers.ts";
 import { type HcTarget, spawnHcLink } from "./mesh/hc-machines.ts";
+import { compareHcVersions } from "@doriface/protocol";
 import { meshProgram } from "./mesh/program.ts";
 import { resumeWatch } from "./resume/resume-watch.ts";
 import { type RunTokens, runTokens } from "./resume/run-tokens.ts";
@@ -16,6 +18,8 @@ export interface CoreWatches {
 
 export interface CoreWatchOptions {
   readonly stateDir?: string | undefined;
+  /** The connected core version. Versions with native OSC 7577 resume do not need a host duplicate. */
+  readonly hcVersion?: string | undefined;
   readonly resume?: boolean | undefined;
   /** Where the end sweeper's watch counts the day's terminals; without it they are not counted. */
   readonly dayUsage?: UsageRecorder | undefined;
@@ -40,8 +44,15 @@ export function coreWatches(
     () => ends.kill().map((pid) => `hc connect pid ${pid}`),
   );
   const { stateDir } = options;
+  // herdr-core 0.1.23 owns OSC 7577 resume state and tokens. Running the older host watcher
+  // beside it would see a different token and reject every report, so delegate to the core.
+  const nativeResume = options.hcVersion !== undefined && compareHcVersions(options.hcVersion, "0.1.23") >= 0;
   const resume =
-    stateDir === undefined || options.resume === false || process.platform === "win32" || process.getuid?.() === 0
+    nativeResume ||
+    stateDir === undefined ||
+    options.resume === false ||
+    process.platform === "win32" ||
+    process.getuid?.() === 0
       ? undefined
       : resumeWatch({ core, stateDir, program: meshProgram(stateDir), log: options.log });
   if (resume !== undefined) {
@@ -58,7 +69,7 @@ export function coreWatches(
     },
     runTokens: resume === undefined ? undefined : () => runTokens((run) => resume.started(run)),
     stop: async () => {
-      await Promise.all([ends.stop(), resume?.stop()]);
+      await Promise.all([stopWriter(ends), stopWriter(resume)]);
     },
   };
 }

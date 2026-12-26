@@ -62,6 +62,15 @@ test("release reporting clears a stale modifier before encoding", () => {
   expect(input.sent.at(-1)).toBe("\x1b[1;1:3D");
 });
 
+test("Windows' two releases of a chord pressed mid-syllable report one release (#748)", () => {
+  const input = inputHarness(7);
+  const ctrl = { ctrlKey: true };
+  input.key("handleKeyDown", "d", "KeyD", ctrl);
+  input.key("handleKeyUp", "Process", "KeyD", ctrl);
+  input.key("handleKeyUp", "d", "KeyD", ctrl);
+  expect(input.sent).toEqual(["\x1b[100;5u", "\x1b[100;5:3u"]);
+});
+
 test("a held AltGr chord is still left to native text input", () => {
   const input = inputHarness();
   input.key("handleKeyDown", "AltGraph", "AltRight", { ctrlKey: true, altKey: true });

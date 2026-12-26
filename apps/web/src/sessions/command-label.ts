@@ -1,5 +1,6 @@
+import { isShell } from "../workspace/model.ts";
+
 const WRAPPERS: ReadonlySet<string> = new Set(["env", "nice", "nohup", "exec", "sudo"]);
-const SHELLS: ReadonlySet<string> = new Set(["sh", "bash", "zsh", "dash"]);
 const MAX = 48;
 
 /**
@@ -48,24 +49,26 @@ export function capped(text: string): string {
 
 const base = (word: string): string => word.split("/").at(-1) ?? word;
 
+/** The program and its arguments, past env wrappers with their options and settings. */
+export function unwrapped(argv: readonly string[]): readonly string[] {
+  const at = argv.findIndex((word) => !WRAPPERS.has(base(word)) && !word.startsWith("-") && !word.includes("="));
+  return at < 0 ? [] : [base(argv[at] ?? ""), ...argv.slice(at + 1)];
+}
+
+/** The script a shell was given by `-c`, `-lc` or the like, which hc also starts a command line with. */
+export const scriptOf = ([program = "", flag = "", script]: readonly string[]): string | undefined =>
+  isShell(program) && /^-[a-z]*c$/.test(flag) ? script : undefined;
+
 /**
  * The program a person recognises in a command line: the first word after any shell or env wrapper and its options
  * and settings; `sh -c "<script>"` is named by the script's own first word.
  */
 export function programOf(argv: readonly string[]): string {
-  const words = [...argv];
-  while (words.length > 0) {
-    const word = words.shift() ?? "";
-    const name = base(word);
-    // A shell running a script is named by the script; a shell on its own is the shell.
-    if (SHELLS.has(name) && words[0] === "-c" && words[1] !== undefined) {
-      return programOf(stripControls(words[1]).split(" "));
-    }
-    if (WRAPPERS.has(name)) continue;
-    if (word.startsWith("-") || word.includes("=")) continue;
-    return stripControls(name);
-  }
-  return argv.length === 0 ? "" : stripControls(base(argv[0] ?? ""));
+  const command = unwrapped(argv);
+  const script = scriptOf(command);
+  return script === undefined
+    ? stripControls(command[0] ?? base(argv[0] ?? ""))
+    : programOf(stripControls(script).split(" "));
 }
 
 /** The command as a row may show it: no control bytes, one line, capped. The full text is for Peek and the tooltip. */

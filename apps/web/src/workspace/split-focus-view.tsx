@@ -102,7 +102,7 @@ function Half(props: {
       style={{ flexGrow: share, flexBasis: 0 }}
       onPointerDownCapture={take}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-card",
+        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-workspace bg-card",
         focused ? "border-2 border-ring" : "border border-border",
       )}
     >

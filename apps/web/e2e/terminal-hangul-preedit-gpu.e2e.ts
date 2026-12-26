@@ -148,11 +148,11 @@ async function measureAdvanceAHairUnder(page: Page): Promise<void> {
     const own = Element.prototype.getBoundingClientRect;
     Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
       const box = own.call(this);
-      const probe =
-        this instanceof HTMLSpanElement &&
-        this.textContent === "W" &&
-        this.style.whiteSpace === "pre" &&
-        this.parentElement?.classList.contains("wterm") === true;
+      const parent = this.parentElement;
+      const onWterm =
+        parent?.classList.contains("wterm") === true ||
+        (parent?.classList.contains("term-row") === true && parent.parentElement?.classList.contains("wterm") === true);
+      const probe = this instanceof HTMLSpanElement && this.textContent === "W" && onWterm;
       return probe ? new DOMRect(box.x, box.y, box.width - 2 ** -16, box.height) : box;
     };
   });

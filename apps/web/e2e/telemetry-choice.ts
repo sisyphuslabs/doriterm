@@ -8,7 +8,7 @@ import type { BrowserContext } from "@playwright/test";
 
 export const TELEMETRY_PREFERENCES_KEY = "doriface.telemetry.preferences.v1";
 
-const DECLINED_PREFERENCES = JSON.stringify({
+export const DECLINED_PREFERENCES = JSON.stringify({
   consent: "declined",
   analyticsEnabled: false,
   crashReportingEnabled: false,
@@ -24,6 +24,8 @@ export const declinedTelemetry = (origin: string) => ({
           name: TELEMETRY_PREFERENCES_KEY,
           value: DECLINED_PREFERENCES,
         },
+        // The page notes that it has asked, so that its next start waits for nothing (first-question.ts).
+        { name: "doriface.telemetry.asked.v1", value: "1" },
       ],
     },
   ],

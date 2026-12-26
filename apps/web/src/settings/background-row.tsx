@@ -1,6 +1,6 @@
 import { SettingRow, Switch } from "@doriface/ui";
-import { useEffect, useState } from "react";
 import type { BackgroundSetting } from "../desktop/bridge.ts";
+import { useSavedSwitch } from "./use-saved-switch.ts";
 
 const TITLE = "Keep running in the background";
 
@@ -9,27 +9,7 @@ const TITLE = "Keep running in the background";
  * takes a click, and goes back when the shell did not keep a change.
  */
 export function BackgroundRow({ setting }: { readonly setting: BackgroundSetting }) {
-  const [enabled, setEnabled] = useState<boolean | null>(null);
-  useEffect(() => {
-    let live = true;
-    setting.read().then(
-      (saved) => live && setEnabled(saved),
-      (error: unknown) => console.error(`run in background: ${String(error)}`),
-    );
-    return () => {
-      live = false;
-    };
-  }, [setting]);
-  const change = (checked: boolean): void => {
-    setEnabled(checked);
-    setting.set(checked).then(
-      (kept) => kept || setEnabled(!checked),
-      (error: unknown) => {
-        console.error(`run in background: ${String(error)}`);
-        setEnabled(!checked);
-      },
-    );
-  };
+  const { enabled, change } = useSavedSwitch(setting, "run in background");
   const hidden = setting.mac
     ? "Closing the window also removes Doriterm from the Dock and the menu bar"
     : "Closing the window keeps Doriterm running without one";

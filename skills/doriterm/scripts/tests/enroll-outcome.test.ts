@@ -67,6 +67,95 @@ describe("what enroll reports as the enrolled machine", () => {
     expect(await kindOf(enroll(remote.deps, "fresh.invalid"))).toBe("ambiguous");
   });
 
+  test("an earlier enrollment's machine, joined while this one waited for its turn, is not taken for its own", async () => {
+    const remote = box({
+      hostInstalled: false,
+      statuses: [mesh(founder), mesh(founder, member("earlier", "connected"))],
+    });
+    const { offered } = remote.deps;
+    // The turn comes after the other enrollment is done: this host already lists its machine.
+    const late: typeof offered = async (use) => {
+      await offered(async () => undefined);
+      return offered(use);
+    };
+
+    expect(await kindOf(enroll({ ...remote.deps, offered: late }, "fresh.invalid"))).toBe(
+      "enroll_failed",
+    );
+  });
+
+  test("a machine that connects late is still told from the one the next enrollment joined", async () => {
+    const remote = box({ hostInstalled: false });
+    const members = [founder];
+    const { offered } = remote.deps;
+    // The mesh lists the machine as its join ends; the next enrollment then joins another one.
+    const joining: typeof offered = async (use) => {
+      const done = await offered(use);
+      members.splice(
+        1,
+        members.length,
+        member("newbox", "connected"),
+        member("later", "connected"),
+      );
+      return done;
+    };
+    let reads = 0;
+    const status = async () => {
+      reads += 1;
+      // 1: before the probe's verdict, 2: as the turn begins, 3: as it ends.
+      if (reads === 3 && members.length === 1) members.push(member("newbox", "connecting"));
+      return mesh(...members);
+    };
+
+    const enrolled = await enroll({ ...remote.deps, offered: joining, status }, "fresh.invalid");
+
+    expect(enrolled.member?.hostId).toBe("newbox");
+  });
+
+  test("a mesh the host does not tell at once is asked again before the next enrollment may join", async () => {
+    const remote = box({ hostInstalled: false });
+    const members = [founder];
+    const { offered } = remote.deps;
+    const joining: typeof offered = async (use) => {
+      const done = await offered(use);
+      members.push(member("later", "connected"));
+      return done;
+    };
+    let reads = 0;
+    const status = async () => {
+      reads += 1;
+      // 1: before the probe's verdict, 2: as the turn begins, 3: as it ends.
+      if (reads === 3) throw new DoritermError("host_timeout", "no answer", "check the host");
+      if (reads === 4) members.push(member("newbox", "connected"));
+      return mesh(...members);
+    };
+
+    const enrolled = await enroll({ ...remote.deps, offered: joining, status }, "fresh.invalid");
+
+    expect(enrolled.member?.hostId).toBe("newbox");
+  });
+
+  test("an installer that runs out of its time is said to have", async () => {
+    const { deps } = box({ hostInstalled: false });
+    const { machine } = deps.hc;
+    const hc = {
+      ...deps.hc,
+      machine: {
+        ...machine,
+        exec: async (params: Parameters<typeof machine.exec>[0]) =>
+          params?.input === undefined
+            ? machine.exec(params)
+            : { ...(await machine.exec({ ...params, line: "true" })), code: null, timed_out: true },
+      },
+    };
+
+    const error = await failure(enroll({ ...deps, hc }, "fresh.invalid"));
+
+    expect(error instanceof DoritermError ? error.message : error).toBe(
+      "install+join on fresh.invalid did not end in 600 s",
+    );
+  });
+
   test("a member that never appears by the deadline is an error, not an empty success", async () => {
     const remote = box({ hostInstalled: true, statuses: [mesh(founder)] });
 
@@ -145,6 +234,31 @@ describe("the hc machine enroll borrows", () => {
 
     expect(remote.machines()).toEqual(["box"]);
     expect(new Set(remote.execs.map((each) => each.on))).toEqual(new Set(["box"]));
+  });
+
+  test("a machine whose add lost its reply is removed again, and the error says so", async () => {
+    const remote = box({ hostInstalled: true, addReply: "lost" });
+
+    const error = await failure(enroll(remote.deps, "lost.invalid"));
+
+    expect(error instanceof DoritermError ? [error.code, error.hint] : error).toEqual([
+      "hc_failed",
+      expect.stringContaining("is removed again"),
+    ]);
+    expect(remote.machines()).toEqual([]);
+    expect(remote.offers()).toBe(0);
+  });
+
+  test("a machine hc may still add after its reply was lost is named in the error", async () => {
+    const remote = box({ hostInstalled: true, addReply: "late" });
+
+    const error = await failure(enroll(remote.deps, "late.invalid"));
+
+    const [left = "none left"] = remote.machines();
+    expect(error instanceof DoritermError ? [error.code, error.hint] : error).toEqual([
+      "hc_failed",
+      expect.stringContaining(`remove it with hc machine rm ${left}`),
+    ]);
   });
 
   test("a temporary machine that cannot be removed is a note on the result, which is kept", async () => {

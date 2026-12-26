@@ -1,8 +1,16 @@
 import { applyMotionTokens, REDUCED_MOTION_QUERY, STYLE_TOKENS, themeVariables } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { themeChoices } from "./choices.ts";
-import { activePaletteKey, activeThemeId, parseAppearance, terminalThemeId, type Appearance } from "./stored.ts";
-import { guardedLocalStorage } from "../storage/guarded.ts";
+import {
+  activePaletteKey,
+  activeThemeId,
+  parseAppearance,
+  terminalThemeId,
+  WINDOW_OPACITY,
+  type Appearance,
+} from "./stored.ts";
+import { setDesktopWindowOpacity } from "../desktop/bridge.ts";
+import { LocalDocStore } from "../storage/local-doc.ts";
 import { effectiveMotion, motionVariables } from "./motion-style.ts";
 
 export { themeChoices } from "./choices.ts";
@@ -13,10 +21,10 @@ const KEY = "doriface.appearance";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /** The stored appearance; storage that refuses the read (site settings, a sandbox) or holds junk gives the defaults. */
-function load(): Appearance {
+function load(storage: Pick<Storage, "getItem">): Appearance {
   let stored: unknown;
   try {
-    stored = JSON.parse(guardedLocalStorage().getItem(KEY) ?? "null");
+    stored = JSON.parse(storage.getItem(KEY) ?? "null");
   } catch {
     stored = null;
   }
@@ -59,21 +67,17 @@ export function applyAppearance(
     meta.content = choice.theme.roles.chrome;
 }
 
-class AppearanceStore {
-  #value = load();
-  #listeners = new Set<() => void>();
-  get value(): Appearance {
-    return this.#value;
-  }
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-  update(patch: Partial<Appearance>): void {
-    this.#value = { ...this.#value, ...patch };
-    guardedLocalStorage().setItem(KEY, JSON.stringify(this.#value));
-    applyAppearance(this.#value);
-    for (const listener of this.#listeners) listener();
+class AppearanceStore extends LocalDocStore<Appearance> {
+  constructor() {
+    super(KEY, load);
+    // Before any reader hears of a change, the page is painted with it.
+    let opacity = this.value.windowOpacity;
+    this.subscribe(() => {
+      applyAppearance(this.value);
+      if (this.value.windowOpacity === opacity) return;
+      opacity = this.value.windowOpacity;
+      setDesktopWindowOpacity(opacity ?? WINDOW_OPACITY.default);
+    });
   }
 }
 
@@ -81,10 +85,11 @@ export const appearanceStore = new AppearanceStore();
 
 /**
  * Applies the stored appearance now and again whenever the system switches between light and dark or turns Reduce
- * Motion on or off.
+ * Motion on or off, and gives the desktop shell the stored window opacity.
  */
 export function startAppearance(): void {
   applyAppearance(appearanceStore.value);
+  setDesktopWindowOpacity(appearanceStore.value.windowOpacity ?? WINDOW_OPACITY.default);
   for (const query of [DARK_QUERY, REDUCED_MOTION_QUERY])
     matchMedia(query).addEventListener("change", () => applyAppearance(appearanceStore.value));
 }

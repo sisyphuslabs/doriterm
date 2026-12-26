@@ -164,7 +164,9 @@ test("copySelectionText writes the copied text and pulses; an empty selection do
   const clipboard = { writeText: async (text: string) => void written.push(text) };
   const element = terminal([[0, 0, 40, 18]]);
 
-  copySelectionText(element, "", true, clipboard);
+  // Spaces alone are nothing once trimmed: written, they would empty the clipboard.
+  for (const nothing of ["", "  ", " \n\n"]) copySelectionText(element, nothing, true, clipboard);
+  await Promise.resolve();
   expect(written).toEqual([]);
   expect(played).toHaveLength(0);
 

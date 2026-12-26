@@ -1,5 +1,6 @@
+import { inpEvent } from "./frame-metrics.ts";
 import type { ScenarioRun } from "./measure.ts";
-import type { FrameScript, LongFrame, ProbeRecord, SlowEvent } from "./probe.ts";
+import type { FrameScript, LongFrame, ProbeRecord } from "./probe.ts";
 
 /** The numbers attribution adds to a run: INP's three phases (they sum to `inpMs`) and LoAF blocking time. */
 export interface AttributionMetrics {
@@ -68,29 +69,10 @@ function share(scripts: readonly (FrameScript & { readonly count?: number })[]):
   return [...bySource.values()].map(({ row }) => row).toSorted((a, b) => b.durationMs - a.durationMs);
 }
 
-/** The entries of the interaction whose longest event is the longest: the one INP reports. */
-function slowestInteraction(events: readonly SlowEvent[]): SlowEvent[] {
-  const byInteraction = Map.groupBy(
-    events.filter((entry) => entry.interaction > 0),
-    (entry) => entry.interaction,
-  );
-  let slowest: SlowEvent[] = [];
-  let worst = -1;
-  for (const entries of byInteraction.values()) {
-    const duration = Math.max(...entries.map((entry) => entry.duration));
-    if (duration > worst) [slowest, worst] = [entries, duration];
-  }
-  return slowest;
-}
-
 const overlaps = (frame: LongFrame, start: number, end: number): boolean =>
   frame.start < end && frame.start + frame.duration > start;
 
-/**
- * Splits a record's INP into phases as web-vitals does (input delay from the first entry's start to its handlers,
- * processing until the last handler ends, presentation from there to the paint), charges it the long frames it
- * overlapped, and ranks every long frame's scripts.
- */
+/** Split the winning event into phases and charge it only the long frames overlapping its wait for paint. */
 export function attribute(record: ProbeRecord): {
   metrics: AttributionMetrics;
   inp: InpCause | null;
@@ -99,30 +81,40 @@ export function attribute(record: ProbeRecord): {
   const frames = record.longFrames ?? [];
   const blockingMs = record.longFrames === null ? null : frames.reduce((sum, frame) => sum + frame.blocking, 0);
   const top = share(frames.flatMap((frame) => frame.scripts)).slice(0, TOP);
-  const entries = slowestInteraction(record.events);
-  const first = entries.toSorted((a, b) => a.start - b.start)[0];
-  const longest = entries.toSorted((a, b) => b.duration - a.duration)[0];
-  if (first === undefined || longest === undefined)
+  const winner = inpEvent(record.events);
+  if (winner === undefined)
     return {
       metrics: { inpDelayMs: null, inpProcessingMs: null, inpPresentationMs: null, blockingMs },
       inp: null,
       top,
     };
-  const processingEnd = Math.max(...entries.map((entry) => entry.processingEnd));
-  const end = first.start + longest.duration;
+  const { start, duration } = winner;
+  const end = start + duration;
+  // Event Timing rounds durations to 8 ms. Like web-vitals, group handlers by estimated paint, not interaction ID.
+  let first = end;
+  let last = start;
+  for (const event of record.events) {
+    if (Math.abs(event.start + event.duration - end) > 8) continue;
+    first = Math.min(first, event.processingStart);
+    last = Math.max(last, event.processingEnd);
+  }
+  // Rounding can put even the winning handler outside the reported interval.
+  const processingStart = Math.max(start, first);
+  const processingEnd = Math.min(end, last);
   return {
     metrics: {
-      inpDelayMs: first.processingStart - first.start,
-      inpProcessingMs: processingEnd - first.processingStart,
-      inpPresentationMs: Math.max(0, end - processingEnd),
+      inpDelayMs: processingStart - start,
+      inpProcessingMs: processingEnd - processingStart,
+      inpPresentationMs: end - processingEnd,
       blockingMs,
     },
     inp: {
-      event: longest.name,
-      target: longest.target,
-      scripts: share(
-        frames.filter((frame) => overlaps(frame, first.start, end)).flatMap((frame) => frame.scripts),
-      ).slice(0, TOP),
+      event: winner.name,
+      target: winner.target,
+      scripts: share(frames.filter((frame) => overlaps(frame, start, end)).flatMap((frame) => frame.scripts)).slice(
+        0,
+        TOP,
+      ),
     },
     top,
   };

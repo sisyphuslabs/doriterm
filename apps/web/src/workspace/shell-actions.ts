@@ -85,13 +85,14 @@ function canMove(id: string, { keys, active }: Strip): boolean {
 
 /**
  * Splitting needs a terminal in view whose layout takes edits, and renaming its space a layout that takes edits; New
- * tab only a machine that is not offline (`newWait`, layout-model.ts). Until then each is listed as unavailable, with why.
+ * tab only a line that is up (`newWait`, roster/line-wait.ts). Until then each is listed as unavailable, with why.
  */
 function unavailable(id: string, inView: boolean, readOnly: string | null, newWait: string | null): string | undefined {
   if (id === "tab.new") return newWait ?? undefined;
+  // The line first: once it is back the split waits only for a layout that still takes no edits.
   if (id === "space.rename" || id === "tab.rename") return readOnly ?? undefined;
   if (!id.startsWith("pane.split:")) return undefined;
-  return inView ? (readOnly ?? undefined) : "No terminal to split";
+  return inView ? (newWait ?? readOnly ?? undefined) : "No terminal to split";
 }
 
 /**

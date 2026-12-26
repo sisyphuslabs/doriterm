@@ -6,7 +6,9 @@ import { dirname, join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { meshProgram } from "../mesh/program.ts";
-import { createHcSession, stopLeftoverCores } from "../testing/hc-session.ts";
+import { createHcSession, resolveHcBin, stopLeftoverCores } from "../testing/hc-session.ts";
+import { readHcVersion } from "../hc-pipe.ts";
+import { compareHcVersions } from "@doriface/protocol";
 import { ResumeStore } from "./records.ts";
 import { type ResumeWatch, resumeWatch } from "./resume-watch.ts";
 import { mintToken, TOKEN_VAR } from "./run-tokens.ts";
@@ -20,6 +22,7 @@ mkdirSync(work);
 writeFileSync(join(home, ".bashrc"), "export FROM_RC=yes\nPS1='$ '\n");
 const session = createHcSession("resume", { SHELL: "/bin/bash", HOME: home });
 const core = { hc: session.hc, session: session.name, env: session.env };
+const nativeCore = compareHcVersions(await readHcVersion(resolveHcBin()), "0.1.23") >= 0;
 const watches: ResumeWatch[] = [];
 afterAll(async () => {
   await Promise.all(watches.map((each) => each.stop()));
@@ -149,7 +152,9 @@ async function stopCore(): Promise<void> {
   await control.exited;
 }
 
-describe.skipIf(process.platform === "win32")("resumeWatch with a real core", () => {
+// herdr-core 0.1.23 implements OSC 7577 resume itself. These tests exercise the legacy host watcher
+// against cores that do not own the token, while core-watches.test.ts locks the native delegation path.
+describe.skipIf(process.platform === "win32" || nativeCore)("resumeWatch with a real core", () => {
   test("after a reboot the program comes back in the user's shell, its arguments unchanged, and reports again", async () => {
     const first = startWatch();
     let connection = await HcConnection.open(spawnHcLink(core));

@@ -17,8 +17,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const ARTIFACT_URL = new RegExp(`^${ARTIFACT_SCHEME}://([A-Za-z0-9_-]+)/artifacts/([0-9a-f]{64})$`);
 
 export type DurableResultStatus =
-  | { readonly state: "in-flight" }
-  | { readonly state: "terminal"; readonly result: unknown };
+  { readonly state: "in-flight" } | { readonly state: "terminal"; readonly result: unknown };
 
 /** Whether `value` is a durable result envelope, by bunshin's rule. */
 export const isDurableEnvelope = (value: unknown): boolean => {

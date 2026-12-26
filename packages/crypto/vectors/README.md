@@ -24,6 +24,15 @@ one `encapsulationKeyCheck` case per outcome. Sources:
 https://github.com/usnistgov/ACVP-Server/tree/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-KEM-keyGen-FIPS203
 and .../ML-KEM-encapDecap-FIPS203 (`internalProjection.json` in each).
 
+## ML-DSA-65
+
+`mldsa65-acvp.json` is a subset of NIST's ACVP vectors for FIPS 204, ML-DSA-65 only, copied verbatim (field names kept,
+entries filtered, JSON re-indented) from usnistgov/ACVP-Server at commit c719d09ba78c58c8a2083f0967c23fafb2e088bc: two
+`keyGen` cases, two pure deterministic `sigGen` cases, two pure hedged `sigGen` cases, and six pure `sigVer` cases (two
+valid plus one per invalid reason: modified message, hint, commitment, and `z`). Sources:
+https://github.com/usnistgov/ACVP-Server/tree/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-DSA-keyGen-FIPS204,
+.../ML-DSA-sigGen-FIPS204, and .../ML-DSA-sigVer-FIPS204 (`internalProjection.json` in each).
+
 ## Hybrid handshakes
 
 `hybrid-handshake.json` is ours, not an external vector set: the bytes the v1.14 hybrid handshakes and the suite record

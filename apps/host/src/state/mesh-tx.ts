@@ -1,12 +1,17 @@
 import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
 import {
   door,
+  encodeBody,
+  fitsBody,
   hashOf,
+  MAX_OPEN_RECORDS,
+  MAX_PREV,
   MAX_RECORDS,
   mergeAtDoor,
   overflowPrev,
   parseRecord,
   type RecordBody,
+  reservePrev,
   type Signed,
   signRecord,
   type View,
@@ -152,15 +157,21 @@ export class Transaction implements MeshTx {
     return record;
   }
 
-  /** Past MAX_RECORDS a removal names its own chain and its subjects' admissions, not every head (`overflowPrev`). */
+  /**
+   * Past MAX_RECORDS a removal names its own chain and its subjects' admissions (`overflowPrev`). In the reserve
+   * (MAX_OPEN_RECORDS..MAX_RECORDS - 1), wide heads that exceed one body also fall back to a fitting subset (`reservePrev`).
+   */
   #prevFor(self: string, draftOf: () => RecordBody): readonly string[] {
-    if (this.#records.length < MAX_RECORDS) return headsOf(this.#records);
+    if (this.#records.length < MAX_OPEN_RECORDS) return headsOf(this.#records);
     const draft = draftOf();
     const subjects =
       draft.type === "revoke" && draft.subject !== undefined && "signPubs" in draft.subject
         ? draft.subject.signPubs
         : [];
-    return overflowPrev(this.#records, self, subjects);
+    if (this.#records.length >= MAX_RECORDS) return overflowPrev(this.#records, self, subjects);
+    const fits = (prev: readonly string[]): boolean =>
+      prev.length <= MAX_PREV && fitsBody(encodeBody({ ...draft, prev }));
+    return reservePrev(this.#records, self, subjects, fits) ?? headsOf(this.#records);
   }
 
   /**

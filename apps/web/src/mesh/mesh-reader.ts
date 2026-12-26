@@ -10,6 +10,7 @@ import {
   parseSoloJoins,
   SOLO_JOINS_DOC,
 } from "@doriface/protocol";
+import { isOwnJoin } from "./own-join.ts";
 
 export type Verdict = "approve" | "deny";
 
@@ -95,7 +96,9 @@ const requestsIn = (
   answer: JsonValue,
 ): JoinRequest[] => {
   const answered = answeredIn(answer);
-  return pending.map((join) => ({ join, machine, answered: answered?.nonce === join.nonce ? answered : undefined }));
+  return pending
+    .filter((join) => !isOwnJoin(join))
+    .map((join) => ({ join, machine, answered: answered?.nonce === join.nonce ? answered : undefined }));
 };
 
 /** How long another machine's mesh documents may take before the read goes on without them (and names it unread). */

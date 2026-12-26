@@ -54,7 +54,7 @@ test("Spaces and a space's tabs never overlap while one is pushed over or taken 
     await page.evaluate(() => {
       window.overlap = [];
       window.tappedInfra = false;
-      const sample = (): void => {
+      requestAnimationFrame(function sample(): void {
         const screen = document.querySelector('[data-push-layer="current"] .motion-push');
         for (const under of document.querySelectorAll<HTMLElement>('[data-push-layer="under"]')) {
           const maps = [...under.querySelectorAll("[data-tab-map]")].map(
@@ -73,8 +73,7 @@ test("Spaces and a space's tabs never overlap while one is pushed over or taken 
           if (left.length > 0) window.overlap.push(`website tabs after infra tap: ${left.join(",")}`);
         }
         requestAnimationFrame(sample);
-      };
-      requestAnimationFrame(sample);
+      });
     });
     await websiteRow.tap();
     await expect(page.getByRole("region", { name: "Tabs" })).toBeVisible();

@@ -124,9 +124,7 @@ export const openQuestions = (records: string): SessionQuestions => {
 
 /** An option label, several labels, free text; with several questions, one of those per header. */
 export type Answer =
-  | string
-  | readonly string[]
-  | Readonly<Record<string, string | readonly string[]>>;
+  string | readonly string[] | Readonly<Record<string, string | readonly string[]>>;
 
 const usage = (message: string, hint: string): DoritermError =>
   new DoritermError("usage", message, hint);

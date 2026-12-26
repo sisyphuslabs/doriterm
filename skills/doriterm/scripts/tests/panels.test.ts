@@ -31,7 +31,7 @@ test("an agent holds a pane, holding it again changes nothing, and release lets 
 test("another agent's hold is refused as wrong_state, and every other field of the document is kept", async () => {
   const core = docsCore({ spaces: [] });
   await panelsApi(core.rpc, "t7").hold(PANE);
-  expect(panelsApi(core.rpc, "t9").hold(PANE)).rejects.toMatchObject({
+  await expect(panelsApi(core.rpc, "t9").hold(PANE)).rejects.toMatchObject({
     code: "held",
     kind: "wrong_state",
   });
@@ -48,8 +48,8 @@ test("another agent's hold is refused as wrong_state, and every other field of t
 
 test("a hold outside an hc terminal, or of something that is no pane address, is a usage error", async () => {
   const core = docsCore({ spaces: [] });
-  expect(panelsApi(core.rpc, undefined).hold(PANE)).rejects.toMatchObject({ code: "usage" });
-  expect(panelsApi(core.rpc, "t7").release("t3")).rejects.toMatchObject({
+  await expect(panelsApi(core.rpc, undefined).hold(PANE)).rejects.toMatchObject({ code: "usage" });
+  await expect(panelsApi(core.rpc, "t7").release("t3")).rejects.toMatchObject({
     code: "bad_address",
     kind: "usage",
   });
@@ -68,7 +68,7 @@ test("focus asks every device to show a pane of the window, stamped with its tim
     at: 1_000,
     by: { kind: "agent", terminal: "t7" },
   });
-  expect(panelsApi(core.rpc, undefined).focus("local/tb1/gone")).rejects.toMatchObject({
+  await expect(panelsApi(core.rpc, undefined).focus("local/tb1/gone")).rejects.toMatchObject({
     code: "missing",
   });
 });

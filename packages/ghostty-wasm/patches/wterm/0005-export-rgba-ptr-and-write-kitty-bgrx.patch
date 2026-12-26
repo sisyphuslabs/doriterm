@@ -1,0 +1,78 @@
+--- a/src/wasm_api.zig
++++ b/src/wasm_api.zig
+@@ -1022,8 +1022,56 @@
+         handler.kitty_rgba = null;
+     };
+     write(ptr, header_ptr, header_len);
++}
++
++/// 1 when write_kitty_rgba or write_kitty_bgrx can lend pixels to the next
++/// command: the parser sits at a sequence boundary with no partial UTF-8 and
++/// no chunked Kitty load is in progress. Otherwise 0, and the host should send
++/// the image as a base64 `write` instead. Check right before the write.
++export fn can_write_kitty_rgba(ptr: usize) u32 {
++    const state = stateFromPtr(ptr);
++    return @intFromBool(state.stream.parser.state == .ground and
++        state.stream.utf8decoder.state == 0 and
++        state.terminal.screens.active.kitty_images.loading == null);
++}
++
++/// write_kitty_rgba for 4-byte BGRX pixels (blue, green, red, unused), the
++/// layout WebCodecs decodes to without a colour conversion. The pixels are
++/// rewritten in place as opaque RGBA, so the caller's staging buffer holds
++/// RGBA afterwards, and are then lent exactly as write_kitty_rgba lends them.
++/// A length that is not whole pixels or exceeds 32 MiB is left untouched, and
++/// the header is then written as by `write`.
++export fn write_kitty_bgrx(ptr: usize, header_ptr: [*]const u8, header_len: u32, pixels_ptr: usize, pixels_len: u32) void {
++    const convert = pixels_ptr != 0 and pixels_len % 4 == 0 and pixels_len <= KITTY_RGBA_MAX_BYTES;
++    if (convert) bgrxToRgba(pixels_ptr, pixels_len / 4);
++    write_kitty_rgba(ptr, header_ptr, header_len, if (convert) pixels_ptr else 0, pixels_len);
++}
++
++/// Rewrites `count` BGRX pixels at `addr` as opaque RGBA, two pixels per
++/// 64-bit word and four words per step, an unroll ReleaseSmall does not make
++/// by itself; an odd last pixel takes the 32-bit form.
++fn bgrxToRgba(addr: usize, count: usize) void {
++    const pairs = @as([*]align(1) u64, @ptrFromInt(addr))[0 .. count / 2];
++    var i: usize = 0;
++    while (i + 4 <= pairs.len) : (i += 4) {
++        inline for (0..4) |k| pairs[i + k] = opaqueRgba(u64, pairs[i + k]);
++    }
++    while (i < pairs.len) : (i += 1) pairs[i] = opaqueRgba(u64, pairs[i]);
++    if (count % 2 == 1) {
++        const last: *align(1) u32 = @ptrFromInt(addr + (count - 1) * 4);
++        last.* = opaqueRgba(u32, last.*);
++    }
+ }
+ 
++/// Swaps blue and red in each little-endian B,G,R,X pixel of `word` and makes
++/// it opaque: xoring their difference back into both bytes trades them
++/// without touching green.
++inline fn opaqueRgba(comptime T: type, word: T) T {
++    const blue: T = if (T == u64) 0x0000_00ff_0000_00ff else 0xff;
++    const delta = (word ^ (word >> 16)) & blue;
++    return (word ^ delta ^ (delta << 16)) | (blue << 24);
++}
++
+ /// True for exactly one Kitty graphics APC: printable bytes only, so nothing
+ /// ends it early or starts another sequence, and no payload after an
+ /// optional final `;`.
+@@ -1704,6 +1752,18 @@
+         else => return 0,
+     }
+     return @intCast(size);
++}
++
++/// Address of an image's pixels when Ghostty stores them as RGBA, so the host
++/// can read the `graphics_image_size` bytes in place instead of through
++/// graphics_image_copy. Returns 0 for RGB images, which need expanding, and
++/// for a missing image or a stale version. The address is good only until the
++/// next call into this module, which may free the image or grow memory.
++export fn graphics_image_rgba_ptr(ptr: usize, image_id: u32, version: u32) u32 {
++    const image = findImage(stateFromPtr(ptr), image_id, version) orelse return 0;
++    if (image.format != .rgba) return 0;
++    const data = image.data.bytes() orelse return 0;
++    return @intCast(@intFromPtr(data.ptr));
+ }
+ 
+ // -- Grid dimensions --------------------------------------------

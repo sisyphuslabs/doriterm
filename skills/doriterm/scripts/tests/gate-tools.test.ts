@@ -149,6 +149,16 @@ describe("the test gate", () => {
 });
 
 describe("counting code lines", () => {
+  test("multibyte text does not move comment boundaries or merge code on separate lines", () => {
+    expect(codeLines('const label = "한글 🎯"; /* first\nsecond */ const other = 2;\n// 삼')).toBe(
+      2,
+    );
+  });
+
+  test("a syntax error cannot lower the measured line count", () => {
+    expect(() => codeLines("const missing = ;")).toThrow();
+  });
+
   test("only blank lines and comments are left out", () => {
     const source = [
       "// a comment",

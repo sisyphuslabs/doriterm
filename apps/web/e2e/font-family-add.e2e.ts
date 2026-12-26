@@ -46,3 +46,64 @@ test("an Enter that leaves the new field open does not pull a later Tab back to 
   await page.keyboard.press("Tab");
   await expect(addButton(page, "font-variation")).toBeFocused();
 });
+
+const addFeature = async (page: Page, value: string) => {
+  await addButton(page, "font-feature").click();
+  const field = page.getByPlaceholder("-calt");
+  await field.fill(value);
+  await field.press("Enter");
+};
+
+test("removing a duplicate keeps the other entry's invalid text and reason", async ({ page }) => {
+  await openTerminalSettings(page);
+  await addFeature(page, "-calt");
+  await addFeature(page, "-calt");
+  const fields = page.getByRole("textbox", { name: "font-feature", exact: true });
+  const reason = page.getByText("expects features like -calt or ss01", { exact: true });
+  await fields.nth(1).fill("!!!");
+  await fields.nth(1).press("Enter");
+  await expect(reason).toBeVisible();
+  const remove = page.getByRole("button", { name: "Remove -calt", exact: true });
+  await remove.first().click();
+  await expect(fields).toHaveCount(1);
+  await expect(fields).toHaveValue("!!!");
+  await expect(fields).toHaveAttribute("aria-invalid", "true");
+  await expect(reason).toBeVisible();
+  await remove.click();
+  await expect(fields).toHaveCount(0);
+  await expect(reason).toHaveCount(0);
+});
+
+test("a valid sibling edit keeps another entry's error until reset", async ({ page }) => {
+  await openTerminalSettings(page);
+  await addFeature(page, "-calt");
+  await addFeature(page, "-liga");
+  const fields = page.getByRole("textbox", { name: "font-feature", exact: true });
+  const reason = page.getByText("expects features like -calt or ss01", { exact: true });
+  await fields.nth(1).fill("!!!");
+  await fields.nth(1).press("Enter");
+  await expect(reason).toBeVisible();
+  await fields.first().fill("ss01");
+  await fields.first().press("Enter");
+  await expect(page.getByRole("button", { name: "Remove ss01" })).toBeVisible();
+  await expect(reason).toBeVisible();
+  await page.getByRole("button", { name: "Reset font-feature", exact: true }).click();
+  await expect(fields).toHaveCount(0);
+  await expect(reason).toHaveCount(0);
+});
+
+test("a color commit keeps focus and reset discards an invalid draft", async ({ page }) => {
+  await openTerminalSettings(page);
+  const color = page.getByRole("textbox", { name: "background", exact: true });
+  await color.fill("#d0d0d0");
+  await color.press("Enter");
+  const reset = page.getByRole("button", { name: "Reset background", exact: true });
+  await expect(reset).toBeVisible();
+  await expect(color).toBeFocused();
+  await color.fill("not a color");
+  await color.press("Enter");
+  await expect(color).toHaveAttribute("aria-invalid", "true");
+  await reset.click();
+  await expect(color).toHaveValue("");
+  await expect(color).not.toHaveAttribute("aria-invalid", "true");
+});

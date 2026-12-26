@@ -1,0 +1,110 @@
+--- a/src/wasm_api.zig
++++ b/src/wasm_api.zig
+@@ -33,6 +33,8 @@
+ // Kitty payloads are base64 encoded before the upstream parser sees them.
+ // Keep the encoded command bounded as well as the decoded image storage.
+ const GRAPHICS_MAX_APC_BYTES = 48 * 1024 * 1024;
++// write_kitty_rgba lends raw pixels instead, so bound those directly.
++const KITTY_RGBA_MAX_BYTES = 32 * 1024 * 1024;
+ 
+ pub const std_options: std.Options = .{
+     .logFn = wasmLog,
+@@ -263,6 +265,8 @@
+     apc: KittyHandler = .{},
+     apc_bytes: usize = 0,
+     apc_oversized: bool = false,
++    /// RGBA pixels lent by write_kitty_rgba for the length of that call.
++    kitty_rgba: ?[]const u8 = null,
+ 
+     /// Equivalent to one apc_put per byte. Once a Kitty command reaches its
+     /// payload, the rest of the slice is appended in bulk.
+@@ -333,10 +337,42 @@
+         var writer: std.Io.Writer = .fixed(&buf);
+         resp.formatWire(&writer) catch return;
+         self.queue.push(writer.buffered());
++    }
++
++    /// Lent pixels stand in only for the payload of one complete, direct,
++    /// uncompressed RGBA transmit (`a=t` or `a=T`) whose header carried no
++    /// payload and whose `s` and `v` match the pixels exactly.
++    fn acceptsRgba(self: *ResponseHandler, cmd: *const KittyCommand, len: usize) bool {
++        const tx = switch (cmd.control) {
++            .transmit => |value| value,
++            .transmit_and_display => |value| value.transmission,
++            else => return false,
++        };
++        if (cmd.data.len != 0 or tx.medium != .direct or tx.format_unknown or
++            tx.format != .rgba or tx.compression != .none or tx.more_chunks) return false;
++        // A chunked load in progress would take the pixels as its next chunk.
++        if (self.inner.terminal.screens.active.kitty_images.loading != null) return false;
++        const pixels = std.math.mul(usize, tx.width, tx.height) catch return false;
++        const bytes = std.math.mul(usize, pixels, 4) catch return false;
++        return bytes != 0 and bytes == len and bytes <= KITTY_RGBA_MAX_BYTES;
+     }
+ 
+     fn handleKittyCommand(self: *ResponseHandler, cmd: *KittyCommand) void {
++        // Only the first command parsed during write_kitty_rgba may use the
++        // lent pixels, so take them before anything else runs.
++        const rgba = self.kitty_rgba;
++        self.kitty_rgba = null;
+         if (self.rejectNonDirect(cmd)) return;
++
++        // The executor copies the payload into its own image and keeps no
++        // reference to cmd.data, so lent pixels can stand in for it until
++        // kittyGraphics returns. Restoring the parsed (empty) payload keeps
++        // the command's deinit away from caller memory.
++        const parsed = cmd.data;
++        defer cmd.data = parsed;
++        if (rgba) |pixels| {
++            if (self.acceptsRgba(cmd, pixels.len)) cmd.data = pixels;
++        }
+ 
+         const response = self.inner.terminal.kittyGraphics(ioImpl(), self.alloc, cmd);
+ 
+@@ -963,6 +999,46 @@
+         rem = rem[1..];
+     }
+     refreshGraphicsGeneration(state);
++}
++
++/// Writes one Kitty graphics APC made of control keys only,
++/// `ESC _ G <keys> [;] ESC \`, with `rgba` standing in for its decoded
++/// payload. The pixels are used only by a complete, direct, uncompressed
++/// `f=32` transmit (`a=t` or `a=T`) whose `s` and `v` match `rgba_len`
++/// exactly, at most 32 MiB, while no chunked load is in progress; in every
++/// other case the header is handled exactly as `write` handles it. Ghostty
++/// copies the pixels before this returns, and the caller keeps ownership of
++/// both buffers.
++export fn write_kitty_rgba(ptr: usize, header_ptr: [*]const u8, header_len: u32, rgba_ptr: usize, rgba_len: u32) void {
++    const state = stateFromPtr(ptr);
++    const handler = &state.stream.handler;
++    // Lend only at a sequence boundary, so the header's own APC is the first
++    // command parsed, and never over pixels another call has lent.
++    const armed = rgba_ptr != 0 and handler.kitty_rgba == null and
++        state.stream.parser.state == .ground and state.stream.utf8decoder.state == 0 and
++        isPayloadFreeKittyApc(header_ptr[0..header_len]);
++    if (armed) handler.kitty_rgba = @as([*]const u8, @ptrFromInt(rgba_ptr))[0..rgba_len];
++    defer if (armed) {
++        handler.kitty_rgba = null;
++    };
++    write(ptr, header_ptr, header_len);
++}
++
++/// True for exactly one Kitty graphics APC: printable bytes only, so nothing
++/// ends it early or starts another sequence, and no payload after an
++/// optional final `;`.
++fn isPayloadFreeKittyApc(bytes: []const u8) bool {
++    const open = "\x1b_G";
++    const close = "\x1b\\";
++    if (bytes.len < open.len + close.len or
++        !std.mem.startsWith(u8, bytes, open) or
++        !std.mem.endsWith(u8, bytes, close)) return false;
++    const keys = bytes[open.len .. bytes.len - close.len];
++    for (keys, 0..) |c, i| {
++        if (c < 0x20 or c > 0x7e) return false;
++        if (c == ';' and i + 1 != keys.len) return false;
++    }
++    return true;
+ }
+ 
+ const modify_keys_query = "\x1b[?4m";

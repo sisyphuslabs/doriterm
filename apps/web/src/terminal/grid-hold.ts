@@ -3,7 +3,7 @@ import { Renderer } from "@wterm/dom";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useState } from "react";
 import { machineOf } from "../workspace/model.ts";
-import type { HostSize } from "./host-size.ts";
+import { fitGrid, type HostSize } from "./host-size.ts";
 import { ResizeVeilState } from "./resize-veil-state.ts";
 
 /** What a hold does to one terminal, apart from when it does it. */
@@ -12,26 +12,22 @@ export interface GridHoldParts {
   readonly pin: () => void;
   /** Gives the element its pane's box again: wterm's own resize observer fits the grid to it, once. */
   readonly unpin: () => void;
-  readonly hold: () => void;
+  readonly hold: (live: boolean) => void;
   readonly release: () => void;
   readonly frame: (run: () => void) => void;
 }
 
 /**
- * One terminal through a move of its box (#3459, Rex's "hold the grid while it moves, settle once"): the grid keeps its
- * columns and rows and the host hears nothing while the box moves, so the program draws no half-reflowed frames. Once it
- * ends, the element takes its new box in the next frame, wterm refits the grid there, and the frame after that sends the
- * host the one size it settled on, or nothing when the move ended where it began.
- *
- * Each source of a move (a divider drag, a window resize) starts and ends on its own, and the hold settles once none is
- * moving: one that ends while another goes on settles nothing. Every start is a generation, and a settle runs only while
- * no move has started since, so a second divider drag that starts before the first has settled (a double-click, a quick
- * grab again) keeps the hold, and only its own end settles.
+ * Every move holds the host size. A local grid follows a divider or sidebar edge drag (#3741).
+ * Slides, window resizes and networked views pin the grid too. When they overlap, the last pin
+ * releases the grid on the next frame. The host waits another frame for the final fit.
  */
 export class GridHold {
   readonly #parts: GridHoldParts;
   readonly #moving = new Set<object>();
+  readonly #pins = new Set<object>();
   #generation = 0;
+  #pinGeneration = 0;
   #pinned = false;
   #held = false;
 
@@ -39,13 +35,16 @@ export class GridHold {
     this.#parts = parts;
   }
 
-  start(source: object): void {
+  start(source: object, live = false): void {
     this.#moving.add(source);
     this.#generation += 1;
     if (!this.#held) {
       this.#held = true;
-      this.#parts.hold();
+      this.#parts.hold(live);
     }
+    if (live) return;
+    this.#pins.add(source);
+    this.#pinGeneration += 1;
     if (!this.#pinned) {
       this.#pinned = true;
       this.#parts.pin();
@@ -53,14 +52,18 @@ export class GridHold {
   }
 
   end(source: object): void {
-    if (!this.#moving.delete(source) || this.#moving.size > 0) return;
+    if (!this.#moving.delete(source)) return;
+    const unpin = this.#pins.delete(source) && this.#pins.size === 0;
+    const release = this.#moving.size === 0;
+    if (!unpin && !release) return;
+    // A new live drag can supersede a host release without superseding the pending unpin.
+    const pinGeneration = this.#pinGeneration;
     const generation = this.#generation;
-    const current = (): boolean => generation === this.#generation;
     this.#parts.frame(() => {
-      if (!current()) return;
-      this.#unpin();
+      if (unpin && pinGeneration === this.#pinGeneration) this.#unpin();
+      if (!release || generation !== this.#generation) return;
       this.#parts.frame(() => {
-        if (current()) this.#release();
+        if (generation === this.#generation) this.#release();
       });
     });
   }
@@ -68,6 +71,8 @@ export class GridHold {
   /** The terminal goes while a hold is on: what the hold changed goes back now, and no settle that was due runs. */
   dispose(): void {
     this.#moving.clear();
+    this.#pins.clear();
+    this.#pinGeneration += 1;
     this.#generation += 1;
     this.#unpin();
     this.#release();
@@ -107,6 +112,8 @@ function afterPinReads(write: () => void): void {
 /** What moves a terminal's box: a move with a start and an end, on while `active()` (a divider drag, pane-resizing.ts). */
 export interface HoldSignal {
   readonly kind: "span";
+  /** Only direct manipulation of a local pane may refit its grid before release. */
+  readonly live?: boolean;
   readonly active: () => boolean;
   readonly subscribe: (listener: () => void) => () => void;
 }
@@ -129,15 +136,16 @@ export function registerGridHoldSignal(signal: HoldSignal): () => void {
 }
 
 /** A pane signal can also be shared. Subscribe once and keep it until both sources release it. */
-function followGridSignals(hold: GridHold, signals: readonly HoldSignal[]): () => void {
+function followGridSignals(hold: GridHold, signals: readonly HoldSignal[], local: () => boolean): () => void {
   const stops = new Map<HoldSignal, () => void>();
   const attach = (signal: HoldSignal): void => {
     if (stops.has(signal)) return;
-    if (signal.active()) hold.start(signal);
-    stops.set(
-      signal,
-      signal.subscribe(() => (signal.active() ? hold.start(signal) : hold.end(signal))),
-    );
+    const update = (): void => {
+      if (signal.active()) hold.start(signal, signal.live === true && local());
+      else hold.end(signal);
+    };
+    update();
+    stops.set(signal, signal.subscribe(update));
   };
   const detach = (signal: HoldSignal): void => {
     const stop = stops.get(signal);
@@ -194,7 +202,9 @@ export function useGridHold(
     if (wt === null || clip === null) return undefined;
     const element = wt.element;
     let seen: { readonly width: number; readonly height: number } | null = null;
+    let awaitingFit = false;
     const observer = new ResizeObserver(([entry]) => {
+      awaitingFit = false;
       const size = entry?.borderBoxSize[0];
       if (size !== undefined) seen = { width: size.inlineSize, height: size.blockSize };
     });
@@ -238,22 +248,27 @@ export function useGridHold(
       },
       unpin: () => {
         pinning = false;
+        if (restore) awaitingFit = true;
         restore?.();
         restore = null;
       },
-      hold: () => {
+      hold: (live) => {
         host.hold("move");
-        releaseTarget = Renderer.holdGpuTarget();
+        releaseTarget = Renderer.holdGpuTarget(live ? element : undefined);
       },
       release: () => {
         releaseTarget?.();
         releaseTarget = null;
+        // A frame can run before ResizeObserver delivers the unpinned box. Fit while the host
+        // is still held so a live drag's intermediate size cannot escape ahead of the final one.
+        if (awaitingFit && element.isConnected) fitGrid(wt);
+        awaitingFit = false;
         host.release(stream.current, "move");
         veil.held(false);
       },
       frame: (run) => void requestAnimationFrame(run),
     });
-    const stopFollowing = followGridSignals(hold, signals);
+    const stopFollowing = followGridSignals(hold, signals, () => !networked && !host.followingPty);
     return () => {
       stopFollowing();
       observer.disconnect();

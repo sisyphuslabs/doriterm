@@ -7,8 +7,7 @@ export interface RunFailure {
 }
 
 export type Started =
-  | { readonly ok: true; readonly address: string }
-  | { readonly ok: false; readonly failure: RunFailure };
+  { readonly ok: true; readonly address: string } | { readonly ok: false; readonly failure: RunFailure };
 
 const ADVICE: Readonly<Record<string, (machine: string) => string>> = {
   unavailable: (machine) => `${machine} is not connected`,

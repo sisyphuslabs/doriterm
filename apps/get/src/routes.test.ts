@@ -227,6 +227,8 @@ test("/ gives curl the stable install.sh and a browser the download page; before
   expect(html.indexOf("<h2>Windows</h2>")).toBeLessThan(html.indexOf("<h2>macOS</h2>"));
   for (const key of ["win-x64.exe", "win-arm64.exe", "mac-arm64.dmg", "linux-arm64.deb"])
     expect(html).toContain(`/dl/${key}`);
+  expect(html).toContain("<code>brew install --cask code-yeongyu/tap/doriterm</code>");
+  expect(html).toContain('<a href="/dl/win-arm64.exe">ARM64 (Windows on ARM, Snapdragon)</a>');
 
   const empty = harness();
   const first = await get(empty, "/", { "User-Agent": "curl/8.7.1" });

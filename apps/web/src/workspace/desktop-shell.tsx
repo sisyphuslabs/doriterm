@@ -1,10 +1,20 @@
 import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
-import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type WorkspaceTab } from "@doriface/ui";
+import {
+  cn,
+  IconButton,
+  Menu,
+  MenuItem,
+  NeedsYouPill,
+  useToastManager,
+  type WorkspaceTab,
+  type Waiting,
+} from "@doriface/ui";
 import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
 import { registerChangesTab } from "../changes/register.tsx";
 import { FILES_TAB } from "../files/files-tab.tsx";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
+import { desktopTakesWindowOpacity } from "../desktop/bridge.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
 import { InspectorDrawer } from "../inspector/inspector-drawer.tsx";
@@ -21,13 +31,14 @@ import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
 import { VoiceDock } from "../voice/voice-dock.tsx";
 import { nextNeedingYou, waitingBesides } from "./attention.ts";
-import { machineOf, type Session, tabTitleKey } from "./model.ts";
+import { machineOf, type ListedSpace, type Session, tabTitleKey } from "./model.ts";
 import { NewTabMenu } from "./new-tab-menu.tsx";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { LayoutUnread } from "./layout-unread.tsx";
 import { NoTerminal } from "./no-terminal.tsx";
+import { EmptySpace } from "./empty-space.tsx";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { usePaneSends } from "./pane-sends.ts";
 import { SplitPanes } from "./split-panes.tsx";
@@ -53,16 +64,17 @@ import { useArrivalReady, workspaceSettled } from "./use-arrival-ready.ts";
 import { behindModal, useFocusSidebar } from "./use-focus-sidebar.ts";
 import { focusInPlace, SIDEBAR_TARGET, TERMINAL_TARGET } from "./focus-targets.ts";
 import { useSidebarShown, useSidebarSize } from "./layout-store.ts";
-import { findTerminal } from "./layout-model.ts";
-import type { MachineIds } from "./tab-keys.ts";
+import { findTerminal, tabInstance } from "./layout-model.ts";
+import type { MachineIds } from "../layout/tab-keys.ts";
 import { readDisplay } from "../terminal/display.ts";
 import { attachAhead, openingCallsOf } from "../terminal/opening-attach.ts";
 import type { Axis } from "@doriface/protocol/layout";
 import type { Layout, PaneTarget } from "./use-layout.ts";
-import type { TerminalEnd } from "../terminal/terminal-end.ts";
+import type { TerminalEnd, TerminalEndFacts } from "../terminal/terminal-end.ts";
 import { SpaceDragProvider } from "./space-drop.tsx";
 import { TerminalDragProvider } from "./terminal-drag.tsx";
 import { WorkspaceTabBar } from "./workspace-tab-bar.tsx";
+import { UpdateBannerSlot } from "../update/update-banner-slot.tsx";
 
 /** The tab whose button has keyboard focus, which Move tab left/right moves instead of the active one. */
 const focusedTab = (): string | null =>
@@ -80,12 +92,14 @@ export interface DesktopShellProps {
   /** False until the core has listed its terminals; the count would read 0 until then. */
   readonly loaded: boolean;
   readonly layout: Layout;
+  /** The space with no tab, when the person picked one: the empty workspace starts a shell in it (#5378). */
+  readonly selectedSpace?: ListedSpace | undefined;
   /** Every space in the order the sidebar lists them (`spaceKey`s), for the space keys. */
   readonly spaceKeys: readonly string[];
   readonly onSelectSpace: (key: string) => void;
   readonly onNew: () => void;
-  /** New tab cannot start a terminal now (its machine is unreachable or its layout takes no edits). */
-  readonly newDisabled: boolean;
+  /** What New tab and the splits wait for: the line to the machine in view; null while they can run. */
+  readonly newWaiting: Waiting | null;
   /** Starts an hc template (an agent) as a new tab, from the New tab menu. */
   readonly onNewAgent: (template: string) => void;
   readonly onNewSpace: () => void;
@@ -96,7 +110,7 @@ export interface DesktopShellProps {
   readonly onClosePane: (address: string) => void;
   /** The terminal whose close waits for its tab to be placed: its tab shows the close as taken (#2913). */
   readonly closeWaiting?: string | null;
-  readonly onEnd: (address: string, end: TerminalEnd, started: boolean) => void;
+  readonly onEnd: (address: string, end: TerminalEnd, started: boolean, facts?: TerminalEndFacts) => void;
   readonly onPalette: () => void;
   /** Lists the space's files (+ File, Open file) or its changed files (+ Diff) to open one as a pane. */
   readonly onQuickOpen: (mode: "files" | "changes") => void;
@@ -128,6 +142,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onEnd,
     onPalette,
     onSession,
+    selectedSpace,
   } = props;
   const toasts = useToastManager();
   const [sidebar, setSidebar] = useSidebarShown();
@@ -152,9 +167,10 @@ export function DesktopShell(props: DesktopShellProps) {
   const voice = useDictation();
   const sends = usePaneSends();
   const mic = useRef<HTMLButtonElement>(null);
-  // A dictation belongs to the pane it started in: moving focus to another tab or pane ends it, typing nothing.
+  // A dictation belongs to the terminal it started in: moving focus to another tab or pane ends it, typing nothing. The
+  // keys of a tab and a pane do not say that: a new tab gets others when the layout is saved.
   const { dictation } = voice;
-  useEffect(() => dictation.close(), [dictation, layout.active?.key, layout.focused?.id]);
+  useEffect(() => dictation.close(), [dictation, focusedAddress]);
   // Views that showed their program had already ended (a restarted program has a new pid, so its view counts afresh).
   const [endedViews, setEndedViews] = useState<ReadonlySet<string>>(() => new Set());
   const onEnded = useCallback((address: string, pid: number | null) => {
@@ -194,7 +210,7 @@ export function DesktopShell(props: DesktopShellProps) {
     }
   };
   const toggleInspector = (): void => {
-    if (inspector === null) return;
+    if (inspector === null || inspector.refused()) return;
     if (medium && !inspectorOpen) closeDrawer();
     inspector.toggle();
   };
@@ -296,17 +312,20 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const splitRightKeys = useActionKeys("pane.split:right");
   const splitDownKeys = useActionKeys("pane.split:down");
-  const cannotSplit = focusedTerminal === undefined || layout.active?.readOnly != null;
+  const splitWaiting = focusedTerminal === undefined ? null : props.newWaiting;
+  const cannotSplit = focusedTerminal === undefined || (splitWaiting === null && layout.active?.readOnly != null);
   const split = medium ? (
     <Menu
       align="end"
       disabled={cannotSplit}
-      trigger={<IconButton label="Split pane" icon={<Columns2 />} disabled={cannotSplit} />}
+      refuse={splitWaiting === null ? undefined : () => onSplit("row")}
+      trigger={<IconButton label="Split pane" icon={<Columns2 />} disabled={cannotSplit} waiting={splitWaiting} />}
     >
       <MenuItem
         icon={<Columns2 />}
         {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("row")}
       >
         Split right
@@ -315,6 +334,7 @@ export function DesktopShell(props: DesktopShellProps) {
         icon={<Rows2 />}
         {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("column")}
       >
         Split down
@@ -327,6 +347,7 @@ export function DesktopShell(props: DesktopShellProps) {
         {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
         icon={<Columns2 />}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("row")}
       />
       <IconButton
@@ -334,6 +355,7 @@ export function DesktopShell(props: DesktopShellProps) {
         {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
         icon={<Rows2 />}
         disabled={cannotSplit}
+        waiting={splitWaiting}
         onClick={() => onSplit("column")}
       />
     </>
@@ -377,8 +399,8 @@ export function DesktopShell(props: DesktopShellProps) {
   return (
     // --titlebar-leading: where a titlebar row's own content starts, past the window buttons, the sidebar toggle and
     // herdr-app's 12 px gap.
-    // data-window-backdrop: the desktop shell may clear this backdrop so a system material shows through the sidebar
-    // (#3459 U7); the content column paints its own background, so only the sidebar changes.
+    // data-window-backdrop: the desktop shell may clear this backdrop and the content column (data-window-content) so a
+    // system material shows through the sidebar, tab bar, status bar and terminals (#3459 U7, window-material.ts).
     <div
       ref={shell}
       data-window-backdrop
@@ -397,6 +419,7 @@ export function DesktopShell(props: DesktopShellProps) {
             live={terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address)}
             ids={ids}
             onNew={onNew}
+            waiting={props.newWaiting}
           />
           {shown ? (
             // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
@@ -463,7 +486,15 @@ export function DesktopShell(props: DesktopShellProps) {
           >
             {sidebarToggle}
           </div>
-          <div ref={content} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <div
+            ref={content}
+            data-window-content
+            className={cn(
+              "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
+              // The GPU reads its palette at first draw, possibly before the desktop stylesheet arrives.
+              desktopTakesWindowOpacity() && "[--term-bg-alpha:0]",
+            )}
+          >
             <div
               aria-hidden
               className="pointer-events-none absolute inset-x-0 top-0 hidden h-(--tabbar-height) border-b border-border bg-chrome [[data-sidebar-sliding]_&]:block"
@@ -471,7 +502,7 @@ export function DesktopShell(props: DesktopShellProps) {
             <WorkspaceTabBar
               layout={layout}
               tabs={tabList}
-              activeId={layout.active?.key ?? ""}
+              activeId={layout.active === null ? "" : tabInstance(layout.active)}
               {...(newTabKeys === undefined ? {} : { newTabKeys })}
               onSelect={layout.selectTab}
               onClose={onCloseTab}
@@ -486,7 +517,7 @@ export function DesktopShell(props: DesktopShellProps) {
               }
               onCloseSet={(key, which) => onCloseTabs(layout.closeSetOf(key, which))}
               onNew={onNew}
-              newDisabled={props.newDisabled}
+              newWaiting={props.newWaiting}
               newMenu={
                 <NewTabMenu
                   connection={connection}
@@ -534,7 +565,8 @@ export function DesktopShell(props: DesktopShellProps) {
                       aria-expanded={inspectorOpen}
                       {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
                       icon={<PanelRight />}
-                      disabled={inspector.readOnly !== null}
+                      disabled={inspector.waiting === null && inspector.readOnly !== null}
+                      waiting={inspector.waiting}
                       onClick={toggleInspector}
                     />
                   )}
@@ -545,12 +577,19 @@ export function DesktopShell(props: DesktopShellProps) {
               }
             />
             {tabRename.dialog}
+            <UpdateBannerSlot />
             {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
             <main id={TERMINAL_TARGET} className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {layout.tabs.length > 0 ? null : layout.unread !== null ? (
-                <LayoutUnread reason={layout.unread} />
-              ) : nothingOpen ? (
-                <NoTerminal onNew={onNew} />
+              {layout.active === null && selectedSpace !== undefined ? (
+                <EmptySpace space={selectedSpace} onNew={onNew} />
+              ) : layout.unread.length > 0 ? (
+                <LayoutUnread
+                  unread={layout.unread}
+                  standalone={layout.tabs.length === 0}
+                  delayed={layout.tabs.length > 0}
+                />
+              ) : layout.tabs.length > 0 ? null : nothingOpen ? (
+                <NoTerminal onNew={onNew} waiting={props.newWaiting} />
               ) : (
                 <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
               )}

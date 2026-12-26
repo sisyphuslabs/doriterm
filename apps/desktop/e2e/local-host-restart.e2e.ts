@@ -2,12 +2,13 @@
 // another and reconnects to it, and the terminals (still running in hc's core) come back.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { encodeRequest, isJsonObject, MESH_STATUS_DOC, parseJsonRpc } from "@doriface/protocol";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { scratchHcSession } from "./hc-session.ts";
+import { liveHostPids } from "./host-pids.ts";
 import { dropUplinkThroughRestart, launchOptions, pressNewTab } from "./launch.ts";
 
 /** A scratch hc session and a scratch profile, made only when the tests run (not on --list). */
@@ -43,6 +44,7 @@ test.beforeAll(async () => {
       ENV: "",
       BASH_SILENCE_DEPRECATION_WARNING: "1",
       DORIFACE_E2E_HOST_HOLD: hold,
+      DORIFACE_E2E_HOST_PIDS: join(shellHome, "host-pids"),
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   const args = [`--user-data-dir=${profile}`];
@@ -61,26 +63,11 @@ test.afterAll(async () => {
   }
 });
 
-/** The app's doriface-host: the host CLI among the Electron main process's descendants. */
 function localHostPids(main: number): number[] {
-  const rows = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" })
-    .split("\n")
-    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
-    .filter((match): match is RegExpExecArray => match !== null)
-    .map((match) => ({ pid: Number(match[1]), parent: Number(match[2]), args: match[3] ?? "" }));
-  const tree = new Set([main]);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const row of rows) {
-      if (tree.has(row.parent) && !tree.has(row.pid)) {
-        tree.add(row.pid);
-        grew = true;
-      }
-    }
-  }
-  return rows
-    .filter((row) => tree.has(row.pid) && /apps\/host\/src\/cli\.ts|doriface-host/.test(row.args))
-    .map((row) => row.pid);
+  if (scratch === undefined) throw new Error("no scratch session");
+  const launches = readFileSync(join(scratch.shellHome, "host-pids"), "utf8");
+  const processes = execFileSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8" });
+  return liveHostPids(main, launches, processes);
 }
 
 const bar = (page: Page) => page.getByRole("contentinfo");
@@ -122,8 +109,7 @@ test("when the app's own host dies, a new one starts and the terminal answers ag
   const terminal = page.locator('[data-focused="true"] [data-terminal]');
   await expect(terminal).toContainText("$", { timeout: 30_000 });
 
-  const main = launched.process().pid;
-  if (main === undefined) throw new Error("no main process pid");
+  const main = await launched.evaluate(() => process.pid);
   const [host] = localHostPids(main);
   if (host === undefined) throw new Error("the app runs no doriface-host");
   process.kill(host, "SIGKILL");
@@ -147,8 +133,7 @@ test("when the app's own host stays down past 1.5 s, the status bar says Reconne
   const page = await launched.firstWindow();
   const terminal = page.locator('[data-focused="true"] [data-terminal]');
   await expect(terminal).toContainText("$", { timeout: 30_000 });
-  const main = launched.process().pid;
-  if (main === undefined) throw new Error("no main process pid");
+  const main = await launched.evaluate(() => process.pid);
   const [host] = localHostPids(main);
   if (host === undefined) throw new Error("the app runs no doriface-host");
 
@@ -173,8 +158,7 @@ test("when the app's own host stays down past 1.5 s, the status bar says Reconne
 test("while the app's host is out of the mesh, the bar says so, the app restarts its host itself, and only then offers Try again (#2378)", async () => {
   if (launched === undefined) throw new Error("the app did not launch");
   const page = await launched.firstWindow();
-  const main = launched.process().pid;
-  if (main === undefined) throw new Error("no main process pid");
+  const main = await launched.evaluate(() => process.pid);
   await expect(connected(page)).toBeVisible({ timeout: 30_000 });
   const [first] = localHostPids(main);
   if (first === undefined) throw new Error("the app runs no doriface-host");

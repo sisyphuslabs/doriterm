@@ -57,6 +57,18 @@ describe("the task context is bunshin's", () => {
     expect(again.snapshot()).toEqual([]);
   });
 
+  test("a re-drive that repeats a step name passes, and may run it more often", async () => {
+    const journal = new Map(NATIVE.journal.map((entry) => [entry.opId, entry]));
+    const replay = new TaskContext("task-a", { journal });
+
+    const again = await drive(replay);
+    const further = await replay.runStep("fetch", (c) => c.opSeq);
+
+    expect(again).toEqual(NATIVE.draws);
+    expect(replay.snapshot().slice(0, 3)).toEqual(NATIVE.journal);
+    expect(further).toBe(0);
+  });
+
   test("a matching re-drive passes and records the same journal", async () => {
     const journal = new Map(NATIVE.taskBJournal.map((entry) => [entry.opId, entry]));
     const replay = new TaskContext("task-b", { journal });

@@ -1,4 +1,4 @@
-import { resolveTheme, themeVariables } from "@doriface/ui";
+import { AA_TEXT, contrast, ensureContrast, parseRgb, resolveTheme, themeVariables } from "@doriface/ui";
 import { effective, single, type TerminalConfig } from "./config.ts";
 import {
   builtinTheme,
@@ -27,6 +27,17 @@ function cellColor(value: string, fallback: string): string {
   if (value === "cell-foreground") return "var(--term-cell-fg, var(--term-fg))";
   if (value === "cell-background") return "var(--term-cell-bg, var(--term-bg))";
   return parseColor(value) ?? fallback;
+}
+
+/** Keep selected glyphs readable when a custom Ghostty configuration supplies arbitrary selection colours. */
+function readableSelectionForeground(background: string, requested: string, fallback: string): string {
+  const bg = parseRgb(background);
+  if (bg === undefined) return requested || fallback;
+  const candidate = parseRgb(requested) ?? parseRgb(fallback);
+  const ink = contrast(bg, 0xffffff) >= contrast(bg, 0x000000) ? 0xffffff : 0x000000;
+  if (candidate === undefined) return `#${ink.toString(16).padStart(6, "0")}`;
+  if (contrast(candidate, bg) >= AA_TEXT) return requested || fallback;
+  return ensureContrast(requested || fallback, [bg], AA_TEXT, ink);
 }
 
 function themeDeclarations(name: string): Declarations {
@@ -93,9 +104,17 @@ export function terminalCss(config: TerminalConfig): string {
   // A configured selection replaces the theme's; a background alone keeps the text's own colour, as in Ghostty.
   const selection = single(config, "selection-background");
   const selectionText = single(config, "selection-foreground");
-  if (selection !== "") vars["--term-selection-bg"] = cellColor(selection, "");
-  if (selectionText !== "") vars["--term-selection-fg"] = cellColor(selectionText, "");
-  else if (selection !== "") vars["--term-selection-fg"] = "var(--term-fg)";
+  if (selection !== "") {
+    const background = cellColor(selection, "");
+    vars["--term-selection-bg"] = background;
+    vars["--term-selection-fg"] = readableSelectionForeground(
+      background,
+      cellColor(selectionText, ""),
+      vars["--term-fg"] ?? "#ffffff",
+    );
+  } else if (selectionText !== "") {
+    vars["--term-selection-fg"] = cellColor(selectionText, "");
+  }
   const bgOpacity = Number(single(config, "background-opacity"));
   if (bgOpacity < 1) vars["background-color"] = `color-mix(in srgb, var(--term-bg) ${bgOpacity * 100}%, transparent)`;
   const [left = 2, right = left] = parsePadding(single(config, "window-padding-x")) ?? [];

@@ -28,7 +28,7 @@ export interface CspOptions {
  * its hash, so style-src stays strict: any other inline style is still refused. test/config.test.ts recomputes it from
  * Base UI's own source, so an upgrade that changes the rule fails there instead of bringing the native scrollbar back.
  */
-export const BASE_UI_SCROLLBAR_STYLE_HASH = "'sha256-kLmvWqfziFavKtqHqRsb90f006UAK2Dmd0It5Iz2KFA='";
+export const BASE_UI_SCROLLBAR_STYLE_HASH = "'sha256-oqqoJXYjm00P60AyVjP+k2DB1h8xACdejX3s6ewYTEc='";
 
 export function contentSecurityPolicy(options: CspOptions = {}): string {
   const dev = options.devServer !== undefined;

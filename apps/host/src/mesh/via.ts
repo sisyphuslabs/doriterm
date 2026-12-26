@@ -4,6 +4,17 @@ import { HOST_ID_PATTERN } from "@doriface/relay-client";
 /** POSIX single quotes: herdr runs `sh -c "<via> \"$1\""`, so both paths must survive any character. */
 export const shellQuote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
+/** PowerShell single-quote characters: `'` and U+2018-U+201B (PowerShell CharTraits.IsSingleQuote). */
+const SINGLE_QUOTES = /['\u2018\u2019\u201A\u201B]/g;
+
+/**
+ * PowerShell literal quoting: single-quoted, doubling every quote character PowerShell reads as a single quote (`'` and
+ * U+2018, U+2019, U+201A, U+201B), since any of them would end the string early. Inside single quotes `$`, a backtick
+ * and a double quote stay literal, where PowerShell double quotes expand `$` and backticks. This is for a person's
+ * shell; `windowsQuote` below is for `CommandLineToArgvW`, which is a different parser.
+ */
+export const powerShellQuote = (text: string): string => `'${text.replace(SINGLE_QUOTES, (quote) => quote + quote)}'`;
+
 /**
  * One Windows argument, as `CommandLineToArgvW` reads it: double-quoted, with a trailing run of backslashes doubled
  * so it cannot escape the closing quote. A Windows path holds no `"`, so one in a path is refused, not escaped.

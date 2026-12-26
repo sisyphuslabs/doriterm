@@ -27,9 +27,10 @@ async function withCore<T>(session: ReturnType<typeof createHcSession>, use: (co
 const docOf = (session: ReturnType<typeof createHcSession>): Promise<{ value: JsonValue; version: number }> =>
   withCore(session, async (core) => core.call("doc.get", { name: MESH_STATUS_DOC }));
 
-test("a tick writes the host's status on its core, over a child that has exited once it settled", async () => {
+test("ticks reuse one persistent child across publishes, and stop closes and exits it", async () => {
   const session = createHcSession("dh-mesh-publish");
   const target = { hc: session.hc, session: session.name, env: session.env };
+  let spawns = 0;
   let exited = false;
   const publisher = publishMeshStatusOnCore(
     target,
@@ -37,6 +38,7 @@ test("a tick writes the host's status on its core, over a child that has exited 
     status.self,
     () => {},
     (core) => {
+      spawns += 1;
       const link = spawnHcLink(core);
       link.onClose(() => (exited = true));
       return link;
@@ -46,12 +48,49 @@ test("a tick writes the host's status on its core, over a child that has exited 
   try {
     await publisher.settled();
     expect(await docOf(session)).toMatchObject({ value: status, version: 1 });
-    expect(exited).toBe(true);
+    expect(spawns).toBe(1);
+    expect(exited).toBe(false);
+    await publisher.tick();
+    await publisher.tick();
+    expect(spawns).toBe(1);
+    expect(exited).toBe(false);
   } finally {
     await publisher.stop();
     await session.dispose();
   }
+  expect(exited).toBe(true);
 }, 30_000);
+
+test("reopens a fresh child on the next tick when the previous link closes", async () => {
+  const session = createHcSession("dh-mesh-publish-reconnect");
+  const target = { hc: session.hc, session: session.name, env: session.env };
+  const links: ReturnType<typeof spawnHcLink>[] = [];
+  let generation = 41;
+  const publisher = publishMeshStatusOnCore(
+    target,
+    () => ({ ...status, generation }),
+    status.self,
+    () => {},
+    (core) => {
+      const link = spawnHcLink(core);
+      links.push(link);
+      return link;
+    },
+    NEVER,
+  );
+  try {
+    await publisher.settled();
+    expect(links).toHaveLength(1);
+    links[0]?.close();
+    generation = 42;
+    await publisher.tick();
+    expect(links).toHaveLength(2);
+    expect(await docOf(session)).toMatchObject({ value: { generation: 42 }, version: 2 });
+  } finally {
+    await publisher.stop();
+    await session.dispose();
+  }
+});
 
 test("a status that did not change writes nothing; one that did is written on the next tick", async () => {
   const session = createHcSession("dh-mesh-publish-twice");
@@ -194,3 +233,36 @@ test("a core that cannot be reached is logged once, not on every tick", async ()
     await publisher.stop();
   }
 }, 30_000);
+
+test("stop aborts an unanswered hello promptly instead of waiting out the handshake deadline", async () => {
+  const helloArrived = Promise.withResolvers<void>();
+  const closes = new Set<(error: Error | undefined) => void>();
+  let closed = false;
+  const logs: string[] = [];
+  const publisher = publishMeshStatusOnCore(
+    { hc: "hc", handshakeTimeoutMs: 5_000 },
+    () => status,
+    status.self,
+    (line) => logs.push(line),
+    () => ({
+      send: () => helloArrived.resolve(),
+      onData: () => () => undefined,
+      onClose: (listener) => {
+        closes.add(listener);
+        return () => closes.delete(listener);
+      },
+      close: () => {
+        if (closed) return;
+        closed = true;
+        for (const listener of closes) listener(undefined);
+      },
+    }),
+    NEVER,
+  );
+  await helloArrived.promise;
+  const t0 = performance.now();
+  await publisher.stop();
+  expect(performance.now() - t0).toBeLessThan(500);
+  expect(closed).toBe(true);
+  expect(logs).toEqual([]);
+});

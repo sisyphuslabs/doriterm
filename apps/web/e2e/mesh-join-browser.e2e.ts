@@ -1,10 +1,9 @@
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { RUN_DIR } from "./run-dir.ts";
+import { JOIN_ENTRY_URL, serveJoinEntry } from "./mesh-join-entry.ts";
 
 // #1413's browser join was proved in a bun process only: the web modules ran there, on a memory store and a raw key,
 // against the private relay under wrangler dev. This spec runs the same join in a real Chromium at a phone's size, so the
@@ -15,11 +14,6 @@ test.use({ serviceWorkers: "block" });
 test.setTimeout(300_000);
 
 const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-mesh-hosts.ts");
-/** The page-side entry: src/mesh and what it needs, reachable from a page. Nothing under src/ imports it, so no build ships it. */
-const ENTRY = join(import.meta.dirname, "mesh-join-page.ts");
-const BUNDLE = join(RUN_DIR, "mesh-join-page.js");
-/** The path this spec serves that entry on: the app's build writes no such file, and this page is the only one that asks. */
-const HARNESS_URL = "/__mesh-join-page.js";
 const PHONE = { width: 390, height: 844 };
 const DEVICE_NAME = "Chrome on Android";
 const MEMBER_NAME = "chrome-on-android";
@@ -27,16 +21,6 @@ const MEMBER_NAME = "chrome-on-android";
 let helper: ChildProcess | undefined;
 let reader: AsyncIterator<string> | undefined;
 let bHostId = "";
-
-/** The entry as the page will run it: built for the browser by bun, so every one of those modules is page code. */
-function bundle(): string {
-  execFileSync(
-    "bun",
-    ["build", ENTRY, "--target=browser", "--format=esm", "--outfile", BUNDLE, "--define", "import.meta.env.DEV=false"],
-    { stdio: "pipe" },
-  );
-  return readFileSync(BUNDLE, "utf8");
-}
 
 async function nextLine(prefix: string): Promise<string> {
   const next = await reader?.next();
@@ -90,9 +74,60 @@ async function phone(browser: Browser): Promise<Page> {
   return page;
 }
 
+/**
+ * The kind of device key this engine keeps (#4631), asked as card-key.ts asks it (keepsStoredKeys): generate a
+ * non-extractable Ed25519 key, store it in IndexedDB and read it back. The page keeps a WebCrypto key when it comes back as
+ * one, and bytes when the engine refuses the key, refuses to clone it or hands it back as null (bugs.webkit.org 312279).
+ * What a browser keeps changes with its version, so no browser name decides it. The probe's own database is deleted.
+ */
+async function keptKindOf(page: Page): Promise<"webcrypto" | "raw"> {
+  return page.evaluate(async () => {
+    const name = "key-kind-probe";
+    let pair: CryptoKeyPair;
+    try {
+      pair = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "NotSupportedError") return "raw";
+      throw error;
+    }
+    const opening = indexedDB.open(name, 1);
+    opening.addEventListener("upgradeneeded", () => opening.result.createObjectStore("keys"));
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      opening.addEventListener("success", () => resolve(opening.result));
+      opening.addEventListener("error", () => reject(opening.error));
+    });
+    try {
+      const written = new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction("keys", "readwrite");
+        transaction.addEventListener("complete", () => resolve());
+        transaction.addEventListener("error", () => reject(transaction.error));
+        transaction.objectStore("keys").put({ privateKey: pair.privateKey }, "key");
+      });
+      await written;
+      const back = await new Promise<unknown>((resolve, reject) => {
+        const request = database.transaction("keys").objectStore("keys").get("key");
+        request.addEventListener("success", () => resolve(request.result));
+        request.addEventListener("error", () => reject(request.error));
+      });
+      return back !== null && typeof back === "object" && Reflect.get(back, "privateKey") instanceof CryptoKey
+        ? "webcrypto"
+        : "raw";
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "DataCloneError") return "raw";
+      throw error;
+    } finally {
+      database.close();
+      indexedDB.deleteDatabase(name);
+    }
+  });
+}
+
 test.beforeAll(async () => {
   const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  helper = spawn("bun", [HELPER], { stdio: ["pipe", "pipe", "inherit"], env: { ...inherited, NO_COLOR: "1" } });
+  helper = spawn("bun", [HELPER], {
+    stdio: ["pipe", "pipe", "inherit"],
+    env: { ...inherited, NO_COLOR: "1" },
+  });
   if (helper.stdout === null) throw new Error("mesh-hosts has no stdout");
   reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
   ({ bHostId } = JSON.parse(await nextLine("READY ")) as { bHostId: string });
@@ -107,15 +142,10 @@ test.afterAll(async () => {
 
 test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach the other machine over the relay", async ({
   browser,
-  browserName,
 }) => {
-  // WebKit's IndexedDB hands an X25519 CryptoKey back as null (bugs.webkit.org 312279), so the key is kept as bytes there.
-  const keptKind = browserName === "webkit" ? "raw" : "webcrypto";
   const page = await phone(browser);
-  const entry = bundle();
-  await page.route(`**${HARNESS_URL}`, (route) =>
-    route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: entry }),
-  );
+  const keptKind = await keptKindOf(page);
+  await serveJoinEntry(page);
 
   const viewport = await page.evaluate(() => ({
     width: window.innerWidth,
@@ -152,7 +182,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
         stored: await call("stored"),
       };
     },
-    { specifier: HARNESS_URL, fragment: hash, deviceName: DEVICE_NAME },
+    { specifier: JOIN_ENTRY_URL, fragment: hash, deviceName: DEVICE_NAME },
   );
 
   const meshId = field(proof["joined"], "meshId");
@@ -186,7 +216,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
       if (typeof reach !== "function") throw new Error("the join entry exports no reach");
       return Reflect.apply(reach, loaded, [target]);
     },
-    { specifier: HARNESS_URL, target: bHostId },
+    { specifier: JOIN_ENTRY_URL, target: bHostId },
   );
   expect(field(reached, "path")).toBe("relay");
   expect(at(reached, "framed")).toBe(true);
@@ -202,7 +232,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
       if (typeof reach !== "function") throw new Error("the join entry exports no reach");
       return Reflect.apply(reach, loaded, [target]);
     },
-    { specifier: HARNESS_URL, target: bHostId },
+    { specifier: JOIN_ENTRY_URL, target: bHostId },
   );
   expect(field(surviving, "hostId")).toBe(bHostId);
   expect(listOf(surviving, "terminals")).toContain("on-b");
@@ -219,7 +249,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
       };
       return { stored: await call("stored"), deviceKey: await call("deviceKeyKind") };
     },
-    { specifier: HARNESS_URL },
+    { specifier: JOIN_ENTRY_URL },
   );
   expect(field(after["stored"], "meshId")).toBe(meshId);
   expect(field(after["stored"], "signPub")).toBe(field(proof["joined"], "signPub"));

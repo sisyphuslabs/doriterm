@@ -78,6 +78,18 @@ test("at 390 px Sessions opens the layout's Sessions pane in the pane frame, and
 test("at 1440 px Sessions' Peek opens the running terminal as a pane, never a dialog", async ({ page }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const shown: string[] = [];
+    const seen = new WeakSet<Element>();
+    Object.assign(window, { shownNotices: shown });
+    new MutationObserver(() => {
+      for (const notice of document.querySelectorAll('[role="region"][aria-label="Notifications"] [role="dialog"]')) {
+        if (seen.has(notice)) continue;
+        seen.add(notice);
+        shown.push(notice.textContent ?? "");
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
   await page.goto("/");
   await expect(machineRow(page)).toContainText("connected", { timeout: 30_000 });
   // A restart leaves something to restore, so Sessions lists what runs now under it.
@@ -101,7 +113,13 @@ test("at 1440 px Sessions' Peek opens the running terminal as a pane, never a di
     await expect(terminal).toBeHidden();
     await row.getByRole("button", { name: "Peek" }).click();
     await expect(terminal).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // A notice is a dialog to a screen reader too, so only dialogs that are none are counted.
+    const notices = page.getByRole("region", { name: "Notifications" }).getByRole("dialog");
+    await expect.poll(async () => (await page.getByRole("dialog").count()) - (await notices.count())).toBe(0);
+    // Every notice so far, one that has faded too (#5173): the machine stopped with the terminal in view, once.
+    const shown = await page.evaluate<string[]>("window.shownNotices");
+    expect(shown.filter((text) => text !== "The terminal in view ended")).toEqual([]);
+    expect(shown.length).toBeLessThanOrEqual(1);
   } finally {
     hcOn("host", ["kill", live]);
   }

@@ -25,7 +25,8 @@ const versioned = (word: string, version: string | undefined): string =>
   version === undefined ? word : `${word} v${version}`;
 
 /** How a person knows each skill: `doriterm` is the agent skill. */
-export const skillLabel = (name: string): string => (name === "doriterm" ? "Agent skill" : `${name} skill`);
+export const skillLabel = (name: string): string =>
+  name === "doriterm" ? "Agent skill" : name === "doriterm-dsp" ? "omo extension" : `${name} skill`;
 
 /** One skill's line and the action it asks for; a copy changed by hand is named, since no update will touch it. */
 function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: string; readonly action: Action } | null {
@@ -39,11 +40,15 @@ function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: st
     unmanaged.length === 0 ? "" : `; not installed by Doriterm in ${unmanaged.join(", ")}, so left alone`,
   ].join("");
   const outdated = dirs.find((dir) => dir.state === "outdated");
-  if (outdated !== undefined)
+  if (outdated !== undefined) {
+    const waits = dirs.some((dir) => dir.state === "outdated" && dir.waiting !== undefined);
     return {
-      text: `${label} outdated${outdated.version === undefined ? "" : ` (v${outdated.version})`}${note}`,
+      text: waits
+        ? `${label} update to v${bundled} waits until no omo session is open${note}`
+        : `${label} outdated${outdated.version === undefined ? "" : ` (v${outdated.version})`}${note}`,
       action: "update",
     };
+  }
   if (dirs.some((dir) => dir.state === "missing")) return { text: `${label} not installed${note}`, action: "install" };
   const installed = dirs.find((dir) => dir.state === "installed");
   if (installed !== undefined)

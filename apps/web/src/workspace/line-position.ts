@@ -6,6 +6,9 @@ export interface LinePosition {
   readonly now: number;
   readonly min: number;
   readonly max: number;
+  /** The shares of the two sides the line divides. */
+  readonly before: number;
+  readonly after: number;
 }
 
 /**
@@ -17,12 +20,18 @@ export function linePosition(root: Node, container: string, index: number): Line
   const node = path === null ? null : nodeAt(root, path);
   const weights = (node === null ? [] : childrenOf(node)).map((child) => weightOf(child) ?? 0);
   const total = weights.reduce((sum, weight) => sum + weight, 0);
-  if (total === 0) return { now: 0, min: 0, max: 100 };
+  if (total === 0) return { now: 0, min: 0, max: 100, before: 0, after: 0 };
   const percent = (weight: number): number => (100 * weight) / total;
   const start = weights.slice(0, index).reduce((sum, weight) => sum + weight, 0);
   const [a = 0, b = 0] = [weights[index], weights[index + 1]];
   const floor = MIN_SHARE * total;
-  return { now: percent(start + a), min: percent(start + floor), max: percent(start + a + b - floor) };
+  return {
+    now: percent(start + a),
+    min: percent(start + floor),
+    max: percent(start + a + b - floor),
+    before: percent(a),
+    after: percent(b),
+  };
 }
 
 /** Hit area beyond the gap's own width on each side, so the line is easy to catch without covering the panes. */

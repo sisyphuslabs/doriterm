@@ -8,8 +8,8 @@ import { MapLegend, MapStats } from "./map-chrome.tsx";
 import {
   DetailPanel,
   DetailSheet,
-  deviceIcon,
-  machineIcon,
+  DeviceIcon,
+  MachineIcon,
   type DetailActions,
   type MapSubject,
 } from "./map-detail.tsx";
@@ -159,7 +159,11 @@ export function DevicesMap({
                       key={node.id}
                       node={node}
                       icon={
-                        machine !== undefined ? machineIcon(machine) : device !== undefined ? deviceIcon(device) : null
+                        machine !== undefined ? (
+                          <MachineIcon row={machine} />
+                        ) : device !== undefined ? (
+                          <DeviceIcon row={device} />
+                        ) : null
                       }
                       name={item.name}
                       line={[word, detail].filter((part) => part !== "").join(" · ")}

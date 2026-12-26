@@ -5,8 +5,6 @@ const Q = 0x71;
 /** The longest sequence matched here is `ESC [ Ps SP q`; a split one fits in this many carried bytes. */
 const MAX_CARRY = 8;
 
-type Event = "reset" | "explicit";
-
 /**
  * Reads output in order and puts the configured default cursor shape right after each cursor-shape event that returns
  * the cursor to the default: DECSCUSR with no parameter or 0 (`ESC [ SP q`, `ESC [ 0 SP q`; without the space it is
@@ -21,8 +19,8 @@ type Event = "reset" | "explicit";
 export class CursorResets {
   #carry: Uint8Array = new Uint8Array(0);
 
-  /** `chunk` with `sequence` after each reset that ends in it. */
-  insert(chunk: Uint8Array, sequence: Uint8Array): Uint8Array {
+  /** `chunk` with the shape after each reset that ends in it. `shape` is asked only then: most chunks hold no reset. */
+  insert(chunk: Uint8Array, shape: () => Uint8Array): Uint8Array {
     const carried = this.#carry.length;
     // Only a sequence split across chunks needs the two joined; most chunks are read where they are.
     let bytes = chunk;
@@ -34,16 +32,17 @@ export class CursorResets {
     const ends: number[] = [];
     let incomplete = -1;
     for (let index = bytes.indexOf(ESC); index !== -1; index = bytes.indexOf(ESC, index + 1)) {
-      const [event, end] = read(bytes, index);
+      const [reset, end] = read(bytes, index);
       if (end === null) {
         incomplete = index;
         break;
       }
-      if (event === "reset") ends.push(end - carried);
+      if (reset) ends.push(end - carried);
     }
     this.#carry =
       incomplete === -1 || bytes.length - incomplete > MAX_CARRY ? new Uint8Array(0) : bytes.slice(incomplete);
     if (ends.length === 0) return chunk;
+    const sequence = shape();
     const out = new Uint8Array(chunk.length + ends.length * sequence.length);
     let from = 0;
     let at = 0;
@@ -59,27 +58,28 @@ export class CursorResets {
   }
 }
 
-/** The event at an ESC and the index just past it, or a null end when the bytes do not hold enough to decide it. */
-function read(bytes: Uint8Array, at: number): readonly [Event | null, number | null] {
+/** Whether an ESC starts a reset, and the index just past it: null when the bytes do not hold enough to decide it. */
+function read(bytes: Uint8Array, at: number): readonly [boolean, number | null] {
   const next = bytes[at + 1];
-  if (next === undefined) return [null, null];
-  if (next === 0x63) return ["reset", at + 2];
-  if (next !== CSI) return [null, at + 1];
+  if (next === undefined) return [false, null];
+  if (next === 0x63) return [true, at + 2];
+  if (next !== CSI) return [false, at + 1];
   let index = at + 2;
   if (bytes[index] === 0x21) {
     const final = bytes[index + 1];
-    return final === undefined ? [null, null] : [final === 0x70 ? "reset" : null, index + 2];
+    return final === undefined ? [false, null] : [final === 0x70, index + 2];
   }
-  let digits = "";
-  while (index < bytes.length && (bytes[index] ?? 0) >= 0x30 && (bytes[index] ?? 0) <= 0x39) {
-    digits += String.fromCharCode(bytes[index] ?? 0x30);
+  let shape = 0;
+  let byte = bytes[index];
+  while (byte !== undefined && byte >= 0x30 && byte <= 0x39) {
+    shape = shape * 10 + byte - 0x30;
     index++;
+    byte = bytes[index];
   }
-  const first = bytes[index];
-  if (first === undefined) return [null, null];
-  if (first !== SPACE) return [null, index];
+  if (byte === undefined) return [false, null];
+  if (byte !== SPACE) return [false, index];
   const final = bytes[index + 1];
-  if (final === undefined) return [null, null];
-  if (final !== Q) return [null, index + 1];
-  return [Number(digits || "0") === 0 ? "reset" : "explicit", index + 2];
+  if (final === undefined) return [false, null];
+  if (final !== Q) return [false, index + 1];
+  return [shape === 0, index + 2];
 }

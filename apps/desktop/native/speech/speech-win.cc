@@ -266,7 +266,8 @@ static napi_value Start(napi_env env, napi_callback_info info) {
   const bool fromFile = fileInput != nullptr;
   std::wstring language, file;
   napi_valuetype type;
-  if (argc != (fromFile ? 3u : 2u) || !StringArg(env, argv[0], language, 63) ||
+  // The app passes SpeechAddon.start's third value, the macOS-only server flag, on Windows too.
+  if ((fromFile ? argc != 3 : argc < 2) || !StringArg(env, argv[0], language, 63) ||
       (fromFile && !StringArg(env, argv[1], file, 32767)) ||
       napi_typeof(env, argv[fromFile ? 2 : 1], &type) != napi_ok || type != napi_function) {
     napi_throw_type_error(env, nullptr, "start requires a language and callback (startFile also requires a WAV path)");

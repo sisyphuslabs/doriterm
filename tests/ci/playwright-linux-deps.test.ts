@@ -39,8 +39,8 @@ afterEach(() => {
 function run(
   cached: readonly string[],
   apt: Apt,
-  options: { scripts?: string; conf?: string } = {},
-): { save: string; cache: string[]; mirrorInstalls: number } {
+  options: { scripts?: string; conf?: string; mirrors?: string; slowTries?: number } = {},
+): { save: string; cache: string[]; mirrorInstalls: number; exitCode: number | null; stdout: string } {
   const root = mkdtempSync(join(tmpdir(), "pw-deps-"));
   dirs.push(root);
   const debs = join(root, "debs");
@@ -56,7 +56,9 @@ function run(
   for (const deb of cached) writeFileSync(join(debs, deb), "");
   const stubs: Record<string, string> = {
     sudo: 'exec "$@"',
-    timeout: 'shift; exec "$@"',
+    // The first `slowTries` runs end as a limit that ran out does.
+    timeout: `shift; n=$(cat "${root}/tries" 2>/dev/null || echo 0); echo $((n + 1)) > "${root}/tries"; [ "$n" -ge ${String(options.slowTries ?? 0)} ] || { echo "bunx playwright install-deps chromium" >> "${log}"; exit 124; }; exec "$@"`,
+    pkill: "exit 1",
     "dpkg-deb": 'f=$(basename "$2" .deb); case "$3" in Package) echo "${f%%_*}" ;; Version) echo "${f#*_}" ;; esac',
     "dpkg-query": `v=$(grep "^\${@: -1} " "${installed}" | cut -d' ' -f2); [ -n "$v" ] || exit 1; printf %s "$v"`,
     "apt-get": [
@@ -89,14 +91,18 @@ function run(
       GITHUB_OUTPUT: output,
       PLAYWRIGHT_APT_ARCHIVES: archives,
       PLAYWRIGHT_APT_CONF: options.conf ?? join(root, "99-playwright-ci"),
+      PLAYWRIGHT_APT_MIRRORS: options.mirrors ?? join(root, "no-mirror-list"),
     },
     stdout: "pipe",
     stderr: "pipe",
   });
-  if (result.exitCode !== 0) throw new Error(`script exited ${String(result.exitCode)}: ${result.stderr.toString()}`);
+  if (result.exitCode !== 0 && options.slowTries === undefined)
+    throw new Error(`script exited ${String(result.exitCode)}: ${result.stderr.toString()}`);
   const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
   return {
-    save: readFileSync(output, "utf8").trim(),
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    save: existsSync(output) ? readFileSync(output, "utf8").trim() : "",
     cache: existsSync(debs) ? readdirSync(debs).toSorted() : [],
     mirrorInstalls: calls.split("\n").filter((line) => line.startsWith("bunx playwright install-deps chromium")).length,
   };
@@ -104,20 +110,20 @@ function run(
 
 test.skipIf(!bash)("a cache that covers the runner's candidates installs without the mirror and is kept", () => {
   const found = run(["fonts-a_1.deb"], { candidates: ["fonts-a_1"] });
-  expect(found).toEqual({ save: "save-debs=false", cache: ["fonts-a_1.deb"], mirrorInstalls: 0 });
+  expect(found).toMatchObject({ save: "save-debs=false", cache: ["fonts-a_1.deb"], mirrorInstalls: 0 });
 });
 
 // doriterm#1022: an archive update makes the cached version stale; the mirror install that follows refills the cache.
 test.skipIf(!bash)("a stale cache falls back to the mirror and is saved again with what the mirror served", () => {
   const found = run(["fonts-a_1.deb"], { candidates: ["fonts-a_2"] });
-  expect(found).toEqual({ save: "save-debs=true", cache: ["fonts-a_2.deb"], mirrorInstalls: 1 });
+  expect(found).toMatchObject({ save: "save-debs=true", cache: ["fonts-a_2.deb"], mirrorInstalls: 1 });
 });
 
 // A list that grows past the cache (a runner image that stops shipping a package): the cached files still install, the
 // mirror adds only the missing one, and the saved set is the whole list, so the next run needs no mirror at all.
 test.skipIf(!bash)("a cache that covers only part of the list keeps its files and gains the missing one", () => {
   const found = run(["fonts-a_1.deb", "fonts-b_1.deb"], { candidates: ["fonts-a_1", "fonts-b_1", "fonts-c_1"] });
-  expect(found).toEqual({
+  expect(found).toMatchObject({
     save: "save-debs=true",
     cache: ["fonts-a_1.deb", "fonts-b_1.deb", "fonts-c_1.deb"],
     mirrorInstalls: 1,
@@ -126,7 +132,31 @@ test.skipIf(!bash)("a cache that covers only part of the list keeps its files an
 
 test.skipIf(!bash)("an empty cache is filled from the mirror", () => {
   const found = run([], { candidates: ["fonts-a_1"] });
-  expect(found).toEqual({ save: "save-debs=true", cache: ["fonts-a_1.deb"], mirrorInstalls: 1 });
+  expect(found).toMatchObject({ save: "save-debs=true", cache: ["fonts-a_1.deb"], mirrorInstalls: 1 });
+});
+
+const mirrorList = (): string => {
+  const root = mkdtempSync(join(tmpdir(), "pw-mirrors-"));
+  dirs.push(root);
+  const file = join(root, "apt-mirrors.txt");
+  writeFileSync(
+    file,
+    "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n",
+  );
+  return file;
+};
+
+test.skipIf(!bash)("a first try that runs out of time is followed by one without the slow mirror", () => {
+  const mirrors = mirrorList();
+  const found = run([], { candidates: ["fonts-a_1"] }, { mirrors, slowTries: 1 });
+  expect(found).toMatchObject({ exitCode: 0, cache: ["fonts-a_1.deb"], mirrorInstalls: 2 });
+  expect(found.stdout).toContain("::warning");
+  expect(readFileSync(mirrors, "utf8")).toBe("https://archive.ubuntu.com/ubuntu/\tpriority:2\n");
+});
+
+test.skipIf(!bash)("two tries that run out of time fail the step and save no cache", () => {
+  const found = run([], { candidates: ["fonts-a_1"] }, { mirrors: mirrorList(), slowTries: 2 });
+  expect(found).toMatchObject({ exitCode: 124, save: "", cache: [], mirrorInstalls: 2 });
 });
 
 /**

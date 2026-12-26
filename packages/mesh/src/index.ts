@@ -1,12 +1,21 @@
 export { type DoorMerge, mergeAtDoor } from "./dangling.ts";
-export { door, type DoorReason, type DoorResult, type HoldReason, missingFor, type RefusalReason } from "./door.ts";
-export { admittedBy, isRemoval, overflowPrev } from "./overflow.ts";
+export {
+  door,
+  type DoorReason,
+  type DoorResult,
+  hasReserveSlot,
+  type HoldReason,
+  missingFor,
+  type RefusalReason,
+} from "./door.ts";
+export { admittedBy, isRemoval, overflowPrev, reservePrev } from "./overflow.ts";
 export { type FailClosed, failClosedOf } from "./fail-closed.ts";
 export { checkName, FALLBACK_LENGTHS, fallbacks, idShaped } from "./names.ts";
 export { presentAt, witnessPool } from "./pool.ts";
 export {
   cardOf,
   encodeBody,
+  fitsBody,
   hashOf,
   isKey,
   memberCardOf,
@@ -30,6 +39,7 @@ export {
   MAX_STORED_RECORDS,
   OVERFLOW_PER_SIGNER,
   REMOVAL_OVERFLOW,
+  RESERVE_PER_LINEAGE,
   MEMBER_KINDS,
   type MemberKind,
   type NameSubject,

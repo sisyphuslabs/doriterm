@@ -8,6 +8,7 @@ import { panelsApi } from "../src/panels.ts";
 import { panesApi } from "../src/panes-api.ts";
 import { workspaceApi } from "../src/workspace.ts";
 import { docsCore } from "./support/docs-core.ts";
+import { depsFor, fakeCore, shape } from "./support/fake-core.ts";
 import { scratchDir } from "./support/scratch.ts";
 
 const LAYOUT = {
@@ -30,6 +31,21 @@ const LAYOUT = {
     },
   ],
 };
+
+test("a terminal that has ended is refused and nothing is written", async () => {
+  const core = fakeCore({
+    spaces: LAYOUT.spaces,
+    terminals: [{ address: "t1", name: "done", state: "finished" }],
+  });
+  const panes = panesApi(depsFor(core), panelsApi(core.rpc, "t9").focus);
+
+  await expect(panes.open({ kind: "terminal", terminal: "t1" })).rejects.toMatchObject({
+    kind: "wrong_state",
+    code: "finished",
+  });
+
+  expect(shape(core.value())).toEqual({ Home: ["web"] });
+});
 
 type Case = {
   readonly kind: PaneKind;
@@ -182,11 +198,13 @@ test("kind viewer picks the file's viewer by its extension, and a bad target is 
   const { panes } = setup();
   const opened = await panes.open({ kind: "viewer", path: "/srv/report.PDF" });
   expect((await panes.list()).find((row) => row.pane === opened.pane)?.kind).toBe("pdf");
-  expect(panes.open({ kind: "file", path: "notes.md" })).rejects.toMatchObject({ code: "usage" });
-  expect(panes.open({ kind: "browser", url: "file:///etc/passwd" })).rejects.toMatchObject({
+  await expect(panes.open({ kind: "file", path: "notes.md" })).rejects.toMatchObject({
     code: "usage",
   });
-  expect(panes.open({ kind: "terminal", terminal: "t404" })).rejects.toMatchObject({
+  await expect(panes.open({ kind: "browser", url: "file:///etc/passwd" })).rejects.toMatchObject({
+    code: "usage",
+  });
+  await expect(panes.open({ kind: "terminal", terminal: "t404" })).rejects.toMatchObject({
     kind: "not_found",
   });
 });
@@ -213,4 +231,30 @@ test("a second diff shows in the window's one diff pane instead of a new one", a
   expect((await panes.list()).filter((row) => row.kind === "diff")).toMatchObject([
     { target: "b.ts" },
   ]);
+});
+
+test("a pane named by its address opens the new one in that machine's window", async () => {
+  const core = fakeCore({
+    remoteSpaces: { box: LAYOUT.spaces },
+    terminals: [{ address: "box/t2", name: "web" }],
+    machines: [{ name: "box", state: "connected" }],
+  });
+  const panes = panesApi(depsFor(core), panelsApi(core.rpc, "t9").focus);
+
+  const opened = await panes.open({ kind: "devices", beside: "box/tb-web/p-web" });
+
+  expect(opened).toMatchObject({ machine: "box", written: true });
+  await expect(
+    panes.open({ kind: "devices", beside: "box/tb-web/p-web", on: "local" }),
+  ).rejects.toMatchObject({ kind: "usage" });
+});
+
+test("a new pane goes to no space when two have the name given", async () => {
+  const twins = LAYOUT.spaces.map((each) => ({ ...each, name: "Work" }));
+  const core = fakeCore({ spaces: [...twins, ...twins.map((each) => ({ ...each, id: "sp-2" }))] });
+  const panes = panesApi(depsFor(core), panelsApi(core.rpc, "t9").focus);
+
+  await expect(
+    panes.open({ kind: "files", folder: "/srv", space: "Work", dryRun: true }),
+  ).rejects.toMatchObject({ code: "ambiguous" });
 });

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DoritermError } from "./errors.ts";
 import type { Control } from "./host.ts";
 import { count, parseJson, rawOf, text } from "./json.ts";
+import { textOfFile } from "./local-file.ts";
 import { fingerprintOf, hostIdOf, publicKey, relayWebSocketUrl } from "./pairing.ts";
 import { redactError, redactor } from "./redact.ts";
 
@@ -10,8 +11,15 @@ export type Offer = {
   readonly link: string;
   readonly fingerprint: string;
   readonly expires: string;
+  readonly scope?: string;
 };
 export type Invite = Omit<Offer, "link"> & { readonly file: string };
+/** A secret that can be pasted once as a complete `doriterm join …` command. */
+export type OneLineInvite = Offer & {
+  readonly token: string;
+  readonly command: string;
+  readonly expiresAt: number;
+};
 export type Joined = { readonly meshId: string; readonly hostId: string };
 
 const JOIN_TIMEOUT_MS = 120_000;
@@ -19,14 +27,14 @@ const KEY_CHARS = 43;
 
 const keyPair = async (stateDir: string) => {
   const path = join(stateDir, "host-keys.json");
-  const file = Bun.file(path);
-  if (!(await file.exists()))
+  const json = await textOfFile(path);
+  if (json === undefined)
     throw new DoritermError(
       "no_host_keys",
       `${path} does not exist`,
       "install or start doriface-host on this state dir first",
     );
-  const keys = rawOf(parseJson(await file.text()));
+  const keys = rawOf(parseJson(json));
   const [noiseSecret, signSecret] = [text(keys, "noiseSecret"), text(keys, "signSecret")];
   if (noiseSecret === undefined || signSecret === undefined)
     throw new DoritermError(
@@ -51,9 +59,21 @@ const keyPair = async (stateDir: string) => {
 
 const encoded = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
 
-export const openOffer = async (control: Control, stateDir: string, relay: string) => {
+export const openOffer = async (
+  control: Control,
+  stateDir: string,
+  relay: string,
+  options: { readonly ttlMs?: number; readonly scope?: string } = {},
+) => {
   const { noise, sign } = await keyPair(stateDir);
-  const pending = rawOf(await control({ op: "mesh-pair", auto: true }));
+  const pending = rawOf(
+    await control({
+      op: "mesh-pair",
+      auto: true,
+      ...(options.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }),
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
+    }),
+  );
   const linkSecret = text(pending, "linkSecret");
   const expiresAt = count(pending, "expiresAt");
   if (linkSecret?.length !== KEY_CHARS || expiresAt === undefined)
@@ -74,6 +94,7 @@ export const openOffer = async (control: Control, stateDir: string, relay: strin
     link: `doriface://pair#${fragment.toString()}`,
     fingerprint: fingerprintOf(noise),
     expires: new Date(expiresAt).toISOString(),
+    ...(typeof pending["scope"] === "string" ? { scope: pending["scope"] } : {}),
   } satisfies Offer;
 };
 
@@ -115,6 +136,22 @@ export const writeInvite = async (offer: () => Promise<Offer>, file: string): Pr
   return { fingerprint: opened.fingerprint, expires: opened.expires, file };
 };
 
+const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** Turns the existing single-use mesh offer into the agent-native one-line form. */
+export const oneLineInvite = async (offer: () => Promise<Offer>): Promise<OneLineInvite> => {
+  const opened = await offer();
+  const expiresAt = Date.parse(opened.expires);
+  if (!Number.isSafeInteger(expiresAt))
+    throw new DoritermError("bad_reply", "mesh-pair returned an invalid expiry", "retry");
+  return {
+    ...opened,
+    token: opened.link,
+    command: `doriterm join ${shellQuote(opened.link)}`,
+    expiresAt,
+  };
+};
+
 // What the host accepts to join: a mesh link, or a pairing code as the product normalises one
 // (packages/crypto/src/pairing.ts normalizePairingCode: Crockford base32, separators dropped,
 // O read as 0, I and L as 1). A link is unmistakable; eight such characters are also an ordinary
@@ -153,14 +190,18 @@ const readInvite = async (
   const info = await stat(real);
   if (!info.isFile()) throw unusable("is not a regular file");
   if (info.size > INVITE_MAX_BYTES) throw unusable("is too large to be an invite");
-  const target = joinTargetIn(await Bun.file(real).text());
+  const held = await Bun.file(real)
+    .text()
+    .catch((error: unknown) => {
+      throw unusable(`cannot be read (${String(error)})`);
+    });
+  const target = joinTargetIn(held);
   if (target === undefined) throw unusable("holds no mesh link, nor a pairing code alone");
   return { real, target };
 };
 
-/** Joins with the link in `file`, a single-use secret: removed afterwards whatever happens. */
-export const joinFromFile = async (control: Control, file: string): Promise<Joined> => {
-  const { real, target } = await readInvite(file);
+/** The link is a single-use secret, so no error repeats it. */
+const joinWith = async (control: Control, target: string): Promise<Joined> => {
   try {
     const joined = rawOf(
       await control(
@@ -178,6 +219,14 @@ export const joinFromFile = async (control: Control, file: string): Promise<Join
     return { meshId: text(joined, "meshId") ?? "", hostId: text(joined, "hostId") ?? "" };
   } catch (error) {
     throw redactError(error, redactor(target));
+  }
+};
+
+/** Joins with the link in `file`, a single-use secret: removed afterwards whatever happens. */
+export const joinFromFile = async (control: Control, file: string): Promise<Joined> => {
+  const { real, target } = await readInvite(file);
+  try {
+    return await joinWith(control, target);
   } finally {
     // Best effort: the join's own outcome is what the caller needs; a spent link is useless. A
     // link to the invite goes too, so the secret is left nowhere.
@@ -185,4 +234,25 @@ export const joinFromFile = async (control: Control, file: string): Promise<Join
       () => undefined,
     );
   }
+};
+
+/** Whether join got an invite, whole or damaged, and not the path of one: a path is named in errors. */
+export const holdsLink = (given: string): boolean => /:\/\/|[#&]p=/.test(given);
+
+const LINK = /[a-z]+:\/\/[^\s'"#]*#[^\s'"]+/;
+
+/**
+ * Joins with an invite as it was pasted: the link (the app's or a web one), quoted or not, or the
+ * whole `doriterm join …` command. Unlike the file form, it never leaves a secret on disk.
+ */
+export const joinFromToken = async (control: Control, pasted: string): Promise<Joined> => {
+  const target = pasted.length > INVITE_MAX_BYTES ? undefined : LINK.exec(pasted)?.[0];
+  if (target === undefined) {
+    throw new DoritermError(
+      "usage",
+      "the pasted invite holds no complete link",
+      "paste the complete one-line invite",
+    );
+  }
+  return joinWith(control, target);
 };

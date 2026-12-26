@@ -113,10 +113,11 @@ export function shadeOver(ghost: HTMLElement, [from, to]: readonly [number, numb
  * page drops while that leave still runs (the phone's Settings sheet) leaves a picture that plays the rest of it.
  */
 export const SWIPED = "data-swiped";
+export const SWIPE_EXIT = "doriterm-swipe-exit";
 
 /** The rest of the leave a swipe started on `element`, as a motion for its picture and how far in it is (ms). */
 function restOfSwipe(element: HTMLElement): { readonly motion: LeaveMotion; readonly at: number } | null {
-  const slide = element.getAnimations().find((motion) => motion.playState === "running");
+  const slide = element.getAnimations().find((motion) => motion.id === SWIPE_EXIT && motion.playState === "running");
   if (!(slide?.effect instanceof KeyframeEffect)) return null;
   const { duration, easing } = slide.effect.getTiming();
   return {

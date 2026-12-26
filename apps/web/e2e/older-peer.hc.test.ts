@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { HC_VERSION_FLOOR } from "@doriface/protocol";
 import { createHcSession, type HcSession } from "@doriface/host/testing";
 import { stopLeftUnder } from "@doriface/host/testing/run-dir";
-import { machineCause } from "../src/workspace/machine-cause.ts";
+import { machineCause } from "../src/roster/machine-cause.ts";
 import { addMachine, DEMO_MACHINE } from "./machine.ts";
 
 /** A herdr-core below the floor, pinned in CI (ci.yml, "Install an older herdr-core"): the added machine's own core. */

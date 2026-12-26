@@ -22,6 +22,7 @@ import { memberIdentityOf } from "./identity.ts";
 import { answeredIn, type HostOutcome } from "./mesh-reader.ts";
 import { openBrowserJoin } from "./join.ts";
 import { joinOnLink } from "./joiner.ts";
+import { noteOwnJoin } from "./own-join.ts";
 import type { RosterContext } from "./roster-client.ts";
 
 /** How long this computer's host gets to show the device's pending join before the attempt gives up. */
@@ -256,6 +257,11 @@ export function thisComputerTalk(
     if (context.bundle.snapshot().phase === "empty") {
       await hostOnRelay(calls);
       const offer = await ownInvite(calls, now);
+      const { card, device } = context.identity;
+      noteOwnJoin({
+        hostId: memberIdentityOf(card, device.publicKey).hostId,
+        fingerprint: fingerprintOf(device.publicKey),
+      });
       try {
         await join(offer, context, (code, nonce) => approveOwnJoin(calls, ownJoinOf(context, code, nonce)));
       } catch (error) {

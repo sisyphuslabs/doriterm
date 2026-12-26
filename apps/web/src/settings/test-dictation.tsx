@@ -4,7 +4,7 @@ import type { DictationState } from "../voice/dictation.ts";
 import { useDictation } from "../voice/use-dictation.ts";
 import { languageName, recognitionLanguage } from "../voice/voice-settings.ts";
 import { useVoiceSettings } from "../voice/voice-store.ts";
-import { rowDetailClass } from "./settings-layout.tsx";
+import { rowDetailClass } from "./row-classes.ts";
 
 const lineClass = `px-(--settings-caption-inset) text-pretty ${rowDetailClass}`;
 

@@ -1,0 +1,78 @@
+name: Windows dictation
+
+# The SAPI 5 addon (apps/desktop/native/speech/speech-win.cc, #749) compiles with MSVC on both release CPUs, loads in the
+# Electron the app ships and recognizes a synthesized WAV. A real microphone still needs a person with a Windows PC.
+# A draft pull request skips it, and leaving draft runs it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/windows-dictation.yml
+      - apps/desktop/native/speech/*win*
+      - apps/desktop/src/main/dictation.ts
+      - apps/desktop/src/shared/bridge.ts
+      - apps/desktop/scripts/build-speech.ts
+      - apps/desktop/scripts/build-speech-win.*
+      - apps/desktop/scripts/speech-smoke-win.mjs
+      - apps/desktop/scripts/speech-wav.ps1
+      - apps/desktop/package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-dictation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  addon:
+    name: Addon (${{ matrix.arch }})
+    if: ${{ !github.event.pull_request.draft }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-2025 }
+          - { arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          # setup-bun's cache restore on windows-11-arm comes back without bun.exe (ci.yml's windows-private-state)
+          no-cache: ${{ matrix.arch == 'arm64' }}
+      - run: bun install --frozen-lockfile
+      - name: Build the app and its addon
+        working-directory: apps/desktop
+        run: bun run build
+      # The runner has the Visual C++ runtime, so the load below passes with or without it; a user's PC may lack it (#749).
+      - name: The addon needs no Visual C++ runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\*\dumpbin.exe" | Select-Object -Last 1
+          if (-not $dumpbin) { throw "no dumpbin.exe beside the x64-hosted compiler the build used" }
+          $libraries = & $dumpbin /nologo /dependents apps/desktop/dist/native/speech.node
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin exited $LASTEXITCODE" }
+          $libraries
+          if (-not ($libraries -match "KERNEL32\.dll")) { throw "dumpbin listed no libraries" }
+          $runtime = $libraries -match "VCRUNTIME|MSVCP"
+          if ($runtime) { throw "speech.node needs the Visual C++ runtime: $($runtime.Trim() -join ', ')" }
+      - name: The addon loads in Electron and recognizes a WAV
+        working-directory: apps/desktop
+        env:
+          ELECTRON_RUN_AS_NODE: "1"
+        run: |
+          # The first require downloads Electron and prints to stdout; the second only names its path.
+          bun -e 'require("electron")'
+          electron=$(bun -e 'console.log(require("electron"))')
+          "$electron" scripts/speech-smoke-win.mjs "$(cygpath -m "$PWD/dist/native/speech.node")"

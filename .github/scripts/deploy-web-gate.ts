@@ -3,16 +3,15 @@
  * What one Deploy web run (deploy-web.yml) deploys.
  *
  * `bun deploy-web-gate.ts` (the gate job, and again in the production job under the production lock) decides what the
- * run deploys: staging, production, or nothing. Every dev push deploys staging (a labelled pull request's staging is deploy-web-pr.yml). A CI
- * run on a dev push (workflow_run, when it starts and when it completes) and a manual production run are production
- * candidates; a CI run deploys no staging, so production never waits behind other commits' staging deploys (#3296). Production never moves backwards: /build.json names the commit production serves (its sha, emitted by
- * apps/web/vite.config.ts), and a commit that does not descend from it is skipped, so CI runs that start or finish out
- * of order never roll production back. A candidate deploys only when a web input changed since the commit production
- * serves, so a web change ships with the next commit that passes.
+ * run deploys: staging, production after it, or nothing. Every dev push deploys staging (a labelled pull request's
+ * staging is deploy-web-pr.yml), and production after it when production needs the commit (#5147). Production never moves
+ * backwards: /build.json names the commit production serves (its sha, emitted by apps/web/vite.config.ts), and a commit
+ * that does not descend from it is skipped. A candidate deploys only when a web input changed since the commit
+ * production serves, so a web change whose own run did not get there ships with the next commit that passes.
  *
  * `bun deploy-web-gate.ts fresh` (the staging job, under its lock) skips a dev commit older than what staging serves.
  *
- * The check job's wait for CI's Check lives in deploy-web-check.ts.
+ * The check job's wait for CI's Check and Web e2e lives in deploy-web-check.ts.
  *
  * The smoke check's rollback lives in deploy-web-rollback.ts.
  *
@@ -20,7 +19,7 @@
  * deploy jobs are skipped, so a commit that is not ready never shows as a red run. A failed deploy, probe or readback
  * stays red, and so does a manual run started on another branch.
  *
- * Env: EVENT (push, workflow_run or workflow_dispatch), REF, HEAD_SHA, PRODUCTION and SMOKE_FAIL (the
+ * Env: EVENT (push or workflow_dispatch), REF, HEAD_SHA, PRODUCTION, PAST_STAGING and SMOKE_FAIL (the
  * manual inputs), GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
  */
 import { appendFileSync } from "node:fs";
@@ -38,13 +37,15 @@ export const WEB_INPUTS = [
 
 const PRODUCTION_ORIGIN = "https://app.doriterm.com";
 
-export type Event = "push" | "workflow_run" | "workflow_dispatch";
+export type Event = "push" | "workflow_dispatch";
 
 export interface Facts {
   readonly event: Event;
   readonly ref: string;
   /** The manual run's production input. */
   readonly production: boolean;
+  /** The manual run's past_staging input: production without staging, for an emergency. */
+  readonly pastStaging: boolean;
   /** The manual run's smoke_fail input: staging's smoke check fails on purpose, so production is never touched. */
   readonly smokeFail: boolean;
   readonly head: string;
@@ -57,8 +58,8 @@ export interface Facts {
 }
 
 /**
- * staging: this run deploys staging (a dev push, a manual run). production: a production
- * candidate, which deploys once CI's Check job passed on head (the check job), never waiting for staging (#3296).
+ * staging: this run deploys staging. production: a production candidate, which deploys once CI's required jobs passed on
+ * head and, unless a manual run goes past it, once this run's build passed staging (#5147).
  */
 export type Decision =
   | { readonly kind: "deploy"; readonly staging: boolean; readonly production: boolean; readonly reason: string }
@@ -85,14 +86,23 @@ function forward(facts: Facts): Decision {
   };
 }
 
-/** A manual production run also deploys staging, beside production. */
-const withStaging = (decision: Decision): Decision =>
-  decision.kind === "deploy" ? { ...decision, staging: true } : decision;
+/** A production candidate goes by way of staging, or past it. */
+const onTheWay = (decision: Decision, staging: boolean): Decision =>
+  decision.kind === "deploy" ? { ...decision, staging } : decision;
 
 export function decide(facts: Facts): Decision {
   switch (facts.event) {
-    case "push":
-      return { kind: "deploy", staging: true, production: false, reason: "every dev push deploys staging" };
+    case "push": {
+      const next = forward(facts);
+      return next.kind === "deploy"
+        ? { ...next, staging: true }
+        : {
+            kind: "deploy",
+            staging: true,
+            production: false,
+            reason: `every dev push deploys staging; ${next.reason}`,
+          };
+    }
     case "workflow_dispatch":
       if (facts.ref !== "refs/heads/dev")
         return {
@@ -108,9 +118,7 @@ export function decide(facts: Facts): Decision {
         };
       if (!facts.production)
         return { kind: "deploy", staging: true, production: false, reason: "a manual run for staging only" };
-      return withStaging(forward(facts));
-    case "workflow_run":
-      return forward(facts);
+      return onTheWay(forward(facts), !facts.pastStaging);
   }
 }
 
@@ -125,7 +133,6 @@ export function stagingFresh(head: string, live: string | null, headIsOlder: boo
 const parseEvent = (value: string): Event => {
   switch (value) {
     case "push":
-    case "workflow_run":
     case "workflow_dispatch":
       return value;
     default:
@@ -229,13 +236,14 @@ async function fresh(): Promise<void> {
 async function gate(): Promise<void> {
   const event = parseEvent(env("EVENT"));
   const head = env("HEAD_SHA");
-  const candidate = event === "workflow_run" || (event === "workflow_dispatch" && env("PRODUCTION") === "true");
+  const candidate = event === "push" || env("PRODUCTION") === "true";
   const live = candidate ? await liveCommit(realIo, PRODUCTION_ORIGIN) : null;
   const known = live !== null && live !== head;
   const decision = decide({
     event,
     ref: env("REF"),
     production: env("PRODUCTION") === "true",
+    pastStaging: env("PAST_STAGING") === "true",
     smokeFail: env("SMOKE_FAIL") === "true",
     head,
     live,
@@ -245,7 +253,10 @@ async function gate(): Promise<void> {
   const toStaging = decision.kind === "deploy" && decision.staging;
   const toProduction = decision.kind === "deploy" && decision.production;
   output({ staging: toStaging, production: toProduction, sha: head, live: live ?? "" });
-  const targets = [toStaging ? "staging" : "", toProduction ? "production once Check passes" : ""].filter(Boolean);
+  const targets = [
+    toStaging ? "staging" : "",
+    toProduction ? (toStaging ? "then production once CI passes" : "PRODUCTION PAST STAGING once CI passes") : "",
+  ].filter(Boolean);
   const shown = decision.kind === "deploy" ? ` (${targets.join(", ")})` : "";
   summary(
     [
@@ -261,6 +272,8 @@ async function gate(): Promise<void> {
     console.log(`::error title=Deploy web gate::${decision.reason}`);
     process.exit(1);
   }
+  if (toProduction && !toStaging)
+    console.log(`::warning title=Deploy web gate::production gets ${head} past staging, as this manual run asked`);
   console.log(
     decision.kind === "deploy" ? `deploy: ${decision.reason}` : `::notice title=Deploy web gate::${decision.reason}`,
   );

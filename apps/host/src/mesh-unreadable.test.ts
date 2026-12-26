@@ -9,7 +9,7 @@ import { requestControl } from "./control.ts";
 import { type Host, startHost } from "./host.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { MeshStore } from "./state/mesh.ts";
-import { MESH_FILE } from "./state/mesh-file.ts";
+import { MESH_FILE } from "./state/files.ts";
 import { spawnHcLink } from "./mesh/hc-machines.ts";
 import { createHcSession, type HcSession } from "./testing/hc-session.ts";
 
@@ -59,7 +59,9 @@ beforeEach(async () => {
     token,
     hc: session.hc,
     session: session.name,
-    env: session.env,
+    // The updater's mirror is outside this test's mesh boundary. Disable that independent
+    // background activity so dialed[] covers only the mesh offer/join operations below.
+    env: { ...session.env, DORIFACE_HC_AUTO_UPDATE: "0" },
     stateDir,
     log: (line) => {
       logs.push(line);

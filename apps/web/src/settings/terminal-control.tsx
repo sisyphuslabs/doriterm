@@ -1,6 +1,6 @@
 import { IconButton, Input, NumberStepper, SegmentedControl, Switch, cn } from "@doriface/ui";
 import { Plus, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { KeyDef } from "../ghostty/schema.ts";
 import { checkValue, parseColor } from "../ghostty/values.ts";
 
@@ -26,6 +26,7 @@ function TextValue({
   disabled,
   placeholder,
   autoFocus,
+  inputRef,
   onCommit,
   onEnterCommit,
   onInvalid,
@@ -35,6 +36,7 @@ function TextValue({
   readonly disabled: boolean;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;
+  readonly inputRef?: Ref<HTMLInputElement>;
   readonly onCommit: (value: string) => void;
   /** After onCommit, when Enter (not a blur) committed a changed, valid value. */
   readonly onEnterCommit?: () => void;
@@ -42,7 +44,10 @@ function TextValue({
 }) {
   const [draft, setDraft] = useState(value);
   const [invalid, setInvalid] = useState(false);
-  useEffect(() => setDraft(value), [value]);
+  const clearError = useEffectEvent(() => {
+    if (invalid) onInvalid(null);
+  });
+  useEffect(() => () => clearError(), []);
   /** True when the value was committed. */
   const commit = (): boolean => {
     if (draft === value) {
@@ -68,6 +73,7 @@ function TextValue({
       )}
       <Input
         aria-label={def.key}
+        ref={inputRef}
         mono
         spellCheck={false}
         autoComplete="off"
@@ -90,17 +96,44 @@ function TextValue({
   );
 }
 
-/** Repeatable keys: one field per line of the config, plus one to add the next. */
-/** Each entry reports its own error; the row shows the first one still invalid. */
-function useEntryErrors(
-  onInvalid: (reason: string | null) => void,
-): (entry: string) => (reason: string | null) => void {
-  const errors = useRef(new Map<string, string>());
-  return (entry) => (reason) => {
-    if (reason === null) errors.current.delete(entry);
-    else errors.current.set(entry, reason);
-    onInvalid(errors.current.values().next().value ?? null);
-  };
+/** A reset or import replaces the draft. Enter keeps the keyboard on the same setting. */
+function SingleValue({ def, values, disabled, onCommit, onInvalid }: KeyControlProps) {
+  const value = values.at(-1) ?? "";
+  const focused = useRef(false);
+  const field = useCallback((input: HTMLInputElement | null) => {
+    if (!input) return;
+    if (focused.current) input.focus();
+    return () => {
+      focused.current = document.activeElement === input;
+    };
+  }, []);
+  return (
+    <TextValue
+      key={value}
+      inputRef={field}
+      def={def}
+      value={value}
+      disabled={disabled}
+      placeholder={PLACEHOLDER[def.kind.type] ?? ""}
+      onCommit={(next) => onCommit(next === "" ? [] : [next])}
+      onInvalid={onInvalid}
+    />
+  );
+}
+
+interface Entry {
+  readonly id: string;
+  readonly value: string;
+}
+
+/** Imported values may repeat. Local edits carry the surviving identities through a deletion. */
+function initialEntries(values: readonly string[]): readonly Entry[] {
+  const copies = new Map<string, number>();
+  return values.map((value) => {
+    const copy = copies.get(value) ?? 0;
+    copies.set(value, copy + 1);
+    return { id: `saved-${copy}-${value}`, value };
+  });
 }
 
 function ListValue({ def, values, disabled, onCommit, onInvalid }: KeyControlProps) {
@@ -113,23 +146,44 @@ function ListValue({ def, values, disabled, onCommit, onInvalid }: KeyControlPro
     backToAdd.current = false;
     addButton.current?.focus();
   }, [adding]);
-  const errorFor = useEntryErrors(onInvalid);
-  const set = (index: number, value: string): void => {
-    const next = values.map((entry, at) => (at === index ? value : entry)).filter((entry) => entry !== "");
-    onCommit(next);
+  // Until the queued storage update publishes the next array, React can still render the current one.
+  const [versions, setVersions] = useState<ReadonlyMap<readonly string[], readonly Entry[]>>();
+  const entries = versions?.get(values) ?? initialEntries(values);
+  const sequence = useRef(0);
+  const fresh = (value: string): Entry => ({ id: `local-${++sequence.current}`, value });
+  const errors = useRef(new Map<string, string>());
+  const report = () => onInvalid(errors.current.values().next().value ?? null);
+  const errorFor = (id: string) => (reason: string | null) => {
+    if (reason === null) errors.current.delete(id);
+    else errors.current.set(id, reason);
+    report();
+  };
+  const commit = (next: readonly Entry[]) => {
+    const updated = next.map((entry) => entry.value);
+    setVersions(
+      new Map([
+        [values, entries],
+        [updated, next],
+      ]),
+    );
+    onCommit(updated);
+    report();
+  };
+  const set = (id: string, value: string): void => {
+    commit(entries.map((entry) => (entry.id === id ? fresh(value) : entry)).filter((entry) => entry.value !== ""));
   };
   return (
     <ul className="flex w-full flex-col gap-1.5 sm:w-auto">
-      {values.map((value, index) => (
-        <li key={`${index}-${value}`} className="flex items-center gap-1">
+      {entries.map(({ value, id }) => (
+        <li key={id} className="flex items-center gap-1">
           <TextValue
             def={def}
             value={value}
             disabled={disabled}
-            onCommit={(next) => set(index, next)}
-            onInvalid={errorFor(`entry-${index}`)}
+            onCommit={(next) => set(id, next)}
+            onInvalid={errorFor(id)}
           />
-          <IconButton label={`Remove ${value}`} icon={<X />} disabled={disabled} onClick={() => set(index, "")} />
+          <IconButton label={`Remove ${value}`} icon={<X />} disabled={disabled} onClick={() => set(id, "")} />
         </li>
       ))}
       <li className="flex items-center gap-1">
@@ -142,7 +196,7 @@ function ListValue({ def, values, disabled, onCommit, onInvalid }: KeyControlPro
             placeholder={PLACEHOLDER[def.kind.type] ?? ""}
             onCommit={(next) => {
               setAdding(false);
-              if (next !== "") onCommit([...values, next]);
+              if (next !== "") commit([...entries, fresh(next)]);
             }}
             onEnterCommit={() => {
               backToAdd.current = true;
@@ -176,7 +230,7 @@ const PLACEHOLDER: Readonly<Record<string, string>> = {
 
 /** The control for a key, chosen by the key's kind. */
 export function KeyControl(props: KeyControlProps) {
-  const { def, values, disabled, onCommit, onInvalid } = props;
+  const { def, values, disabled, onCommit } = props;
   const value = values.at(-1) ?? "";
   const kind = def.kind;
   if (def.repeatable) return <ListValue {...props} />;
@@ -229,15 +283,6 @@ export function KeyControl(props: KeyControlProps) {
         />
       );
     default:
-      return (
-        <TextValue
-          def={def}
-          value={value}
-          disabled={disabled}
-          placeholder={PLACEHOLDER[kind.type] ?? ""}
-          onCommit={(next) => onCommit(next === "" ? [] : [next])}
-          onInvalid={onInvalid}
-        />
-      );
+      return <SingleValue {...props} />;
   }
 }

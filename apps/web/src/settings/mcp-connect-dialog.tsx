@@ -12,8 +12,8 @@ export interface McpConnectDialogProps {
 
 /**
  * Connects an MCP client to this computer in the two steps a person takes: pair the assistant's computer with the
- * host's own pairing offer, then paste the config that names this host. Nothing here is MCP-specific on the host: the
- * client is one more paired device.
+ * host's own pairing offer, then paste the config that names this host. The host pairs
+ * the client for MCP only, to list and read terminals.
  */
 export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps) {
   const offer = usePairOffer(pair, open, "open-agent");
@@ -33,7 +33,7 @@ export function McpConnectDialog({ open, onClose, pair }: McpConnectDialogProps)
       description={
         view.kind === "paired"
           ? undefined
-          : "It pairs like a phone and gets what a paired device gets on this computer: it can read and type into your terminals, run commands and write files."
+          : "It can list and read the terminals of this computer and of the machines connected to it. To let it do more, run doriface-host pair --mcp act in a terminal here instead, and give it the link that prints."
       }
       className="w-[min(30rem,calc(100%-2rem))]"
       actions={

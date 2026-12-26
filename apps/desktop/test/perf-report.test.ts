@@ -42,6 +42,7 @@ function runReport(benchErrors: readonly unknown[]): { code: number; summary: Re
     }
     const run = Bun.spawnSync([process.execPath, REPORT, "results", "--out", "table"], { cwd: dir });
     const summary = JSON.parse(readFileSync(join(dir, "table.json"), "utf8")) as Record<string, unknown>;
+    if (run.exitCode === null) throw new Error(`Child process terminated by ${run.signalCode}`);
     return { code: run.exitCode, summary };
   } finally {
     rmSync(dir, { recursive: true, force: true });

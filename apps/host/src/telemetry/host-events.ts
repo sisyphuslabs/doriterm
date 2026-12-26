@@ -11,13 +11,7 @@ import { type HostUsageSummary, NO_USAGE, USAGE_COUNTS, type UsageCount, type Us
 export type LaunchMode = "bundled" | "standalone" | "service" | "cli";
 /** Where an update check or download ended (schema v3 `omo.outcome` of `update_result`). */
 export type UpdateResultOutcome =
-  | "available"
-  | "downloaded"
-  | "installed"
-  | "failed"
-  | "up_to_date"
-  | "held"
-  | "below_minimum";
+  "available" | "downloaded" | "installed" | "failed" | "up_to_date" | "held" | "below_minimum";
 /** The step a failed update stopped at (schema v3 `omo.failure_stage`): a self-update's own phase names one. */
 export type UpdateFailureStage = SelfUpdateError["phase"];
 export type MeshActionName = "create" | "join" | "approve" | "leave" | "revoke";

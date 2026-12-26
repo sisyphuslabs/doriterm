@@ -176,6 +176,14 @@ describe("origin, external links and permissions", () => {
       expect(isGrantable(permission, "app://doriface/", APP_ORIGIN)).toBe(false);
     }
   });
+
+  test("the app origin may record audio for dictation, and nothing that includes the camera", () => {
+    expect(isGrantable("media", "app://doriface/", APP_ORIGIN, ["audio"])).toBe(true);
+    expect(isGrantable("media", "https://example.com/", APP_ORIGIN, ["audio"])).toBe(false);
+    for (const media of [["video"], ["audio", "video"], ["unknown"], []]) {
+      expect(isGrantable("media", "app://doriface/", APP_ORIGIN, media)).toBe(false);
+    }
+  });
 });
 
 const DSN = "https://k@o1.ingest.us.sentry.io/4";

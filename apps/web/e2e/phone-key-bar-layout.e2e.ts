@@ -62,3 +62,32 @@ test("rotating with the keyboard up keeps the key bar up, until the keyboard clo
   await expect(key(page, "Show keyboard")).toBeVisible();
   await expect(input).not.toBeFocused();
 });
+
+test("in landscape the terminal keeps lines above the keys while the keyboard is up, in the header's place (#4745)", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openPhoneTerminal(page, PORTRAIT.width, "resize");
+  const header = page.getByRole("banner");
+  await keyboardFromTap(page, key(page, "Show keyboard"), {
+    width: PORTRAIT.width,
+    height: PORTRAIT.height - KEYBOARD,
+  });
+  await expect(header).toBeVisible();
+
+  // What an Android phone's keyboard left of its 390 px in landscape, as measured.
+  await resizeSeen(page, { width: LANDSCAPE.width, height: 142 });
+  const linesAboveKeys = () =>
+    page.evaluate(() => {
+      const keys = document.querySelector('[role="toolbar"][aria-label="Terminal keys"]')?.getBoundingClientRect().top;
+      const screen = document.querySelector("[data-terminal]")?.getBoundingClientRect();
+      const line = document.querySelector("[data-terminal] .term-row")?.getBoundingClientRect().height;
+      if (keys === undefined || screen === undefined || line === undefined) return 0;
+      return (Math.min(screen.bottom, keys) - screen.top) / line;
+    });
+  await expect.poll(linesAboveKeys).toBeGreaterThanOrEqual(2);
+  await expect(header).toHaveCount(0);
+
+  await resizeSeen(page, LANDSCAPE);
+  await expect(header).toBeVisible();
+});

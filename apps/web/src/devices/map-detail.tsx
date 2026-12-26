@@ -1,6 +1,5 @@
 import { Button, Sheet, TechnicalDetails } from "@doriface/ui";
 import { Globe, Lock, Monitor, Server, Smartphone } from "lucide-react";
-import type { ReactNode } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import {
   DEVICE_STATE_LABEL,
@@ -65,8 +64,13 @@ function RouteTrace({ subject }: { readonly subject: MapSubject }) {
   );
 }
 
-export const machineIcon = (row: MachineRow): ReactNode => (row.local ? <Monitor /> : <Server />);
-export const deviceIcon = (row: DeviceRow): ReactNode => (row.browser ? <Globe /> : <Smartphone />);
+export function MachineIcon({ row }: { readonly row: MachineRow }) {
+  return row.local ? <Monitor /> : <Server />;
+}
+
+export function DeviceIcon({ row }: { readonly row: DeviceRow }) {
+  return row.browser ? <Globe /> : <Smartphone />;
+}
 
 /** The selected node's facts and its one action, laid out as the row under the map (desktop) or a sheet's body. */
 function DetailBody({ subject, actions }: { readonly subject: MapSubject; readonly actions: DetailActions }) {
@@ -85,7 +89,7 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
         }
       : subject.kind === "machine"
         ? {
-            icon: machineIcon(subject.row),
+            icon: <MachineIcon row={subject.row} />,
             name: subject.row.name,
             line: [subject.row.subline, subject.row.detail].filter((part) => part !== "").join(" · "),
             chip: (
@@ -110,7 +114,7 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
             ),
           }
         : {
-            icon: deviceIcon(subject.row),
+            icon: <DeviceIcon row={subject.row} />,
             name: subject.row.name,
             line: [subject.row.subline, subject.row.detail].filter((part) => part !== "").join(" · "),
             chip: (

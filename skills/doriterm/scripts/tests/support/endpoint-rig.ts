@@ -13,7 +13,7 @@ import { tokenGate } from "../../endpoint/tokens/gate.ts";
 import { openIssuer } from "../../endpoint/tokens/issuer.ts";
 import { nodeJailFs } from "../../endpoint/tokens/path-jail.ts";
 import { revocationsAt } from "../../endpoint/tokens/revocations.ts";
-import { scratchDir } from "./scratch.ts";
+import { scratchDir, settleBeforeCleanUp } from "./scratch.ts";
 
 export const MACHINE = "m1";
 
@@ -48,13 +48,15 @@ export const virtualClock = (start = 1_700_000_000_000) => {
 export const freshPaths = (): EndpointPaths => endpointPaths({ XDG_STATE_HOME: scratchDir() }, "");
 
 /** The token gate a worker builds, on the rig's state folder and clock. */
-export const rigTokens = (paths: EndpointPaths, clock: Clock) => {
+export const rigTokens = (paths: EndpointPaths, clock: Clock, cwd?: () => string) => {
   const revocations = revocationsAt(paths.store);
+  const issuer = openIssuer({ state: paths.state, machineId: MACHINE });
+  settleBeforeCleanUp(issuer);
   const tokens = tokenGate({
-    issuer: openIssuer({ state: paths.state, machineId: MACHINE }),
+    issuer,
     machineId: MACHINE,
     clock,
-    fs: nodeJailFs(),
+    fs: nodeJailFs(cwd),
     revocations,
   });
   return { tokens, revocations };
@@ -62,7 +64,11 @@ export const rigTokens = (paths: EndpointPaths, clock: Clock) => {
 
 export type Rig = ReturnType<typeof rig>;
 
-export const rig = (handlers: Handlers, paths: EndpointPaths = freshPaths()) => {
+export const rig = (
+  handlers: Handlers,
+  paths: EndpointPaths = freshPaths(),
+  cwd?: () => string,
+) => {
   const time = virtualClock();
   const left: number[] = [];
   const store: Store = openStore(paths.store);
@@ -83,7 +89,7 @@ export const rig = (handlers: Handlers, paths: EndpointPaths = freshPaths()) => 
     startedAtMs: 0,
     machineId: MACHINE,
   };
-  const { tokens, revocations } = rigTokens(paths, time.clock);
+  const { tokens, revocations } = rigTokens(paths, time.clock, cwd);
   const dispatch = dispatcher({ ledger: book, artifacts, handlers, restart, worker, tokens });
   return { paths, time, left, store, artifacts, ledger: book, dispatch, restart, revocations };
 };

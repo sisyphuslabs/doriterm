@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { OFFLINE_GRACE_MS } from "../src/workspace/machine-grace.ts";
+import { OFFLINE_GRACE_MS } from "../src/roster/machine-grace.ts";
 import { E2E_HOST_ENV } from "./config.ts";
 import { stopLines } from "./line-stop.ts";
 import { MACHINE_DIALING, MACHINE_ENV, MACHINE_LINE_PID, MACHINE_NAME, MACHINE_SWITCH } from "./machine.ts";
@@ -87,6 +87,9 @@ function isLine(pid: number): boolean {
   const seen = spawnSync("ps", ["eww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" }).stdout;
   return seen.includes("/machine-connect.ts") && seen.includes(session);
 }
+
+/** The processes of the lines to the machine that are up. */
+export const lineProcesses = (): number[] => dialedLines().filter(isLine);
 
 /** How many lines have been dialed to the machine so far; read before a drop, it marks where hc's redial will land. */
 export const linesDialed = (): number => dialedLines().length;

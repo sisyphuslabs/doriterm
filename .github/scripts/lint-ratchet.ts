@@ -10,19 +10,22 @@ import { parseSync } from "oxc-parser";
 // file's count must match the baseline exactly. A rise fails, and so does a drop until the baseline
 // is lowered in the same change, so a removed site cannot come back. The old sites are rewritten
 // later, each reviewed as a behaviour change.
+// no-restricted-imports holds the import directions of docs/architecture.md, section 3. Its remaining
+// imports go as their owners move the shared file down.
 export const RATCHET_RULES = [
   "doriterm-testing/no-fixed-sleep",
   "doriterm-testing/no-flake-masking",
   "doriterm-testing/no-module-mock",
+  "eslint/no-restricted-imports",
 ] as const;
 
 // A disable comment hides a finding from the linter, so it is counted as an extra value: one that
 // names one of the ratcheted rules, or a bare one that turns every rule off for its line or file.
 export const SUPPRESSION = "disable-directive";
-// A directive is a comment whose text starts with the directive word, as oxlint reads it. The
+// A directive is a comment whose text starts with the directive word, as bun lint reads it. The
 // comments come from the parser's tokens, so a directive inside a string or template never counts.
 const DIRECTIVE = /^[\s*]*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s|$)([\s\S]*)$/;
-const NAMES_A_RULE = /\b(?:no-fixed-sleep|no-flake-masking|no-module-mock)\b/;
+const NAMES_A_RULE = /\b(?:no-fixed-sleep|no-flake-masking|no-module-mock|no-restricted-imports)\b/;
 
 export const countSuppressions = (file: string, source: string): number => {
   let count = 0;
@@ -101,7 +104,7 @@ const run = (root: string, command: string, args: readonly string[]) =>
   NodeChildProcess.spawnSync(command, args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 
 // A diagnostic with no rule code is a parse error: that file's findings cannot be counted. A file
-// oxlint was given but did not lint (`skipped`) cannot be counted either.
+// bun lint was given but did not lint (`skipped`) cannot be counted either.
 type Lint = { readonly counts: Counts; readonly unparsed: readonly string[]; readonly skipped: number };
 
 export const lint = (root: string): Lint => {
@@ -112,26 +115,28 @@ export const lint = (root: string): Lint => {
     .filter((file) => NodeFS.existsSync(NodePath.join(root, file)));
   const diagnostics: Diagnostic[] = [];
   let skipped = 0;
-  // Batches keep each argv under the OS limit.
-  for (let start = 0; start < files.length; start += 2000) {
-    const batch = files.slice(start, start + 2000);
+  // Batches keep each argv under the OS limit (Windows CreateProcess caps the command line at 32 KiB).
+  const maxChars = NodeProcess.platform === "win32" ? 24_000 : Number.POSITIVE_INFINITY;
+  for (let start = 0; start < files.length;) {
+    const batch: string[] = [];
+    let chars = 0;
+    while (start < files.length && batch.length < 2000) {
+      const next = files[start];
+      if (next === undefined || (batch.length > 0 && chars + next.length + 1 > maxChars)) break;
+      batch.push(next);
+      chars += next.length + 1;
+      start += 1;
+    }
     // --no-ignore: no .eslintignore entry, --ignore-path or --ignore-pattern may hide a file and drop
     // its counts silently. The ratchet's only exclusions are its own file filter above.
-    const result = run(root, NodePath.join(root, "node_modules/.bin/oxlint"), [
-      "--no-ignore",
-      "-c",
-      CONFIG,
-      "--format",
-      "json",
-      ...batch,
-    ]);
+    const result = run(root, "bun", ["lint", "--no-script", "--no-ignore", "-c", CONFIG, "--format", "json", ...batch]);
     if (result.error !== undefined || (result.status !== 0 && result.status !== 1))
-      throw new Error(`oxlint failed (status ${String(result.status)}): ${result.stderr}`);
+      throw new Error(`bun lint failed (status ${String(result.status)}): ${result.stderr}`);
     const parsed: { readonly diagnostics: readonly Diagnostic[]; readonly number_of_files: number } = JSON.parse(
       result.stdout,
     );
     diagnostics.push(...parsed.diagnostics);
-    // --no-ignore does not reach a config's ignorePatterns, so a file oxlint skips is caught here.
+    // --no-ignore does not reach a config's ignorePatterns, so a file bun lint skips is caught here.
     skipped += batch.length - parsed.number_of_files;
   }
   const ruled = diagnostics.flatMap((diagnostic) =>
@@ -159,7 +164,7 @@ const main = () => {
   }
   if (skipped > 0) {
     console.error(
-      `lint-ratchet: oxlint skipped ${skipped} file(s) it was given, so their counts would drop silently; remove the ignorePatterns entry and exclude files in the ratchet's file filter instead.`,
+      `lint-ratchet: bun lint skipped ${skipped} file(s) it was given, so their counts would drop silently; remove the ignorePatterns entry and exclude files in the ratchet's file filter instead.`,
     );
     NodeProcess.exit(1);
   }

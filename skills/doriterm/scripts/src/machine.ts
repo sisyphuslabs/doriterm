@@ -6,7 +6,7 @@ import {
   EXEC_INSTEAD,
   EXEC_OPTIONS,
   FILES_GUESSES,
-  type ExecOptions,
+  type ExecOptions as SharedExecOptions,
   type ExecResult,
 } from "./dialect/box-names.ts";
 import { checkOptions, defineGuesses } from "./dialect/refusals.ts";
@@ -27,7 +27,7 @@ import {
   type Terminal,
 } from "./terminals.ts";
 
-export type { ExecOptions, ExecResult } from "./dialect/box-names.ts";
+export type { ExecResult } from "./dialect/box-names.ts";
 export type {
   Edit,
   FileEntry,
@@ -40,6 +40,10 @@ export type {
   SearchOptions,
 } from "./machine-files.ts";
 
+export type ExecOptions = SharedExecOptions & {
+  /** Aborting it hangs up on hc, which ends the command. */
+  readonly signal?: AbortSignal;
+};
 export type SpawnOptions = Omit<RunOptions, "on">;
 /** What box.terminals takes: terminals.list's options but the machine, which the handle names. */
 export type MachineListOptions = Omit<ListOptions, "on">;
@@ -105,7 +109,7 @@ export const machineFor = (rpc: Rpc, name: string, caller?: string): Machine => 
   const on = onOf(name);
   const local = name === LOCAL;
   const run = async (command: string | readonly string[], options: ExecOptions = {}) => {
-    checkOptions(fail, "exec", options, EXEC_OPTIONS, EXEC_INSTEAD);
+    checkOptions(fail, "exec", options, [...EXEC_OPTIONS, "signal"], EXEC_INSTEAD);
     const what = typeof command === "string" ? { line: command } : { argv: [...command] };
     return execResult(
       await rpc(
@@ -118,6 +122,7 @@ export const machineFor = (rpc: Rpc, name: string, caller?: string): Machine => 
           input: options.stdin === undefined ? undefined : toBase64(options.stdin),
           timeout: options.timeoutSeconds,
         }),
+        options.signal,
       ),
     );
   };

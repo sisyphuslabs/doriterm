@@ -1,0 +1,102 @@
+--- a/src/terminal/Screen.zig
++++ b/src/terminal/Screen.zig
+@@ -1669,6 +1669,44 @@ pub fn cursorResetWrap(self: *Screen) void {
+     }
+ }
+ 
++/// Reset the soft-wrap that leads into the cursor row. See resetWrapInto.
++pub fn cursorResetWrapContinuation(self: *Screen) void {
++    if (!self.cursor.page_row.wrap_continuation) return;
++    self.resetWrapInto(self.cursor.page_pin.*);
++}
++
++/// Reset the soft-wrap that leads into the row at `pin`: the row above no
++/// longer wraps onto it, and it no longer continues the row above. An erase
++/// that starts at a row's first column removes the text that continued the
++/// row above, so whatever is written there next is a line of its own when it
++/// is copied or reflowed. A program that erases and rewrites its lines in
++/// place can start one on a row that continued another line only because the
++/// program last drew for another width.
++pub fn resetWrapInto(self: *Screen, pin: Pin) void {
++    pin.rowAndCell().row.wrap_continuation = false;
++
++    const prev = pin.up(1) orelse return;
++    const prev_rac = prev.rowAndCell();
++    if (!prev_rac.row.wrap) return;
++    prev_rac.row.wrap = false;
++
++    // A wide character that did not fit at the end of the row above left a
++    // spacer head there, which only means something while that row wraps.
++    const prev_cells = prev.cells(.all);
++    const last = prev.node.cols() - 1;
++    if (prev_cells[last].wide == .spacer_head) {
++        self.clearCells(
++            prev.node.page(),
++            prev_rac.row,
++            prev_cells[last..][0..1],
++        );
++    }
++
++    // `clearCells` does not mark rows dirty, and our callers only mark the
++    // rows they erase, so mark the row above here.
++    prev.markDirty();
++}
++
+ /// Options for scrolling the viewport of the terminal grid. The reason
+ /// we have this in addition to PageList.Scroll is because we have additional
+ /// scroll behaviors that are not part of the PageList.Scroll enum.
+--- a/src/terminal/Terminal.zig
++++ b/src/terminal/Terminal.zig
+@@ -3623,6 +3623,10 @@ pub fn eraseLine(
+             // Reset our row's soft-wrap.
+             self.screens.active.cursorResetWrap();
+ 
++            // Erased from its first column, the row no longer continues
++            // the row above either.
++            if (x == 0) self.screens.active.cursorResetWrapContinuation();
++
+             break :right .{ x, self.cols };
+         },
+ 
+@@ -3640,8 +3644,9 @@ pub fn eraseLine(
+         .complete => complete: {
+             // Xterm preserves this flag for EL2, but it also doesn't reflow
+             // rows when resizing. Since we do, the erased row must no longer
+-            // continue onto the next row.
++            // continue onto the next row, nor continue the row above.
+             self.screens.active.cursorResetWrap();
++            self.screens.active.cursorResetWrapContinuation();
+ 
+             break :complete .{ 0, self.cols };
+         },
+@@ -3771,6 +3776,11 @@ pub fn eraseDisplay(
+                 protected,
+             );
+ 
++            // The cleared top row no longer continues a row in history.
++            if (!protected) self.screens.active.resetWrapInto(
++                self.screens.active.pages.getTopLeft(.active),
++            );
++
+             // Unsets pending wrap state
+             self.screens.active.cursor.pending_wrap = false;
+ 
+@@ -3818,6 +3828,18 @@ pub fn eraseDisplay(
+                 );
+             }
+ 
++            // Erased from the top of the screen through the start of the
++            // cursor row: neither the top row nor the cursor row continues
++            // the row above it.
++            if (!protected) {
++                self.screens.active.resetWrapInto(
++                    self.screens.active.pages.getTopLeft(.active),
++                );
++                self.screens.active.resetWrapInto(
++                    self.screens.active.cursor.page_pin.*,
++                );
++            }
++
+             // Unsets pending wrap state
+             assert(!self.screens.active.cursor.pending_wrap);
+         },

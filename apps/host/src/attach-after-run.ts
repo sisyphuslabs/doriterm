@@ -29,7 +29,9 @@ function joinedAll(parts: readonly Uint8Array[], total: number): Uint8Array {
  * terminal, by the `name` that run gives it, and have the new terminal's first screen one round trip after asking for
  * it instead of two (#1351). hc runs one connection's calls side by side, so an attach that reached it with the run
  * would look the name up before the terminal exists. Here such an attach waits, unchanged, until the core has answered
- * that run, and then goes to the core; nothing else waits, and no byte is dropped. The one change: with `tokens`, a
+ * that run, and then goes to the core. A `terminal.rm` sent right behind the `terminal.kill` of the same terminal waits
+ * for that kill the same way, since hc refuses to remove a live terminal: End then costs one round trip instead of two
+ * (#1271). Nothing else waits, and no byte is dropped. The one change: with `tokens`, a
  * `terminal.run` request carries its terminal's OSC 7577 token (`RunTokens.rewrite`), and the run's answer is handed to
  * `tokens`. A connection whose plain lines are not the framed hello this expects is passed straight through.
  */
@@ -46,12 +48,12 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
   let collecting: Uint8Array[] | undefined;
   let collectingBytes = 0;
   let need = 0;
-  /** Released attach frames waiting for the frame the client is partway through to end, so none lands inside it. */
+  /** Released frames waiting for the frame the client is partway through to end, so none lands inside it. */
   let released: Uint8Array[] = [];
   const downFrames = new FrameDecoder();
-  /** Unanswered runs by request id (JSON text), with the address each one's terminal will answer to. */
-  const runs = new Map<string, string>();
-  /** Attach frames waiting for their run, by that address, in the order they came. */
+  /** Unanswered runs and kills by request id (JSON text), each as what a held frame waits for: `run <address>`, `kill <address>`. */
+  const pending = new Map<string, string>();
+  /** Frames waiting for a run or a kill, by that same key, in the order they came. */
   const held = new Map<string, Uint8Array[]>();
   let closed = false;
 
@@ -59,13 +61,13 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
   const atBoundary = (): boolean => collecting === undefined && skip === 0 && head.byteLength === 0;
 
   /**
-   * The attaches that waited for this address's run go to the core: now, when what the client sent ends on a frame
+   * The frames that waited for this run or kill go to the core: now, when what the client sent ends on a frame
    * boundary, or else once the frame it is partway through has gone by ({@link sendFrames}).
    */
-  const release = (address: string): void => {
-    if ([...runs.values()].includes(address)) return;
-    const frames = held.get(address);
-    held.delete(address);
+  const release = (key: string): void => {
+    if ([...pending.values()].includes(key)) return;
+    const frames = held.get(key);
+    held.delete(key);
     if (frames === undefined) return;
     if (!atBoundary()) {
       released.push(...frames);
@@ -77,23 +79,29 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
   };
 
   const releaseAll = (): void => {
-    runs.clear();
-    for (const address of held.keys()) release(address);
+    pending.clear();
+    for (const key of held.keys()) release(key);
   };
 
-  /** Whether this request frame is an attach to hold back; records the runs that start a named terminal. */
+  /** Whether this request frame waits for an earlier one; records the runs that start a named terminal, and the kills. */
   const holds = (payload: Uint8Array, frame: Uint8Array): boolean => {
     const request = down === "off" ? undefined : rpcOf(payload);
     if (request === undefined || request.id === undefined || request.id === null) return false;
     if (request.method === "terminal.run") {
       const address = addressOfRun(request.params);
-      if (address !== undefined) runs.set(JSON.stringify(request.id), address);
+      if (address !== undefined) pending.set(JSON.stringify(request.id), `run ${address}`);
       return false;
     }
-    if (request.method !== "terminal.attach") return false;
     const terminal = field(request.params, "terminal");
-    if (typeof terminal !== "string" || ![...runs.values()].includes(terminal)) return false;
-    held.set(terminal, [...(held.get(terminal) ?? []), frame]);
+    if (typeof terminal !== "string") return false;
+    if (request.method === "terminal.kill") {
+      pending.set(JSON.stringify(request.id), `kill ${terminal}`);
+      return false;
+    }
+    if (request.method !== "terminal.attach" && request.method !== "terminal.rm") return false;
+    const key = `${request.method === "terminal.attach" ? "run" : "kill"} ${terminal}`;
+    if (![...pending.values()].includes(key)) return false;
+    held.set(key, [...(held.get(key) ?? []), frame]);
     return true;
   };
 
@@ -106,7 +114,7 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
     return payload === undefined ? frame : encodeFrame(RPC_CHANNEL, FrameKind.Data, payload);
   };
 
-  /** A whole request frame: passed on (with its token), unless it is an attach that waits for its run. */
+  /** A whole request frame: passed on (with its token), unless it waits for an earlier one. */
   const requestFrame = (frame: Uint8Array, out: Uint8Array[]): void => {
     const sent = tokened(frame);
     if (!holds(sent.subarray(HEADER_BYTES), sent)) out.push(sent);
@@ -114,8 +122,9 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
 
   /**
    * Passes every byte on as it comes, in order, except a request frame (channel 0, data), which is read whole first so
-   * an attach that waits for its run can be kept back (and a run can carry its token). A frame whose header arrives
-   * split is passed on without a look, so no byte ever waits for a header to complete; such a run carries no token.
+   * one that waits for an earlier request can be kept back (and a run can carry its token). A frame whose header arrives
+   * split is passed on without a look, so no byte ever waits here for a header to complete; such a run carries no token.
+   * In the gateway every header comes whole: withoutLateInput has put it together.
    */
   const sendFrames = (bytes: Uint8Array, framedFrom = 0): Promise<void> => {
     const out: Uint8Array[] = [];
@@ -125,7 +134,7 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
       if (end > runStart) out.push(bytes.subarray(runStart, end));
       runStart = end;
     };
-    /** Released attaches go out at the first frame boundary, right after the frame they would have split. */
+    /** Released frames go out at the first frame boundary, right after the frame they would have split. */
     const flushReleased = (): void => {
       if (released.length === 0 || !atBoundary()) return;
       passUpTo(at);
@@ -156,7 +165,7 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
           // No frame hc would read: from here every byte passes on untouched, so hc fails the stream as it would
           // without this wrapper, and nothing is buffered waiting for the frame's end.
           up = "off";
-          runs.clear();
+          pending.clear();
           for (const frames of held.values()) released.push(...frames);
           held.clear();
           flushReleased();
@@ -212,7 +221,7 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
     return sendFrames(bytes, scan.framedAt - before);
   };
 
-  /** Looks at what the core sends for the replies to the runs being waited on; the bytes go on as they came. */
+  /** Looks at what the core sends for the replies to the runs and kills being waited on; the bytes go on as they came. */
   const watch = (bytes: Uint8Array): void => {
     let framed = bytes;
     if (down === "lines") {
@@ -237,16 +246,16 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
       return;
     }
     for (const frame of frames) {
-      if (runs.size === 0 && tokens?.waiting !== true) continue;
+      if (pending.size === 0 && tokens?.waiting !== true) continue;
       if (frame.channel !== RPC_CHANNEL || frame.kind !== FrameKind.Data) continue;
       tokens?.answered(frame.payload);
       const reply = rpcOf(frame.payload);
       if (reply === undefined || reply.method !== undefined || reply.id === undefined) continue;
-      const key = JSON.stringify(reply.id);
-      const address = runs.get(key);
-      if (address === undefined) continue;
-      runs.delete(key);
-      release(address);
+      const id = JSON.stringify(reply.id);
+      const key = pending.get(id);
+      if (key === undefined) continue;
+      pending.delete(id);
+      release(key);
     }
   };
 
@@ -257,7 +266,7 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
       closed = true;
       held.clear();
       released = [];
-      runs.clear();
+      pending.clear();
       core.close();
     },
     onData(handler: DataHandler) {

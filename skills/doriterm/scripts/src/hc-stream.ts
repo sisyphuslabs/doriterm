@@ -1,7 +1,7 @@
 import { DoritermError } from "./errors.ts";
 import { isRaw, parseJson, type Raw } from "./json.ts";
 import { reasonOf } from "./lines.ts";
-import { replyError } from "./rpc.ts";
+import { REPLY_MS, replyError } from "./rpc.ts";
 
 // hc's framed mode (schema/README.md, "Framed mode"): [channel u32 LE][kind u8][len u32 LE][payload].
 const HEADER = 9;
@@ -36,14 +36,23 @@ const u32 = (n: number): Uint8Array => {
  */
 export type HcStream = {
   readonly result: Raw;
-  /** Resolves once hc gave room for every byte: never more than its credit is in flight. */
+  /**
+   * Resolves once hc gave room for every byte: never more than its credit is in flight. Writes
+   * go out whole and in the order they were made.
+   */
   readonly write: (bytes: Uint8Array) => Promise<void>;
   /** A person looks through this stream (1) or stopped (0). */
   readonly focus: (focused: boolean) => void;
-  /** The reason hc ended the stream, or undefined when the connection simply closed. */
+  /**
+   * The reason hc ended the stream, or undefined when the connection simply closed. Rejects with
+   * what `onData` threw, which ends the stream.
+   */
   readonly closed: Promise<Raw | undefined>;
+  /** Refuses further writes and delivers what earlier ones resolved for before it disconnects. */
   readonly close: () => void;
 };
+
+type Write = { readonly bytes: Uint8Array; at: number; readonly sent: PromiseWithResolvers<void> };
 
 export const openStream = async (
   unix: string,
@@ -51,56 +60,91 @@ export const openStream = async (
   params: Raw,
   onData: (bytes: Uint8Array) => void,
 ): Promise<HcStream> => {
-  let buffered: Uint8Array = new Uint8Array(0);
-  let framed = false;
+  const reply = Promise.withResolvers<Raw>();
+  const closed = Promise.withResolvers<Raw | undefined>();
+  const writes: Write[] = [];
   let channel: number | undefined;
   let credit = WINDOW;
-  let roomWaiters: Array<() => void> = [];
-  let settle: ((reply: Raw) => void) | undefined;
-  let fail: ((error: Error) => void) | undefined;
-  let ended: ((reason: Raw | undefined) => void) | undefined;
-  const closed = new Promise<Raw | undefined>((resolve) => (ended = resolve));
-  const reply = new Promise<Raw>((resolve, reject) => {
-    settle = resolve;
-    fail = reject;
-  });
+  let buffered: Uint8Array = new Uint8Array(0);
+  let framed = false;
   let unsent: Uint8Array = new Uint8Array(0);
-  type Socket = { write: (data: Uint8Array) => number; end: () => void };
+  // Once false, no frame is taken in or added; what is still unsent drains, then the socket half-closes.
+  let open = true;
+
+  type Socket = { write: (data: Uint8Array) => number; shutdown: () => void };
   const flush = (socket: Socket): void => {
     const wrote = socket.write(unsent);
     unsent = unsent.subarray(Math.max(wrote, 0));
+    // Half-closed: ending the socket with credit still unread would reset it, and hc would lose the
+    // bytes it had not read. hc closes its side once it has them all.
+    if (!open && unsent.length === 0) socket.shutdown();
   };
-  const finish = (reason: Raw | undefined): void => {
-    ended?.(reason);
-    for (const wake of roomWaiters) wake();
-    roomWaiters = [];
-    fail?.(
-      new DoritermError("hc_failed", `hc ${method}: the connection closed before a reply`, "retry"),
-    );
+  const lost = (): DoritermError =>
+    new DoritermError("hc_stream_lost", `hc ${method}: the stream ended`, "open it again");
+  const stop = (socket: Socket): void => {
+    if (!open) return;
+    open = false;
+    for (const write of writes.splice(0)) write.sent.reject(lost());
+    flush(socket);
+  };
+  const send = (socket: Socket, kind: number, payload: Uint8Array): void => {
+    if (!open || channel === undefined) return;
+    unsent = concat(unsent, frame(channel, kind, payload));
+    flush(socket);
+  };
+  const pump = (socket: Socket): void => {
+    for (let next = writes[0]; next !== undefined; next = writes[0]) {
+      while (next.at < next.bytes.length) {
+        const size = Math.min(credit, CHUNK, next.bytes.length - next.at);
+        if (size === 0) return;
+        credit -= size;
+        next.at += size;
+        send(socket, DATA, next.bytes.subarray(next.at - size, next.at));
+      }
+      writes.shift();
+      next.sent.resolve();
+    }
+  };
+  const onReply = (payload: Uint8Array): void => {
+    const message = parseJson(new TextDecoder().decode(payload));
+    if (!isRaw(message) || message["id"] !== 1) return;
+    const error = message["error"];
+    if (isRaw(error)) return reply.reject(replyError(method, error));
+    const result = isRaw(message["result"]) ? message["result"] : {};
+    channel = typeof result["channel"] === "number" ? result["channel"] : undefined;
+    reply.resolve(result);
   };
   const onFrame = (socket: Socket, ch: number, kind: number, payload: Uint8Array): void => {
-    if (ch === 0 && kind === DATA) {
-      const message = parseJson(new TextDecoder().decode(payload));
-      if (!isRaw(message) || message["id"] !== 1) return;
-      const error = message["error"];
-      if (isRaw(error)) return fail?.(replyError(method, error));
-      const result = isRaw(message["result"]) ? message["result"] : {};
-      channel = typeof result["channel"] === "number" ? result["channel"] : undefined;
-      settle?.(result);
-      return;
-    }
-    if (ch !== channel) return;
+    if (ch === 0 && kind === DATA) return onReply(payload);
+    if (ch !== channel || !open) return;
     if (kind === DATA) {
-      onData(payload);
-      unsent = concat(unsent, frame(ch, CREDIT, u32(payload.length)));
-      flush(socket);
+      try {
+        onData(payload);
+      } catch (error) {
+        closed.reject(error);
+        return stop(socket);
+      }
+      send(socket, CREDIT, u32(payload.length));
     } else if (kind === CREDIT && payload.length === 4) {
       credit += new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0, true);
-      for (const wake of roomWaiters.splice(0)) wake();
+      pump(socket);
     } else if (kind === CLOSE) {
       const reason = parseJson(new TextDecoder().decode(payload));
-      finish(isRaw(reason) ? reason : undefined);
+      closed.resolve(isRaw(reason) ? reason : undefined);
+      stop(socket);
     }
+  };
+  const onEnd = (socket: Socket, error?: Error): void => {
+    const why = error === undefined ? "" : `: ${reasonOf(error)}`;
+    stop(socket);
+    closed.resolve(undefined);
+    reply.reject(
+      new DoritermError(
+        "hc_failed",
+        `hc ${method}: the connection closed before a reply${why}`,
+        "open it again: hc ends what the call started when its connection closes",
+      ),
+    );
   };
   const socket = await Bun.connect({
     unix,
@@ -124,8 +168,8 @@ export const openStream = async (
           onFrame(s, ch, kind, payload);
         }
       },
-      close: () => finish(undefined),
-      error: () => finish(undefined),
+      close: (s) => onEnd(s),
+      error: onEnd,
     },
   }).catch((error: unknown) => {
     throw new DoritermError(
@@ -141,43 +185,39 @@ export const openStream = async (
     frame(0, DATA, new TextEncoder().encode(JSON.stringify(call))),
   );
   flush(socket);
-  const result = await reply.catch((error: unknown) => {
-    socket.end();
-    throw error;
-  });
-  const send = (kind: number, payload: Uint8Array): void => {
-    if (channel === undefined) return;
-    unsent = concat(unsent, frame(channel, kind, payload));
-    flush(socket);
-  };
-  let open = true;
-  void closed.then(() => (open = false));
+  const timer = setTimeout(
+    () =>
+      reply.reject(
+        new DoritermError(
+          "hc_timeout",
+          `hc ${method} gave no reply in ${REPLY_MS} ms`,
+          "check the core is not stuck (hc server status), then open it again",
+        ),
+      ),
+    REPLY_MS,
+  );
+  const result = await reply.promise
+    .catch((error: unknown) => {
+      stop(socket);
+      // Nothing was written yet: a core that is stuck must not keep this process alive.
+      socket.terminate();
+      throw error;
+    })
+    .finally(() => clearTimeout(timer));
   return {
     result,
-    write: async (bytes) => {
-      let at = 0;
-      while (at < bytes.length) {
-        if (!open)
-          throw new DoritermError(
-            "hc_stream_lost",
-            `hc ${method}: the stream ended`,
-            "open it again",
-          );
-        if (credit <= 0) {
-          await new Promise<void>((wake) => roomWaiters.push(wake));
-          continue;
-        }
-        const n = Math.min(credit, CHUNK, bytes.length - at);
-        send(DATA, bytes.subarray(at, at + n));
-        credit -= n;
-        at += n;
-      }
+    write: (bytes) => {
+      if (!open) return Promise.reject(lost());
+      const write: Write = { bytes, at: 0, sent: Promise.withResolvers() };
+      writes.push(write);
+      pump(socket);
+      return write.sent.promise;
     },
-    focus: (focused) => send(FOCUS, Uint8Array.of(focused ? 1 : 0)),
-    closed,
+    focus: (focused) => send(socket, FOCUS, Uint8Array.of(focused ? 1 : 0)),
+    closed: closed.promise,
     close: () => {
-      send(CLOSE, new Uint8Array(0));
-      socket.end();
+      send(socket, CLOSE, new Uint8Array(0));
+      stop(socket);
     },
   };
 };

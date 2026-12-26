@@ -42,9 +42,9 @@ function benchOut(root: string, name: string, runs: readonly BenchRun[]): string
   return dir;
 }
 
-function merge(root: string, args: readonly string[]): { code: number; stderr: string; out: string } {
+function merge(root: string, args: readonly string[], rounds = 2): { code: number; stderr: string; out: string } {
   const out = join(root, "merged");
-  const proc = Bun.spawnSync(["bun", RUN_TS, ...args, "--rounds", "2", "--out", out, "--compare", "v1"], {
+  const proc = Bun.spawnSync(["bun", RUN_TS, ...args, "--rounds", String(rounds), "--out", out, "--compare", "v1"], {
     stderr: "pipe",
     stdout: "pipe",
   });
@@ -76,7 +76,7 @@ test("merges one bench per pane count into one table and one verdict over every 
     "v1/50",
   ]);
   const report = readFileSync(join(result.out, "render-bench.md"), "utf8");
-  expect(report).toContain("## candidate against v1 (medians of 2 rounds)");
+  expect(report).toContain("## candidate against v1 (2 paired rounds)");
   expect(report).toMatch(/\| 1 \| frameP95 \|/);
   expect(report).toMatch(/\| 50 \| frameP95 \|/);
   expect(report).not.toContain("REGRESSED");
@@ -86,7 +86,7 @@ test("a regression at one pane count fails the merged verdict", () => {
   const root = scratch();
   const one = benchOut(root, "p1", [run("v1", 1), run("candidate", 1)]);
   const fifty = benchOut(root, "p50", [run("v1", 50, 20), run("candidate", 50, 60)]);
-  const result = merge(root, ["--merge", one, "--merge", fifty]);
+  const result = merge(root, ["--merge", one, "--merge", fifty], 1);
   expect(result.code).toBe(1);
   expect(readFileSync(join(result.out, "render-bench.md"), "utf8")).toMatch(/\| 50 \| frameP95 \|.*REGRESSED/);
 });
@@ -106,4 +106,41 @@ test("refuses folders that hold no runs", () => {
   const result = merge(root, ["--merge", empty]);
   expect(result.code).not.toBe(0);
   expect(result.stderr).toContain("--merge: no runs");
+});
+
+test("rejects a baseline and candidate split across runners even with disjoint build labels", () => {
+  const root = scratch();
+  const a = benchOut(root, "a", [run("v1", 50)]);
+  const b = benchOut(root, "b", [run("candidate", 50)]);
+  const result = merge(root, ["--merge", a, "--merge", b], 1);
+  expect(result.code).not.toBe(0);
+  expect(result.stderr).toContain("both measured");
+});
+
+test("fails closed on an incomplete shard even when both builds lost one round", () => {
+  const root = scratch();
+  const dir = benchOut(root, "incomplete", [run("v1", 50), run("candidate", 50)]);
+  const result = merge(root, ["--merge", dir]);
+  expect(result.code).not.toBe(0);
+  expect(result.stderr).toContain("expected 2 rounds");
+});
+
+test("the merged report keeps the alternating pairs in timestamp order (#3863)", () => {
+  const root = scratch();
+  const dir = benchOut(root, "alternating", [
+    run("v1", 50, 50.1),
+    run("candidate", 50, 66.6),
+    run("candidate", 50, 66.6),
+    run("v1", 50, 66.6),
+    run("v1", 50, 50.1),
+    run("candidate", 50, 66.6),
+    run("candidate", 50, 50.1),
+    run("v1", 50, 50.1),
+    run("v1", 50, 50.1),
+    run("candidate", 50, 50.1),
+  ]);
+  const result = merge(root, ["--merge", dir], 5);
+  expect(result.code).toBe(0);
+  const report = readFileSync(join(result.out, "render-bench.md"), "utf8");
+  expect(report).toContain("| 50 | frameP95 | 50.100 | 66.600 | 1.000× | ≤ 1.25× | ok |");
 });

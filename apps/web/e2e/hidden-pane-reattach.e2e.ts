@@ -87,6 +87,10 @@ test("a pane out of view waits to re-attach until it is shown, so a drop replays
 
 test("a pane out of view whose stream the core ends waits to re-attach until it is shown (#906)", async ({ page }) => {
   const { socket, hidden, shown } = await twoTabs(page);
+  // The host's answer reaching the socket is not the page having taken it: a CLOSE sent before the view binds the
+  // stream finds no close handler, so the view never asks terminal.get (#4692). The view marks its size path in the
+  // same step that binds the stream and its close handler (use-terminal-attach.ts), so that mark is the stream bound.
+  await expect(page.locator(`[data-terminal="${hidden}"]`)).toHaveAttribute("data-size-control", /^(on|off)$/);
   const channel = /"channel":(\d+)/.exec(attachAnswer(socket, hidden) ?? "")?.[1];
   if (channel === undefined) throw new Error("the host's answer to the hidden pane's attach names no channel");
   socket.sendFromHost(coreClose(Number(channel)));

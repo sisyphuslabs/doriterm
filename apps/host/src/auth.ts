@@ -15,8 +15,7 @@ export function assertValidToken(token: string): string {
 }
 
 export type HandshakeVerdict =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly status: 400 | 401; readonly reason: string };
+  { readonly ok: true } | { readonly ok: false; readonly status: 400 | 401; readonly reason: string };
 
 /**
  * Checks `Sec-WebSocket-Protocol: doriface.v1, doriface.token.<token>`. Bun answers with the first offered

@@ -122,7 +122,10 @@ export function rig({
     bridge: {
       supported: async () => supported,
       permission: async () => authorization,
-      show: async (notice) => (answer.accepted && shown.push(notice), answer),
+      show: async (notice) => {
+        if (answer.accepted) shown.push(notice);
+        return answer;
+      },
       onClick: () => undefined,
     },
     storage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) },

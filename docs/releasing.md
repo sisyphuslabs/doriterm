@@ -6,12 +6,20 @@ stays the source of truth: the mirror copies a published release into a private 
 
 ## What a tag does
 
+Tag a dev commit only once CI and From zero have both passed on that very commit, the version bump's merge itself.
+`release.yml` refuses any other tag before it builds (`.github/scripts/release-gate.ts`, which also runs by hand with a
+commit sha). If a tag came too early, re-run its failed `Version` job when both are green.
+
 `release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests each platform's files on Linux, macOS and Windows as soon
 as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes the smokes tested, #3846), signs the draft's
 `SHA256SUMS.txt` (the `Sign the draft's checksums` job, in the `release-mirror-staging` environment, which attaches
 `SHA256SUMS.txt.sig` to the draft), publishes it, and then runs the `Mirror to get.doriterm.com` job. Publish waits for
 the sign job and refuses a draft without `SHA256SUMS.txt.sig`, so no release is ever public unsigned (#2297); install.sh
 refuses a release from v0.1.18 on that has no signature. If the sign job fails, re-run it; the draft stays a draft.
+Before any re-run, look at what the new attempt starts: `Draft release` replaces every file of the draft.
+
+Write what a release says into the changelog before the tag. An edit of a draft through the API must send `tag_name` along:
+without it GitHub takes the tag's name off the draft (#5267).
 
 The mirror job:
 
@@ -39,6 +47,26 @@ A manual dispatch of `release.yml` from `dev` builds a draft and mirrors it into
 the draft and skips the mirror, since the staging environment holds the real signing key). Builds are not byte for byte
 reproducible and a mirrored file is never replaced, so a second dispatch of the same version fails against the staging
 bucket: try again with a new prerelease version, or empty that version's folder in the staging bucket first.
+
+## When InstaBox starts no Mac
+
+The macOS build and the arm64 smoke run on InstaBox. Before tagging, set the repository variable
+`DORITERM_RELEASE_MAC_RUNNERS` to `blacksmith` to run both on Blacksmith; delete it afterwards. A manual dispatch can choose
+with its `mac_runners` input instead. The signing jobs stay on GitHub's runners either way: they hold the keys.
+
+## The Homebrew cask
+
+On a stable tag, the `Update the Homebrew cask` job moves `Casks/doriterm.rb` in
+[code-yeongyu/homebrew-tap](https://github.com/code-yeongyu/homebrew-tap) to the release Publish just made public: its
+version and the sha256 of `Doriterm-<version>-arm64.dmg` and `Doriterm-<version>-x64.dmg` (#3360). Each sha256 is the
+release's `SHA256SUMS.txt` entry, checked against GitHub's own digest of that asset
+(`.github/scripts/homebrew-cask.ts`). A prerelease leaves the cask alone, and so does a run for a release older than the
+one the cask already names. Until the repository variable `HOMEBREW_TAP_APP_ID` is set, the whole job is skipped and
+Publish warns `Homebrew cask: NOT updated` (#4653): a skipped job is not an update. Once it is set, the job ends by
+reading the cask back from the tap and fails when that is not this release (or a newer one). Every error fails the
+release run with the reason and leaves the cask at the release before: `brew` keeps offering that one until the job is
+re-run. The job mints a short-lived GitHub App installation token from
+the repository variable `HOMEBREW_TAP_APP_ID` and secret `HOMEBREW_TAP_APP_PRIVATE_KEY` (below).
 
 ## Mirroring a release by hand
 
@@ -110,6 +138,11 @@ with the old one. Then, with the new key in the environments, re-run `core-mirro
 `core/latest` names and for every version still pinned. Each re-run replaces only `core/v<version>/manifest.json.sig`
 with the new key's signature over the same manifest; a manifest or an archive is never replaced. Only then sign the
 next release, the first whose builds trust the new key alone, with the new key only.
+
+`HOMEBREW_TAP_APP_ID` (repository variable) and `HOMEBREW_TAP_APP_PRIVATE_KEY` (repository secret) identify a GitHub App
+installed only on `code-yeongyu/homebrew-tap` with Contents read and write. Only `release.yml`'s homebrew job reads
+them, minting a short-lived installation token scoped to `code-yeongyu/homebrew-tap` (`permission-contents: write`) that
+is revoked when the job finishes.
 
 ## Download counts
 

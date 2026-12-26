@@ -34,7 +34,8 @@ export function compilerArguments({ root, headers, library, outdir }: AddonBuild
       "/O2",
       "/W4",
       "/WX",
-      "/MD",
+      // The C++ runtime goes into the addon: a PC without the Visual C++ redistributable has no copy to load.
+      "/MT",
       "/LD",
       "/DNODE_GYP_MODULE_NAME=speech",
       `/I${headers}`,
@@ -110,10 +111,8 @@ export async function buildWindowsSpeech(root: string): Promise<boolean> {
 }
 
 /**
- * Builds the addon for the app to package, and when there is none says why instead of failing the build (#749). MSVC
- * through vcvarsall, the x64_arm64 cross toolset, `/W4 /WX` over this code and the node.lib download are unproven on
- * the release runners, so until a CI job proves them a release goes out without speech.node rather than not at all;
- * the app then tells the user it can't dictate. `warn` prints the one line that says so.
+ * Builds the addon on a contributor's PC, and when there is none (no MSVC, no network) says why instead of failing the
+ * build (#749); the app then tells the user it can't dictate. `warn` prints the one line that says so.
  */
 export async function buildWindowsSpeechOptional(
   root: string,

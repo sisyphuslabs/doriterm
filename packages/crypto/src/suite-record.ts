@@ -24,8 +24,7 @@ export type SuiteRecordInput = Omit<SuiteRecord, "signPub" | "kemId">;
 
 export type SuiteRecordRefusal = "length" | "version" | "host" | "signature" | "fields" | "kem-id" | "stale";
 export type SuiteRecordResult =
-  | { readonly ok: true; readonly record: SuiteRecord }
-  | { readonly ok: false; readonly reason: SuiteRecordRefusal };
+  { readonly ok: true; readonly record: SuiteRecord } | { readonly ok: false; readonly reason: SuiteRecordRefusal };
 
 const VERSION = 1;
 const HOST_ID_LENGTH = 26;

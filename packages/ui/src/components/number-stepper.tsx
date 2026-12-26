@@ -1,6 +1,7 @@
 import { NumberField } from "@base-ui/react/number-field";
 import { Minus, Plus } from "lucide-react";
 import { cn } from "../lib/cn.ts";
+import { ROW_FEEL } from "../lib/row-feel.ts";
 
 export interface NumberStepperProps {
   readonly label: string;
@@ -15,6 +16,7 @@ export interface NumberStepperProps {
 }
 
 const stepButton = cn(
+  ROW_FEEL,
   "flex size-(--control) items-center justify-center text-muted-foreground outline-none hover:bg-hover hover:text-foreground",
   "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring [&_svg:not([data-slot=spinner])]:size-3.5",
   "data-disabled:pointer-events-none data-disabled:text-disabled-glyph",

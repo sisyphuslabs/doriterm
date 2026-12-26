@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { HcRpcError, type MachineView } from "@doriface/protocol";
 import { type DocCalls, LAYOUT_DOC } from "@doriface/protocol/layout";
 import { openingAttachesAnswered } from "../terminal/opening-attach.ts";
-import { offlineReason } from "../workspace/machine-state.ts";
+import { offlineReason } from "./machine-state.ts";
 
 /** Documents use permanent ids; only the RPC address uses a name, which may change before the feed tells this page. */
 export function docCalls(

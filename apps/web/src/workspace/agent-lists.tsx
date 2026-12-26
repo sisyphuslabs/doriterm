@@ -4,7 +4,7 @@ import { trackAgentTerminals } from "../telemetry/track.ts";
 import { isAgentSession } from "./agent-kind.ts";
 import { AgentsGroup } from "./agents-group.tsx";
 import { RAIL_PAD, SidebarSplit } from "./sidebar-split.tsx";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { SpacesGroup } from "./spaces-group.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
 

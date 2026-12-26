@@ -40,6 +40,10 @@ const run = (
     prompt: { closeMs },
   }) satisfies BenchRun;
 
+const frames = (times: number[]) => times.map((frameP95) => run(50, { frameP95 }));
+
+const close = (ms: number) => run(50, {}, {}, {}, [ms]);
+
 const LIMITS: Thresholds = {
   frameP95: { ratio: 1.25, floor: 4 },
   busyShare: { ratio: 1.25, floor: 0.05, ceiling: 1 },
@@ -93,10 +97,55 @@ test("median of an even count is the mean of the middle two", () => {
 });
 
 describe("compareRuns", () => {
+  test("pairs adjacent rounds across a runner state change (#4025, run 49956168314)", () => {
+    const baseline = [54, 0, 351, 1850, 1632].map((longTaskMs, i) =>
+      run(50, { frameP95: i < 3 ? 33.4 : 50, longTaskMs }),
+    );
+    const candidate = [50, 50, 2241, 1636, 1036].map((longTaskMs, i) =>
+      run(50, { frameP95: i < 2 ? 33.4 : i === 2 ? 50.1 : 50, longTaskMs }),
+    );
+    const verdict = compareRuns(baseline, candidate, SHIPPED);
+    expect(verdict.regressions).toEqual([]);
+    expect(verdict.rows.find((row) => row.metric === "frameP95")).toMatchObject({
+      baseline: 33.4,
+      candidate: 50,
+      pairedRatio: 1,
+    });
+  });
+
+  test("distinguishes two orderings with identical build medians (#3863)", () => {
+    const base = frames([50.1, 66.6, 50.1, 50.1, 50.1]);
+    expect(compareRuns(base, frames([66.6, 66.6, 66.6, 50.1, 50.1]), SHIPPED).regressions).toEqual([]);
+    // Same samples, but all three slow frames are now opposite fast baseline frames.
+    expect(compareRuns(base, frames([66.6, 50.1, 66.6, 66.6, 50.1]), SHIPPED).regressions.map((r) => r.metric)).toEqual(
+      ["frameP95"],
+    );
+  });
+
+  test("fails a sustained frame, long-task and throughput regression at the #3676 magnitudes", () => {
+    const baseline = run(50, { frameP95: 33.4, longTaskMs: 156 }, {}, { drawnBytesPerSec: 5_210_000 });
+    const candidate = run(50, { frameP95: 50.1, longTaskMs: 3133 }, {}, { drawnBytesPerSec: 3_590_000 });
+    const verdict = compareRuns(Array<BenchRun>(5).fill(baseline), Array<BenchRun>(5).fill(candidate), SHIPPED);
+    expect(verdict.regressions.map((r) => r.metric)).toEqual(["frameP95", "longTaskMs", "drawnBytesPerSec"]);
+  });
+
+  test("keeps the additive floor for zero baseline samples and the absolute Close budget for even rounds", () => {
+    const zero = run(1, { longTaskMs: 0 });
+    expect(compareRuns([zero], [run(1, { longTaskMs: 500 })], SHIPPED).regressions).toEqual([]);
+    expect(compareRuns([zero], [run(1, { longTaskMs: 501 })], SHIPPED).regressions).toHaveLength(1);
+    const verdict = compareRuns([close(100), close(500)], [close(100), close(302)], SHIPPED);
+    expect(verdict.regressions.map((r) => r.metric)).toEqual(["closePromptMs"]);
+  });
+
+  test("rejects missing rounds and invalid readings instead of shifting a pair or passing NaN", () => {
+    expect(() => compareRuns([run(50), run(50)], [run(50)], SHIPPED)).toThrow(/round/);
+    expect(() => compareRuns([run(50)], [run(50, { frameP95: NaN })], SHIPPED)).toThrow(/frameP95/);
+  });
+
   test("fails a Close prompt past its 200 ms budget even when the baseline was as slow (#986)", () => {
     const slow = [210, 220, 230, 215, 225];
     const verdict = compareRuns([run(15, {}, {}, {}, slow)], [run(15, {}, {}, {}, slow)], LIMITS);
-    expect(verdict.regressions.map((row) => `${row.metric}:${row.candidate}:${row.limit}`)).toEqual([
+    expect(verdict.regressions.map((row) => `${row.metric}:${row.candidate}:${row.threshold.max}`)).toEqual([
       "closePromptMs:220:200",
     ]);
   });
@@ -141,7 +190,7 @@ describe("compareRuns", () => {
     expect(fifteen.regressions.map((row) => row.metric)).toEqual(["busyShare"]);
   });
 
-  test("compares the medians of repeated runs, so one noisy run does not fail the gate", () => {
+  test("takes the median of the paired ratios, so one noisy run does not fail the gate", () => {
     const baseline = [run(15), run(15), run(15)];
     const candidate = [run(15), run(15, { frameP95: 80 }), run(15)];
     expect(compareRuns(baseline, candidate, LIMITS).regressions).toEqual([]);

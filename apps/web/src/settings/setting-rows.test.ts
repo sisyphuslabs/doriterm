@@ -12,6 +12,12 @@ describe("searching for one setting (#1528)", () => {
     expect(titles("awake")).toEqual(["device: Keep the screen awake"]);
   });
 
+  test("Draw omo natively is found by omo, native and surface", () => {
+    for (const query of ["omo", "native", "surface"]) {
+      expect(titles(query), query).toContain("device: Draw omo natively");
+    }
+  });
+
   test("a Ghostty key is found by its description as well as its name, and lands on its own row", () => {
     const hit = matchSettings("cursor").find((each) => each.title === "cursor-style");
     expect(hit?.anchor).toBe("terminal-cursor-style");

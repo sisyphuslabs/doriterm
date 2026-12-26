@@ -11,10 +11,12 @@ import { BackgroundRow } from "./background-row.tsx";
 import { CoreUpdateRow } from "./core-update-row.tsx";
 import { StorageRow } from "./storage-row.tsx";
 import { setEdgeProbe, useEdgeProbe } from "../pwa/edge-probe.ts";
-import { desktopUpdateSetting } from "../desktop/update-setting.ts";
+import { desktopAutoInstallSetting, desktopUpdateSetting } from "../desktop/update-setting.ts";
+import { AutoInstallRow } from "./auto-install-row.tsx";
 import { UpdateChannelRow } from "./update-channel-row.tsx";
 import type { DisplayMode } from "../terminal/prediction-display.ts";
 import { predictionModeStore, usePredictionMode } from "../terminal/prediction-mode.ts";
+import { nativeSurfacesStore, useNativeSurfaces } from "../dsp/native-surfaces.ts";
 import { trackOnboardingStep } from "../telemetry/track.ts";
 
 const PREDICT_MODES = [
@@ -35,10 +37,12 @@ function buildStamp(): string {
 export function DeviceSection() {
   const keepAwake = useKeepAwake();
   const predictMode = usePredictionMode();
+  const nativeSurfaces = useNativeSurfaces();
   const offer = useInstallOffer();
   const mesh = useBrowserMembership();
   const [background] = useState(() => desktopBackgroundSetting());
   const [updates] = useState(() => desktopUpdateSetting());
+  const [autoInstall] = useState(() => desktopAutoInstallSetting());
   const [coreUpdates] = useState(() => coreUpdateSetting());
   const edgeProbe = useEdgeProbe();
   const offered = offer !== null;
@@ -49,6 +53,7 @@ export function DeviceSection() {
     <StorageRow key="storage" />,
     background === null ? null : <BackgroundRow key="background" setting={background} />,
     updates === null ? null : <UpdateChannelRow key="update-channel" setting={updates} />,
+    autoInstall === null ? null : <AutoInstallRow key="auto-install" setting={autoInstall} />,
     coreUpdates === null ? null : <CoreUpdateRow key="core-update" setting={coreUpdates} />,
     screenWakeLock() === null ? null : (
       <SettingRow
@@ -75,6 +80,19 @@ export function DeviceSection() {
           options={PREDICT_MODES}
           value={predictMode}
           onValueChange={(mode) => predictionModeStore.set(mode)}
+        />
+      }
+    />,
+    <SettingRow
+      key="native-surfaces"
+      inline
+      title="Draw omo natively"
+      description="Shows omo's conversation as native text and panels instead of terminal cells. Takes effect the next time omo starts."
+      control={
+        <Switch
+          aria-label="Draw omo natively"
+          checked={nativeSurfaces}
+          onCheckedChange={(checked) => nativeSurfacesStore.set(checked)}
         />
       }
     />,

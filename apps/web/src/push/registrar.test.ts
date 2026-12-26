@@ -65,6 +65,11 @@ describe("an app's subscription points at the push bridge (#705)", () => {
     expect(await registrar?.current()).toBeNull();
   });
 
+  test("an Android answer that leaves the registration out holds none", async () => {
+    const plugin = fakePlugin({ platform: "android", token: "t", sandbox: false, ...KEYS });
+    expect(await nativeRegistrar({ ...plugin, current: async () => ({}) })?.current()).toBeNull();
+  });
+
   test("outside the apps there is no native registrar", () => {
     expect(nativeRegistrar(null)).toBeNull();
   });

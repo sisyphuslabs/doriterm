@@ -34,6 +34,6 @@ test("beside a pane it splits that tab; anything but http or https is refused be
   const opened = await open("https://example.com", { beside: "t2", side: "down" });
   expect(opened.pane.startsWith("local/tb-web/")).toBe(true);
   expect(shape(core.value())).toEqual({ Home: ["web"] });
-  expect(open("file:///etc/passwd")).rejects.toMatchObject({ code: "usage" });
-  expect(open("javascript:alert(1)")).rejects.toMatchObject({ code: "usage" });
+  await expect(open("file:///etc/passwd")).rejects.toMatchObject({ code: "usage" });
+  await expect(open("javascript:alert(1)")).rejects.toMatchObject({ code: "usage" });
 });

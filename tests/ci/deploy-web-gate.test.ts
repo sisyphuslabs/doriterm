@@ -4,36 +4,32 @@ import { decide, type Facts, stagingFresh } from "../../.github/scripts/deploy-w
 const OLD = "1111111111111111111111111111111111111111";
 const HEAD = "2222222222222222222222222222222222222222";
 
-const ciRun: Facts = {
-  event: "workflow_run",
+const push: Facts = {
+  event: "push",
   ref: "refs/heads/dev",
   production: false,
+  pastStaging: false,
   smokeFail: false,
   head: HEAD,
   live: OLD,
   liveIsAncestor: true,
   webChanged: true,
 };
-const manual: Facts = { ...ciRun, event: "workflow_dispatch", production: true };
+const manual: Facts = { ...push, event: "workflow_dispatch", production: true };
 const kind = (facts: Facts): string => {
   const decision = decide(facts);
   if (decision.kind !== "deploy") return decision.kind;
   return `deploy ${[decision.staging ? "staging" : "", decision.production ? "production" : ""].filter(Boolean).join("+")}`;
 };
 
-// #3296: CI's run deploys production only, so production never waits behind another commit's staging deploy.
-test("CI's run on a dev push is a production candidate only forward, only when the web build changed, and deploys no staging", () => {
-  expect(kind(ciRun)).toBe("deploy production");
-  expect(kind({ ...ciRun, live: null })).toBe("deploy production");
-  expect(kind({ ...ciRun, live: HEAD })).toBe("skip");
-  // #3103: an older commit's CI that starts or finishes after a newer commit went live never rolls production back.
-  expect(kind({ ...ciRun, liveIsAncestor: false })).toBe("skip");
-  expect(kind({ ...ciRun, webChanged: false })).toBe("skip");
-});
-
-// #3296: every dev push is on staging within minutes, whatever CI does with it.
-test("a dev push deploys staging only, whatever production serves", () => {
-  expect(kind({ ...ciRun, event: "push", liveIsAncestor: false })).toBe("deploy staging");
+// #3296: every dev push is on staging within minutes, whatever CI does with it. #5147: the same run then takes it on.
+test("a dev push deploys staging, and is a production candidate only forward and only when the web build changed", () => {
+  expect(kind(push)).toBe("deploy staging+production");
+  expect(kind({ ...push, live: null })).toBe("deploy staging+production");
+  expect(kind({ ...push, live: HEAD })).toBe("deploy staging");
+  // #3103: an older commit that gets there after a newer one went live never rolls production back.
+  expect(kind({ ...push, liveIsAncestor: false })).toBe("deploy staging");
+  expect(kind({ ...push, webChanged: false })).toBe("deploy staging");
 });
 
 // A commit that is not ready is not a failure: a refused run went red and paged duty as CI_RED.
@@ -43,6 +39,14 @@ test("a manual production run skips, never fails, when it would move production 
   expect(kind({ ...manual, ref: "refs/heads/feature" })).toBe("refuse");
   expect(kind({ ...manual, production: false })).toBe("deploy staging");
   expect(kind({ ...manual, ref: "refs/heads/feature", production: false })).toBe("refuse");
+});
+
+test("a manual run goes past staging only when asked, and never back or without a web change", () => {
+  const emergency = { ...manual, pastStaging: true };
+  expect(kind(emergency)).toBe("deploy production");
+  expect(kind({ ...emergency, liveIsAncestor: false })).toBe("skip");
+  expect(kind({ ...emergency, production: false })).toBe("deploy staging");
+  expect(kind({ ...emergency, smokeFail: true })).toBe("deploy staging");
 });
 
 test("a manual run whose staging smoke check fails on purpose never reaches production", () => {

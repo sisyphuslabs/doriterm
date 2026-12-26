@@ -5,3 +5,18 @@ pathIgnorePatterns = ["tests/relay/**", "skills/doriterm/scripts/**"]
 # Stops, once every file has run, any relay a test left running (`bun test` emits no process exit event).
 # Fails the run when a scratch herdr core a test started is still serving once every file has run.
 preload = ["./tests/relay/support/teardown.ts", "./apps/host/src/testing/core-guard.ts"]
+
+[fmt]
+# `bun fmt`. Options take Prettier's names.
+printWidth = 120
+ignorePatterns = [
+  "bun.lock",
+  "LICENSE",
+  "docs/keymap-herdr-app.md",
+  # The doriterm skill's SDK formats itself with its own bunfig.toml (the Skill job in ci.yml).
+  "skills/doriterm/scripts/**",
+  # Prompts agents load on every use: padded tables cost tokens and say nothing (#4612).
+  "skills/doriterm/SKILL.md",
+  "skills/doriterm/references/**",
+  ".github/scripts/vendor-sink-guard/**",
+]

@@ -39,8 +39,3 @@ export async function livePrompt(
   const [terminal, screen] = await Promise.all([core.terminal(mark.terminal), core.screen(mark.terminal)]);
   return { check: checkApproval(mark, terminal, screen), now: readScreenPrompt(terminal.status?.app ?? "", screen) };
 }
-
-/** {@link livePrompt}'s check alone. */
-export async function promptStillThere(core: ApprovalCore, mark: ApprovalMark): Promise<ApprovalCheck> {
-  return (await livePrompt(core, mark)).check;
-}

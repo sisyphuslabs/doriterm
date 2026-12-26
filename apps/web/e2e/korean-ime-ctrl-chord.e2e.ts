@@ -60,3 +60,28 @@ for (const chord of [...KOREAN_IME_CHORDS, ...JAPANESE_IME_CHORDS]) {
     await expect(terminal).toContainText(expected, { timeout: 10_000 });
   });
 }
+
+test("macOS 2-Set: a chord takes only the pending syllable after a repeated commit (#2734)", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const field = terminal.getByRole("textbox");
+  await readRawBytes(page, 13);
+  await expect(terminal).toContainText("raw-5");
+  const cdp = await page.context().newCDPSession(page);
+  const compose = () => replay(cdp, { kind: "compose", text: "한" });
+  const commit = () => replay(cdp, { kind: "commit", text: "한" });
+  await compose();
+  await commit();
+  await expect(field).toHaveValue("한");
+  await compose();
+  await commit();
+  await expect(field).toHaveValue("한한");
+  await compose();
+  await replay(cdp, { kind: "keydown", key: "ㅊ", code: "KeyC", keyCode: 229, ctrl: true });
+  await replay(cdp, { kind: "keyup", key: "ㅊ", code: "KeyC", keyCode: 67, ctrl: true });
+  await cdp.detach();
+  await expect(field).toHaveValue("");
+  await page.keyboard.type(AFTER);
+  await expect(terminal).toContainText(`ed 95 9c ed 95 9c ed 95 9c 03 ${AFTER_BYTES}`);
+});

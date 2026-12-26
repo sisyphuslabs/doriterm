@@ -1,0 +1,12 @@
+This is Doriterm's build of herdr-core 0.1.23 for Windows on ARM. It is not an official herdr-core release.
+
+Source: https://github.com/herdrdev/herdr-core at commit d21484342a1431b018f41e753b328ad049983649 (v0.1.23), Apache License 2.0 (LICENSE).
+
+Changed files, by Doriterm in December 2026, partly after herdrdev/herdr-core#197 by Jared Lander:
+- .cargo/config.toml: the C runtime is linked in on Windows ARM64
+- crates/ghostty-vt/build.rs: Zig's compiler runtime leaves the ARM64 archive, where it clashes with Rust's
+- crates/herdr-core/src/platform/windows.rs: an update also swaps the ARM64 OpenConsole.exe
+- scripts/fetch-conpty.ps1: fetches Microsoft's ConPTY for ARM64
+- crates/herdr-core/tests/windows.rs: tests only, more time where PowerShell starts slowly
+
+The patches: https://github.com/sisyphuslabs/doriterm/tree/dev/apps/desktop/core-windows-arm64

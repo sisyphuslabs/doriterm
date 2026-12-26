@@ -15,30 +15,9 @@ import { useRideMotion } from "./use-ride-motion.ts";
 import { useShown } from "./use-shown.ts";
 import type { StickyKeys } from "./use-sticky-keys.ts";
 
-/**
- * Where the riding keys' bottom edge sits. With the soft keyboard up they sit on it: at the inset where the keyboard
- * overlays the page, and at 0 where the page itself shrank for it (the installed iOS app), since the keyboard covers the
- * home indicator and its safe area then. Only a bar open with no keyboard (mouse-only) keeps the home inset.
- */
-export function keysBottom(inset: number, keyboardUp: boolean): string {
-  return keyboardUp ? `${inset}px` : "var(--safe-bottom)";
-}
-
-/**
- * The keys bar's own height at rest, which the terminal keeps clear until the bar reports its drawn one: one row of two
- * 3.25rem pills and 0.25rem above and below it (#2778). The input card, when open, adds to the reported height.
- */
-export const KEYS_BAR_HEIGHT = "3.75rem";
-
-/** How far up from the terminal's bottom the round keyboard button reaches: its 3rem and the gap below it. */
-export const KEYBOARD_BUTTON_CLEARANCE = "calc(max(1rem, calc(var(--safe-bottom) + 0.5rem)) + 3rem)";
-
 /** The round button's corner: Read-only while a touch phone browses, the keyboard button on a mouse-only one. */
 const CORNER =
   "absolute right-[max(1rem,calc(var(--safe-right)+0.5rem))] bottom-[max(1rem,calc(var(--safe-bottom)+0.5rem))] z-10";
-
-/** How far up from the terminal's bottom the arrow pad reaches: its 0.75rem gap, three 3rem rows with their gaps and padding. */
-export const DIRECTION_PAD_CLEARANCE = "calc(0.75rem + 9rem + 0.5rem + 0.75rem + 2px)";
 
 export interface PhoneKeysProps {
   readonly port: RefObject<TerminalPort | null>;
@@ -261,7 +240,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
   const visible = open || docked !== null;
   // One element in both places, so the Type field keeps its focus and draft as the keyboard comes and goes (#2499).
   const place: { className: string; style: CSSProperties } = open
-    ? { className: "absolute inset-x-0 z-10", style: { bottom } }
+    ? { className: "absolute right-(--safe-right) left-(--safe-left) z-10", style: { bottom } }
     : { className: "relative z-10 shrink-0", style: { paddingBottom: docked ?? undefined } };
   return (
     <>

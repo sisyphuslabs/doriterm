@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { type Browser, devices, type Locator, type Page } from "@playwright/test";
 import { agentRow, IDLE_SHELL } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
+import { countPanes } from "./core-tabs.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { expect, laidOutBox, opened, test, pressNewTab } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
@@ -52,12 +53,7 @@ function panesIn(id: string): number {
   const tab = saved()
     .flatMap((space) => space.tabs ?? [])
     .find((each) => each.id === id);
-  const count = (node: unknown): number => {
-    if (typeof node !== "object" || node === null) return 0;
-    const children = (node as { children?: unknown[] }).children;
-    return Array.isArray(children) ? children.reduce<number>((sum, child) => sum + count(child), 0) : 1;
-  };
-  return count(tab?.root);
+  return countPanes(tab?.root);
 }
 
 /** Whether hc still lists the terminal live. */
@@ -299,7 +295,18 @@ test("4 (#1541): an unnamed tab that runs an agent reads the agent's title; a sh
   await tabBar(page).first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename tab…" }).click();
   const rename = page.getByRole("dialog", { name: "Rename reviewer" });
-  await rename.getByRole("textbox", { name: "Name" }).fill("triage");
+  const field = rename.getByRole("textbox", { name: "Name" });
+  // The question starts with the title the tab shows, selected. Left as it is, nothing is saved and the tab goes on
+  // following its agent (#5026).
+  await expect(field).toHaveValue("reviewer");
+  expect(await field.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 8]);
+  await rename.getByRole("button", { name: "Rename" }).click();
+  await expect(rename).toBeHidden();
+  await tabBar(page).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename tab…" }).click();
+  await expect(field).toHaveValue("reviewer");
+  expect(Object.fromEntries(savedSpaces())["agents"]).toEqual(["", ""]);
+  await field.fill("triage");
   await rename.getByRole("button", { name: "Rename" }).click();
   await expect(tabBar(page)).toHaveText([/^triage/, "2"], { timeout: 15_000 });
 
@@ -340,6 +347,8 @@ test("6 (B, D): every tab has its close button, so selecting one resizes no tab;
   await page.goto("/");
   await spaceRow(page, "beta").click();
   await tabBar(page).filter({ hasText: "b-one" }).click();
+  await expect(tabItem(page, "b-one")).toHaveAttribute("role", "presentation");
+  await expect(tabItem(page, "b-one").getByRole("tab", { name: "b-one" })).toHaveCount(1);
   await expect(tabItem(page, "b-one").getByRole("button", { name: /^Close / })).toHaveCount(1);
   await expect(tabItem(page, "b-two").getByRole("button", { name: /^Close / })).toHaveCount(1);
   const widths = async (): Promise<number[]> =>

@@ -5,9 +5,7 @@ import type { MeshView } from "./mesh-view.ts";
 export const READ_ONLY_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type SelfRole =
-  | { readonly kind: "member" }
-  | { readonly kind: "read-only"; readonly until: number }
-  | { readonly kind: "ejected" };
+  { readonly kind: "member" } | { readonly kind: "read-only"; readonly until: number } | { readonly kind: "ejected" };
 
 /**
  * This host's own standing in its computed view. A view that drops it, revoked (section 6.4), makes it read-only (it signs nothing) for the grace period, and a later view that has it again makes it a

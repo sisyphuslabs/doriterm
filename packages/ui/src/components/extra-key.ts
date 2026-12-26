@@ -1,10 +1,3 @@
-import type { MouseEvent } from "react";
-
-/** A mousedown that would move focus off the terminal would also drop the soft keyboard. */
-export function keepFocus(event: MouseEvent): void {
-  event.preventDefault();
-}
-
 export const keyTarget =
   "relative flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-1.5 outline-none [&_svg:not([data-slot=spinner])]:size-5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 export const latchedKey =

@@ -12,7 +12,7 @@ import {
   verifies,
   verifyCard,
 } from "./records/codec.ts";
-import { admitsOverflow, isRemoval } from "./overflow.ts";
+import { admitsOverflow, admitsReserve, isRemoval } from "./overflow.ts";
 import { MAX_OPEN_RECORDS, MAX_RECORDS, MAX_STORED_RECORDS, type RecordBody, type Signed } from "./records/types.ts";
 import { verifyReadmit } from "./records/readmit.ts";
 import { validReadmitRecord } from "./view/engine.ts";
@@ -54,12 +54,17 @@ interface StoredIndex {
   readonly byHash: Map<string, Signed>;
   /** Each signer's records stored past MAX_RECORDS. */
   readonly overflowUse: Map<string, number>;
+  /** Each top-level invitation lineage's records stored in MAX_OPEN_RECORDS..MAX_RECORDS - 1. */
+  readonly reserveUse: Map<string, number>;
+  /** Each admitted signer's top-level invitation lineage (founder for founder, direct invitee of founder for subtrees). */
+  readonly lineage: Map<string, string>;
   readonly signers: Set<string>;
   readonly machines: Set<string>;
   /** Each inviter's used card nonces: an admit (or a derived readmit card) uses its inviter's nonce once. */
   readonly inviterNonces: Map<string, Set<string>>;
   /** Every readmit's nonce, with the new signPub it admitted (contract M10: identical replacements agree). */
   readonly readmitNonces: Map<string, string>;
+  founder: string | undefined;
   meshId: string | undefined;
   /** The array elements already indexed, to tell an append (index only the new tail) from a different set. */
   count: number;
@@ -75,18 +80,34 @@ function useNonce(index: StoredIndex, inviter: string, nonce: string): void {
   else used.add(nonce);
 }
 
+function recordLineage(index: StoredIndex, key: string, lineage: string): void {
+  if (!index.lineage.has(key)) index.lineage.set(key, lineage);
+}
+
 function add(index: StoredIndex, record: Signed, position: number): void {
   const hash = hashOf(record);
   index.hashes.add(hash);
   index.byHash.set(hash, record);
   const body = parseRecord(record);
   if (body === undefined) return;
+  if (position >= MAX_OPEN_RECORDS && position < MAX_RECORDS) {
+    const lineage = index.lineage.get(body.by) ?? body.by;
+    index.reserveUse.set(lineage, (index.reserveUse.get(lineage) ?? 0) + 1);
+  }
   if (position >= MAX_RECORDS) index.overflowUse.set(body.by, (index.overflowUse.get(body.by) ?? 0) + 1);
-  if (body.type === "found") index.meshId = meshIdOf(record);
+  if (body.type === "found") {
+    index.meshId = meshIdOf(record);
+    index.founder = body.by;
+    recordLineage(index, body.by, body.by);
+  }
   if (body.type === "readmit") {
     index.signers.add(body.subject.signPub);
     index.readmitNonces.set(body.subject.nonce, body.subject.signPub);
     useNonce(index, body.by, body.subject.nonce);
+    const parent =
+      index.lineage.get(body.subject.old) ??
+      (body.by === index.founder ? body.subject.signPub : (index.lineage.get(body.by) ?? body.by));
+    recordLineage(index, body.subject.signPub, parent);
     return;
   }
   const raw = cardOf(body);
@@ -96,6 +117,10 @@ function add(index: StoredIndex, record: Signed, position: number): void {
   if (body.type !== "rekey") {
     index.signers.add(card.signPub);
     if (card.kind !== "client") index.machines.add(card.signPub);
+    if (body.type === "admit") {
+      const parent = card.inviter === index.founder ? card.signPub : (index.lineage.get(card.inviter) ?? card.inviter);
+      recordLineage(index, card.signPub, parent);
+    }
   }
 }
 
@@ -115,10 +140,13 @@ function indexOf(stored: readonly Signed[]): StoredIndex {
       hashes: new Set(),
       byHash: new Map(),
       overflowUse: new Map(),
+      reserveUse: new Map(),
+      lineage: new Map(),
       signers: new Set(),
       machines: new Set(),
       inviterNonces: new Map(),
       readmitNonces: new Map(),
+      founder: undefined,
       meshId: undefined,
       count: 0,
       first: undefined,
@@ -148,6 +176,8 @@ export function shareIndex(source: readonly Signed[], copy: readonly Signed[]): 
     hashes: new Set(index.hashes),
     byHash: new Map(index.byHash),
     overflowUse: new Map(index.overflowUse),
+    reserveUse: new Map(index.reserveUse),
+    lineage: new Map(index.lineage),
     signers: new Set(index.signers),
     machines: new Set(index.machines),
     inviterNonces: new Map([...index.inviterNonces].map(([inviter, used]) => [inviter, new Set(used)])),
@@ -157,6 +187,15 @@ export function shareIndex(source: readonly Signed[], copy: readonly Signed[]): 
 
 /** Whether `stored` holds a record with the body of `record`. */
 export const holds = (stored: readonly Signed[], record: Signed): boolean => indexOf(stored).hashes.has(hashOf(record));
+
+/** Whether `signer`'s invitation lineage still has a slot in the reserve (MAX_OPEN_RECORDS..MAX_RECORDS - 1). */
+export function hasReserveSlot(stored: readonly Signed[], signer: string): boolean {
+  const set = indexOf(stored);
+  const size = set.hashes.size;
+  if (size < MAX_OPEN_RECORDS) return true;
+  if (size >= MAX_RECORDS) return false;
+  return admitsReserve(signer, set.lineage, set.reserveUse);
+}
 
 /** The prev hashes of `record` that `stored` does not hold (a record with any is dangling and waits). */
 export function missingFor(record: Signed, stored: readonly Signed[]): readonly string[] {
@@ -205,6 +244,8 @@ export function door(record: Signed, stored: readonly Signed[]): DoorResult {
   if (!set.signers.has(body.by)) return hold("unknown signer");
   if (!set.machines.has(body.by)) return refuse("client record author");
   if (body.prev.some((hash) => !set.hashes.has(hash))) return hold("dangling");
+  if (size >= MAX_OPEN_RECORDS && size < MAX_RECORDS && !admitsReserve(body.by, set.lineage, set.reserveUse))
+    return refuse("mesh log full");
   if (size >= MAX_RECORDS && !admitsOverflow(body, set.byHash, set.overflowUse)) return refuse("mesh log full");
   if (body.type === "readmit") {
     if (!verifyReadmit(body.mesh, body.subject)) return refuse("bad readmission proof");

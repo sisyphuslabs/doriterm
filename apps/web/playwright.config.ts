@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { join } from "node:path";
 import { E2E_LAYOUT_PORT, E2E_WEB_PORT } from "./e2e/config.ts";
 import { declinedTelemetry } from "./e2e/telemetry-choice.ts";
-import { ciWorkers } from "./scripts/e2e-workers.ts";
+import { e2eWorkers } from "./scripts/e2e-workers.ts";
 
 /** This run's build, apart from any other run's in the same checkout. */
 const WEB_OUT = join(RUN_DIR, `doriface-web-e2e-${E2E_WEB_PORT}-dist`);
@@ -52,16 +52,18 @@ export default defineConfig({
   outputDir: process.env["E2E_OUTPUT_DIR"] ?? "test-results",
   timeout: 60_000,
   // Each worker runs its own e2e host and core (e2e/worker-host.ts), so workers share no terminals. Each worker is also a
-  // browser, a host and a core at once: in CI use half the runner's cores (at least two workers) to leave CPU capacity
-  // for those processes. Eight workers on eight cores caused load timeouts across unrelated specs (#4104).
-  workers: process.env["CI"] ? ciWorkers(availableParallelism()) : 4,
+  // browser, a host and a core at once: use the same core-bounded budget whether CI is set or unset (From zero runs
+  // without CI) so a 4-core runner never oversubscribes four full stacks (#4104, #4526, #2390).
+  workers: e2eWorkers(availableParallelism()),
   // Each worker fails the run itself when a spec leaves terminals on its core (e2e/terminal-guard.ts); this reports it.
   globalSetup: "./e2e/terminal-leaks.ts",
   globalTeardown: "./e2e/leftover-hosts.ts",
   // Where this run's hosts and scratch sessions keep their files; the teardown stops any hc process still holding one.
   metadata: { runDir: RUN_DIR },
   forbidOnly: Boolean(process.env["CI"]),
-  reporter: process.env["CI"] ? [["list"], ["html", { open: "never" }], ...jsonReport()] : "list",
+  reporter: process.env["CI"]
+    ? [["list"], ["./e2e/failure-reporter.ts"], ["html", { open: "never" }], ...jsonReport()]
+    : "list",
   // The window and the pixel ratio are pinned here rather than inherited from a device preset (#862): every spec that
   // measures layout has to measure the same boxes on a Linux runner and on a developer's Mac, and a preset that moves
   // between Playwright releases would move them silently. e2eProjects() carries the same pin into every engine.

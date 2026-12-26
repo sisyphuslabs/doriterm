@@ -1,4 +1,4 @@
-import type { ProbeRecord } from "./probe.ts";
+import type { ProbeRecord, SlowEvent } from "./probe.ts";
 
 /** A display's frame period at 60 and 120 Hz, in ms. */
 const PERIOD = { 60: 1000 / 60, 120: 1000 / 120 } as const;
@@ -31,16 +31,27 @@ export function missedFrames(intervals: readonly number[], hz: 60 | 120, display
   return intervals.reduce((sum, interval) => sum + Math.max(0, Math.round(interval / period) - steady), 0);
 }
 
+/** On a tie, keep the first interaction seen, then its first longest event. */
+export function inpEvent(events: readonly SlowEvent[]): SlowEvent | undefined {
+  const longest = new Map<number, SlowEvent>();
+  for (const event of events) {
+    if (event.interaction <= 0) continue;
+    const previous = longest.get(event.interaction);
+    if (previous === undefined || event.duration > previous.duration) longest.set(event.interaction, event);
+  }
+  let winner: SlowEvent | undefined;
+  for (const event of longest.values()) {
+    if (winner === undefined || event.duration > winner.duration) winner = event;
+  }
+  return winner;
+}
+
 /**
  * The probe's record reduced to frame metrics. Long frames come from LoAF on an engine that has it (an empty list there
  * is 0 long frames), and from frame intervals over 50 ms only on an engine without it (`longFrames` null).
  */
 export function frameMetrics(record: ProbeRecord): FrameMetrics {
   const intervals = record.frames.slice(1).map((stamp, at) => stamp - (record.frames[at] ?? stamp));
-  const worst = new Map<number, number>();
-  for (const { interaction, duration } of record.events) {
-    if (interaction > 0) worst.set(interaction, Math.max(worst.get(interaction) ?? 0, duration));
-  }
   return {
     frames: record.frames.length,
     worstFrameMs: Math.max(0, ...intervals),
@@ -50,6 +61,6 @@ export function frameMetrics(record: ProbeRecord): FrameMetrics {
       record.longFrames === null
         ? intervals.filter((interval) => interval > LONG_FRAME_MS).length
         : record.longFrames.length,
-    inpMs: worst.size === 0 ? null : Math.max(...worst.values()),
+    inpMs: inpEvent(record.events)?.duration ?? null,
   };
 }

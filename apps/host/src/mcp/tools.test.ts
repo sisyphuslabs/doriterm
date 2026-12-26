@@ -1,9 +1,9 @@
-import { HcRpcError, MESH_APPROVAL_DOC, MESH_OFFER_DOC } from "@doriface/protocol";
+import { HcRpcError, MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import type { PushLink } from "../push/push-stream.ts";
 import type { CliResult } from "./hc-cli.ts";
-import type { Scope } from "./one-tool.ts";
 import { type HcCaller, serveMcpLines } from "./serve.ts";
+import { type Scope, SCOPES } from "../state/scopes.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const SKILL = [
@@ -21,7 +21,8 @@ interface Call {
 }
 
 /** A link, a core and an hc CLI driven by hand: each reply resolves the next waiter, each core call waits for the test. */
-function rig(scopes?: readonly Scope[]) {
+function rig(scopes: readonly Scope[] | "none given" = SCOPES) {
+  const refusals: string[] = [];
   const replies: unknown[] = [];
   const waiters: (() => void)[] = [];
   let onData: ((bytes: Uint8Array) => unknown) | undefined;
@@ -68,7 +69,8 @@ function rig(scopes?: readonly Scope[]) {
   serveMcpLines(link, {
     hostVersion: "1.2.3",
     skill: SKILL,
-    scopes,
+    scopes: scopes === "none given" ? undefined : () => scopes,
+    refused: (needs) => void refusals.push(needs ?? "not offered"),
     runHc: (argv): Promise<CliResult> => {
       argvs.push(argv);
       const exitCode = argv[0] === "get" ? 1 : 0;
@@ -96,6 +98,7 @@ function rig(scopes?: readonly Scope[]) {
   const reply = (): Promise<void> => new Promise((resolve) => waiters.push(resolve));
   const coreCall = (): Promise<void> => new Promise((resolve) => called.push(resolve));
   return {
+    refusals,
     replies,
     calls,
     argvs,
@@ -143,20 +146,21 @@ test('the skill is a resource and a prompt, and args ["skill"] answers its text 
   expect(content(r.replies[2])).toEqual({ exitCode: 0, stdout: SKILL[0]?.text, stderr: "" });
 });
 
-test("an MCP session never writes the documents that answer a join or open an offer admitting without asking (#2993)", async () => {
+test("an MCP session neither reads nor writes the documents of the owner's joins and invites (#2993)", async () => {
   const r = rig();
-  const both = Promise.all([r.reply(), r.reply()]);
-  r.run(1, ["doc", "set", MESH_APPROVAL_DOC, JSON.stringify({ approve: "n", code: "123 456" })]);
-  r.run(2, ["doc", "set", MESH_OFFER_DOC, JSON.stringify({ request: "r" })]);
-  await both;
+  const names = [MESH_APPROVAL_DOC, MESH_OFFER_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC];
+  const calls = names.flatMap((name) => [
+    ["doc", "get", name],
+    ["doc", "set", name, "{}"],
+  ]);
+  const replies = Promise.all(calls.map(() => r.reply()));
+  for (const [id, args] of calls.entries()) r.run(id, args);
+  await replies;
   expect(r.calls).toEqual([]);
-  for (const id of [1, 2]) {
-    expect(r.replies.find((reply) => (reply as { id?: number }).id === id)).toMatchObject({
-      result: { isError: true, structuredContent: { kind: "refused" } },
-    });
-  }
+  for (const reply of r.replies)
+    expect(reply).toMatchObject({ result: { isError: true, structuredContent: { kind: "refused" } } });
   const reached = r.coreCall();
-  r.run(3, ["doc", "set", "notes", "1"]);
+  r.run(99, ["doc", "set", "notes", "1"]);
   await reached;
   expect(r.calls[0]).toMatchObject({ method: "doc.set", params: { name: "notes" } });
 });
@@ -187,7 +191,7 @@ test("a refused verb and a verb outside the session's scopes answer a tool error
   r.run(3, ["ls"]);
   await all;
   expect(content(r.replies[0])).toMatchObject({ kind: "refused" });
-  expect(content(r.replies[1])).toEqual({ kind: "refused", message: "this needs the act scope" });
+  expect(content(r.replies[1])).toEqual({ kind: "refused", message: expect.stringContaining("needs the act scope") });
   expect(r.argvs).toEqual([["ls"]]);
 });
 
@@ -276,4 +280,77 @@ test("ending the session aborts calls in flight", async () => {
   await reached;
   r.endSession();
   expect(r.calls[0]?.signal.aborted).toBe(true);
+});
+
+/** One command per scope a session may hold beyond looking at terminals. */
+const NEEDS = [
+  ["files", ["file", "read", "/tmp/a"]],
+  ["files", ["file", "list", "/tmp"]],
+  ["files", ["file", "stat", "/tmp"]],
+  ["files", ["file", "glob", "/tmp", "*"]],
+  ["files", ["file", "grep", "/tmp", "x"]],
+  ["files", ["file", "bytes", "/tmp/a"]],
+  ["files", ["doc", "get", "layout"]],
+  ["act", ["exec", "uname"]],
+  ["act", ["run", "--bg", "claude"]],
+  ["act", ["send", "t1", "x"]],
+  ["act", ["keys", "t1", "enter"]],
+  ["act", ["kill", "t1"]],
+  ["act", ["put", "t1", "notes.txt"]],
+  ["act", ["file", "write", "/tmp/a"]],
+  ["act", ["file", "edit", "/tmp/a"]],
+  ["act", ["doc", "set", "a", "b"]],
+  ["act", ["machine", "add", "box"]],
+  ["mesh", ["mesh", "invite", "device"]],
+  ["mesh", ["mesh", "join", "n1", "approve", "1"]],
+  ["mesh", ["mesh", "leave"]],
+  ["mesh", ["devices", "revoke", "d1"]],
+] as const satisfies readonly (readonly [Scope, readonly string[]])[];
+
+test.each(NEEDS)("a session without the %s scope is refused %j, and the refusal is reported", async (scope, args) => {
+  for (const held of ["none given", SCOPES.filter((other) => other !== scope)] as const) {
+    const r = rig(held);
+    const answered = r.reply();
+    r.run(1, args);
+    // oxlint-disable-next-line no-await-in-loop -- one session after the other
+    await answered;
+    expect(content(r.replies[0])).toEqual({
+      kind: "refused",
+      message: expect.stringContaining(`needs the ${scope} scope`),
+    });
+    expect(r.refusals).toEqual([scope]);
+    expect([r.argvs, r.opened()]).toEqual([[], 0]);
+  }
+});
+
+test.each(NEEDS)("a session holding read and %s is not refused %j", (scope, args) => {
+  const r = rig(["read", scope]);
+  r.run(1, args);
+  expect(r.refusals).toEqual([]);
+});
+
+test("a session no pairing gave more to looks at terminals, and a command that is not offered is reported", async () => {
+  const r = rig("none given");
+  for (const [id, args] of [["ls"], ["get", "t1"], ["read", "t1"], ["wait", "t1"], ["machine", "ls"]].entries()) {
+    const answered = r.reply();
+    r.run(id, args);
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other
+    await answered;
+  }
+  expect(r.argvs.map(([verb]) => verb)).toEqual(["ls", "get", "read", "wait", "machine"]);
+  expect(r.refusals).toEqual([]);
+  r.run(9, ["frobnicate"]);
+  expect(r.refusals).toEqual(["not offered"]);
+});
+
+test("a refusal names the scope, what the session holds and the pairing that gives both", async () => {
+  const r = rig(["read", "files"]);
+  const answered = r.reply();
+  r.run(1, ["exec", "uname"]);
+  await answered;
+  const message = String(Reflect.get(Object(content(r.replies[0])), "message"));
+  expect(message).toContain("needs the act scope");
+  expect(message).toContain("holds only read, files");
+  expect(message).toContain("doriface-host pair --mcp files,act");
+  expect(message).toContain("doriface-host connect --mcp <link>");
 });

@@ -1,7 +1,9 @@
 import type { MeshStatus } from "@doriface/protocol";
 import type { AuditLog } from "./audit/audit-log.ts";
 import { listenControl } from "./control.ts";
+import { type DeviceSurface, UnknownDeviceError } from "./device-surface.ts";
 import type { e2eeDeps } from "./host-e2ee.ts";
+import type { McpSurface } from "./mcp-surface.ts";
 import type { HostPush } from "./push/host-push.ts";
 import type { RelayUsage } from "./relay/relay-usage.ts";
 import type { PairOffers } from "./pair-surface.ts";
@@ -10,6 +12,12 @@ import type { PairOffers } from "./pair-surface.ts";
 export const APP_PAIR_OFFER_TTL_MS = 2 * 60 * 1000;
 import { pendingToWire } from "./state/pairing.ts";
 import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
+
+export interface ControlSurfaces {
+  readonly pair?: Pick<PairOffers, "open" | "state"> | undefined;
+  readonly devices?: Pick<DeviceSurface, "list" | "revoke"> | undefined;
+  readonly mcp?: Pick<McpSurface, "state" | "set"> | undefined;
+}
 
 /** The control socket is how `devices revoke` closes live sessions, so a host that cannot open it does not start. */
 export function openControl(
@@ -25,19 +33,41 @@ export function openControl(
   telemetry?: HostTelemetrySurface,
   usage?: Pick<RelayUsage, "status">,
   audit?: Pick<AuditLog, "status">,
-  /** The offers the app's own `/v1/pair` opens, for `pair-offer` (#2805). */
-  pair?: Pick<PairOffers, "open">,
+  /** Owner surfaces exposed over `host.sock` to the same-user desktop app (#2805, #4668). */
+  surfaces?: ControlSurfaces,
 ) {
+  const pair = surfaces?.pair;
+  const devices = surfaces?.devices;
+  const mcp = surfaces?.mcp;
   return listenControl(
     stateDir,
     async (request, closed, confirm) => {
       switch (request.op) {
         case "audit-status":
           return audit?.status() ?? null;
+        case "devices-list":
+          if (devices === undefined) throw new Error("this host cannot list paired devices");
+          return { devices: devices.list() };
+        case "device-revoke": {
+          if (devices === undefined) throw new Error("this host cannot revoke paired devices");
+          try {
+            const revoked = await devices.revoke(request.id);
+            return { state: "revoked", revoked, devices: devices.list() };
+          } catch (error) {
+            if (error instanceof UnknownDeviceError) return { state: "not-found", devices: devices.list() };
+            throw error;
+          }
+        }
         case "devices-changed":
           e2ee.hostMesh.sweepRoster();
           push?.prune();
           return e2ee.sessions.closeRevoked();
+        case "mcp-state":
+          if (mcp === undefined) throw new Error("this host cannot report MCP state");
+          return mcp.state();
+        case "mcp-set":
+          if (mcp === undefined) throw new Error("this host cannot change MCP state");
+          return await mcp.set(request.enabled);
         case "mcp-changed":
           return e2ee.sessions.closeRevoked();
         case "mcp-status":
@@ -48,7 +78,17 @@ export function openControl(
           push?.prune();
           return e2ee.sessions.closeRevoked();
         case "pair":
-          return pendingToWire(await e2ee.hostMesh.pairDevice());
+          return pendingToWire(await e2ee.hostMesh.pairDevice(false, undefined, request.mcp));
+        case "pair-state":
+          return pair === undefined ? { state: "none" } : pair.state();
+        case "pair-open": {
+          if (pair === undefined) return { state: "none" };
+          const answer = await pair.open(request.agent === true);
+          const expires = answer.state === "pending" ? new Date(answer.offer.expiresAt).toISOString() : answer.state;
+          const kind = request.agent === true ? "agent" : "device";
+          e2ee.log(`control: pair-open opened a single-use ${kind} offer (expires ${expires})`);
+          return answer;
+        }
         // The answer the loopback `POST /v1/pair` gives the app that runs the host: a pending offer with its link, so the
         // desktop app on a machine whose host runs as a service pairs with it as a device (#2805, ruling C). It never
         // receives the host's client token; the pairing makes it a listed, revocable device.
@@ -62,7 +102,7 @@ export function openControl(
           return answer;
         }
         case "mesh-pair":
-          return pendingToWire(await e2ee.hostMesh.pair(request.auto));
+          return pendingToWire(await e2ee.hostMesh.pair(request.auto, request.ttlMs, request.scope));
         case "mesh-pending":
           return e2ee.hostMesh.pending.next(closed);
         case "mesh-approve":
@@ -123,7 +163,7 @@ export function openHostControl(
   telemetry?: HostTelemetrySurface,
   usage?: Pick<RelayUsage, "status">,
   audit?: Pick<AuditLog, "status">,
-  pair?: Pick<PairOffers, "open">,
+  surfaces?: ControlSurfaces,
 ): ReturnType<typeof openControl> | undefined {
   if (stateDir === undefined || e2ee === undefined) return undefined;
   const status =
@@ -144,7 +184,7 @@ export function openHostControl(
       telemetry,
       usage,
       audit,
-      pair,
+      surfaces,
     );
   } catch (error) {
     throw new Error(`cannot open the control socket that devices revoke uses: ${String(error)}`, { cause: error });

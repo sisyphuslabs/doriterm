@@ -28,6 +28,32 @@ test("a session that ends with no words is no speech, and offers nothing", async
   expect(dictation.take()).toBeNull();
 });
 
+test("an empty last result keeps the words already heard", async () => {
+  const { dictation, state, last } = rig({ engine: "service" });
+  await dictation.start();
+  last().say(["테스트입니다", false]);
+  last().emit("speechend");
+  last().say(["", true]);
+  last().emit("end");
+  expect(state()).toEqual({ kind: "ready", transcript: "테스트입니다" });
+});
+
+test("an empty result while still listening keeps the words on screen (#4704)", async () => {
+  const { dictation, state, last } = rig({ engine: "service" });
+  await dictation.start();
+  last().say(["테스트입니다", false]);
+  last().say(["", false]);
+  expect(state()).toEqual({ kind: "listening", since: 1_000, heard: true, text: "테스트입니다" });
+});
+
+test("an empty result with no words before it still ends as no speech", async () => {
+  const { dictation, state, last } = rig({ engine: "service" });
+  await dictation.start();
+  last().say(["", true]);
+  last().emit("end");
+  expect(state()).toEqual({ kind: "error", reason: "no-speech" });
+});
+
 const FAILURES = [
   ["not-allowed", false, "permission"],
   ["service-not-allowed", false, "service"],

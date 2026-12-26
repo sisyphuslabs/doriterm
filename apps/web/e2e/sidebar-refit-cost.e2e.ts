@@ -12,6 +12,8 @@ const EXTRA: readonly Seed[] = Array.from({ length: 60 }, (_, index) => ({
 }));
 const ROWS = SEEDS.length + EXTRA.length;
 const MAX_LAYOUTS = 6;
+/** How long the trace waits for the rows' observer to mark a refit before it ends anyway and the spec reports none. */
+const REFIT_BOUND_MS = 5_000;
 
 test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 
@@ -45,7 +47,10 @@ async function trace(cdp: CDPSession, act: () => Promise<unknown>): Promise<read
     }
   });
   const complete = new Promise((resolve) => cdp.once("Tracing.tracingComplete", resolve));
-  await cdp.send("Tracing.start", { categories: "devtools.timeline,blink.user_timing", transferMode: "ReportEvents" });
+  await cdp.send("Tracing.start", {
+    categories: "devtools.timeline,blink.user_timing",
+    transferMode: "ReportEvents",
+  });
   await act();
   await cdp.send("Tracing.end");
   await complete;
@@ -56,7 +61,10 @@ async function trace(cdp: CDPSession, act: () => Promise<unknown>): Promise<read
  * The layouts a refit costs: every layout while a row observer's callback runs (each one forced by a read after a
  * write), plus the one after it that lays out what it wrote.
  */
-function refitLayouts(events: readonly TraceEvent[]): { readonly refits: number; readonly layouts: number } {
+function refitLayouts(events: readonly TraceEvent[]): {
+  readonly refits: number;
+  readonly layouts: number;
+} {
   let refits = 0;
   let layouts = 0;
   let inside = false;
@@ -104,13 +112,25 @@ test(`a sidebar width change refits ${ROWS} rows in at most ${MAX_LAYOUTS} layou
     );
   const before = await floors();
   const cdp = await page.context().newCDPSession(page);
+  // Tracing ends only once the rows' observer has marked its refit, and two frames later so the layout of what it
+  // wrote is inside the trace too: under a loaded suite the callback can come after two frames (#4632).
   const events = await trace(cdp, () =>
     page.evaluate(
-      () =>
-        new Promise((resolve) => {
+      (bound) =>
+        new Promise<void>((resolve) => {
+          const done = (): void => {
+            observer.disconnect();
+            clearTimeout(timer);
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          };
+          const observer = new PerformanceObserver((list) => {
+            if (list.getEntriesByName("refit:end").length > 0) done();
+          });
+          observer.observe({ type: "mark" });
+          const timer = setTimeout(done, bound);
           document.documentElement.style.setProperty("--sidebar-width", "15.5rem");
-          requestAnimationFrame(() => requestAnimationFrame(resolve));
         }),
+      REFIT_BOUND_MS,
     ),
   );
   const after = await floors();

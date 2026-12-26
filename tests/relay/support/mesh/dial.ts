@@ -1,3 +1,4 @@
+import { HELLO_REQUEST_LINE } from "@doriface/client";
 import {
   type ClientSuite,
   type HostIdentity,
@@ -13,6 +14,7 @@ import type { Mesh } from "./mesh.ts";
 import type { MeshHost } from "./mesh-host.ts";
 
 export type Stream = "hc" | "mesh";
+const HELLO = new TextEncoder().encode(HELLO_REQUEST_LINE);
 
 /** session-pq-eph: a hybrid kind that needs no pinned key, the one the harness offers every target. */
 export const HYBRID: ClientSuite = { kind: "hybrid" };
@@ -24,6 +26,8 @@ export type Dialed =
       readonly closed: Promise<number | undefined>;
       /** Plaintext bytes the target sent on the session so far. */
       received(): number;
+      /** Asks the target for hc's hello, as every client does first. */
+      hello(): void;
       close(): void;
     }
   | { readonly kind: "refused"; readonly code: number | undefined };
@@ -60,7 +64,13 @@ export async function dialAs(mesh: Mesh, who: HostIdentity, target: MeshHost, st
     const closed = new Promise<number | undefined>((resolve) => {
       secure.onClose((error) => resolve(error instanceof SecureLinkError ? error.code : undefined));
     });
-    return { kind: "open", closed, received: () => received, close: () => secure.close() };
+    return {
+      kind: "open",
+      closed,
+      received: () => received,
+      hello: () => secure.send(HELLO),
+      close: () => secure.close(),
+    };
   } catch (error) {
     if (error instanceof SecureLinkError) return { kind: "refused", code: error.code };
     throw error;

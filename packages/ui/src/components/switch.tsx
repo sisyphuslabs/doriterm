@@ -29,7 +29,7 @@ export function Switch({ className, ...props }: SwitchProps) {
     >
       <BaseSwitch.Thumb
         className={cn(
-          "size-3.5 rounded-full bg-muted-foreground transition-transform duration-(--duration-micro) ease-out",
+          "size-3.5 rounded-full bg-muted-foreground transition-[translate,background-color] duration-(--duration-color) ease-out",
           "data-checked:translate-x-4 data-checked:bg-brand-foreground data-disabled:data-checked:bg-muted",
         )}
       />

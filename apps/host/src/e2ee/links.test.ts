@@ -52,4 +52,23 @@ describe("plaintextLink", () => {
     expect(delivered).toEqual([1, 2, 3]);
     expect(errors).toEqual([]);
   });
+
+  test("a write its wire loses is no failure while the session is kept: it waits for the next link", async () => {
+    const next = Promise.withResolvers<void>();
+    let kept = true;
+    const secure: PlaintextSession = { ...fakeSecure(), attached: () => (kept ? Promise.resolve() : next.promise) };
+    const wire: Wire = {
+      flushed: () => {
+        kept = false;
+        return Promise.reject(new Error("the wire is closed"));
+      },
+      readWhen: () => undefined,
+    };
+    let taken = false;
+    const sent = Promise.resolve(plaintextLink(secure, wire).send(Uint8Array.of(1))).then(() => (taken = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(taken).toBe(false);
+    next.resolve();
+    expect(await sent).toBe(true);
+  });
 });

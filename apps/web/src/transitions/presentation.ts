@@ -38,7 +38,8 @@ export function usePresentation() {
   const previous = committed.current;
   const address = useMemo(() => phoneRoute(search), [search]);
   const route = backgroundRoute(pathname, address, previous?.route ?? null);
-  const workspace = pathname !== "/" && previous?.route === route ? previous : { route, compact };
+  const workspaceCompact = pathname !== "/" && previous?.route === route ? previous.compact : compact;
+  const workspace = useMemo(() => ({ route, compact: workspaceCompact }), [route, workspaceCompact]);
   useLayoutEffect(() => {
     committed.current = workspace;
   }, [workspace]);

@@ -5,9 +5,7 @@ import { usePaneResizing } from "../layout/pane-resizing.ts";
 import { type MatchRect, matchRects, type PageMatch } from "./pdf-match-rects.ts";
 
 type Drawn =
-  | { readonly phase: "rendering" }
-  | { readonly phase: "done" }
-  | { readonly phase: "failed"; readonly reason: string };
+  { readonly phase: "rendering" } | { readonly phase: "done" } | { readonly phase: "failed"; readonly reason: string };
 
 interface PageSize {
   readonly width: number;

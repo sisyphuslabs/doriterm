@@ -99,7 +99,7 @@ it("skips generated sources by path, so only hand-written files are ratcheted", 
   ).toEqual(["packages/protocol/src/generated-names.ts", "apps/landing/main.js"]);
 });
 
-// The ratchet's own lint run in a scratch git repo that reuses this repo's oxlint and plugin, with a
+// The ratchet's own lint run in a scratch git repo that reuses this repo's plugin, with a
 // violating test beside a copy of the ratchet config (a config's ignorePatterns resolve in its own
 // directory). Listed in .eslintignore, the test is still counted; hidden by the config's
 // ignorePatterns, which --no-ignore does not reach, it is reported as skipped instead of as zero.

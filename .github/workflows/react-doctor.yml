@@ -1,0 +1,47 @@
+name: React Doctor
+
+# Advisory PR scan for React issues introduced in changed files (sticky comment + inline review comments).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  statuses: write
+
+concurrency:
+  group: react-doctor-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  react-doctor:
+    name: React Doctor
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: millionco/react-doctor@695e46eee203a5d1855020191aa7e9c010a1250e # v2.4.0
+        with:
+          directory: "apps/web"
+          blocking: none
+          scope: changed
+      - name: Workflow summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## React Doctor"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Job status | ${{ job.status }} |"
+            echo "| Directory | `apps/web` |"
+            echo "| Scope | changed (advisory) |"
+            echo "| Commit | `${{ github.sha }}` |"
+          } >> "$GITHUB_STEP_SUMMARY"

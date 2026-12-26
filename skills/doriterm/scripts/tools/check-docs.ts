@@ -3,7 +3,7 @@
 // In the documents a call is written on one of these receivers:
 //   dt       the doriterm client            box   a doriterm machine handle
 //   term     a terminal handle              bunshin  the herdr-bunshin client
-//   m        a herdr-bunshin machine
+//   m        a herdr-bunshin machine       events   a stream dt.events() returned
 // A call on any other name inside code (`thing.method(`) fails too, unless the name is a
 // JavaScript global the examples use. `a?.b`, `a["b"]` and a chain broken across lines are read as
 // `a.b`, and the method named in `dt.hc.call("...")` or `dt.hc.callAny("...")` must be one hc has.
@@ -98,6 +98,7 @@ if (import.meta.main) {
     dt,
     box: await dt.machines.get("box"),
     term: dt.terminal("t1"),
+    events: dt.events(),
     bunshin: core.bunshin,
     m: await core.bunshin.machines.get("box"),
   };
@@ -110,7 +111,7 @@ if (import.meta.main) {
       ),
     )
   ).flat();
-  cleanUp();
+  await cleanUp();
   for (const each of new Set(missing)) console.error(`no such call: ${each}`);
   if (missing.length > 0) process.exit(1);
   console.log(`${DOCUMENTS.length} documents name only calls that exist`);

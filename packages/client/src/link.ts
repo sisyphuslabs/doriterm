@@ -9,12 +9,18 @@ export interface ByteLink {
   send(bytes: Uint8Array): void;
   onData(listener: (bytes: Uint8Array) => void): Unsubscribe;
   onClose(listener: (error: Error | undefined) => void): Unsubscribe;
-  close(): void;
+  /** `code`: a WebSocket close code, which transports that have one may honour. */
+  close(code?: number): void;
   /**
    * The connection found the link silent or gone. A link that can carry on over a new socket (a resumable session)
    * takes the loss and returns true: the connection stays open and waits. Absent or false, the connection closes.
    */
   lost?(reason: Error): boolean;
+  /**
+   * When (`performance.now()`) the core's computer last showed that it is there, credit for what it took included; that
+   * credit is the only sign during an upload. Undefined on a link that cannot tell more than its data does.
+   */
+  heardAt?(): number | undefined;
 }
 
 export class LinkClosedError extends Error {

@@ -11,6 +11,8 @@ export interface ByteLink {
   close(code?: number, reason?: string): void;
   /** Optional hint of bytes the transport can send now without waiting on flow-control credit. */
   availableWindow?(): number | undefined;
+  /** When (`performance.now()`) the peer last showed that it is there; undefined on a link that cannot tell. */
+  heardAt?(): number | undefined;
 }
 
 export const CloseCode = {

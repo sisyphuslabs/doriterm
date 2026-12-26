@@ -86,6 +86,49 @@ test.describe("telemetry first-run consent and Settings > Privacy (#3471)", () =
     expect(collectorRequests).toEqual([]);
   });
 
+  for (const path of ["/", "/pair", "/settings"]) {
+    test(`the question comes with the first screen of ${path}, never over a button already shown (#5210)`, async ({
+      page,
+    }) => {
+      await page.addInitScript(() => localStorage.removeItem("doriface.connection"));
+      await page.addInitScript(() => {
+        Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true);
+        let asked = false;
+        new MutationObserver(() => {
+          asked ||= document.querySelector('[role="alertdialog"]') !== null;
+          if (!asked && document.querySelector("button") !== null) Reflect.set(globalThis, "__buttonFirst", true);
+        }).observe(document, { childList: true, subtree: true });
+      });
+      // The question's code comes late, as on a slow computer or network: every other chunk is there before it.
+      await page.route(/\/assets\/consent-gate-/, async (route) => {
+        const response = await route.fetch();
+        await page.waitForTimeout(700);
+        await route.fulfill({ response });
+      });
+      await page.goto(path);
+      const modal = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
+      await expect(modal).toBeVisible();
+      expect(await page.evaluate(() => Reflect.get(globalThis, "__buttonFirst"))).toBeUndefined();
+      await modal.getByRole("button", { name: "Decline all" }).click();
+      await expect(page.getByRole("button").first()).toBeVisible();
+    });
+  }
+
+  test("a question that cannot load holds a new device back for two seconds, and one with a machine not at all", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+    await page.route(/\/assets\/consent-gate-/, () => undefined);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
+    // When the first screen was drawn, on the page's own clock: well before the question's limit.
+    const drawnAt = await page.evaluate(() => performance.now());
+    expect(drawnAt).toBeLessThan(1_900);
+    await page.addInitScript(() => localStorage.removeItem("doriface.connection"));
+    await page.goto("/pair");
+    await expect(page.getByRole("button").first()).toBeVisible();
+  });
+
   test("Settings > Privacy toggles immediately purge local queue on opt-out and Delete data invokes /v1/forget", async ({
     page,
   }) => {

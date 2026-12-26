@@ -14,7 +14,7 @@ bunx playwright test e2e/terminal-shift-drag.e2e.ts e2e/phone-browse-mode.e2e.ts
 - RED ran with every production file the branch changes (`apps/web/src/**` and
   `packages/ui/src/components/extra-keys-bar.tsx`) checked out from the base `af2a48e8`, or deleted where the base
   lacks it, and with the specs unchanged. The tree was restored afterwards (`git checkout HEAD -- apps/web/src
-  packages/ui/src`).
+packages/ui/src`).
 
 ## RED: base production files (exit 1)
 

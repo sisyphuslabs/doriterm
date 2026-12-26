@@ -17,6 +17,7 @@ import { browserOps } from "./browser-ops.ts";
 import { filesOps } from "./files-ops.ts";
 import { inspectorFilesOps, inspectorOps } from "./inspector-ops.ts";
 import { panelsOps } from "./panels-ops.ts";
+import { meshOps } from "./mesh-ops.ts";
 
 export const doritermSurface = (dt: Doriterm) =>
   defineSurface({
@@ -44,6 +45,8 @@ export const doritermSurface = (dt: Doriterm) =>
       inspector: inspectorOps(dt),
       files: { ...filesOps(dt), ...inspectorFilesOps(dt) },
       panels: panelsOps(dt),
+      mesh: meshOps(dt),
+      join: meshOps(dt).join,
       hc: hcOps(dt.hc),
     },
   });

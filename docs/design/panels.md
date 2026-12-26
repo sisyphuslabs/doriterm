@@ -89,7 +89,7 @@ one of theirs, and a client can tell a Doriterm panel from someone else's by its
   `beside`, #3195).
 
 Where they are drawn: `apps/web/src/workspace/pane-slot.tsx` routes each kind; writes go through
-`apps/web/src/workspace/use-panels.ts` (`openPanel`, `closePanel`, `setPanelProps`).
+`apps/web/src/panels/use-panels.ts` (`openPanel`, `closePanel`, `setPanelProps`).
 
 ### Multi-machine Files (#3421)
 
@@ -156,7 +156,7 @@ A client that meets a `mod` it cannot draw:
 
 1. Keeps the block, its `props` and every other field exactly as read. Edits to other tabs and panes write the
    document as read with only their own change, so unknown fields survive them (`packages/protocol/src/layout/
-   document.test.ts`, the fixture with unknown fields).
+document.test.ts`, the fixture with unknown fields).
 2. Draws a placeholder in the pane's place that names the panel and what to do, and offers Close panel.
 3. Removes the block only when the person presses Close panel (`closePanel`). It never drops, renames or "repairs" a
    block on load.

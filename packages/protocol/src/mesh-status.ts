@@ -68,14 +68,7 @@ export const SOLO_JOINS_VERSION = 1;
  * host, `absent` is not added (yet). `hc_missing` and `incompatible` are herdr's refusals to add or dial it.
  */
 export type MeshLineState =
-  | "self"
-  | "connected"
-  | "connecting"
-  | "unreachable"
-  | "hc_missing"
-  | "incompatible"
-  | "needs_login"
-  | "absent";
+  "self" | "connected" | "connecting" | "unreachable" | "hc_missing" | "incompatible" | "needs_login" | "absent";
 
 /** The line states section 8.1 shows with herdr's reason. */
 export const MESH_LINE_STATES_WITH_REASON: readonly MeshLineState[] = ["unreachable", "hc_missing", "incompatible"];

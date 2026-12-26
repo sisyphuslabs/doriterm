@@ -5,35 +5,11 @@ import { coreError, DoritermError } from "../src/errors.ts";
 import type { Control } from "../src/host.ts";
 import type { Raw } from "../src/json.ts";
 import { hostIdOf, meshApi } from "../src/mesh.ts";
+import { hostState } from "./support/host-state.ts";
 import { scratchDir } from "./support/scratch.ts";
 
 const LINK_SECRET = Buffer.alloc(32, 7).toString("base64url");
 const SECRET = "doriface://pair#h=abc&p=TOPSECRETTOPSECRET";
-
-const lastBytes = async (key: CryptoKey): Promise<Uint8Array> =>
-  new Uint8Array(await crypto.subtle.exportKey("pkcs8", key)).subarray(-32);
-
-const pairOf = (generated: CryptoKey | CryptoKeyPair): CryptoKeyPair => {
-  if ("privateKey" in generated) return generated;
-  throw new Error("expected a key pair");
-};
-
-const hostState = async () => {
-  const dir = scratchDir();
-  const noise = pairOf(await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]));
-  const sign = pairOf(
-    await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]),
-  );
-  const pub = async (key: CryptoKey) => new Uint8Array(await crypto.subtle.exportKey("raw", key));
-  writeFileSync(
-    join(dir, "host-keys.json"),
-    JSON.stringify({
-      noiseSecret: Buffer.from(await lastBytes(noise.privateKey)).toString("base64url"),
-      signSecret: Buffer.from(await lastBytes(sign.privateKey)).toString("base64url"),
-    }),
-  );
-  return { dir, noisePub: await pub(noise.publicKey), signPub: await pub(sign.publicKey) };
-};
 
 const host = (
   answer: (request: Raw) => unknown = () => ({ linkSecret: LINK_SECRET, expiresAt: 0 }),
@@ -55,7 +31,7 @@ const kindOf = (work: Promise<unknown>): Promise<string> =>
 describe("the link offer builds", () => {
   test("carries what the product's parsePairingLink accepts, field by field", async () => {
     const state = await hostState();
-    const offer = await meshApi(host().control, () => state.dir).offer();
+    const offer = await meshApi(host().control, () => state.dir).offered((opened) => opened);
 
     const url = new URL(offer.link);
     const fragment = new URLSearchParams(url.hash.slice(1));
@@ -80,9 +56,15 @@ describe("the link offer builds", () => {
     const state = await hostState();
     const empty = scratchDir();
 
-    expect(await kindOf(meshApi(host().control, () => empty).offer())).toBe("no_host_keys");
+    expect(await kindOf(meshApi(host().control, () => empty).offered((opened) => opened))).toBe(
+      "no_host_keys",
+    );
     expect(
-      await kindOf(meshApi(host(() => ({ expiresAt: 0 })).control, () => state.dir).offer()),
+      await kindOf(
+        meshApi(host(() => ({ expiresAt: 0 })).control, () => state.dir).offered(
+          (opened) => opened,
+        ),
+      ),
     ).toBe("bad_reply");
   });
 });
@@ -204,6 +186,38 @@ describe("joining from a path that is not a plain invite", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("joining with a pasted invite", () => {
+  const WEB = SECRET.replace("doriface://", "https://app.example/");
+
+  test.each([
+    ["the command", `doriterm join '${SECRET}'`, SECRET],
+    ["a link after a space", ` ${SECRET}\n`, SECRET],
+    ["a quoted link", `"${SECRET}"`, SECRET],
+    ["a web link", WEB, WEB],
+  ])("%s sends its link", async (_, pasted, link) => {
+    const { sent, control } = host();
+
+    await meshApi(control, () => "/absent").join(pasted);
+
+    expect(sent.map((request) => request["target"])).toEqual([link]);
+  });
+
+  test.each([
+    ["broken by a line end", SECRET.replace("#", "\n#")],
+    ["without its start", SECRET.slice(SECRET.indexOf("#"))],
+  ])("a link %s is refused and not repeated", async (_, pasted) => {
+    const { sent, control } = host();
+
+    const error = await meshApi(control, () => "/absent")
+      .join(pasted)
+      .catch((thrown: unknown) => thrown);
+
+    expect(error instanceof DoritermError ? error.kind : error).toBe("usage");
+    expect(JSON.stringify([String(error), error])).not.toContain("TOPSECRET");
+    expect(sent).toEqual([]);
   });
 });
 

@@ -2,7 +2,8 @@ import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { JOIN_ENTRY_URL, serveJoinEntry } from "./mesh-join-entry.ts";
 import { openSettingsSection } from "./settings-sections.ts";
 
 // The desktop app reaches its own computer's host over loopback, with the per-launch token. Settings > Voice input >
@@ -85,4 +86,136 @@ test("the desktop app on its own computer's host becomes a member of that host's
       { timeout: 60_000 },
     )
     .toEqual([3, 3]);
+});
+
+interface WaitingJoin {
+  readonly nonce: string;
+  readonly name: string;
+  readonly fingerprint: string;
+}
+
+/**
+ * Every join waiting on a host that this page is told about, by its id. A message is hc frames, each a binary header and
+ * then JSON, so a join is found in the message's text.
+ */
+function waitingJoins(page: Page): ReadonlyMap<string, WaitingJoin> {
+  const found = new Map<string, WaitingJoin>();
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      for (const [text] of payload.toString().matchAll(/\{[^{}]*"joinerConfirmed"[^{}]*\}/g)) {
+        const told = JSON.parse(text) as WaitingJoin;
+        found.set(told.nonce, told);
+      }
+    }),
+  );
+  return found;
+}
+
+/** The device id of the page's own stored key, whole: 40 hex digits, worked out here and not by the app's own code. */
+async function deviceIdOf(page: Page): Promise<string> {
+  const digest = await page.evaluate(async () => {
+    const opening = indexedDB.open("doriface");
+    const key = await new Promise<unknown>((resolve, reject) => {
+      opening.addEventListener("error", () => reject(opening.error));
+      opening.addEventListener("success", () => {
+        const request = opening.result.transaction("device").objectStore("device").get("device-key");
+        request.addEventListener("success", () => resolve(request.result));
+        request.addEventListener("error", () => reject(request.error));
+      });
+    });
+    const publicKey: unknown = typeof key === "object" && key !== null ? Reflect.get(key, "publicKey") : undefined;
+    if (!(publicKey instanceof Uint8Array)) throw new Error("the page keeps no WebCrypto device key");
+    return [...new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(publicKey)))];
+  });
+  return Buffer.from(digest.slice(0, 20)).toString("hex").toUpperCase();
+}
+
+const digits = (fingerprint: string): string => fingerprint.replaceAll(" ", "");
+
+/** The names a's own mesh status lists. */
+const memberNames = async (): Promise<string[]> => {
+  const held = JSON.parse(await ask("STATUS", "MEMBERS ")) as { readonly a: readonly { readonly name: string }[] };
+  return held.a.map((member) => member.name);
+};
+
+test("the desktop app shows no join card for itself, and one for another device of the same name (#4731)", async ({
+  page,
+  browser,
+}) => {
+  const own = ready;
+  if (own === undefined || own.loopbackUrl === "") throw new Error("mesh-hosts named no loopback address for a");
+  const waiting = waitingJoins(page);
+  const settings = { mode: "loopback", loopbackUrl: own.loopbackUrl, token: TOKEN, hostId: "" };
+  await page.addInitScript(
+    ([connection, url, token]) => {
+      localStorage.setItem("doriface.connection", connection);
+      Object.defineProperty(window, "doriface", { value: { startLocalHost: async () => ({ url, token }) } });
+      // A card can come and go between two looks, so each one is kept as it is drawn.
+      const drawn: string[] = [];
+      Reflect.set(window, "__joinCards", drawn);
+      new MutationObserver(() => {
+        const nonce = document.querySelector("[data-join-request]")?.getAttribute("data-join-request");
+        if (typeof nonce === "string" && !drawn.includes(nonce)) drawn.push(nonce);
+      }).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["data-join-request"],
+      });
+    },
+    [JSON.stringify(settings), own.loopbackUrl, TOKEN] as const,
+  );
+  const drawnCards = () => page.evaluate(() => Reflect.get(window, "__joinCards") as string[]);
+  await page.goto("/");
+
+  // The app's own join: the host told the page about it, and it is done once a lists the page as a member.
+  await expect.poll(() => waiting.size, { timeout: 120_000 }).toBe(1);
+  const [mine] = [...waiting.values()];
+  if (mine === undefined) throw new Error("the page was told of no join");
+  expect(digits(mine.fingerprint)).toBe(await deviceIdOf(page));
+  await expect.poll(memberNames, { timeout: 60_000 }).toContain(mine.name);
+  expect(await drawnCards()).toEqual([]);
+
+  // Another device that has the same name asks to join: that one is the owner's to answer, on the card.
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  try {
+    await context.addInitScript(() =>
+      localStorage.setItem(
+        "doriface.connection",
+        JSON.stringify({ mode: "loopback", loopbackUrl: "ws://127.0.0.1:9/v1/hc", token: "unused" }),
+      ),
+    );
+    const other = await context.newPage();
+    await other.goto("/");
+    await serveJoinEntry(other);
+    const compared = Promise.withResolvers<string>();
+    await other.exposeFunction("approveJoinCode", (code: string) => {
+      compared.resolve(code);
+      return true;
+    });
+    const joined = other.evaluate(
+      async ({ specifier, fragment, name }) => {
+        const loaded: unknown = await import(specifier);
+        const joinMesh: unknown =
+          typeof loaded === "object" && loaded !== null ? Reflect.get(loaded, "join") : undefined;
+        if (typeof joinMesh !== "function") throw new Error("the join entry exports no join");
+        await Reflect.apply(joinMesh, loaded, [fragment, name]);
+      },
+      { specifier: JOIN_ENTRY_URL, fragment: await ask("MESH", "LINK "), name: mine.name },
+    );
+    joined.catch(() => undefined);
+
+    const card = page.locator("[data-join-request]");
+    await expect(card.getByRole("heading", { name: `${mine.name} wants to join` })).toBeVisible({ timeout: 60_000 });
+    const theirs = waiting.get((await card.getAttribute("data-join-request")) ?? "");
+    if (theirs === undefined) throw new Error("the card shows a join the page was not told of");
+    expect(digits(theirs.fingerprint)).toBe(await deviceIdOf(other));
+    expect(digits(theirs.fingerprint)).not.toBe(digits(mine.fingerprint));
+    await expect(card.getByLabel("Join code")).toHaveText(await compared.promise);
+    await card.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+    await joined;
+    expect(await drawnCards()).toEqual([theirs.nonce]);
+  } finally {
+    await context.close();
+  }
 });

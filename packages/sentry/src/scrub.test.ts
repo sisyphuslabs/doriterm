@@ -112,7 +112,7 @@ function hostileEvent(): ErrorEvent {
                 pre_context: ["const token = 'sk-live-0123456789abcdefghijklmnop';"],
                 vars: { secret: "correct-horse-battery-staple" },
               },
-              { filename: `${SECRETS.query}`, function: "fetch", lineno: 1, colno: 1 },
+              { filename: SECRETS.query, function: "fetch", lineno: 1, colno: 1 },
             ],
           },
         },

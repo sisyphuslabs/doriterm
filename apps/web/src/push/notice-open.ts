@@ -114,7 +114,7 @@ export async function listenForAppNotices(toWorkspace: () => void, plugin = nati
   await plugin
     .takeLaunchTap()
     .then(({ tap }) => {
-      launchNotice = tap !== null && openTapped(tap.url, toWorkspace);
+      launchNotice = tap != null && openTapped(tap.url, toWorkspace);
       return launchNotice;
     })
     .finally(() => setLaunchPending(false));

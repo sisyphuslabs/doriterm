@@ -11,9 +11,9 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -b",
-    "lint": "oxlint --deny-warnings && bun .github/scripts/lint-ratchet.ts",
-    "lint:ratchet:update": "bun .github/scripts/lint-ratchet.ts --update",
-    "fmt:check": "bun fmt --check",
+    "lint": "bun scripts/ci/require-bun.mjs && bun lint --no-script --deny-warnings && bun .github/scripts/lint-ratchet.ts",
+    "lint:ratchet:update": "bun scripts/ci/require-bun.mjs && bun .github/scripts/lint-ratchet.ts --update",
+    "fmt:check": "bun scripts/ci/require-bun.mjs && bun fmt --check",
     "gen:api:check": "bun run --cwd packages/protocol gen:api:check",
     "test": "bun apps/host/scripts/test-run.ts && bun tests/relay/private-relay.ts notice",
     "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run gen:api:check && bun run check:posthog && bun run check:privacy && bun run check:sourcemaps",
@@ -29,26 +29,37 @@
     "check:posthog": "bun .github/scripts/check-posthog-sinks.mjs && bun test ./.github/scripts/check-posthog-sinks.test.mjs"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "husky": "9.1.7",
-    "oxc-parser": "0.148.0",
-    "oxfmt": "0.75.0",
-    "oxlint": "1.96.0",
-    "typescript": "7.0.2"
+    "oxc-parser": "0.163.0",
+    "typescript": "7.1.2"
   },
   "overrides": {
+    "@electron/universal": {
+      "minimatch": "11.0.13"
+    },
     "@xmldom/xmldom": "0.8.15",
+    "app-builder-lib": {
+      "minimatch": "11.0.13",
+      "semver": "7.8.6"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
     "node-gyp": "13.2.0",
-    "tar": "8.1.8"
+    "tar": "8.1.8",
+    "workbox-build": {
+      "glob": "14.0.9"
+    }
   },
   "engines": {
-    "bun": ">=1.4.5"
+    "bun": ">=1.5.0"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "patchedDependencies": {
     "@wterm/dom@0.6.1": "patches/@wterm%2Fdom@0.6.1.patch",
     "@wterm/ghostty@0.6.1": "patches/@wterm%2Fghostty@0.6.1.patch",
-    "@pierre/diffs@1.7.2": "patches/@pierre%2Fdiffs@1.7.2.patch",
-    "app-builder-lib@26.18.0": "patches/app-builder-lib@26.18.0.patch"
+    "app-builder-lib@26.18.0": "patches/app-builder-lib@26.18.0.patch",
+    "@pierre/diffs@1.7.3": "patches/@pierre%2Fdiffs@1.7.3.patch"
   }
 }

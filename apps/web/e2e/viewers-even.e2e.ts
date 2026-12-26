@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { ctrlClickRow, heroPng, specPdf } from "./viewer-files.ts";
@@ -40,6 +41,8 @@ test("hero.png and spec.pdf opened from Files share the tab evenly, and Fit show
   await tree.getByRole("treeitem", { name: /^spec\.pdf/ }).click();
   const spec = page.getByRole("region", { name: "spec.pdf viewer" });
   await expect(spec.locator('[data-page="1"]')).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  // hero.png's pane keeps its old width until its move to a half has ended (pane-motion.ts).
+  await atRest(page);
   const halves = await page
     .locator("[role=tabpanel]:not([hidden]) [data-slot=viewer]")
     .evaluateAll((all) => all.map((each) => each.getBoundingClientRect().width));

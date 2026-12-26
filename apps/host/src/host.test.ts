@@ -84,11 +84,11 @@ describe("doriface-host against a real hc", () => {
       `byte-identical: hello reply ${helloViaHost.byteLength} B, terminal.list frame ${listViaHost.byteLength} B`,
     );
 
-    // This client's own child, and the one the host watches its core over (it removes Ended terminals). The one-shot
-    // child that writes the host's OS on its first pipe, and each git-facts tick's child (#440), are counted only until
-    // they exit, so wait for both first; the next tick waits on a timer, which cannot run before the count below.
+    // Three long-lived children: this client's pipe, the end sweeper watching the core, and the git-facts publisher
+    // reusing its own persistent connection across ticks (#3664). The one-shot child that writes host info exits once
+    // settled, so wait for both writers before counting.
     await Promise.all([host.hostInfoSettled(), host.gitFactsSettled()]);
-    expect(await hcConnectsOf(session.name)).toHaveLength(2);
+    expect(await hcConnectsOf(session.name)).toHaveLength(3);
     client.socket.close();
   });
 

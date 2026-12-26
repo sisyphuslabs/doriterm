@@ -1,11 +1,11 @@
-import { MESH_STATUS_DOC, PAIRED_DEVICES_DOC, parsePairedDevicesDoc } from "@doriface/protocol";
+import { MESH_STATUS_DOC, PAIRED_DEVICES_DOC } from "@doriface/protocol";
 import { Button, Dialog } from "@doriface/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConnection } from "../connection/store.ts";
 import { rosterFor } from "../roster/roster.ts";
 import { desktopDevices, type DesktopDevicesAnswer } from "../desktop/device-bridge.ts";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
-import { pairedDevicesView, type PairedDevicesView } from "./paired-devices.ts";
+import { devicesFromDoc, pairedDevicesView, type PairedDevicesView } from "./paired-devices.ts";
 
 /** This computer's paired phones and browsers as the shell lists them, and their revoke (Settings and Devices). */
 export interface PairedDevices {
@@ -21,14 +21,6 @@ export interface PairedDevices {
    * is read from the host's `doriface-devices` document and has no revoke (#2002).
    */
   readonly canRevoke: boolean;
-}
-
-/** The list as the host's own `doriface-devices` document has it, for a client with no desktop shell (#2002). */
-export async function devicesFromDoc(readDoc: (name: string) => Promise<unknown>): Promise<DesktopDevicesAnswer> {
-  const parsed = parsePairedDevicesDoc(await readDoc(PAIRED_DEVICES_DOC));
-  return parsed === undefined
-    ? { state: "unavailable", reason: "This computer's host has not listed its paired devices yet." }
-    : { state: "listed", devices: parsed.devices };
 }
 
 /**

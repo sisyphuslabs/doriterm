@@ -49,11 +49,8 @@ afterEach(async () => {
   globalThis.fetch = realFetch;
 });
 
-const spyFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-  sent.push({
-    url: String(input),
-    body: typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array),
-  });
+const spyFetch = async (url: string, init: RequestInit): Promise<Response> => {
+  sent.push({ url, body: await new Response(init.body).text() });
   return new Response(null, { status: 200 });
 };
 

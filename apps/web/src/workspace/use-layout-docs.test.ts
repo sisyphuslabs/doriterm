@@ -1,10 +1,18 @@
 import { expect, test } from "bun:test";
 import { HcRpcError, type JsonValue, type MachineView } from "@doriface/protocol";
 import { LayoutDoc } from "@doriface/protocol/layout";
-import { graceViews, OFFLINE_GRACE_MS } from "./machine-grace.ts";
-import { machineCause } from "./machine-cause.ts";
-import { stateLabel } from "./machines.ts";
-import { docCalls, docEdit, layoutsRestored, LAYOUT_LOADING, noEditsWhy, readOnlyOf } from "./use-layout-docs.ts";
+import { graceViews, OFFLINE_GRACE_MS } from "../roster/machine-grace.ts";
+import { machineCause } from "../roster/machine-cause.ts";
+import { stateLabel } from "../roster/machine-entries.ts";
+import {
+  docCalls,
+  docEdit,
+  layoutsRestored,
+  LAYOUT_LOADING,
+  noEditsWhy,
+  readOnlyOf,
+  unreadLayouts,
+} from "./use-layout-docs.ts";
 
 const noChange = (): null => null;
 
@@ -205,4 +213,29 @@ test("a layout read that failed because the link is down takes no edits until th
   const failed = { phase: "unavailable", reason: "the connection closed" } as const;
   expect(readOnlyOf(failed, "unused", false)).toBe("the connection closed");
   expect(readOnlyOf(failed, "unused", true)).toBeNull();
+});
+
+test("one unreadable layout is one message per machine: read failed or content not understood, never both (#5378)", () => {
+  expect(
+    unreadLayouts([{ machine: null, unread: undefined, unreadable: "a tab field is not text" }], "studio"),
+  ).toEqual([{ machine: "studio", reason: "a tab field is not text" }]);
+  expect(unreadLayouts([{ machine: null, unread: "doc.get did not answer", unreadable: undefined }], "studio")).toEqual(
+    [{ machine: "studio", reason: "doc.get did not answer" }],
+  );
+  // Both phases on one machine still name it once; different machines each get their own message.
+  expect(
+    unreadLayouts([{ machine: "box", unread: "doc.get did not answer", unreadable: "a bad tree" }], "studio"),
+  ).toEqual([{ machine: "box", reason: "doc.get did not answer" }]);
+  expect(
+    unreadLayouts(
+      [
+        { machine: null, unread: "doc.get did not answer", unreadable: undefined },
+        { machine: "box", unread: undefined, unreadable: "a bad tree" },
+      ],
+      "studio",
+    ),
+  ).toEqual([
+    { machine: "studio", reason: "doc.get did not answer" },
+    { machine: "box", reason: "a bad tree" },
+  ]);
 });

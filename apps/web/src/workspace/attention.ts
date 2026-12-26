@@ -98,6 +98,13 @@ export function someoneElseNeedsYou(terminals: readonly Session[], inView: strin
 /** A live terminal whose agent needs the person: what "N needs you" counts and opens. */
 const waitsForYou = (terminal: Session): boolean => terminal.state === "live" && agentStatus(terminal) === "blocked";
 
+/** Live agents blocked on a question, counted for the phone tab bar and the space in view. */
+export function needsYouCount(terminals: readonly Session[]): number {
+  let count = 0;
+  for (const terminal of terminals) if (waitsForYou(terminal)) count += 1;
+  return count;
+}
+
 /** How many terminals other than `inView` need you: the phone session sheet's next-agent count (#1467). */
 export function waitingBesides(terminals: readonly Session[], inView: string): number {
   return terminals.filter((terminal) => terminal.address !== inView && waitsForYou(terminal)).length;

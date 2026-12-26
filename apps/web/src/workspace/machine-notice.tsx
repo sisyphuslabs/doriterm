@@ -1,8 +1,9 @@
 import { Notice } from "@doriface/ui";
-import { machineCause } from "./machine-cause.ts";
-import { RemoveMachineButton, removable } from "./remove-machine.tsx";
+import { machineCause } from "../roster/machine-cause.ts";
+import { RemoveMachineButton } from "./remove-machine.tsx";
+import { removable } from "./machine-removal.ts";
 import { RetryButton } from "./retry-button.tsx";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 
 /**
  * A machine's problem under its header, with Try again and, for a machine added by hand, Remove beside it (#2456). A

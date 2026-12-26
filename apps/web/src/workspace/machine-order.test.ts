@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { DocWriteError } from "@doriface/protocol/layout";
+import { DocWriteError, UnansweredWriteError } from "@doriface/protocol/layout";
 import { arrangeMachines, moveMachine, orderNotSaved } from "./machine-order.ts";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 
 const machine = (core: string, name: string, local = false): MachineEntry => ({
   id: local ? "local" : `machine:${name}`,
@@ -76,6 +76,22 @@ describe("a machine order that was not saved (#205, #161)", () => {
     expect(orderNotSaved(new Error("the connection closed"))).toEqual({
       title,
       description: "The machine order could not be written: the connection closed.",
+    });
+  });
+
+  test("a move that may have been saved is not called unsaved", () => {
+    const title = "The machine order may not have been saved";
+    expect(orderNotSaved(new DocWriteError("unconfirmed", "another device changed it", "Another device"))).toEqual({
+      title,
+      description: "Another device changed the machine order before your move was confirmed. Retry if it is not there.",
+    });
+    const unanswered = new UnansweredWriteError(new Error("the connection closed"), {
+      version: 3,
+      docs: [],
+    });
+    expect(orderNotSaved(unanswered)).toEqual({
+      title,
+      description: "The machine order could not be written: the connection closed. Retry if your move is not there.",
     });
   });
 });

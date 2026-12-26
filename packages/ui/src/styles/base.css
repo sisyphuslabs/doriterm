@@ -3,6 +3,28 @@
 @import "./terminal-fonts.css";
 
 @layer base {
+  /* Interpolate 60% of the way from round (1) to squircle (2). Leave discs,
+     pills and pseudo-element dots on their native circular arcs. */
+  :root {
+    --control-corner: superellipse(1.6);
+  }
+
+  /* A non-circular clip around a terminal forces Chromium to composite the
+     entire scrolling surface. Smooth the controls, not the panes they operate on. */
+  :where(
+    button,
+    input,
+    select,
+    textarea,
+    [role="button"],
+    [role="group"],
+    [role="menuitem"],
+    [role="radio"],
+    [data-slot="segment-highlight"]
+  ):not(.rounded-full) {
+    corner-shape: var(--control-corner);
+  }
+
   *,
   ::before,
   ::after {

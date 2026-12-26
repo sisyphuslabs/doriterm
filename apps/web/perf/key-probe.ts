@@ -38,7 +38,10 @@ export async function startKeyProbe(terminal: Locator, source: KeySource): Promi
       const rowBox = rows()[at]?.getBoundingClientRect();
       return rowBox === undefined ? null : { row: at, col: Math.round((box.left - rowBox.left) / width) };
     };
-    const start = cursorAt(".term-cursor");
+    // A framed WebGL grid can draw the host cursor solely in the compositor's blink layer (#4058).
+    // Read it both before typing and on every frame. Only the glyph clock may follow prediction.
+    const hostCursor = () => cursorAt(".term-cursor") ?? cursorAt(".term-cursor-blink");
+    const start = hostCursor();
     if (start === null) throw new Error("the terminal shows no cursor to type after");
     const linear = (at: { row: number; col: number } | null, columns: number): number =>
       at === null ? Number.NEGATIVE_INFINITY : (at.row - start.row) * columns + at.col - start.col;
@@ -70,7 +73,7 @@ export async function startKeyProbe(terminal: Locator, source: KeySource): Promi
     };
     const sample = (): void => {
       const columns = Math.max(1, Math.round(root.getBoundingClientRect().width / cell()));
-      const echoed = linear(cursorAt(".term-cursor"), columns);
+      const echoed = linear(hostCursor(), columns);
       const predicted = Math.max(echoed, linear(cursorAt(".term-prediction-cursor"), columns));
       const glyphs = keys.filter((key) => key.glyph === null && predicted >= key.end);
       const echoes = keys.filter((key) => key.echo === null && echoed >= key.end);

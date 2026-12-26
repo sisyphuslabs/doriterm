@@ -185,3 +185,20 @@ test("Escape returns focus to New tab after a press on a disabled item", async (
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
+
+test("Escape from a focused New tab row restores the trigger after the held exit", async ({ page }) => {
+  await page.goto("/");
+  await page.addStyleTag({ content: HELD_EXITS });
+  const trigger = page.getByRole("button", { name: "New tab", exact: true });
+  await trigger.press("Enter");
+  const menu = page.getByRole("menu");
+  await opened(menu);
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  const closing = page.locator('[role="menu"][data-ending-style]');
+  await expect(closing).toHaveCount(1);
+  await endExits(page);
+  await expect(closing).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});

@@ -73,18 +73,19 @@ export async function pipe(ends: PipeEnds): Promise<Error | undefined> {
     secure.close();
   };
 
+  const drainAfter = async (wait: Promise<void>): Promise<void> => {
+    await wait;
+    while (pendingOutput.length > 0) {
+      const next = pendingOutput.shift();
+      if (next === undefined) break;
+      if (!output.write(next)) return drainAfter(output.drained());
+    }
+  };
+
   /** Drains queued output across any number of backpressure pauses under one continuous `HeldLink` hold. */
   const finishDrain = async (firstWait: Promise<void>): Promise<void> => {
-    const step = async (wait: Promise<void>): Promise<void> => {
-      await wait;
-      while (pendingOutput.length > 0) {
-        const next = pendingOutput.shift();
-        if (next === undefined) break;
-        if (!output.write(next)) return step(output.drained());
-      }
-    };
     try {
-      await step(firstWait);
+      await drainAfter(firstWait);
     } catch (error) {
       failOutput(error);
     } finally {

@@ -5,16 +5,14 @@ import { join } from "node:path";
 import { checkFuses } from "../scripts/check-fuses.ts";
 import { E2E_FUSES, RELEASE_FUSES } from "../scripts/fuse-profile.ts";
 
-const builder = JSON.parse(readFileSync(join(import.meta.dir, "..", "electron-builder.json"), "utf8")) as {
-  readonly electronFuses?: Readonly<Record<string, boolean>>;
-};
-
 describe("the packaged app's Electron fuses", () => {
   test("electron-builder writes exactly the release wire into every packaged binary", () => {
-    const { resetAdHocDarwinSignature, ...fuses } = builder.electronFuses ?? {};
-    expect(fuses).toEqual(RELEASE_FUSES);
-    // Flipping bytes breaks the framework's ad-hoc signature; an unsigned arm64 pack would not start without the reset.
-    expect(resetAdHocDarwinSignature).toBe(true);
+    const builder: unknown = JSON.parse(readFileSync(join(import.meta.dir, "..", "electron-builder.json"), "utf8"));
+    if (typeof builder !== "object" || builder === null || !("electronFuses" in builder)) {
+      throw new Error("missing electronFuses in electron-builder.json");
+    }
+    // Flipping bytes breaks the framework's ad-hoc signature. The unsigned arm64 pack needs the reset to start.
+    expect(builder.electronFuses).toEqual({ ...RELEASE_FUSES, resetAdHocDarwinSignature: true });
   });
 
   test("the e2e flavour differs from the release wire only in the inspector fuse", () => {
@@ -56,6 +54,11 @@ function universalWith(wires: readonly (readonly number[])[], name: string): str
 describe("check-fuses reads the wire back from a binary", () => {
   test("the release wire passes the release profile", async () => {
     const file = binaryWith(RELEASE_WIRE, "release");
+    expect(await checkFuses(file, "release")).toEqual({ ok: true, lines: [`FUSES_OK release ${file}`] });
+  });
+
+  test.each([ENABLE, DISABLE])("WasmTrapHandlers state %d leaves the release checks intact", async (state) => {
+    const file = binaryWith([...RELEASE_WIRE, state], `wasm-${state}`);
     expect(await checkFuses(file, "release")).toEqual({ ok: true, lines: [`FUSES_OK release ${file}`] });
   });
 

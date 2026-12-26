@@ -69,13 +69,14 @@ test("an End whose removal is held still removes the terminal when the user goes
   page,
 }) => {
   const { link, name, address } = await phoneOnTerminal(page, "end-back-close");
+  // Neither the terminal's stream nor the feed tells the page that the session is gone, which would close this screen by
+  // itself at a moment the test does not choose: the user always goes back first.
+  link.holdFromHost("finished_ms", '"method":"event"', '"method":"heartbeat"', '"method":"missed"');
   await confirmEndHolding(page, link, name, "terminal.rm");
   const ask = page.getByRole("dialog", { name: `End ${name}?` });
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toHaveCount(0);
-  // Back to the list, or there already: the screen leaves by itself once the session is gone.
-  const back = page.getByRole("button", { name: "Back to agents" });
-  if ((await back.count()) > 0) await back.click();
+  await page.getByRole("button", { name: "Back to agents" }).click();
   await expect(agentsList(page)).toBeVisible();
   await page.close();
   await expect.poll(() => onCore(address), { timeout: 15_000, message: `${address} still on the core` }).toBe(false);

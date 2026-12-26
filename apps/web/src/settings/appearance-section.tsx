@@ -21,7 +21,8 @@ import {
   type Density,
   type TerminalAppearance,
 } from "../appearance/appearance.ts";
-import { DEFAULT_APPEARANCE } from "../appearance/stored.ts";
+import { DEFAULT_APPEARANCE, WINDOW_OPACITY } from "../appearance/stored.ts";
+import { desktopTakesWindowOpacity } from "../desktop/bridge.ts";
 import { useSystemReducedMotion } from "../appearance/use-system-reduced-motion.ts";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { isDefault, single } from "../ghostty/config.ts";
@@ -76,6 +77,34 @@ function AnimationRow() {
           disabled={systemReduces}
           onValueChange={(motion) => appearanceStore.update({ motion })}
         />
+      }
+    />
+  );
+}
+
+/** How opaque the desktop workspace is over the window's material: one value for the sidebar, the bars and terminals. */
+function WindowOpacityRow() {
+  const opacity = useAppearance().windowOpacity ?? WINDOW_OPACITY.default;
+  return (
+    <SettingRow
+      title="Window opacity"
+      description="How much the sidebar, tab bar, status bar and terminals cover the system material behind the window. It shows on macOS and Windows 11 unless Reduce transparency is on."
+      control={
+        <div className="flex items-center gap-2">
+          <input
+            type="range"
+            aria-label="Window opacity"
+            min={WINDOW_OPACITY.min}
+            max={WINDOW_OPACITY.max}
+            step={1}
+            value={opacity}
+            onChange={(event) => appearanceStore.update({ windowOpacity: event.currentTarget.valueAsNumber })}
+            className="w-40 accent-foreground"
+          />
+          <output data-numeric className="min-w-10 text-right text-sm text-foreground tabular-nums">
+            {opacity}%
+          </output>
+        </div>
       }
     />
   );
@@ -208,6 +237,7 @@ export function AppearanceSection() {
           />
         }
       />
+      {desktopTakesWindowOpacity() ? <WindowOpacityRow /> : null}
       <AnimationRow />
       <TextSizeRow />
       <SettingRow

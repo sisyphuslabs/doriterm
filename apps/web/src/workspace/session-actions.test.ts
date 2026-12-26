@@ -110,6 +110,37 @@ describe("session actions", () => {
     ]);
   });
 
+  test("the removal goes out with the kill, before its answer: one round trip through a host that holds it (#1271)", async () => {
+    const killed = Promise.withResolvers<{ readonly state: "finished" }>();
+    const { calls, connection } = recorder();
+    const run = endSession({ ...connection, kill: () => killed.promise }, "t6");
+    expect(calls.map((call) => call.method)).toEqual(["terminal.label", "terminal.rm"]);
+    killed.resolve({ state: "finished" });
+    await run;
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a host that does not hold the removal refuses it as live: it is sent again after the kill (#1271)", async () => {
+    let live = true;
+    let removals = 0;
+    await endSession(
+      {
+        label: () => Promise.resolve({}),
+        kill: async () => {
+          await Promise.resolve();
+          live = false;
+          return { state: "finished" };
+        },
+        rm: () => {
+          removals += 1;
+          return live ? refusedWith("live")() : Promise.resolve({});
+        },
+      },
+      "t7",
+    );
+    expect(removals).toBe(2);
+  });
+
   test("a screen that leaves when the program exits waits for End's terminal.rm", async () => {
     const asked = Promise.withResolvers<void>();
     const removed = Promise.withResolvers<unknown>();

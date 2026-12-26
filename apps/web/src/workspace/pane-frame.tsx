@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import { Badge, Button, cn, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
 import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
 import type { Axis } from "@doriface/protocol/layout";
@@ -18,6 +19,8 @@ export interface PaneFrameActions {
   readonly onClose: () => void;
   /** Starts dragging this pane by its header to another place in the tab; absent where the pane cannot move. */
   readonly onGrab?: ((event: ReactPointerEvent<HTMLElement>) => void) | undefined;
+  /** The machine its terminal runs on, where a split of it starts; absent for this core. */
+  readonly machine?: string | undefined;
 }
 
 /**
@@ -28,7 +31,9 @@ const PaneButtons = memo(function PaneButtons({
   onSplit,
   onZoom,
   onClose,
-}: Pick<PaneFrameActions, "zoomed" | "onSplit" | "onZoom" | "onClose">) {
+  machine,
+}: Pick<PaneFrameActions, "zoomed" | "onSplit" | "onZoom" | "onClose" | "machine">) {
+  const waiting = useLines().of(machine ?? null);
   const right = useActionKeys("pane.split:right");
   const down = useActionKeys("pane.split:down");
   const zoom = useActionKeys("pane.zoom");
@@ -41,6 +46,7 @@ const PaneButtons = memo(function PaneButtons({
         icon={<Columns2 />}
         className={small}
         {...(right === undefined ? {} : { keys: right })}
+        waiting={waiting}
         onClick={() => onSplit("row")}
       />
       <IconButton
@@ -48,6 +54,7 @@ const PaneButtons = memo(function PaneButtons({
         icon={<Rows2 />}
         className={small}
         {...(down === undefined ? {} : { keys: down })}
+        waiting={waiting}
         onClick={() => onSplit("column")}
       />
       <IconButton
@@ -115,7 +122,8 @@ export function PaneFrame(props: PaneFrameProps) {
       data-pane-grab={onGrab === undefined ? undefined : ""}
       className={cn(
         "flex h-7 shrink-0 items-center gap-1.5 border-b border-border pr-0.5 pl-2.5 text-xs transition-colors duration-(--duration-color)",
-        focused ? "bg-raised text-foreground" : "text-muted-foreground",
+        // The header paints its own surface: the desktop window material clears the card behind a terminal (#4628).
+        focused ? "bg-raised text-foreground" : "bg-card text-muted-foreground",
         onGrab !== undefined && "cursor-grab",
       )}
     >
@@ -132,7 +140,7 @@ export function PaneFrame(props: PaneFrameProps) {
           </Button>
         </span>
       )}
-      <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} />
+      <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} machine={props.machine} />
     </header>
   );
   return (
@@ -145,7 +153,7 @@ export function PaneFrame(props: PaneFrameProps) {
       onFocusCapture={props.onFocusCapture}
       onPointerDownCapture={props.onPointerDownCapture}
       className={cn(
-        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card data-agent:border-status-working",
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-workspace border border-border bg-card data-agent:border-status-working",
         props.className,
       )}
     >

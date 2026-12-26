@@ -81,8 +81,11 @@ export function useGitFacts(connection: HcConnection, machines: readonly Machine
   const docs = rounds.docs;
   useEffect(() => {
     let live = true;
+    let started = 0;
+    let applied = 0;
     const want = ["", ...(names === "" ? [] : names.split("\u0000"))];
     const read = async (): Promise<void> => {
+      const round = ++started;
       const results = await Promise.all(
         want.map(async (machine): Promise<FactsRead> => {
           try {
@@ -96,7 +99,9 @@ export function useGitFacts(connection: HcConnection, machines: readonly Machine
           }
         }),
       );
-      if (!live) return;
+      // A newer start alone must not starve reads that consistently take longer than the polling interval.
+      if (!live || round <= applied) return;
+      applied = round;
       setRounds((before) => {
         const next = nextDocs(before.docs, before.misses, results);
         const same =

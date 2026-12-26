@@ -3,14 +3,17 @@ import type { HcConnection } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink, FileText } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
+import { answersFromAnotherMachine } from "../approval/answerer.ts";
+import { localhostOf } from "../browser/browser-route.ts";
+import { machineName } from "../connection/attached-name.ts";
 import { openTerminalLink } from "../desktop/bridge.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { linkKind, linkTargetStore, usableTarget } from "../links/link-targets.ts";
 import { isFile } from "../viewer/read-file.ts";
 import { machineOf } from "../workspace/model.ts";
-import { useMachinesContext } from "../workspace/use-machines.ts";
-import { LiveTerminalsContext } from "../workspace/use-shown.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { isBrowsing } from "./browse-mode.ts";
 import { confirmed, FileChecks } from "./file-links.ts";
 import { type CellAt, type CellSource, linkAt, showsOtherTarget, type TerminalLink } from "./links.ts";
@@ -68,6 +71,19 @@ interface Offer {
   readonly link: TerminalLink;
   readonly x: number;
   readonly y: number;
+  /** Set for a tap: where the terminal ends, since the keys a phone draws below it must stay in reach. */
+  readonly bottom?: number;
+}
+
+/** The machine a localhost link belongs to and its address there; null for this device's own, and for any other link. */
+function elsewhere(
+  link: TerminalLink,
+  connection: HcConnection,
+  machine: string | null,
+): { page: string; on: string } | null {
+  const page = link.href === null ? null : localhostOf(link.href);
+  if (page === null || (machine === null && answersFromAnotherMachine(connection) !== true)) return null;
+  return { page, on: machine ?? machineName(connection) };
 }
 
 /**
@@ -105,12 +121,14 @@ export function TerminalLinks({
     };
     const linkAtPoint = (x: number, y: number) => confirmed(linkUnder(wt, x, y), cwd(), checks);
     let hoverActive = false;
+    let keyHeld = false;
     const show = (held: boolean): void => {
+      keyHeld = held;
       if (!held && !hoverActive) return;
       const at = pointer.current;
       const found = held && at !== null && !at.touch ? linkAtPoint(at.x, at.y) : null;
       // A path still being checked is drawn once it is known to be a file, if the pointer is still held over it.
-      if (found instanceof Promise) void found.then((link) => link !== null && show(held));
+      if (found instanceof Promise) void found.then((link) => link !== null && keyHeld && show(true));
       const link = found instanceof Promise ? null : found;
       const nextActive = link !== null;
       if (nextActive !== hoverActive) {
@@ -135,7 +153,8 @@ export function TerminalLinks({
       if (target === "pane" || target === "open") trackFeatureUsed("link_open");
       if (target === "pane" && link.href !== null) openUrl(link.href, machine);
       else if (target === "open" && link.path !== undefined) openFile(link.path, machine, link.line);
-      else if (target === "open" && link.href !== null) openTerminalLink(link.href);
+      else if (target === "open" && link.href !== null && elsewhere(link, connection, machine) === null)
+        openTerminalLink(link.href);
       else if (target === "copy") void navigator.clipboard?.writeText(link.target).catch(() => undefined);
       else setOffer({ link, x, y });
     };
@@ -164,7 +183,7 @@ export function TerminalLinks({
       const { clientX: x, clientY: y, shiftKey } = event;
       const act = (link: TerminalLink | null): void => {
         if (link === null) return;
-        if (touch) setOffer({ link, x, y });
+        if (touch) setOffer({ link, x, y, bottom: wt.element.getBoundingClientRect().bottom });
         else open(link, x, y, shiftKey);
       };
       if (found instanceof Promise) void found.then(act);
@@ -189,6 +208,7 @@ export function TerminalLinks({
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
     return () => {
+      keyHeld = false;
       element.removeEventListener("pointermove", onMove);
       element.removeEventListener("pointerdown", onPointerDown, { capture: true });
       element.removeEventListener("pointerleave", onLeave);
@@ -200,9 +220,10 @@ export function TerminalLinks({
       window.removeEventListener("keyup", onKey);
       element.classList.remove("term-link-hover");
     };
-  }, [wt, openFile, openUrl, machine, address, checks, liveRef]);
+  }, [wt, openFile, openUrl, machine, address, checks, connection, liveRef]);
 
   const link = offer?.link;
+  const other = link === undefined ? null : elsewhere(link, connection, machine);
   const close = (): void => {
     setOffer(null);
     // A terminal browsed read-only keeps its keyboard away; a tap on a link there is still a read.
@@ -232,11 +253,20 @@ export function TerminalLinks({
           {hover.link.target}
         </span>
       ) : null}
-      <PointMenu at={offer === null ? null : { x: offer.x, y: offer.y }} onClose={close} label="Link">
+      <PointMenu
+        at={offer === null ? null : { x: offer.x, y: offer.y }}
+        onClose={close}
+        label="Link"
+        {...(offer?.bottom === undefined ? {} : { bottom: offer.bottom })}
+      >
         {link === undefined ? null : (
           <>
             <MenuCaption>
-              {link.href === null && link.path === undefined ? `Does not open: ${link.target}` : link.target}
+              {other !== null
+                ? `${other.page} is on ${other.on}`
+                : link.href === null && link.path === undefined
+                  ? `Does not open: ${link.target}`
+                  : link.target}
             </MenuCaption>
             {link.path === undefined ? null : (
               <MenuItem
@@ -258,7 +288,7 @@ export function TerminalLinks({
                   close();
                 }}
               >
-                Open link
+                {other === null ? "Open link" : "Open on this device anyway"}
               </MenuItem>
             )}
             <MenuItem

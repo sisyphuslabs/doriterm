@@ -1,7 +1,7 @@
 import { watch } from "node:fs/promises";
 import { DEVICES_FILE } from "../state/devices.ts";
 import { MCP_SWITCH_FILE } from "../state/mcp-switch.ts";
-import { MESH_FILE } from "../state/mesh-file.ts";
+import { MESH_FILE } from "../state/files.ts";
 
 const AUTHORIZATION_FILES: ReadonlySet<string> = new Set([DEVICES_FILE, MESH_FILE, MCP_SWITCH_FILE]);
 
@@ -17,7 +17,13 @@ export function watchRevocations(stateDir: string, closeRevoked: () => void, log
     try {
       // An event without a name (some platforms) may be any authorization file, so it counts as a change.
       for await (const { filename } of watch(stateDir, { signal: stop.signal, persistent: false })) {
-        if (filename === null || AUTHORIZATION_FILES.has(filename)) closeRevoked();
+        if (filename !== null && !AUTHORIZATION_FILES.has(filename)) continue;
+        try {
+          closeRevoked();
+        } catch (error) {
+          // The file may read again after its next change, which this watch is still there for.
+          log(`state watch: a change could not be applied: ${String(error)}`);
+        }
       }
     } catch (error) {
       if (!stop.signal.aborted) {

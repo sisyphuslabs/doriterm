@@ -7,7 +7,9 @@ export interface SkillFile {
   readonly text: string;
 }
 
-const SKILLS = join(import.meta.dir, "..", "..", "..", "..", "skills");
+const ROOT = join(import.meta.dir, "..", "..", "..", "..");
+const SKILLS = join(ROOT, "skills");
+const EXTENSIONS = join(ROOT, "extensions");
 
 /**
  * What an agent never reads from a skill: its own tests, evals and development tools stay in the repository, and the
@@ -38,4 +40,22 @@ export function readSkillSource(name = "doriterm", source: string = join(SKILLS,
   }
   if (!files.some((file) => file.path === "SKILL.md")) throw new Error(`skills/${name} at ${source} has no SKILL.md`);
   return files.filter((file) => !DEV_ONLY.test(file.path));
+}
+
+/**
+ * Every file of `extensions/<name>`, the omo extension a host installs as `extensions/<name>/` under omo's agent
+ * directory, where omo loads its `index.ts`. Read when the host is built, as a skill is.
+ */
+export function readExtensionSource(name: string, source: string = join(EXTENSIONS, name)): SkillFile[] {
+  const files: SkillFile[] = [];
+  try {
+    walk(source, source, files);
+  } catch (error) {
+    throw new Error(`the omo extension the host carries is missing: no extensions/${name} at ${source}`, {
+      cause: error,
+    });
+  }
+  if (!files.some((file) => file.path === "index.ts"))
+    throw new Error(`extensions/${name} at ${source} has no index.ts`);
+  return files;
 }

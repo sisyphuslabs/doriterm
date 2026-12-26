@@ -39,4 +39,10 @@ describe("the notice that launched an app (#1494)", () => {
     // useNoticeOpen takes the pending notice as soon as a render runs; the start decision reads this instead.
     expect(hasLaunchNotice()).toBe(true);
   });
+
+  test("a start with no tap is not one, though Android leaves the tap out of its answer", async () => {
+    const { plugin } = launchingPlugin();
+    await listenForAppNotices(() => undefined, { ...plugin, takeLaunchTap: async () => ({}) });
+    expect(hasLaunchNotice()).toBe(false);
+  });
 });

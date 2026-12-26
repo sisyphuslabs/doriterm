@@ -19,6 +19,7 @@ const FUSE_KEYS: Readonly<Record<FuseV1Options, string>> = {
   [FuseV1Options.OnlyLoadAppFromAsar]: "onlyLoadAppFromAsar",
   [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: "loadBrowserProcessSpecificV8Snapshot",
   [FuseV1Options.GrantFileProtocolExtraPrivileges]: "grantFileProtocolExtraPrivileges",
+  [FuseV1Options.WasmTrapHandlers]: "wasmTrapHandlers",
 };
 
 /** @electron/fuses' marker before each wire, then the wire's version byte, its length byte and one byte per fuse. */

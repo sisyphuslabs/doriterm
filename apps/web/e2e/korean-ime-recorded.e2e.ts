@@ -137,3 +137,30 @@ test("an input-only paste may repeat the syllable and period verbatim (#3788)", 
   ]);
   expect(line).toBe("반가워요.요.");
 });
+
+// On macOS the key that commits 안 also opens the preedit for ㄴ. An empty field at that boundary
+// cancels the pending initial consonant before Chromium can send its compositionstart (#2734).
+test("macOS 2-Set keeps the IME range through a syllable and a space until Return (#2734)", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  const terminal = await openReader(page);
+  const field = terminal.getByRole("textbox");
+  const word = ["안", "녕", "하", "세", "요 ", "반", "갑", "습", "니", "다"];
+  await field.evaluate((target, commits) => {
+    if (!(target instanceof HTMLTextAreaElement)) throw new Error("Expected the terminal input");
+    for (const data of commits) {
+      target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 229, key: "Process", bubbles: true }));
+      target.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      target.dispatchEvent(new CompositionEvent("compositionupdate", { data, bubbles: true }));
+      target.setRangeText(data, target.selectionStart, target.selectionEnd, "end");
+      target.dispatchEvent(
+        new InputEvent("input", { data, inputType: "insertCompositionText", isComposing: true, bubbles: true }),
+      );
+      target.dispatchEvent(new CompositionEvent("compositionend", { data, bubbles: true }));
+      target.dispatchEvent(new KeyboardEvent("keyup", { key: "Process", bubbles: true }));
+      if (!target.value.endsWith(data)) throw new Error("IME range lost before the next initial consonant");
+    }
+  }, word);
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("");
+  await expect(terminal).toContainText(Buffer.from(word.join("")).toString("hex") + ":end");
+});

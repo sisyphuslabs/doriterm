@@ -61,6 +61,9 @@ const ending = new Map<string, Promise<void>>();
 /** Removed meanwhile (another client, the host, or an earlier attempt's removal arriving late): what End is for. */
 export const isGone = (cause: unknown): boolean => cause instanceof HcRpcError && cause.kind === "not_found";
 
+/** A removal that reached the core before the kill was done: a host older than #1271 does not hold it back. */
+const isLive = (cause: unknown): boolean => cause instanceof HcRpcError && cause.kind === "live";
+
 /**
  * Takes End's mark off a terminal whose End did not kill it, so a later finish of its program is not taken for End's.
  * An empty value removes the label.
@@ -97,17 +100,27 @@ async function killAndRemove(calls: SessionCalls, address: string): Promise<void
   // The mark leaves with the kill, so a page closed before terminal.rm goes out still has the host remove it (END_LABEL).
   const marked = calls.label({ terminal: address, labels: { [END_LABEL]: "1" } });
   let killed = false;
+  const killing = calls.kill({ terminal: address });
+  // Sent with the kill, so End costs one round trip: the host holds it until the kill is answered (attachAfterRun).
+  const removal = calls.rm({ terminal: address });
+  removal.catch(() => undefined);
   const removed = (async () => {
     let ended: Pick<Terminal, "state">;
     try {
-      ended = await calls.kill({ terminal: address });
+      ended = await killing;
     } catch (cause) {
       // A terminal already gone has no program left: End has done what it is for, whatever else then fails.
       killed = isGone(cause);
       throw cause;
     }
     killed = true;
-    if (ended.state === "finished") await calls.rm({ terminal: address });
+    if (ended.state !== "finished") return;
+    try {
+      await removal;
+    } catch (cause) {
+      if (!isLive(cause)) throw cause;
+      await calls.rm({ terminal: address });
+    }
   })();
   const failed = (await Promise.allSettled([marked, removed])).find(
     (outcome) => outcome.status === "rejected" && !isGone(outcome.reason),
@@ -165,14 +178,39 @@ export function endFailureNotice(failures: readonly EndFailure[]): {
   return { title, description: lines.join(" ") };
 }
 
+/**
+ * Why a terminal leaves this screen: `here`, the person closed it here or its program ended by itself; or `ended`, it is
+ * over for a reason this screen does not know.
+ */
+type Going = "here" | "ended";
+const going = new Map<string, Going>();
+
+/** The terminal at `address` leaves its pane because the person closed it here, or because its program ended by itself. */
+export const expectToGo = (address: string): void => void going.set(address, "here");
+
+/** This screen takes the pane of the terminal at `address` away because it is over. */
+export const goesEnded = (address: string): void => {
+  if (!going.has(address)) going.set(address, "ended");
+};
+
+/** Why the terminal at `address` leaves, undefined while it stays or when only the layout lost it. */
+export const whyGoing = (address: string): Going | undefined => going.get(address);
+
+/** The terminal at `address` is in view again, or another one under its address. */
+export const stays = (address: string): void => void going.delete(address);
+
 /** Ends the program (hangup, then terminate, then kill) and removes the finished terminal from hc. */
 export function endSession(calls: SessionCalls, address: string): Promise<void> {
+  expectToGo(address);
   const run = killAndRemove(calls, address);
   ending.set(address, run);
   const settle = (): void => {
     if (ending.get(address) === run) ending.delete(address);
   };
-  run.then(settle, settle);
+  run.then(settle, (cause: unknown) => {
+    settle();
+    if (!endedAnyway(cause)) stays(address);
+  });
   return run;
 }
 

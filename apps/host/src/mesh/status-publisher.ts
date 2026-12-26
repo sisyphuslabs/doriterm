@@ -1,3 +1,4 @@
+import type { HcConnection } from "@doriface/client";
 import type { MeshStatus, PairedDevicesDoc, RelayUsageDoc, SoloJoins } from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./hc-machines.ts";
 import {
@@ -10,19 +11,19 @@ import {
 
 /**
  * The panel in Settings reads the document every 10 s (`MACHINE_REFRESH_MS`), so a tick at that cadence keeps what a
- * client reads at most one tick behind what `mesh status` would answer. Each tick runs on an `hc connect` child of its
- * own, as the git facts' ticks do: a core that stops answering cannot hold the publisher behind one hung child.
+ * client reads at most one tick behind what `mesh status` would answer. Reuses one persistent `hc connect` child across
+ * ticks and reopens it if the core restarts or a call fails.
  */
 const TICK_MS = 10_000;
 
 export interface MeshStatusPublisher {
-  /** One publish: writes this host's status (or clears the document), then exits its child. The timer calls it. */
+  /** One publish: writes this host's status (or clears the document) over the persistent link. The timer calls it. */
   tick(): Promise<void>;
-  /** Settles once the ticks asked for so far are over and their children have exited. */
+  /** Settles once the ticks asked for so far are over. */
   settled(): Promise<void>;
-  /** Ends the timer and the tick in flight; settles once its child has exited. */
+  /** Ends the timer, aborts any handshake in flight, and closes the child; settles once that child has exited. */
   stop(): Promise<void>;
-  /** Kills the tick in flight's child if it has not exited, and returns the pids it killed. */
+  /** Kills the child if it has not exited, and returns the pids it killed. */
   kill(): readonly number[];
 }
 
@@ -48,47 +49,81 @@ export function publishMeshStatusOnCore(
   pairedDevices: () => PairedDevicesDoc | undefined = () => undefined,
 ): MeshStatusPublisher {
   let stopped = false;
+  let open: HcConnection | undefined;
   let child: KillableLink | undefined;
   let childOpen = false;
   let exited: Promise<void> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastError: string | undefined;
   let running: Promise<void> = Promise.resolve();
+  const stopping = new AbortController();
+
+  const dropConnection = async (): Promise<void> => {
+    const currentOpen = open;
+    const currentChild = child;
+    const currentExited = exited;
+    open = undefined;
+    currentOpen?.close();
+    currentChild?.close();
+    await currentExited;
+  };
+
+  const openFresh = async (): Promise<HcConnection | undefined> => {
+    if (open !== undefined || childOpen) await dropConnection();
+    if (stopped) return undefined;
+    // Inside the try of runTick: a spawn that fails (hc gone, its directory removed) is logged like any other failed tick.
+    const opened = link(core);
+    const closed = Promise.withResolvers<void>();
+    opened.onClose(() => {
+      if (child === opened) childOpen = false;
+      closed.resolve();
+    });
+    child = opened;
+    childOpen = true;
+    exited = closed.promise;
+    const connection = await openOnCore(opened, core, { signal: stopping.signal });
+    if (stopped) {
+      connection.close();
+      opened.close();
+      await closed.promise;
+      return undefined;
+    }
+    open = connection;
+    return connection;
+  };
+
+  const publishOn = async (connection: HcConnection): Promise<void> => {
+    await refresh();
+    if (stopped) return;
+    const store = docStoreOf(connection);
+    await publishMeshStatus(store, current, self);
+    await publishSoloJoins(store, joins, self);
+    await publishRelayUsage(store, relayUsage, self);
+    await publishPairedDevices(store, pairedDevices, self);
+  };
 
   const runTick = async (): Promise<void> => {
     if (stopped) return;
     try {
-      // Inside the try: a spawn that fails (hc gone, its directory removed) is logged like any other failed tick.
-      const opened = link(core);
-      child = opened;
-      childOpen = true;
-      exited = new Promise<void>((resolve) =>
-        opened.onClose(() => {
-          childOpen = false;
-          resolve();
-        }),
-      );
+      const existing = open !== undefined && !open.closed ? open : undefined;
+      const reused = existing !== undefined;
+      const connection = existing ?? (await openFresh());
+      if (connection === undefined) return;
       try {
-        const connection = await openOnCore(opened, core);
-        try {
-          await refresh();
-          const store = docStoreOf(connection);
-          await publishMeshStatus(store, current, self);
-          await publishSoloJoins(store, joins, self);
-          await publishRelayUsage(store, relayUsage, self);
-          await publishPairedDevices(store, pairedDevices, self);
-          lastError = undefined;
-        } finally {
-          connection.close();
-        }
-      } finally {
-        opened.close();
-        await exited;
+        await publishOn(connection);
+      } catch (error) {
+        if (!reused || stopped) throw error;
+        // A reused link that died before its close arrived (e.g. core restart) retries once on a fresh link.
+        const fresh = await openFresh();
+        if (fresh === undefined) return;
+        await publishOn(fresh);
       }
+      lastError = undefined;
     } catch (error) {
       const line = `host: cannot write this host's mesh status on its core: ${String(error)}`;
       if (!stopped && line !== lastError) log(line);
       lastError = line;
+      await dropConnection();
     }
   };
 
@@ -119,6 +154,9 @@ export function publishMeshStatusOnCore(
     stop() {
       stopped = true;
       clearTimeout(timer);
+      stopping.abort(new Error("the host is stopping"));
+      open?.close();
+      open = undefined;
       child?.close();
       return exited;
     },

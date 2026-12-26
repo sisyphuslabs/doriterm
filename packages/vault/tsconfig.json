@@ -9,9 +9,6 @@
   "references": [
     {
       "path": "../crypto"
-    },
-    {
-      "path": "../mesh"
     }
   ]
 }

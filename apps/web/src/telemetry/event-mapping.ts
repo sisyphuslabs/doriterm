@@ -10,9 +10,12 @@ import { TELEMETRY_SCHEMA } from "@doriface/telemetry-schema";
 const versionPattern = new RegExp(TELEMETRY_SCHEMA.resource["service.version"]?.pattern ?? "^$", "u");
 const pairingErrorCodes = TELEMETRY_SCHEMA.events["omo.doriterm_pairing_attempted"]?.["omo.error_code"]?.values ?? [];
 
-/** Normalizes a build version to the schema's `service.version` pattern, never leaking arbitrary text. */
+/**
+ * Normalizes a build version to the schema's `service.version` pattern, never leaking arbitrary text. The pattern has no
+ * form for a web deploy's X.Y.Z-dev (#4697), which counts under the release it follows, as it did before that label.
+ */
 export function safeServiceVersion(raw: string | undefined): string {
-  const trimmed = (raw ?? "").trim().replace(/^v/, "");
+  const trimmed = (raw ?? "").trim().replace(/^v/, "").replace(/-dev$/, "");
   return versionPattern.test(trimmed) ? trimmed : "0.0.0";
 }
 

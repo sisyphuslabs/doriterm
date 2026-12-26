@@ -1,0 +1,99 @@
+name: Bench cache
+
+# Keeps the render bench's Chromium and its system packages in dev's cache. A release benches from its tag, and GitHub lets
+# a tag's run read only its own caches and the default branch's: the pull requests that fill these keys on the bench's
+# image save them where no release can read them, so v0.1.130's bench downloaded everything and ran out of time. The keys
+# are render-bench.yml's, so this job has its image, its workspace path and its steps (tests/ci/bench-cache.test.ts).
+# Daily as well, since GitHub drops a cache nobody read for a week, or sooner when the repository's caches are full.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "bun.lock"
+      - ".github/scripts/playwright-linux-deps.sh"
+      - ".github/scripts/apt-bounds.conf"
+      - ".github/workflows/bench-cache.yml"
+      - ".github/workflows/render-bench.yml"
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-cache
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fill:
+    name: Fill the bench cache
+    # A cache another branch saves is of no use to a release.
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - name: Playwright version
+        id: playwright
+        working-directory: apps/web
+        run: |
+          echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "distro=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ github.workspace }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
+      # The .deb files of the system packages Chromium is missing on the image (doriterm#1012), under ci.yml's key, so a
+      # set its jobs saved serves this one too; the install step decides whether they are enough, so this only restores.
+      - name: Restore the Playwright system packages
+        id: playwright-apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-apt
+          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
+          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ github.workspace }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
+      - name: Install Chromium
+        id: chromium
+        working-directory: apps/web
+        timeout-minutes: 12
+        run: |
+          # The system packages come from their cache when Playwright's own check finds its whole list installed, and from
+          # the apt mirror otherwise (playwright-linux-deps.sh): every pane count's bench installs them, and the mirror has
+          # served their fonts at ~38 kB/s, past install-deps' limit (doriterm#1012). The browser binary has its own cache.
+          # The installs are bounded by timeout, and the step by timeout-minutes (doriterm#914).
+          bash "$GITHUB_WORKSPACE/.github/scripts/playwright-linux-deps.sh" "$HOME/.cache/playwright-apt"
+          if compgen -G "$HOME/.cache/ms-playwright/chromium-*" >/dev/null; then
+            timeout 300 bunx playwright install chromium
+          else
+            timeout 600 bunx playwright install chromium
+          fi
+      - name: Save the Playwright system packages
+        if: ${{ !cancelled() && steps.chromium.outputs.save-debs == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-apt
+          key: ${{ steps.playwright-apt.outputs.cache-primary-key }}
+      - name: Workflow summary
+        if: always()
+        env:
+          DOWNLOADED: ${{ steps.chromium.outputs.save-debs }}
+        run: |
+          {
+            echo "## Bench cache"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Job status | ${{ job.status }} |"
+            echo "| System packages downloaded and saved | ${DOWNLOADED:-unknown} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "$schema": "https://oxc.rs/schemas/oxlint.json",
   "plugins": ["typescript", "import", "oxc"],
   "jsPlugins": [
     {
@@ -30,6 +30,7 @@
     "typescript/no-misused-promises": "error",
     "typescript/switch-exhaustiveness-check": "error",
     "import/no-default-export": "error",
+    "import/no-cycle": "error",
     "no-param-reassign": "error",
     "no-unused-vars": "error",
     "no-empty": "error",

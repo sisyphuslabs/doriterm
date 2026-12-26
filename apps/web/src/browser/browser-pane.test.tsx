@@ -98,7 +98,15 @@ test("a discarded address never initializes the native view or receives native f
   const root = createRoot(document.createElement("div"));
   const pane = (url: string, wait?: Promise<void>) => (
     <>
-      <BrowserPane id="p1" url={url} shown via={null} onFocus={() => focused.push(url)} onNavigated={() => undefined} />
+      <BrowserPane
+        id="p1"
+        core="here"
+        url={url}
+        shown
+        via={null}
+        onFocus={() => focused.push(url)}
+        onNavigated={() => undefined}
+      />
       {wait && <Pending wait={wait} />}
     </>
   );
@@ -148,7 +156,9 @@ test("a native settings dialog hides the browser view and retains the keyboard u
   document.body.append(dialog);
   try {
     await act(async () =>
-      root.render(<BrowserPane id="p1" url="https://visible.test" shown via={null} onNavigated={() => undefined} />),
+      root.render(
+        <BrowserPane id="p1" core="here" url="https://visible.test" shown via={null} onNavigated={() => undefined} />,
+      ),
     );
     await act(async () => visible.promise);
     dialog.open = true;

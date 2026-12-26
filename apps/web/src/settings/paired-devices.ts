@@ -1,3 +1,4 @@
+import { PAIRED_DEVICES_DOC, parsePairedDevicesDoc } from "@doriface/protocol";
 import type { DesktopDevicesAnswer } from "../desktop/device-bridge.ts";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 
@@ -25,4 +26,12 @@ export function deviceSummary(device: DesktopPairedDevice): string {
   const at = new Date(device.pairedAt);
   const when = Number.isNaN(at.getTime()) ? "" : ` · paired ${at.toLocaleDateString()}`;
   return `${device.id}${when}`;
+}
+
+/** The list as the host's own `doriface-devices` document has it, for a client with no desktop shell (#2002). */
+export async function devicesFromDoc(readDoc: (name: string) => Promise<unknown>): Promise<DesktopDevicesAnswer> {
+  const parsed = parsePairedDevicesDoc(await readDoc(PAIRED_DEVICES_DOC));
+  return parsed === undefined
+    ? { state: "unavailable", reason: "This computer's host has not listed its paired devices yet." }
+    : { state: "listed", devices: parsed.devices };
 }

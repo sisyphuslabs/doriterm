@@ -39,9 +39,9 @@ test("a terminal reader renders only for its own foreground event (#2607)", asyn
   let renders = 0;
   let name: string | undefined;
   function Reader() {
-    const entry = useTerminal(connection, "t2");
+    const entry = useTerminal(connection, "t2", (item) => item.foreground?.name);
     renders += 1;
-    name = entry?.foreground?.name;
+    name = entry;
     return null;
   }
   await rendering(async (render) => {
@@ -52,6 +52,8 @@ test("a terminal reader renders only for its own foreground event (#2607)", asyn
     await act(async () => core.feeds.at(-1)?.emit(runs("t2", "build-b")));
     expect(renders - before).toBe(1);
     expect(name).toBe("build-b");
+    await act(async () => core.feeds.at(-1)?.emit(runs("t2", "build-b")));
+    expect(renders - before).toBe(1);
   });
 });
 
@@ -62,14 +64,14 @@ test("a reader not watching renders for nothing, then reads its terminal as it s
   let renders = 0;
   let name: string | undefined;
   function Reader({ watching }: { readonly watching: boolean }) {
-    const entry = useTerminal(connection, "t2", watching);
+    const entry = useTerminal(connection, "t2", (item) => item.foreground?.name, watching);
     renders += 1;
-    name = entry?.foreground?.name;
+    name = entry;
     return null;
   }
   // The workspace around a pane keeps the roster's feed open whether or not the pane is watching.
   function Workspace({ watching }: { readonly watching: boolean }) {
-    useTerminal(connection, "t1");
+    useTerminal(connection, "t1", (item) => item.address);
     return <Reader watching={watching} />;
   }
   await rendering(async (render) => {

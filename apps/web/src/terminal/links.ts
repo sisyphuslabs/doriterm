@@ -222,6 +222,17 @@ export function runsOf(line: Line, start: number, end: number): LinkRun[] {
   return runs;
 }
 
+/** The span over the line's cell `index`, with its runs. Spans count UTF-16 units, cells count code points. */
+function spanAt<S extends TextSpan>(line: Line, spans: readonly S[], index: number) {
+  const cellOf = (unit: number): number => Array.from(line.text.slice(0, unit)).length;
+  for (const span of spans) {
+    const start = cellOf(span.start);
+    const end = cellOf(span.end);
+    if (index >= start && index < end) return { span, runs: runsOf(line, start, end) };
+  }
+  return null;
+}
+
 /** The link at a cell: its OSC 8 hyperlink when it has one, else a plain URL its line shows there; null otherwise. */
 export function linkAt(core: CellSource, at: CellAt): TerminalLink | null {
   const line = lineAround(core, at.row);
@@ -237,16 +248,18 @@ export function linkAt(core: CellSource, at: CellAt): TerminalLink | null {
     return {
       href: openableLink(uri),
       target: uri,
-      text: line.text.slice(start, end).trim(),
+      text: Array.from(line.text).slice(start, end).join("").trim(),
       runs: runsOf(line, start, end),
     };
   }
-  const span = urlsIn(line.text).find(({ start, end }) => index >= start && index < end);
-  if (span !== undefined) {
-    return { href: openableLink(span.url), target: span.url, text: span.url, runs: runsOf(line, span.start, span.end) };
+  const url = spanAt(line, urlsIn(line.text), index);
+  if (url !== null) {
+    const { span, runs } = url;
+    return { href: openableLink(span.url), target: span.url, text: span.url, runs };
   }
-  const file = pathsIn(line.text).find(({ start, end }) => index >= start && index < end);
-  if (file === undefined) return null;
+  const found = spanAt(line, pathsIn(line.text), index);
+  if (found === null) return null;
+  const { span: file, runs } = found;
   const shown = line.text.slice(file.start, file.end);
   return {
     href: null,
@@ -255,7 +268,7 @@ export function linkAt(core: CellSource, at: CellAt): TerminalLink | null {
     ...(file.line === undefined ? {} : { line: file.line }),
     target: shown,
     text: shown,
-    runs: runsOf(line, file.start, file.end),
+    runs,
   };
 }
 

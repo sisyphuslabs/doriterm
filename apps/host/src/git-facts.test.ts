@@ -1,4 +1,16 @@
-import { HcRpcError, type JsonValue } from "@doriface/protocol";
+import type { ByteLink } from "@doriface/client";
+import {
+  encodeFrame,
+  type Frame,
+  FrameDecoder,
+  FrameKind,
+  HC_METHODS,
+  HcRpcError,
+  type JsonValue,
+  LineDecoder,
+  parseJsonRpc,
+  RPC_CHANNEL,
+} from "@doriface/protocol";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -311,6 +323,104 @@ describe("writeGitFacts", () => {
   });
 });
 
+/** In-memory core link for publishGitFacts lifecycle tests (reuse, reconnect, silent hello). */
+class FakeCoreLink implements ByteLink {
+  readonly helloArrived = Promise.withResolvers<void>();
+  closed = false;
+  lists = 0;
+  readonly #silent: boolean;
+  readonly #onList: (() => void) | undefined;
+  readonly #data = new Set<(bytes: Uint8Array) => void>();
+  readonly #close = new Set<(error: Error | undefined) => void>();
+  readonly #hello = new LineDecoder();
+  readonly #frames = new FrameDecoder();
+  readonly #encoder = new TextEncoder();
+  readonly #decoder = new TextDecoder();
+  #framed = false;
+  #doc: JsonValue = null;
+  #version = 0;
+
+  constructor(options: { readonly silent?: boolean; readonly onList?: () => void } = {}) {
+    this.#silent = options.silent === true;
+    this.#onList = options.onList;
+  }
+
+  send(bytes: Uint8Array): void {
+    if (this.closed) throw new Error("the fake core is closed");
+    this.helloArrived.resolve();
+    if (this.#silent) return;
+    if (!this.#framed) {
+      const [line] = this.#hello.push(bytes, 1);
+      if (line === undefined) return;
+      this.#framed = true;
+      this.#deliver(
+        this.#encoder.encode(
+          `${JSON.stringify({
+            jsonrpc: "2.0",
+            id: 0,
+            result: {
+              framed: true,
+              generation: 1,
+              version: "0.1.22",
+              features: [],
+              methods: [...HC_METHODS],
+              core: { id: "test-core", name: "test-host" },
+            },
+          })}\n`,
+        ),
+      );
+      this.#frames.push(this.#hello.takeBuffered()).forEach((frame) => this.#answer(frame));
+      return;
+    }
+    this.#frames.push(bytes).forEach((frame) => this.#answer(frame));
+  }
+
+  onData(listener: (bytes: Uint8Array) => void): () => void {
+    this.#data.add(listener);
+    return () => this.#data.delete(listener);
+  }
+
+  onClose(listener: (error: Error | undefined) => void): () => void {
+    this.#close.add(listener);
+    return () => this.#close.delete(listener);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const listener of this.#close) listener(undefined);
+  }
+
+  #answer(frame: Frame): void {
+    if (frame.channel !== RPC_CHANNEL || frame.kind !== FrameKind.Data) return;
+    const request = parseJsonRpc(this.#decoder.decode(frame.payload));
+    if (request.kind !== "request") return;
+    let result: unknown;
+    if (request.method === "terminal.list") {
+      this.lists += 1;
+      this.#onList?.();
+      result = { terminals: [], hidden_finished: 0 };
+    } else if (request.method === "doc.get") {
+      result = { value: this.#doc, version: this.#version };
+    } else if (request.method === "doc.set") {
+      this.#doc = (request.params as { value?: JsonValue } | undefined)?.value ?? null;
+      this.#version += 1;
+      result = { version: this.#version };
+    } else return;
+    this.#deliver(
+      encodeFrame(
+        RPC_CHANNEL,
+        FrameKind.Data,
+        this.#encoder.encode(JSON.stringify({ jsonrpc: "2.0", id: request.id, result })),
+      ),
+    );
+  }
+
+  #deliver(bytes: Uint8Array): void {
+    for (const listener of this.#data) listener(bytes);
+  }
+}
+
 describe("publishGitFacts", () => {
   test("a link that cannot be spawned is logged once, not thrown, and stop ends the ticks", async () => {
     const logged: string[] = [];
@@ -328,6 +438,91 @@ describe("publishGitFacts", () => {
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain("cannot write the git facts on its core");
     expect(publisher.kill()).toEqual([]);
+  });
+
+  test("reuses one link across ticks instead of spawning a new child every tick, and closes it on stop (#3664)", async () => {
+    const links: FakeCoreLink[] = [];
+    const logged: string[] = [];
+    const threeTicks = Promise.withResolvers<void>();
+    let totalLists = 0;
+    const publisher = publishGitFacts(
+      { hc: "hc" },
+      (line) => logged.push(line),
+      () => {
+        const fake = new FakeCoreLink({
+          onList: () => {
+            totalLists += 1;
+            if (totalLists >= 3) threeTicks.resolve();
+          },
+        });
+        links.push(fake);
+        return fake;
+      },
+      runGit,
+      10,
+    );
+    try {
+      await threeTicks.promise;
+      expect(links).toHaveLength(1);
+      expect(links[0]?.lists).toBeGreaterThanOrEqual(3);
+      expect(links[0]?.closed).toBe(false);
+      expect(logged).toEqual([]);
+    } finally {
+      await publisher.stop();
+    }
+    expect(links[0]?.closed).toBe(true);
+  });
+
+  test("reopens a fresh link on the next tick after the core closes the previous link", async () => {
+    const links: FakeCoreLink[] = [];
+    const logged: string[] = [];
+    const reopened = Promise.withResolvers<void>();
+    const publisher = publishGitFacts(
+      { hc: "hc" },
+      (line) => logged.push(line),
+      () => {
+        const fake = new FakeCoreLink({
+          onList: () => {
+            if (links.length === 2) reopened.resolve();
+          },
+        });
+        links.push(fake);
+        return fake;
+      },
+      runGit,
+      10,
+    );
+    try {
+      await publisher.settled();
+      expect(links).toHaveLength(1);
+      expect(logged).toEqual([]);
+      links[0]?.close();
+      await reopened.promise;
+      expect(links).toHaveLength(2);
+      expect(links[1]?.closed).toBe(false);
+      expect(logged).toEqual([]);
+    } finally {
+      await publisher.stop();
+    }
+    expect(links[1]?.closed).toBe(true);
+  });
+
+  test("stop aborts an unanswered hello promptly instead of waiting out the handshake deadline", async () => {
+    const fake = new FakeCoreLink({ silent: true });
+    const logged: string[] = [];
+    const publisher = publishGitFacts(
+      { hc: "hc", handshakeTimeoutMs: 5_000 },
+      (line) => logged.push(line),
+      () => fake,
+      runGit,
+      10,
+    );
+    await fake.helloArrived.promise;
+    const t0 = performance.now();
+    await publisher.stop();
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(fake.closed).toBe(true);
+    expect(logged).toEqual([]);
   });
 });
 

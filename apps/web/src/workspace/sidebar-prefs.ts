@@ -1,9 +1,10 @@
 import type { AvatarColor } from "@doriface/ui";
 import { AVATAR_COLORS } from "@doriface/ui";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { machineOf } from "./model.ts";
 import { assignColors, type AgentSort } from "./sidebar-model.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
+import { LocalDocStore } from "../storage/local-doc.ts";
 import { spaceKeyOn, storedSpaceKey } from "../layout/view-keys.ts";
 
 /** The sidebar's own choices that outlive a reload: how agents sort, and each space's avatar colour. */
@@ -46,31 +47,17 @@ export function loadSidebarPrefs(storage: Pick<Storage, "getItem"> = guardedLoca
   };
 }
 
-class SidebarPrefsStore {
-  #value = loadSidebarPrefs();
-  #listeners = new Set<() => void>();
-  get value(): SidebarPrefs {
-    return this.#value;
-  }
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-  update(patch: Partial<SidebarPrefs>): void {
-    this.#value = { ...this.#value, ...patch };
-    try {
-      guardedLocalStorage().setItem(SIDEBAR_KEY, JSON.stringify(this.#value));
-    } finally {
-      for (const listener of this.#listeners) listener();
-    }
-  }
-}
+export const sidebarPrefs = new LocalDocStore(SIDEBAR_KEY, loadSidebarPrefs);
 
-export const sidebarPrefs = new SidebarPrefsStore();
+/** `list` with `id` in it or not, as `present` says; the rest of the list stays as it is. */
+const withMember = (list: readonly string[], id: string, present: boolean): readonly string[] => {
+  if (list.includes(id) === present) return list;
+  return present ? [...list, id] : list.filter((one) => one !== id);
+};
 
 export function useAgentSort(): readonly [AgentSort, (sort: AgentSort) => void] {
   const sort = useSyncExternalStore(sidebarPrefs.subscribe, () => sidebarPrefs.value.sort);
-  return [sort, (next) => sidebarPrefs.update({ sort: next })];
+  return [sort, (next) => sidebarPrefs.update(() => ({ sort: next }))];
 }
 
 /**
@@ -99,17 +86,30 @@ export function colorsByCore(
   return Object.fromEntries(Object.entries(saved).map(([key, color]) => [storedSpaceKey(key, core), color]));
 }
 
+/** The colours `next` gives the spaces in `ids` that have none in `saved`, keyed as this page keys spaces. */
+function missingColors(
+  saved: SidebarPrefs["colors"],
+  next: Readonly<Record<string, AvatarColor>>,
+  ids: readonly string[],
+  core: string,
+): Record<string, AvatarColor> {
+  const now = colorsOn(saved, core);
+  return Object.fromEntries(
+    ids.flatMap((id) => (now[id] === undefined && next[id] !== undefined ? [[id, next[id]]] : [])),
+  );
+}
+
 /** Each listed space's colour; a new space gets one (and the choice is saved) the first time it is listed. */
 export function useSpaceColors(ids: readonly string[], core: string): Readonly<Record<string, AvatarColor>> {
   const saved = useSyncExternalStore(sidebarPrefs.subscribe, () => sidebarPrefs.value.colors);
-  const migrated = colorsByCore(saved, core);
+  const migrated = useMemo(() => colorsByCore(saved, core), [saved, core]);
   if (migrated !== null) {
     queueMicrotask(() => {
-      const again = colorsByCore(sidebarPrefs.value.colors, core);
-      if (again !== null) sidebarPrefs.update({ colors: again });
+      if (colorsByCore(sidebarPrefs.value.colors, core) === null) return;
+      sidebarPrefs.update((now) => ({ colors: colorsByCore(now.colors, core) ?? now.colors }));
     });
   }
-  const shown = colorsOn(migrated ?? saved, core);
+  const shown = useMemo(() => colorsOn(migrated ?? saved, core), [migrated, saved, core]);
   if (ids.every((id) => shown[id] !== undefined)) return shown;
   // Until the page knows the host it goes through, nothing can be saved by permanent id.
   if (core === "") return assignColors(shown, ids);
@@ -117,12 +117,10 @@ export function useSpaceColors(ids: readonly string[], core: string): Readonly<R
   // and the save settles after one write.
   const next = assignColors(shown, ids);
   queueMicrotask(() => {
-    const now = colorsOn(sidebarPrefs.value.colors, core);
-    const added = Object.fromEntries(
-      ids.flatMap((id) => (now[id] === undefined && next[id] !== undefined ? [[id, next[id]]] : [])),
-    );
-    if (Object.keys(added).length > 0)
-      sidebarPrefs.update({ colors: { ...sidebarPrefs.value.colors, ...storedColors(added, core) } });
+    if (Object.keys(missingColors(sidebarPrefs.value.colors, next, ids, core)).length === 0) return;
+    sidebarPrefs.update(({ colors }) => ({
+      colors: { ...colors, ...storedColors(missingColors(colors, next, ids, core), core) },
+    }));
   });
   return next;
 }
@@ -148,14 +146,15 @@ export function useCollapsed(
   const migrated = collapsedByCore(saved, machines);
   if (migrated !== null) {
     queueMicrotask(() => {
-      const again = collapsedByCore(sidebarPrefs.value.collapsed, machines);
-      if (again !== null) sidebarPrefs.update({ collapsed: again });
+      if (collapsedByCore(sidebarPrefs.value.collapsed, machines) === null) return;
+      sidebarPrefs.update((now) => ({ collapsed: collapsedByCore(now.collapsed, machines) ?? now.collapsed }));
     });
   }
   const collapsed = migrated ?? saved;
   const toggle = (id: string): void => {
-    const now = sidebarPrefs.value.collapsed;
-    sidebarPrefs.update({ collapsed: now.includes(id) ? now.filter((one) => one !== id) : [...now, id] });
+    // What the press asks for is read from what this tab shows, so it always changes the row that was pressed.
+    const fold = !sidebarPrefs.value.collapsed.includes(id);
+    sidebarPrefs.update((now) => ({ collapsed: withMember(now.collapsed, id, fold) }));
   };
   return [collapsed, toggle];
 }
@@ -197,11 +196,12 @@ export function useFolded(
   const folded = useSyncExternalStore(sidebarPrefs.subscribe, () => sidebarPrefs.value.folded);
   useEffect(() => {
     const kept = pruneFolded(sidebarPrefs.value.folded, listed, fed, terminalsLoaded, added);
-    if (kept !== sidebarPrefs.value.folded) sidebarPrefs.update({ folded: kept });
+    if (kept === sidebarPrefs.value.folded) return;
+    sidebarPrefs.update((now) => ({ folded: pruneFolded(now.folded, listed, fed, terminalsLoaded, added) }));
   }, [folded, listed, fed, terminalsLoaded, added]);
   const toggle = (address: string): void => {
-    const now = sidebarPrefs.value.folded;
-    sidebarPrefs.update({ folded: now.includes(address) ? now.filter((one) => one !== address) : [...now, address] });
+    const fold = !sidebarPrefs.value.folded.includes(address);
+    sidebarPrefs.update((now) => ({ folded: withMember(now.folded, address, fold) }));
   };
   return [folded, toggle];
 }

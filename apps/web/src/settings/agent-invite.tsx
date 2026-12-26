@@ -4,7 +4,7 @@ import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge
 import { usePairOffer, type PairOfferState } from "./use-pair-offer.ts";
 import { AGENTS, agentPrompt, agentSnippet, connectCommand, mcpConfig } from "./agent-snippets.ts";
 import { expiryLine, offerCode, slotNote, type PairDeviceView } from "./pair-device.ts";
-import { listRowClass } from "./settings-layout.tsx";
+import { listRowClass } from "./row-classes.ts";
 
 export interface AgentInviteProps {
   readonly pair: (request: PairOfferRequest) => Promise<DesktopPairAnswer>;

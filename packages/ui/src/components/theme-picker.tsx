@@ -55,26 +55,24 @@ export function ThemePicker({ options, value, onValueChange, label = "Theme", cl
           key={option.id}
           value={option.id}
           className={cn(
-            "group flex flex-col gap-2 rounded-lg border border-border p-2 text-left outline-none",
-            "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring data-checked:bg-selected",
+            "group flex flex-col gap-2 rounded-[calc(var(--radius-md)+0.5rem+1px)] border border-border p-2 text-left outline-none",
+            "transition-colors duration-(--duration-color) hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring data-checked:bg-selected data-checked:hover:bg-selected",
           )}
         >
-          <span aria-hidden className="flex h-11 overflow-hidden rounded-md border border-border">
+          <span aria-hidden className="relative flex h-11 overflow-hidden rounded-md border border-border">
             <Preview theme={option.theme} className="flex-1" />
             {option.dark === undefined ? null : <Preview theme={option.dark} className="flex-1" />}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="min-w-0 flex-1">
-              <span title={option.name} className="block truncate text-sm text-foreground">
-                {option.name}
-              </span>
-              <span title={option.source} className="block truncate text-xs text-muted-foreground">
-                {option.source}
-              </span>
-            </span>
-            <Radio.Indicator className="flex size-4 items-center justify-center text-foreground">
+            <Radio.Indicator className="absolute top-1/2 left-1.5 flex size-4 -translate-y-1/2 items-center justify-center rounded-full bg-popover text-foreground ring-1 ring-border">
               <Check className="size-3.5" />
             </Radio.Indicator>
+          </span>
+          <span className="min-w-0">
+            <span title={option.name} className="block truncate text-sm text-foreground">
+              {option.name}
+            </span>
+            <span title={option.source} className="block truncate text-xs text-muted-foreground">
+              {option.source}
+            </span>
           </span>
         </Radio.Root>
       ))}

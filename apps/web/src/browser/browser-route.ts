@@ -5,8 +5,7 @@
  * never shown under another machine's name.
  */
 export type BrowserRoute =
-  | { readonly kind: "direct" }
-  | { readonly kind: "remote-loopback"; readonly machine: string; readonly port: number };
+  { readonly kind: "direct" } | { readonly kind: "remote-loopback"; readonly machine: string; readonly port: number };
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 
@@ -15,16 +14,40 @@ const loopbackPage = (url: string): URL | null => {
   return page !== null && LOOPBACK.has(page.hostname) ? page : null;
 };
 
-/** The machine a page opened from `on`'s terminal is reached through: set only for that machine's own localhost. */
-export function viaOf(url: string, on: string | null): string | null {
-  return on !== null && loopbackPage(url) !== null ? on : null;
+/**
+ * Whose localhost a link in a terminal means, as the pane's props keep it: an added machine by its name (`via`), and the
+ * connected core, whose terminals name no machine, by its permanent id (`core`). The layout is shared, so a pane of that
+ * core's own localhost is opened on other computers too, and only the id tells each whether the page is its own.
+ */
+export function homeOf(
+  url: string,
+  on: string | null,
+  core: string,
+): { readonly via?: string; readonly core?: string } {
+  if (loopbackPage(url) === null) return {};
+  return on === null ? { core } : { via: on };
 }
+
+/** The host and port of a page on some machine's localhost; null for any other page. */
+export const localhostOf = (url: string): string | null => loopbackPage(url)?.host ?? null;
 
 export function browserRoute(url: string, via: string | null): BrowserRoute {
   const page = loopbackPage(url);
   if (via === null || page === null) return { kind: "direct" };
   const port = page.port === "" ? (page.protocol === "https:" ? 443 : 80) : Number(page.port);
   return { kind: "remote-loopback", machine: via, port };
+}
+
+/** Rewrites a remote loopback page to the ephemeral local listener owned by the forward manager. */
+export function forwardedUrl(url: string, via: string | null, localPort: number): string | null {
+  const route = browserRoute(url, via);
+  if (route.kind !== "remote-loopback" || !Number.isInteger(localPort) || localPort < 1 || localPort > 65535)
+    return null;
+  const page = URL.parse(url);
+  if (page === null) return null;
+  page.hostname = "127.0.0.1";
+  page.port = String(localPort);
+  return page.href;
 }
 
 /**

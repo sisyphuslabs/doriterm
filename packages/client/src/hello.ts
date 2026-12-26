@@ -42,8 +42,7 @@ const HELLO_ID = 0;
 export const HELLO_REQUEST_LINE = `${encodeRequest(HELLO_ID, "hello", { framed: true })}\n`;
 
 export type HelloStep =
-  | { readonly done: false }
-  | { readonly done: true; readonly hello: HelloResult; readonly framedBytes: Uint8Array };
+  { readonly done: false } | { readonly done: true; readonly hello: HelloResult; readonly framedBytes: Uint8Array };
 
 /**
  * Reads plain-mode lines until the hello reply. Lines that are not that reply (an ssh banner on

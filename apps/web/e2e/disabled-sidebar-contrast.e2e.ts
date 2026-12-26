@@ -40,7 +40,10 @@ for (const theme of ["day", "night"] as const) {
       const headerName = await measure(page, header);
 
       switchTo("drop");
-      await expect(there, `${MACHINE_NAME} goes offline`).toBeDisabled({ timeout: OFFLINE_BOUND_MS });
+      // It looks off a moment after it is off (#5085): the look is what is measured.
+      await expect(there, `${MACHINE_NAME} goes offline`).toHaveAttribute("data-disabled", "", {
+        timeout: OFFLINE_BOUND_MS,
+      });
       await group.screenshot({ path: test.info().outputPath(`${theme}-offline-machine.png`) });
       const parts = [
         // A disabled label reads as unavailable at a glance: about twice as faint as enabled, the most its 4.5:1 floor on

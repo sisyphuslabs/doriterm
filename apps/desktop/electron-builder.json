@@ -3,7 +3,7 @@
   "appId": "dev.omo.doriface",
   "productName": "Doriterm",
   "executableName": "Doriterm",
-  "electronVersion": "45.7.0",
+  "electronVersion": "45.8.2",
   "toolsets": { "appimage": "1.0.3" },
   "directories": { "output": "dist/release", "buildResources": "build" },
   "files": ["dist/app/**", "package.json"],
@@ -35,8 +35,8 @@
     "entitlementsInherit": "build/entitlements.mac.plist",
     "extraResources": [{ "from": "dist/native", "to": "native", "filter": ["speech.node"] }],
     "extendInfo": {
-      "NSMicrophoneUsageDescription": "Doriterm listens only while you dictate into a terminal. macOS recognizes your speech on this Mac; the audio never leaves it.",
-      "NSSpeechRecognitionUsageDescription": "Doriterm turns what you dictate into text with macOS's on-device speech recognition. The audio never leaves this Mac."
+      "NSMicrophoneUsageDescription": "Doriterm listens only while you dictate into a terminal. Settings > Voice input shows where your speech is recognized.",
+      "NSSpeechRecognitionUsageDescription": "Doriterm turns what you dictate into text with macOS's speech recognition. For a language macOS can't recognize on this Mac, it asks before it uses Apple's servers."
     },
     "notarize": false,
     "target": [
@@ -47,10 +47,26 @@
   "dmg": { "artifactName": "${productName}-${version}-${arch}.${ext}", "sign": true },
   "win": {
     "icon": "build/icon.ico",
-    "extraResources": [{ "from": "dist/native", "to": "native", "filter": ["speech.node"] }],
+    "extraResources": [
+      { "from": "dist/native", "to": "native", "filter": ["speech.node"] },
+      { "from": "dist/core/${arch}", "to": "core" }
+    ],
     "target": [{ "target": "nsis", "arch": ["x64", "arm64"] }]
   },
-  "nsis": { "artifactName": "${productName}-${version}-${arch}-setup.${ext}", "include": "build/installer.nsh" },
+  "nsis": {
+    "artifactName": "${productName}-${version}-${arch}-setup.${ext}",
+    "include": "build/installer.nsh",
+    "customNsisBinary": {
+      "url": "https://github.com/sisyphuslabs/nsis7z/releases/download/v1.1.0/nsis-3.13-nsis7z-26.06.tar.gz",
+      "version": "3.13-nsis7z-1.1.0",
+      "checksum": "a43662aa035965a31d12999244ee53d8749abc6c2cd92fea0d21de96eb03bca5"
+    },
+    "customNsisResources": {
+      "url": "https://github.com/sisyphuslabs/nsis7z/releases/download/v1.1.0/nsis-resources-3.13-nsis7z-26.06.tar.gz",
+      "version": "3.13-nsis7z-1.1.0",
+      "checksum": "cfa22745d7ff4dda0e0038b299d9d91dc202c1ada735c3766eec1ed51d551ebb"
+    }
+  },
   "linux": {
     "category": "Development",
     "icon": "build/icon.png",

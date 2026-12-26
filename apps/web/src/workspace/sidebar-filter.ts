@@ -84,6 +84,8 @@ export function filterMachineGroups(
   return groups.flatMap((group) => {
     if (matchesQuery(query, [group.machine.name])) return [group];
     const spaces = filterSpaces(group.spaces, query, selected, { hideMachine: true });
-    return spaces.length === 0 ? [] : [{ ...group, spaces, tabs: tabsIn(spaces) }];
+    return spaces.length === 0
+      ? []
+      : [{ ...group, spaces, tabs: group.tabs === undefined ? undefined : tabsIn(spaces) }];
   });
 }

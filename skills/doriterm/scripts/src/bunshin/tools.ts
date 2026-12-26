@@ -13,7 +13,7 @@ export type ToolDescriptor = {
 
 const STRING = { type: "string" } as const;
 const COUNT = { type: "integer", minimum: 1 } as const;
-const MATCHES = { type: "integer", minimum: 1, maximum: 10_000 } as const;
+const ENTRIES = { type: "integer", minimum: 1, maximum: 10_000 } as const;
 const ENV = { type: "object", additionalProperties: STRING } as const;
 const COMMAND = { type: "string", minLength: 1 } as const;
 const YIELD_MS = { type: "integer", minimum: 250, maximum: 10_000 } as const;
@@ -33,6 +33,17 @@ const STATES = {
   type: "array",
   minItems: 1,
   items: { enum: ["running", "exited", "killed", "lost"] },
+} as const;
+
+const EDITS = {
+  type: "array",
+  minItems: 1,
+  items: {
+    type: "object",
+    properties: { oldText: COMMAND, newText: STRING, replaceAll: FLAG },
+    required: ["oldText", "newText"],
+    additionalProperties: false,
+  },
 } as const;
 
 const object = (
@@ -77,19 +88,19 @@ const TOOLS: Readonly<Record<Capability, readonly [string, Readonly<Record<strin
     },
   ],
   "fs.edit": [
-    "Replace every occurrence of an exact substring in a file",
-    object({ path: STRING, exact: STRING, replacement: STRING }, ["path", "exact", "replacement"]),
+    "Replace every occurrence of an exact substring in a file, or make edits whose oldText each occurs once",
+    {
+      ...object({ path: STRING, exact: STRING, replacement: STRING, edits: EDITS }, ["path"]),
+      oneOf: [{ required: ["exact", "replacement"] }, { required: ["edits"] }],
+    },
   ],
-  "fs.glob": [
-    "List paths matching a glob",
-    object({ pattern: STRING, limit: MATCHES }, ["pattern"]),
-  ],
+  "fs.glob": ["List paths matching a glob", object({ pattern: STRING, limit: COUNT }, ["pattern"])],
   "fs.grep": [
     "Search files for an extended regular expression",
-    object({ path: STRING, pattern: STRING, limit: MATCHES }, ["path", "pattern"]),
+    object({ path: STRING, pattern: STRING, limit: COUNT }, ["path", "pattern"]),
   ],
   "fs.stat": ["Describe one path", object({ path: STRING }, ["path"])],
-  "fs.list": ["List a folder", object({ path: STRING, limit: MATCHES }, ["path"])],
+  "fs.list": ["List a folder", object({ path: STRING, limit: ENTRIES }, ["path"])],
   "process.info": [
     "Describe a process, a spawned command's or the machine's shell",
     object({ pid: COUNT, handleId: STRING }, []),

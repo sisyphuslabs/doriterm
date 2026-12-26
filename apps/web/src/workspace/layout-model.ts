@@ -1,21 +1,23 @@
 import type { JsonObject, Terminal } from "@doriface/protocol";
 import {
   addTab,
+  type EntrySpot,
   freshId,
   type Node,
   type PaneRef,
   panesOf,
   remoteTerminalBlock,
   remoteTerminalOf,
+  tabEntries,
   tabsOf,
   terminalBlock,
 } from "@doriface/protocol/layout";
 import { spaceKey, tabKey, type View } from "../layout/view.ts";
 import { looseTerminals } from "./adoption.ts";
-import { offlineReason } from "./machine-state.ts";
+import { offlineReason } from "../roster/machine-state.ts";
 import { machineOf } from "./model.ts";
 import { placeOf } from "./placement.ts";
-import { type MachineIds, tabKey as terminalKey } from "./tab-keys.ts";
+import { type MachineIds, tabKey as terminalKey } from "../layout/tab-keys.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
 export interface LayoutPane {
@@ -42,12 +44,12 @@ export interface LayoutTab {
   readonly pinned: boolean;
   readonly panes: readonly LayoutPane[];
   readonly readOnly: string | null;
-  /** Its machine is offline past its reconnect grace, or has no layout here (`MachineLayout.offline`). */
-  readonly offline?: boolean;
   /** Not in any document (the first live terminal shown alone, or a loose tab); written once it is split. */
   readonly transient: boolean;
   /** The key its panel is mounted under, when that is not `key` (see `keepMounts`). */
   readonly mount?: string;
+  /** Its place among the tabs sharing its id in the layout document (#5388). */
+  readonly spot?: EntrySpot;
 }
 
 /** Where a view is mounted: its tab's panel key and its pane's key. */
@@ -144,7 +146,7 @@ export const TRANSIENT = "transient";
 
 /** Whether two panels show the same thing: the same file or folder on the same machine, the same page, or the panel itself. */
 export const samePanelTarget = (a: JsonObject | null, b: JsonObject | undefined): boolean =>
-  ["path", "folder", "on", "url"].every((key) => (a?.[key] ?? null) === (b?.[key] ?? null));
+  ["path", "folder", "on", "url", "via", "core"].every((key) => (a?.[key] ?? null) === (b?.[key] ?? null));
 const LOOSE = "loose:";
 /** hc's permanent machine ids by the names the layouts give the machines now, both ways. */
 export function layoutIds(layouts: readonly MachineLayout[]): MachineIds {
@@ -247,7 +249,7 @@ export function borrowedAddresses(layouts: readonly Pick<MachineLayout, "doc" | 
 
 function docTabs(layout: MachineLayout, layouts: readonly Named[]): LayoutTab[] {
   if (layout.doc === null) return [];
-  return tabsOf(layout.doc, layout.pins).map((tab) => ({
+  return tabEntries(layout.doc, layout.pins).map(({ tab, spot }) => ({
     key: tabKey(layout.machineId, tab.id),
     id: tab.id,
     space: tab.space,
@@ -256,6 +258,7 @@ function docTabs(layout: MachineLayout, layouts: readonly Named[]): LayoutTab[] 
     name: tab.name,
     root: tab.root,
     pinned: tab.pinned,
+    spot,
     panes: panesOf(tab.root).map((pane) => {
       // A borrowed pane this reader resolves is a terminal; one it cannot stays the panel its block is.
       const address = shownBy(pane, layout.machine, layouts);
@@ -268,18 +271,9 @@ function docTabs(layout: MachineLayout, layouts: readonly Named[]): LayoutTab[] 
       };
     }),
     readOnly: layout.readOnly,
-    offline: layout.offline ?? false,
     transient: false,
   }));
 }
-
-/**
- * Why New tab waits on the tab in view: only while its machine is offline (`layoutFreeze`). A reachable machine whose
- * layout takes no edits (loading, unreadable) still starts the terminal, which this screen keeps until the layout takes
- * it (keepHere, #2569).
- */
-export const newTabWait = (tab: Pick<LayoutTab, "readOnly" | "offline"> | null): string | null =>
-  tab?.offline === true ? tab.readOnly : null;
 
 function looseTab(address: string, layouts: readonly MachineLayout[], ids: MachineIds): LayoutTab {
   const machine = machineOf(address) ?? null;
@@ -296,7 +290,6 @@ function looseTab(address: string, layouts: readonly MachineLayout[], ids: Machi
     panes: [{ id: TRANSIENT, address, mod: null, props: null }],
     // A machine with no layout here is offline; one whose layout takes edits (null) is not (#2721).
     readOnly: owner === undefined ? offlineReason() : owner.readOnly,
-    offline: owner === undefined || owner.offline === true,
     transient: true,
   };
 }
@@ -321,16 +314,22 @@ export function buildTabs(
   const local = layouts.find((layout) => layout.machine === null);
   const first = terminals.find((terminal) => terminal.state === "live");
   if (local === undefined || !local.loaded || local.doc !== null || first === undefined) return [];
-  return [{ ...looseTab(first.address, layouts, ids), key: TRANSIENT, id: TRANSIENT, spaceKey: TRANSIENT }];
+  return [
+    {
+      ...looseTab(first.address, layouts, ids),
+      key: TRANSIENT,
+      id: TRANSIENT,
+      spaceKey: TRANSIENT,
+    },
+  ];
 }
 
 /**
- * The tabs the tab bar shows: those of the space the tab in view belongs to, in their document's order, as herdr-app's
- * strip shows the selected space's tabs (#404). With no tab in view, the first tab's space.
+ * The tabs the tab bar shows: those of the space selected (the space of the tab in view, or an empty space the person
+ * picked), in their document's order, as herdr-app's strip shows the selected space's tabs (#404, #5378).
  */
-export function spaceTabs(tabs: readonly LayoutTab[], active: LayoutTab | null): LayoutTab[] {
-  const space = (active ?? tabs[0])?.spaceKey;
-  return space === undefined ? [] : tabs.filter((tab) => tab.spaceKey === space);
+export function spaceTabs(tabs: readonly LayoutTab[], space: string | null): LayoutTab[] {
+  return space === null ? [] : tabs.filter((tab) => tab.spaceKey === space);
 }
 
 export interface Picked {
@@ -343,22 +342,38 @@ export interface Picked {
  * The selected tab and its focused pane: what the view remembers when it is still there, else the document tab that took
  * over its view (a loose or lone tab whose terminal a document now holds, as an adoption writes it: keepMounts), else
  * the first. Without the take-over a loose tab adopted into its machine's layout would lose the selection to the first
- * tab while its terminal's view lived on, hidden (#495).
+ * tab while its terminal's view lived on, hidden (#495). With `space` (an empty space the person picked, #5378) only
+ * that space's tabs are chosen, and none is selected when it has no tab.
  */
-export function pick(tabs: readonly LayoutTab[], view: View, fresh: string | null = null): Picked {
-  const selected = tabs.find((tab) => tab.key === view.active);
+export function pick(
+  tabs: readonly LayoutTab[],
+  view: View & { readonly space?: string | null },
+  fresh: string | null = null,
+): Picked {
+  const space = view.space ?? null;
+  const inSpace = (tab: LayoutTab): boolean => space === null || tab.spaceKey === space;
+  const selected = tabs.find((tab) => tab.key === view.active && inSpace(tab));
   // A transient split may land in the tab that adopted its source. Its fresh pane is already on screen while the
   // write is pending; viewInstead records the saved tab key on acknowledgement. Pane keys must work in between.
   const split =
     selected === undefined && fresh !== null && view.active !== null && view.focused[view.active] === fresh
-      ? tabs.find((tab) => tab.panes.some((pane) => pane.id === fresh))
+      ? tabs.find((tab) => tab.panes.some((pane) => pane.id === fresh) && inSpace(tab))
       : undefined;
-  const active = selected ?? split ?? tabs.find((tab) => tab.mount === view.active) ?? tabs[0] ?? null;
+  const active =
+    selected ??
+    split ??
+    tabs.find((tab) => tab.mount === view.active && inSpace(tab)) ??
+    (space === null ? tabs[0] : (tabs.find((tab) => tab.key === view.spaces[space]) ?? tabs.find(inSpace))) ??
+    null;
   if (active === null) return { active, focused: null, zoomed: null };
   const remembered = split === undefined ? view.focused[active.key] : fresh;
   const focused = active.panes.find((pane) => pane.id === remembered) ?? active.panes[0] ?? null;
   const zoomed = view.zoomed[active.key];
-  return { active, focused, zoomed: active.panes.some((pane) => pane.id === zoomed) ? (zoomed ?? null) : null };
+  return {
+    active,
+    focused,
+    zoomed: active.panes.some((pane) => pane.id === zoomed) ? (zoomed ?? null) : null,
+  };
 }
 
 /**
@@ -395,6 +410,7 @@ export function keepTransient(
  * The tab shown once this screen closes `closed`, the tab in view, as herdr-app's `remove_tab` picks it: the tab that
  * slides into its place in its space, else that space's last. A space left with no tab goes (`remove_space`): the space
  * that slides into its place, else the last one, is shown on the tab it showed last (`remembered`), else its first.
+ * `closed` is the closing tab's `tabInstance`, so another tab with the same id stays one it can pick (#5388).
  * Returned as `view.active` holds it (selectionOf); null when no other tab is open.
  */
 export function afterClosing(
@@ -402,12 +418,11 @@ export function afterClosing(
   closed: string,
   remembered: Readonly<Record<string, string>> = {},
 ): string | null {
-  const at = tabs.findIndex((tab) => tab.key === closed);
-  const space = tabs[at]?.spaceKey;
-  const others = tabs.filter((tab) => tab.key !== closed);
+  const space = tabs.find((tab) => tabInstance(tab) === closed)?.spaceKey;
+  const others = tabs.filter((tab) => tabInstance(tab) !== closed);
   const same = tabs.filter((tab) => tab.spaceKey === space);
-  const slot = same.findIndex((tab) => tab.key === closed);
-  const kept = same.filter((tab) => tab.key !== closed);
+  const slot = same.findIndex((tab) => tabInstance(tab) === closed);
+  const kept = same.filter((tab) => tabInstance(tab) !== closed);
   const inSpace = kept[slot] ?? kept.at(-1);
   if (inSpace !== undefined) return selectionOf(inSpace);
   const order = [...new Set(tabs.map((tab) => tab.spaceKey))];
@@ -417,6 +432,28 @@ export function afterClosing(
   const shown = others.filter((tab) => tab.spaceKey === next);
   const landed = shown.find((tab) => tab.key === remembered[next]) ?? shown[0];
   return landed === undefined ? null : selectionOf(landed);
+}
+
+/** What the person is told when a tab shares its id with another, so the picked one cannot be told apart (#5388). */
+export const TAB_NOT_TOLD_APART =
+  "This tab could not be told apart from another with the same id, so it was not closed.";
+
+/** The id two tabs sharing a key are told apart by (their spot), or undefined when the key is already unique (#5388). */
+export const tabInstanceOf = (tab: Pick<LayoutTab, "key" | "spot">): string | undefined =>
+  tab.spot !== undefined && tab.spot.of > 1 ? `${tab.key}#${tab.spot.of}.${tab.spot.at}` : undefined;
+
+/** What the strip and close callbacks name a tab by: its instance when its key is shared, else its key (#5388). */
+export const tabInstance = (tab: Pick<LayoutTab, "key" | "spot">): string => tabInstanceOf(tab) ?? tab.key;
+
+/** The one tab `id` names: an instance first, else a key while only one tab has it (#5388). */
+export function findTabByKeyOrInstance<T extends Pick<LayoutTab, "key" | "spot">>(
+  tabs: readonly T[],
+  id: string,
+): T | undefined {
+  const exact = tabs.find((tab) => tabInstanceOf(tab) === id);
+  if (exact !== undefined) return exact;
+  const byKey = tabs.filter((tab) => tab.key === id);
+  return byKey.length === 1 ? byKey[0] : undefined;
 }
 
 export function findTerminal(tabs: readonly LayoutTab[], address: string): { tab: LayoutTab; pane: LayoutPane } | null {

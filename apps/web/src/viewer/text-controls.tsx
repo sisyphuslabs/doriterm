@@ -1,10 +1,9 @@
 import { ViewerModesInMenu } from "./viewer-context.ts";
-import { Button, IconButton, Menu, MenuRadioGroup, MenuRadioItem } from "@doriface/ui";
+import { Button, IconButton, Menu, MenuRadioGroup, MenuRadioItem, useSegmentHighlight } from "@doriface/ui";
 import { Check, Copy, Ellipsis, MoveHorizontal, WrapText } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 
 const COPIED_MS = 1500;
-const PRESSED = "aria-pressed:bg-selected aria-pressed:text-foreground";
 
 /** The viewer's footer (AutoRAG-app's Quick Look): what the file is on the left, its counts on the right. */
 export function ViewerFooter({ start, end }: { readonly start: ReactNode; readonly end: ReactNode }) {
@@ -106,6 +105,7 @@ export function MarkdownModes({
   readonly mode: MarkdownMode;
   readonly onMode: (mode: MarkdownMode) => void;
 }) {
+  const highlight = useSegmentHighlight(mode);
   if (useContext(ViewerModesInMenu)) {
     const current = MODES.find((option) => option.mode === mode)?.label ?? "";
     return (
@@ -129,7 +129,7 @@ export function MarkdownModes({
     <span
       role="group"
       aria-label="Markdown view"
-      className="flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5"
+      className="isolate flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5"
     >
       {MODES.map((option) => (
         <Button
@@ -137,9 +137,10 @@ export function MarkdownModes({
           size="sm"
           variant="ghost"
           aria-pressed={option.mode === mode}
-          className={`h-6 px-2 ${PRESSED}`}
+          className="h-6 rounded-sm px-2 aria-pressed:text-foreground aria-pressed:hover:bg-transparent active:scale-none"
           onClick={() => onMode(option.mode)}
         >
+          {highlight(option.mode, "rounded-sm bg-selected")}
           {option.label}
         </Button>
       ))}

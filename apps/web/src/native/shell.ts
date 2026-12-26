@@ -1,4 +1,5 @@
 import { Capacitor, type PluginListenerHandle, registerPlugin } from "@capacitor/core";
+import { KeyVault, type NativeKeysPlugin } from "../storage/key-vault.ts";
 
 /** What the iOS or Android app registered for push: its token, and the keys its notification code decrypts with. */
 export interface NativeRegistration {
@@ -18,15 +19,18 @@ export interface NoticeTap {
   readonly url: string;
 }
 
-/** `DorifacePush`, the plugin both apps carry (`apps/mobile`). */
+/**
+ * `DorifacePush`, the plugin both apps carry (`apps/mobile`). Where there is no registration or tap, iOS answers null and
+ * Android leaves the entry out, as its JSON objects hold no null.
+ */
 export interface NativePushPlugin {
   checkPermissions(): Promise<{ readonly receive: NotificationPermission }>;
   requestPermissions(): Promise<{ readonly receive: NotificationPermission }>;
   register(): Promise<NativeRegistration>;
-  current(): Promise<{ readonly registration: NativeRegistration | null }>;
+  current(): Promise<{ readonly registration?: NativeRegistration | null }>;
   unregister(): Promise<void>;
-  /** The tap that launched the app, once; later calls answer null. */
-  takeLaunchTap(): Promise<{ readonly tap: NoticeTap | null }>;
+  /** The tap that launched the app, once; later calls answer none. */
+  takeLaunchTap(): Promise<{ readonly tap?: NoticeTap | null }>;
   addListener(event: "noticeTap", listener: (tap: NoticeTap) => void): Promise<PluginListenerHandle>;
 }
 
@@ -40,6 +44,12 @@ export function nativePush(): NativePushPlugin | null {
   plugin ??= registerPlugin<NativePushPlugin>("DorifacePush");
   return plugin;
 }
+
+/** The app's own key store, or null in a browser, the desktop app and an app build without the plugin. */
+export const nativeKeyVault = (): KeyVault | null =>
+  isNativeShell() && Capacitor.isPluginAvailable("DorifaceKeys")
+    ? new KeyVault(registerPlugin<NativeKeysPlugin>("DorifaceKeys"))
+    : null;
 
 interface NativeShellPlugin {
   setBackground(options: { readonly color: string }): Promise<void>;

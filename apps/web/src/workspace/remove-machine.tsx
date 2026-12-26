@@ -1,16 +1,6 @@
-import type { MachineView } from "@doriface/protocol";
 import { Button, type ButtonProps, Dialog, Notice } from "@doriface/ui";
 import { useState } from "react";
-import { meshLineHostId } from "../mesh/groups.ts";
-
-/**
- * Whether the app offers Remove for this machine (#2456): one added by hand. A mesh member's line is the reconciler's
- * to keep, and removing a member is a revoke, so its copy-the-revoke-command stays its only way out.
- */
-export const removable = (view: MachineView | undefined): view is MachineView =>
-  view !== undefined && meshLineHostId(view) === undefined;
-
-export const removeLabel = (name: string): string => `Remove ${name}\u2026`;
+import { removeLabel } from "./machine-removal.ts";
 
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 

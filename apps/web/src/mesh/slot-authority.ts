@@ -2,6 +2,7 @@ import { base64urlEncode } from "@doriface/crypto";
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 import type { KeyValueStore } from "../storage/idb.ts";
 import type { KeyGrant, KeyName, PublicHalves } from "../storage/key-authority.ts";
+import { readStoredKey } from "../storage/stored-key.ts";
 import { changeRecord } from "./mesh-record.ts";
 import { DEFAULT_SLOT, type EnrollingClaim, type MeshRecord, storedRecord } from "./membership-list.ts";
 
@@ -35,8 +36,8 @@ function entryAt(record: MeshRecord, slot: string, generation: number) {
 /** The public halves of the keys stored in a slot now, as `MembershipStore` keys name them. */
 export async function storedPublicHalves(keys: KeyValueStore): Promise<{ signPub?: string; devicePub?: string }> {
   const [signPub, devicePub] = await Promise.all([
-    keys.get("mesh-sign-key").then((stored) => publicOf("mesh-sign-key", stored)),
-    keys.get("device-key").then((stored) => publicOf("device-key", stored)),
+    readStoredKey(keys, "mesh-sign-key").then((stored) => publicOf("mesh-sign-key", stored)),
+    readStoredKey(keys, "device-key").then((stored) => publicOf("device-key", stored)),
   ]);
   return { ...(signPub === undefined ? {} : { signPub }), ...(devicePub === undefined ? {} : { devicePub }) };
 }
@@ -65,7 +66,7 @@ export async function slotAuthority(storage: KeyValueStore, keys: KeyValueStore,
     record.slots.flatMap((claim) => (claim.slot === slot && claim.phase === "enrolling" ? [claim.generation] : []))[0];
   if (retiring(record, slot)) refuse("This mesh identity is being removed from this browser.");
   if (generation === undefined && slot !== DEFAULT_SLOT) refuse("This mesh identity is not enrolled on this browser.");
-  const stored = async (name: KeyName) => publicOf(name, await keys.get(name));
+  const stored = async (name: KeyName) => publicOf(name, await readStoredKey(keys, name));
   const current = async (loaded: PublicHalves): Promise<boolean> => {
     const names = KEY_NAMES.filter((name) => loaded[name] !== undefined);
     const now = await Promise.all(names.map(stored));

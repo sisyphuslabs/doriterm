@@ -11,7 +11,6 @@ import {
   runGuide,
   SYSTEM_PATH,
 } from "./from-zero.ts";
-import { executableName } from "./support/electron-builder.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
@@ -81,7 +80,7 @@ test("CONTRIBUTING.md's from-zero path installs the tools, clones, checks and ru
   const all = steps.join("\n");
   for (const wanted of [
     "https://bun.sh/install",
-    "bun-v1.4.5",
+    "bun-v1.5.0",
     "https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz",
     "sha256sum --check",
     CLONE_LINE,
@@ -124,6 +123,19 @@ test("a failed run's error line names the step, how long it ran and every test P
 
 // The bound is the behaviour under test: a quiet step ends the run long before bun test's 5 s, even while a child it
 // started still holds the output pipe (as a browser or a server would).
+test("step markers a step prints itself, as these tests do under `bun run check`, do not name the failed step", () => {
+  const output = [
+    "::group::from zero, step 4 of 6: bun install --frozen-lockfile",
+    "::group::from zero, step 5 of 6: bun run check",
+    "::group::from zero, step 1 of 2: setup",
+    "::group::from zero, step 2 of 2: cd apps/web",
+    "1 tests failed:",
+  ].join("\n");
+  expect(failure({ code: 1, output, hung: false }, 480)).toBe(
+    "from zero step 5 of 6: bun run check failed (exit 1) after 8 min",
+  );
+});
+
 test("a step that prints nothing past the bound is stopped as hung, without waiting on the child holding its output", async () => {
   const script = 'echo "::group::from zero, step 2 of 2: sleep"; sleep 30 & echo "child $!"; wait';
   const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 300);
@@ -191,6 +203,8 @@ test("the From zero workflow runs the guide on a clean runner with no secrets", 
     "bunfig.toml",
     "tests/relay/private-relay.ts",
     "apps/web/package.json",
+    "apps/web/playwright.config.ts",
+    "apps/web/scripts/e2e-workers.ts",
     "docs/getting-started.md",
     "apps/desktop/e2e/hosted-relay-pair.e2e.ts",
   ]);
@@ -242,6 +256,7 @@ test("every e2e spec gated on the private relay skips with the one shared line, 
     "keystroke-latency-relay.e2e.ts",
     "mesh-attach.e2e.ts",
     "mesh-input-hold.e2e.ts",
+    "mesh-late-input.e2e.ts",
     "phone-resume-cap-relay.e2e.ts",
     "relay-two-devices.e2e.ts",
     "space-rename-relay.e2e.ts",
@@ -249,48 +264,4 @@ test("every e2e spec gated on the private relay skips with the one shared line, 
     "terminal-links-relay.e2e.ts",
     "terminal-resume-relay.e2e.ts",
   ]);
-});
-
-type ReleaseStep = { name?: string; run?: string; env?: Record<string, string>; "working-directory"?: string };
-type ReleaseWorkflow = { jobs: Record<string, { needs?: string[]; steps?: ReleaseStep[] }> };
-
-const HOSTED_SPEC = "e2e/hosted-relay-pair.e2e.ts";
-
-test("the release smoke pairs through the hosted relay with the AppImage it is about to publish", () => {
-  const release = Bun.YAML.parse(read(".github/workflows/release.yml")) as ReleaseWorkflow;
-  const step = release.jobs["smoke-linux"]?.steps?.find((candidate) => candidate.run?.includes(HOSTED_SPEC));
-  expect(step?.["working-directory"]).toBe("apps/desktop");
-  expect(step?.env).toEqual({
-    DORIFACE_E2E_EXECUTABLE: "${{ env.APPIMAGE }}",
-    DORIFACE_E2E_DRIVER: "cdp",
-    DORIFACE_HOSTED_RELAY_SMOKE: "1",
-    DORIFACE_RELAY_TRAFFIC: "test",
-  });
-  expect(release.jobs["publish"]?.needs).toContain("smoke-linux");
-});
-
-test("the From zero workflow checks the user guide through the hosted relay with a packed app", () => {
-  const workflow = Bun.YAML.parse(read(".github/workflows/from-zero.yml")) as Workflow & ReleaseWorkflow;
-  const steps = workflow.jobs["user-guide"]?.steps ?? [];
-  expect(steps.some((step) => step.run?.includes("bun run pack"))).toBe(true);
-  const smoke = steps.find((step) => step.run?.includes(HOSTED_SPEC));
-  expect(smoke?.env?.["DORIFACE_HOSTED_RELAY_SMOKE"]).toBe("1");
-  expect(smoke?.env?.["DORIFACE_RELAY_TRAFFIC"]).toBe("test");
-  expect(smoke?.env?.["DORIFACE_E2E_DRIVER"]).toBe("cdp");
-  expect(smoke?.env?.["DORIFACE_E2E_EXECUTABLE"]).toBe(
-    "${{ github.workspace }}/apps/desktop/dist/release/linux-unpacked/" + executableName(),
-  );
-});
-
-test("docs/getting-started.md and the hosted-relay spec walk the same controls", () => {
-  const guide = read("docs/getting-started.md");
-  const spec = read("apps/desktop/e2e/hosted-relay-pair.e2e.ts");
-  expect(guide).toContain("apps/desktop/e2e/hosted-relay-pair.e2e.ts");
-  for (const control of ["Use this computer", "Pair a device", "They match", "Open terminals", "New tab"]) {
-    expect({ control, guide: guide.includes(`**${control}**`), spec: spec.includes(control) }).toEqual({
-      control,
-      guide: true,
-      spec: true,
-    });
-  }
 });

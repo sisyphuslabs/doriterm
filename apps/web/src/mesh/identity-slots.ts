@@ -1,5 +1,7 @@
 import type { KeyValueStore } from "../storage/idb.ts";
 import { governKeys } from "../storage/key-authority.ts";
+import { vaultOf } from "../storage/key-vault.ts";
+import { DELETED_KEY } from "../storage/stored-key.ts";
 import { DEFAULT_SLOT, legacyMembership, storedRecord } from "./membership-list.ts";
 import { SlotNotEnrolled, slotAuthority } from "./slot-authority.ts";
 
@@ -42,10 +44,17 @@ async function mayWrite(storage: KeyValueStore, slot: string, key: string, keys:
 const views = new WeakMap<KeyValueStore, Map<string, KeyValueStore>>();
 
 function rawSlot(storage: KeyValueStore, slot: string): KeyValueStore {
-  if (slot === DEFAULT_SLOT) return storage;
+  const nameOf = (key: string) => (slot === DEFAULT_SLOT ? key : `${PREFIX}${slot}/${key}`);
+  // In the iOS and Android apps the keys, and the probes made of them, are in the app's own key store (#707).
+  const vaultFor = (key: string) => (KEY_MATERIAL.has(key) || SCRATCH.has(key) ? vaultOf(storage) : undefined);
   return {
-    get: (key) => storage.get(`${PREFIX}${slot}/${key}`),
-    put: (key, value) => storage.put(`${PREFIX}${slot}/${key}`, value),
+    get: (key) => (vaultFor(key) ?? storage).get(nameOf(key)),
+    put: async (key, value) => {
+      const vault = vaultFor(key);
+      await (vault ?? storage).put(nameOf(key), value);
+      // A key an earlier release left in the page's storage goes when its slot is emptied.
+      if (vault !== undefined && value == null) await storage.put(nameOf(key), DELETED_KEY);
+    },
   };
 }
 

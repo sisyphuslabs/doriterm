@@ -12,6 +12,8 @@ const where = {
   machine: s.optional(s.string({ description: "The older name for on." })),
 };
 const dryRun = s.optional(s.boolean({ description: "Return the plan and write nothing." }));
+const SPACE =
+  'A space\'s id (workspace_spaces) or its name; unnamed spaces share the name "", so take the id.';
 const TAB = "A tab id, a terminal address (machine/t3 acts on that machine) or a tab name.";
 const at = (given: {
   readonly on?: string | undefined;
@@ -74,7 +76,12 @@ export const workspaceOps = (dt: Doriterm) => {
     }),
     moveSpace: op({
       description: "Move a space before or after another space, or to an index.",
-      input: s.object({ name: s.string(), ...place("space"), ...where, dryRun }),
+      input: s.object({
+        name: s.string({ description: SPACE }),
+        ...place("space"),
+        ...where,
+        dryRun,
+      }),
       annotations: change,
       run: ({ name, ...rest }) => ws.moveSpace(name, { ...at(rest), ...placeOf(rest) }),
     }),
@@ -83,7 +90,7 @@ export const workspaceOps = (dt: Doriterm) => {
         "Show a terminal as a tab in a space, once. The person's own terminal is refused.",
       input: s.object({
         terminal: s.string({ description: "Terminal address." }),
-        space: s.string(),
+        space: s.string({ description: SPACE }),
         name: s.optional(s.string({ description: "Tab name (default: the terminal's name)." })),
         ...place("tab"),
         ...where,
@@ -108,7 +115,7 @@ export const workspaceOps = (dt: Doriterm) => {
         "Move tabs to a space as one block in the given order; with before, after or at they go there (within their own space too, which reorders it). A missing space is refused unless create is true. The person's own tabs move only with asked.",
       input: s.object({
         tabs: s.array(s.string({ description: TAB })),
-        space: s.string(),
+        space: s.string({ description: SPACE }),
         create: s.optional(s.boolean()),
         ...place("tab"),
         asked: s.optional(
@@ -137,13 +144,18 @@ export const workspaceOps = (dt: Doriterm) => {
     }),
     renameSpace: op({
       description: "Rename a space that shows none of the person's terminals.",
-      input: s.object({ from: s.string(), to: s.string(), ...where, dryRun }),
+      input: s.object({
+        from: s.string({ description: SPACE }),
+        to: s.string(),
+        ...where,
+        dryRun,
+      }),
       annotations: change,
       run: ({ from, to, ...rest }) => ws.renameSpace(from, to, at(rest)),
     }),
     removeSpace: op({
       description: "Remove an empty space.",
-      input: s.object({ name: s.string(), ...where, dryRun }),
+      input: s.object({ name: s.string({ description: SPACE }), ...where, dryRun }),
       annotations: change,
       run: ({ name, ...rest }) => ws.removeSpace(name, at(rest)),
     }),

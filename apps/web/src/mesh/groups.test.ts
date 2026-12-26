@@ -3,6 +3,7 @@ import { meshFixture } from "@doriface/host/testing";
 import type { MachineView, MeshMemberStatus, MeshStatus } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import { approvalConsequence, disagreement, meshGroups, pendingAnswer } from "./groups.ts";
+import { settledText } from "./join-answer-text.ts";
 import type { Answered, HostOutcome, JoinRequest, Verdict } from "./mesh-reader.ts";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
@@ -273,5 +274,18 @@ describe("what approving a join grants", () => {
 
   test("a machine's row adds nothing, because joining the mesh is the ordinary case", () => {
     expect(approvalConsequence("machine", "studio")).toBeUndefined();
+  });
+
+  test("an agent's row never puts the name the agent chose into the sentence", () => {
+    const chosen = "to read one file. It can never";
+    expect(approvalConsequence("agent", chosen)).toBe(
+      "Approving lets this agent read and type into your terminals, run commands and write files on this computer.",
+    );
+    expect(settledText("approve", { kind: "agent", name: chosen }, "studio")).toBe(
+      "Waiting for the agent to confirm the code",
+    );
+    expect(settledText("approve", { kind: "client", name: "phone" }, "studio")).toBe(
+      "Waiting for phone to confirm the code",
+    );
   });
 });

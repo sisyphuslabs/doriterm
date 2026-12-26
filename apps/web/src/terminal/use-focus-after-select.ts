@@ -41,7 +41,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
     const restore = (): void => {
       if (element.contains(document.activeElement) || !element.isConnected || !mayTakeFocus(element)) return;
       const selection = document.getSelection();
-      const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+      const range = selection !== null && selection.rangeCount > 0 ? within(element, selection.getRangeAt(0)) : null;
       // The selection is emptied before the input takes focus, so focusing puts the input's caret back as the document's
       // selection. Emptied after, the input keeps focus with no caret, and macOS's Korean input method commits each jamo.
       if (!longPressed(element)) keepPressSelection(selection, element, range);
@@ -86,7 +86,16 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       // answered here instead of reaching the program as ^C.
       event.preventDefault();
       event.stopPropagation();
-      void navigator.clipboard?.writeText(copiedText(held.text, trimCopy)).catch(() => undefined);
+      const copied = copiedText(held.text, trimCopy);
+      if (copied !== "") void navigator.clipboard?.writeText(copied).catch(() => undefined);
+    };
+    // Text no key came with (dictated, picked, suggested) ends the selection as a typed key does, once it is committed:
+    // what is still composing leaves it (#592).
+    const onInput = (event: Event): void => {
+      if (!(event as InputEvent).isComposing) drop();
+    };
+    const onComposed = (event: CompositionEvent): void => {
+      if (event.data !== "") drop();
     };
     const selectionChanged = (): void => {
       const selection = document.getSelection();
@@ -96,6 +105,8 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
     element.addEventListener("click", multiClick);
     document.addEventListener("mousedown", buttonDown, true);
     document.addEventListener("keydown", onKeyDown, true);
+    element.addEventListener("input", onInput);
+    element.addEventListener("compositionend", onComposed);
     document.addEventListener("selectionchange", selectionChanged);
     document.addEventListener("copy", copy);
     return () => {
@@ -104,6 +115,8 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       document.removeEventListener("mouseup", restore);
       document.removeEventListener("mousedown", buttonDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
+      element.removeEventListener("input", onInput);
+      element.removeEventListener("compositionend", onComposed);
       document.removeEventListener("selectionchange", selectionChanged);
       document.removeEventListener("copy", copy);
       releaseSelection(element);
@@ -124,4 +137,12 @@ export function keepPressSelection(selection: Selection | null, element: Element
   }
   selection?.removeAllRanges();
   holdSelection(element, range);
+}
+
+/** The part of `range` over `element`: a drag let go over the pane beside it ends in that one's rows. */
+function within(element: Element, range: Range): Range {
+  const part = range.cloneRange();
+  if (!element.contains(part.startContainer)) part.setStart(element, 0);
+  if (!element.contains(part.endContainer)) part.setEnd(element, element.childNodes.length);
+  return part;
 }

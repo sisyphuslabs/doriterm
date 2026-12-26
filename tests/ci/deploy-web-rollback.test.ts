@@ -3,7 +3,10 @@ import type { Io } from "../../.github/scripts/deploy-web-gate.ts";
 import {
   activeVersion,
   awaitLive,
+  type Missed,
+  missedIssue,
   openIssue,
+  pastStagingIssue,
   type Rollback,
   rollbackIssue,
 } from "../../.github/scripts/deploy-web-rollback.ts";
@@ -64,6 +67,47 @@ test("the issue names the commit, the run, and whether the previous build is liv
   expect(rollbackIssue({ ...rollback, rollbackOutcome: "" }, false).body).toContain("no previous version was recorded");
   expect(rollbackIssue({ ...rollback, previous: "" }, false).body).toContain("no previous commit was recorded");
   expect(rollbackIssue({ ...rollback, forced: true }, true).title).toEndWith("(forced by a manual run), rolled back");
+});
+
+test("only a failed staging says that production does not get the commit: production's own rollback has nothing to add", () => {
+  const line = "Production does not get " + HEAD;
+  expect(rollbackIssue(rollback, true).body).toContain(line);
+  expect(rollbackIssue({ ...rollback, stage: "production" }, true).body).not.toContain(line);
+});
+
+// #5147: a staging deploy that was cancelled or skipped said nothing (#5144).
+test("a commit staging missed opens an issue, unless a newer dev commit replaced it before anything failed", () => {
+  const missed: Missed = {
+    head: HEAD,
+    newest: HEAD,
+    gate: "success",
+    build: "success",
+    staging: "cancelled",
+    runUrl: rollback.runUrl,
+  };
+  const issue = missedIssue(missed);
+  expect(issue?.title).toBe(
+    `Deploy web: ${HEAD.slice(0, 12)} did not get onto staging, so production does not get it either`,
+  );
+  expect(issue?.body).toContain(rollback.runUrl);
+  expect(issue?.body).toContain("Gate: success, Build: success, Staging: cancelled");
+  expect(missedIssue({ ...missed, newest: OLD })).toBeUndefined();
+  expect(
+    missedIssue({ ...missed, gate: "cancelled", build: "skipped", staging: "skipped", newest: OLD }),
+  ).toBeUndefined();
+  for (const failed of [{ gate: "failure" }, { build: "failure" }, { staging: "failure" }])
+    expect(missedIssue({ ...missed, ...failed, newest: OLD })).toBeDefined();
+  expect(missedIssue({ ...missed, newest: undefined })).toBeDefined();
+});
+
+test("a deploy past staging leaves an issue with the commit, who asked, the run and what became of it", () => {
+  const past = { head: HEAD, actor: "somebody", rollbackOutcome: "skipped", runUrl: rollback.runUrl };
+  const issue = pastStagingIssue(past);
+  expect(issue.title).toBe(`Deploy web: ${HEAD.slice(0, 12)} was deployed to production past staging`);
+  for (const part of [HEAD, "somebody", rollback.runUrl]) expect(issue.body).toContain(part);
+  expect(issue.body).toContain("did not roll it back");
+  for (const rollbackOutcome of ["success", "failure"])
+    expect(pastStagingIssue({ ...past, rollbackOutcome }).body).toContain(`the rollback ended: ${rollbackOutcome}`);
 });
 
 test("the issue is opened through the Issues API with the run's token", async () => {

@@ -8,7 +8,8 @@ import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
 import { inVisibleOrder } from "./key-order.ts";
-import { Subgroup, listRowClass, rowValueClass } from "./settings-layout.tsx";
+import { listRowClass, rowValueClass } from "./row-classes.ts";
+import { Subgroup } from "./settings-layout.tsx";
 
 export interface KeyBarListProps {
   readonly settings: KeyBarSettings;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent, Space } from "@doriface/ui";
-import type { MachineEntry } from "./machines.ts";
+import type { MachineEntry } from "../roster/machine-entries.ts";
 import type { AgentGroup, MachineGroup } from "./sidebar-model.ts";
 import { filterAgentGroups, filterMachineGroups, filterSpaces, matchesQuery } from "./sidebar-filter.ts";
 
@@ -141,6 +141,15 @@ describe("filterMachineGroups", () => {
     { machine: machine("studio", true), spaces: [space("s1", "api"), { ...space("s2", "web"), tabs: 3 }], tabs: 4 },
     { machine: machine("laptop"), spaces: [space("s3", "docs", "laptop")], tabs: 1 },
   ];
+
+  test("a matching or selected space cannot supply an unread machine's tab count", () => {
+    const unread = groups.map((one) => ({ ...one, tabs: undefined }));
+    const filtered = filterMachineGroups(unread, "web", "s3");
+    expect(filtered.map((one) => [one.machine.name, one.tabs])).toEqual([
+      ["studio", undefined],
+      ["laptop", undefined],
+    ]);
+  });
 
   test("a cleared query gives back the very same groups", () => {
     expect(filterMachineGroups(groups, "", null)).toBe(groups);

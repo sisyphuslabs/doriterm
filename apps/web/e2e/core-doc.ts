@@ -131,3 +131,14 @@ export function getCoreDoc(name: string, on?: string): unknown {
   const current = call(coreEnv(), "doc.get", on === undefined ? { name } : { name, on });
   return typeof current === "object" && current !== null && "value" in current ? current.value : null;
 }
+
+/** What the main e2e host's core, a real one, says of itself in its hello: its permanent id, its name and its methods. */
+export function hostCore(): { readonly id: string; readonly name: string; readonly methods: readonly unknown[] } {
+  const said: unknown = call(coreEnv(), "hello", {});
+  const core: unknown = Reflect.get(Object(said), "core");
+  const [id, name]: unknown[] = [Reflect.get(Object(core), "id"), Reflect.get(Object(core), "name")];
+  const methods: unknown = Reflect.get(Object(said), "methods");
+  if (typeof id !== "string" || typeof name !== "string" || !Array.isArray(methods))
+    throw new Error("the core's hello names no id, name or methods");
+  return { id, name, methods };
+}

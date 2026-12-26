@@ -13,8 +13,7 @@ export interface ParsedKey {
 }
 
 export type KeyInput =
-  | { readonly kind: "ok"; readonly key: ParsedKey }
-  | { readonly kind: "error"; readonly reason: string };
+  { readonly kind: "ok"; readonly key: ParsedKey } | { readonly kind: "error"; readonly reason: string };
 
 /** The longest literal text one key may send, so a stray paste cannot turn into a key that types a file. */
 export const MAX_TEXT_BYTES = 64;

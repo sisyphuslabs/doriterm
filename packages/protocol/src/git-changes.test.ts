@@ -6,6 +6,7 @@ import { commitArgv, diffArgv, GIT_REFUSALS, parseChanges, statusArgv } from "./
 
 const sh = (cwd: string, ...argv: string[]) => {
   const done = Bun.spawnSync(argv, { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } });
+  if (done.exitCode === null) throw new Error(`Child process terminated by ${done.signalCode}`);
   return {
     code: done.exitCode,
     out: new TextDecoder().decode(done.stdout),
@@ -93,6 +94,7 @@ test("a commit git refuses in a repository says git's reason, never that the fol
     cwd: dir,
     env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", EMAIL: "", GIT_AUTHOR_EMAIL: "" },
   });
+  if (done.exitCode === null) throw new Error(`Child process terminated by ${done.signalCode}`);
   expect(done.exitCode).not.toBe(0);
   expect(GIT_REFUSALS[done.exitCode]).toBeUndefined();
   expect(new TextDecoder().decode(done.stderr)).toContain("email");

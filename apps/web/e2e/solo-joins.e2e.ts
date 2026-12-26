@@ -39,7 +39,7 @@ test.afterEach(() => {
 test("a solo host's agent request rises as the card over the workspace and is approved there", async ({ page }) => {
   await page.goto("/");
   const card = page.locator(`[data-join-request="${NONCE}"]`);
-  await expect(card.getByRole("heading", { name: "The agent claude wants to connect" })).toBeVisible({
+  await expect(card.getByRole("heading", { name: 'The agent "claude" wants to connect' })).toBeVisible({
     timeout: 30_000,
   });
   await expect(card.getByLabel("Join code")).toHaveText(CODE);

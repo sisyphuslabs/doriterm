@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS } from "../connection/settings.ts";
 import { connectionStore } from "../connection/store.ts";
+import { resumeOnWake } from "../connection/wake.ts";
 import { JOIN_ANCHOR_KEY } from "../pair/join-anchor.ts";
 import { loadPushRoute, savePushRoute } from "../push/push-route.ts";
 import { deviceStore, type KeyValueStore } from "../storage/idb.ts";
@@ -24,7 +25,9 @@ interface Port {
 }
 const tell = (port: Port | undefined): void => port?.postMessage({ type: "memberships-changed" });
 const announce = (): void => tell(meshBus);
-meshBus?.addEventListener("message", () => void reconcile().catch(view.setRestoreFailure));
+const showFailure = (error: unknown): void =>
+  view.setRestoreFailure(error instanceof Error ? error.message : String(error));
+meshBus?.addEventListener("message", () => void reconcile().catch(showFailure));
 
 /** Brings this page in line with the record: slots that hold no mesh go, meshes another tab joined come in. */
 export async function reconcile(): Promise<void> {
@@ -143,12 +146,22 @@ export async function sweep(storage: KeyValueStore = deviceStore, live = liveJoi
 /** Empty storage is a stranger, not a failed connection and not an identity generated in the background. */
 export async function restoreMembership(): Promise<void> {
   try {
-    view.setRestoreFailure(undefined);
     await sweep();
     await restoreHeld();
+    // Cleared only now: a retry under way keeps the failure on show instead of flashing Join a mesh.
+    view.setRestoreFailure(undefined);
   } catch (error) {
-    view.setRestoreFailure(error instanceof Error ? error.message : String(error));
+    showFailure(error);
   }
+}
+
+/** A phone that started while it was locked reads its keys once it is in use again (#4735). */
+export function retryRestoreOnWake(): void {
+  resumeOnWake({
+    retryNow: () => {
+      if (view.membershipFailure() !== undefined) void restoreMembership();
+    },
+  });
 }
 
 /** A membership whose keys are gone is retired alone; when none is left the browser is a stranger again. */

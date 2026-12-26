@@ -77,8 +77,8 @@ export function nativeRegistrar(plugin = nativePush()): PushRegistrar | null {
     permission: async () => (await plugin.checkPermissions()).receive,
     requestPermission: async () => (await plugin.requestPermissions()).receive,
     async current() {
-      const held = await plugin.current();
-      return held.registration === null ? null : { endpoint: nativeEndpoint(held.registration), matches: () => true };
+      const { registration } = await plugin.current();
+      return registration == null ? null : { endpoint: nativeEndpoint(registration), matches: () => true };
     },
     subscribe: async () => keysOfRegistration(await plugin.register()),
     unsubscribe: () => plugin.unregister(),

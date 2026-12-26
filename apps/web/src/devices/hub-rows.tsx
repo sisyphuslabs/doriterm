@@ -1,7 +1,7 @@
 import { Button, TechnicalDetails, cn } from "@doriface/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { captionClass, cardClass } from "../settings/settings-layout.tsx";
+import { captionClass, cardClass } from "../settings/row-classes.ts";
 
 /** A row's state as words beside a dot of its tone: the dot is never the only way the state is told (HIG, color). */
 export interface RowStatus {

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
+import { setConfirmClose } from "./close-confirm.ts";
 import { expect, test, terminalCount } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { fractionOf, paneOf, renameTab, savedTab, seedLayout, type Fraction, type SeedTab } from "./layout-doc.ts";
@@ -363,6 +364,8 @@ async function expectRefusedAsConflict(page: Page): Promise<void> {
 test("closing the tab in view while its layout write is refused keeps that tab in view, and says so once", async ({
   page,
 }) => {
+  // Always ask so the close does not depend on which foreground program the first snapshot caught (#4496).
+  await setConfirmClose(page, "always");
   const socket = await routeHcSocket(page);
   const { solo } = await soloInView(page);
   const saved = savedTab("tb-solo");
@@ -387,6 +390,7 @@ test("closing the tab in view while its layout write is refused keeps that tab i
   socket.staleWrites(true);
   const release = socket.holdFromHost('"method":"event"', '"method":"heartbeat"', '"method":"missed"');
   await page.getByRole("button", { name: /^Close .*solo/ }).click();
+  await page.getByRole("dialog", { name: "Close resize-solo?" }).getByRole("button", { name: "Close" }).click();
   await expect.poll(said, { timeout: 15_000 }).toBe(1);
   await expect(page.getByRole("region", { name: "resize-solo terminal" })).toHaveCount(1);
 

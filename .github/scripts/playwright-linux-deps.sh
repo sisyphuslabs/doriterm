@@ -20,13 +20,14 @@ here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # apt's own paths; tests point them at a scratch directory.
 archives="${PLAYWRIGHT_APT_ARCHIVES:-/var/cache/apt/archives}"
 conf="${PLAYWRIGHT_APT_CONF:-/etc/apt/apt.conf.d/99-playwright-ci}"
+mirrors="${PLAYWRIGHT_APT_MIRRORS:-/etc/apt/apt-mirrors.txt}"
 save=false
 
 # A configuration file rather than -o options, so the limits reach the apt-get calls install-deps makes itself. The
 # Acquire limits are apt-bounds.conf's, which apt-bounds.sh also writes, so the two cannot drift apart; keeping the
 # archive afterwards means what is in it is exactly the cached files plus what this run downloaded. The archive is
 # emptied first.
-{ cat "$here/apt-bounds.conf"; printf '%s\n' 'APT::Keep-Downloaded-Packages "true";'; } |
+{ cat "$here/apt-bounds.conf"; printf '%s\n' 'APT::Keep-Downloaded-Packages "true";' 'DPkg::Lock::Timeout "30";'; } |
   sudo tee "$conf" >/dev/null
 sudo apt-get clean
 
@@ -48,7 +49,28 @@ if compgen -G "$debs/*.deb" >/dev/null; then
   echo "::warning::the cached packages do not cover Playwright's list; installing the rest from the apt mirror and caching the whole set"
 fi
 
-timeout 300 bunx playwright install-deps chromium
+# Two tries, the second without the Azure mirror: v0.1.130's bench got 10 MB in 300 s from it, and as nothing stalled, no
+# apt retry or timeout moved on to the next mirror the image lists. What the first try downloaded stays in the archive.
+if timeout 120 bunx playwright install-deps chromium; then
+  :
+else
+  status=$?
+  why="exit $status"
+  [ "$status" -ne 124 ] || why="no end within 120 s"
+  echo "::warning title=Playwright system packages::try 1 of 2 failed ($why) with $(find "$archives" -maxdepth 1 -name '*.deb' | wc -l) packages downloaded"
+  # timeout cannot signal the apt-get that sudo runs as root; left alone it keeps downloading and holds apt's lock.
+  sudo pkill -x apt-get || true
+  if [ -f "$mirrors" ] && grep -qv 'azure\.' "$mirrors"; then
+    sudo sed -i '/azure\./d' "$mirrors"
+    echo "try 2 of 2 uses: $(tr '\n\t' '  ' < "$mirrors")"
+  fi
+  status=0
+  timeout 120 bunx playwright install-deps chromium || status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "::error title=Playwright system packages::try 2 of 2 failed (exit $status; 124 means no end within 120 s)"
+    exit "$status"
+  fi
+fi
 
 # The new cache is every file in the archive whose version is the one now installed: the cached files that still count
 # and what the mirror added, without a version an update replaced. Saving only the mirror's downloads would cut the

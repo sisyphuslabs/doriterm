@@ -17,7 +17,7 @@ import type { PhoneShellProps } from "./phone-shell-props.ts";
 import { type PhoneScreen, PushStack } from "./push-stack.tsx";
 import { usePhoneActions } from "./use-app-actions.ts";
 import { useArrivalReady } from "./use-arrival-ready.ts";
-import { useMachinesContext } from "./use-machines.ts";
+import { useMachinesContext } from "../roster/use-machines.ts";
 import { useStatusBarTop } from "./status-bar-top.ts";
 
 /**
@@ -65,10 +65,11 @@ export function PhoneShell(props: PhoneShellProps) {
               onSection={props.onSection}
               onOpen={onOpen}
               onNew={onNew}
-              newDisabled={props.newDisabled}
+              newWaiting={props.newWaiting}
               onPalette={onPalette}
               query={query}
               onQuery={setQuery}
+              unread={props.layout.unread}
             />
           )}
         </TabPanel>

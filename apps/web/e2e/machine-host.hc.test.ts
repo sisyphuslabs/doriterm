@@ -23,12 +23,12 @@ afterEach(async () => {
   root = undefined;
 });
 
-/** The host CLI's command lines in the process list, as any local user reads them. */
-async function hostArgs(): Promise<string[]> {
-  const ps = Bun.spawn(["ps", "-axo", "args="], { stdout: "pipe" });
+/** Other test runs may have their own host on the same machine. */
+async function hostArgs(pid: number): Promise<string> {
+  const ps = Bun.spawn(["ps", "-ww", "-p", String(pid), "-o", "args="], { stdout: "pipe" });
   const text = await new Response(ps.stdout).text();
-  await ps.exited;
-  return text.split("\n").filter((line) => line.includes(join("host", "src", "cli.ts")));
+  expect(await ps.exited).toBe(0);
+  return text;
 }
 
 test.skipIf(process.platform === "win32")(
@@ -36,11 +36,11 @@ test.skipIf(process.platform === "win32")(
   async () => {
     session = createHcSession("machine-host-token");
     root = mkdtempSync(join(tmpdir(), "dw-machine-host-"));
-    const { stop } = await startMachineHost(session.hc, session.env, session.name, root);
+    const { pid, stop } = await startMachineHost(session.hc, session.env, session.name, root);
     try {
-      const hosts = await hostArgs();
-      expect(hosts.length).toBeGreaterThan(0);
-      expect(hosts.filter((line) => line.includes(E2E_TOKEN))).toEqual([]);
+      const args = await hostArgs(pid);
+      expect(args).toContain(join("host", "src", "cli.ts"));
+      expect(args).not.toContain(E2E_TOKEN);
     } finally {
       await stop();
     }

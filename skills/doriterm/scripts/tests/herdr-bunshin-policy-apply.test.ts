@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { policyShell, rowWithPolicy, shellBudgetMs } from "../src/bunshin/policy-apply.ts";
-import { LONG_SHELL_BUDGET_MS } from "../src/bunshin/policy.ts";
+import { policed, policyShell, rowWithPolicy } from "../src/bunshin/policy-apply.ts";
+import type { DevicePolicy } from "../src/bunshin/policy.ts";
 import { rawOf, text } from "../src/json.ts";
 import { localCore } from "./support/local-core.ts";
 
@@ -65,20 +65,11 @@ describe("a shell call under the policy", () => {
   });
 });
 
-describe("a shell call's budget", () => {
-  test("the call's own timeout wins, then the policy's, then the machine's, then bunshin's", () => {
-    const machine = { BUNSHIN_LONG_SHELL_BUDGET_MS: "7000" };
+test("a call's own timeout wins over the policy's; without either, hc's limit stays", async () => {
+  const budgetOf = async (policy: DevicePolicy, timeoutMs?: number) =>
+    (await policed({ policy: async () => policy }, { command: "x", timeoutMs })).timeoutMs;
 
-    expect(shellBudgetMs({ longShellBudgetMs: 5000 }, 100, machine)).toBe(100);
-    expect(shellBudgetMs({ longShellBudgetMs: 5000 }, undefined, machine)).toBe(5000);
-    expect(shellBudgetMs({}, undefined, machine)).toBe(7000);
-    expect(shellBudgetMs({})).toBe(LONG_SHELL_BUDGET_MS);
-  });
-
-  test("a budget that is not a positive whole number is refused", () => {
-    expect(() => shellBudgetMs({}, undefined, { BUNSHIN_LONG_SHELL_BUDGET_MS: "soon" })).toThrow(
-      "invalid long-shell budget",
-    );
-    expect(() => shellBudgetMs({}, 0)).toThrow("invalid long-shell budget");
-  });
+  expect(await budgetOf({ longShellBudgetMs: 5000 }, 100)).toBe(100);
+  expect(await budgetOf({ longShellBudgetMs: 5000 })).toBe(5000);
+  expect(await budgetOf({})).toBeUndefined();
 });

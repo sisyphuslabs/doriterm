@@ -75,7 +75,7 @@ const checkLayout = async (rpc: Rpc, params: Raw): Promise<void> => {
 /** The rpc behind `dt.hc`: every call that would change the person's terminals is refused. */
 export const protectPersonsTerminals =
   (rpc: Rpc): Rpc =>
-  async (method, given = {}) => {
+  async (method, given = {}, signal) => {
     // The check waits on the core, and the caller still holds `given`: what is checked and what
     // is sent is one copy taken now, as the wire would carry it.
     const wire: string | undefined = JSON.stringify(given);
@@ -90,5 +90,5 @@ export const protectPersonsTerminals =
     if (CHANGES_A_TERMINAL.has(method)) await checkTerminal(rpc, method, params);
     else if (method === "doc.set") await checkLayout(rpc, params);
     else if (REACHES_EVERY_TERMINAL.has(method)) await checkCore(rpc, method);
-    return rpc(method, params);
+    return rpc(method, params, signal);
   };

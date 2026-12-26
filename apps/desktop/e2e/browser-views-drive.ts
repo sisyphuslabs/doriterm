@@ -4,6 +4,9 @@ import type { ElectronApplication } from "@playwright/test";
 
 const mac = process.platform === "darwin";
 
+/** An attached view still counts before its first navigation commits (#4499). */
+export const viewPath = (url: string): string => (url === "" ? "" : new URL(url).pathname);
+
 /** The pages laid over the window, by path, sorted: a hidden view is off the window's content view. */
 export const shownPaths = async (app: ElectronApplication): Promise<string[]> =>
   (
@@ -13,14 +16,15 @@ export const shownPaths = async (app: ElectronApplication): Promise<string[]> =>
       ),
     )
   )
-    .map((url) => new URL(url).pathname)
+    .map(viewPath)
     .toSorted();
 
 /** The view of the page at `path`, as the window lays it out; null while it is off the window. */
 export const viewBounds = (app: ElectronApplication, path: string) =>
   app.evaluate(({ BrowserWindow, WebContentsView }, wanted) => {
     const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
-      (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
+      (each) =>
+        each instanceof WebContentsView && new URL(each.webContents.getURL() || "about:blank").pathname === wanted,
     );
     return view === undefined ? null : view.getBounds();
   }, path);
@@ -32,7 +36,8 @@ export const viewBounds = (app: ElectronApplication, path: string) =>
 export const clickInside = (app: ElectronApplication, path: string): Promise<void> =>
   app.evaluate(({ BrowserWindow, WebContentsView }, wanted) => {
     const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
-      (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
+      (each) =>
+        each instanceof WebContentsView && new URL(each.webContents.getURL() || "about:blank").pathname === wanted,
     );
     if (!(view instanceof WebContentsView)) throw new Error(`no view shows ${wanted}`);
     const press = { x: 30, y: 30, button: "left", clickCount: 1 } as const;
@@ -54,7 +59,8 @@ export const pressInside = (
   app.evaluate(
     ({ BrowserWindow, WebContentsView }, [wanted, keyCode, mods]) => {
       const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
-        (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
+        (each) =>
+          each instanceof WebContentsView && new URL(each.webContents.getURL() || "about:blank").pathname === wanted,
       );
       if (!(view instanceof WebContentsView)) throw new Error(`no view shows ${wanted}`);
       const held = [...mods] as ("control" | "alt" | "shift" | "meta")[];

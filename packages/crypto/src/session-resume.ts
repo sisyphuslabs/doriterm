@@ -22,6 +22,8 @@ export interface ResumableSession {
   advanceResumeGeneration(generation: number): void;
   /** The records sent from sequence number `sequence` on, or undefined when they are no longer held. */
   replayFrom(sequence: number): readonly Uint8Array[] | undefined;
+  /** The first record from `sequence` on that must not be sent any more (ResumeOptions), or null to send them all. */
+  endsAt(sequence: number): number | null;
   /** Sends replayed records over `link` in the session's negotiated wire format (single records or packed batches). */
   sendReplay(link: ByteLink, records: readonly Uint8Array[]): void;
   /** Carries the session on over `link`; `pending` arrived on it before the session listened and is opened first. */
@@ -102,6 +104,10 @@ function joinable(
  * Initiator: asks the responder to carry the detached session on over `link`, then sends it the records it missed. The
  * link is closed and the promise rejects when the responder refuses, answers wrongly or does not answer in time; the
  * session stays detached then, for another try or for closing.
+ *
+ * A record must not be left out: the ones behind it could not be opened. So when one of those missed must not be sent any
+ * more, the peer gets the records before it and then a normal close, which ends its session behind them; here the promise
+ * rejects as for a refusal, and the caller gives the session up.
  */
 export async function resumeOn(
   session: ResumableSession,
@@ -127,6 +133,19 @@ export async function resumeOn(
     drain();
     link.close(CloseCode.ResumeRefused, "positions do not meet");
     throw new SecureLinkError(CloseCode.ResumeRefused, "the host's position cannot be joined to this session's");
+  }
+  const end = session.endsAt(answer.received);
+  if (end !== null) {
+    let cause: unknown;
+    try {
+      session.sendReplay(link, replay.slice(0, Math.max(0, end - answer.received)));
+    } catch (error) {
+      // The link broke again. Still a refusal: another try would be asked anew, and could send the rest after all.
+      cause = error;
+    }
+    drain();
+    link.close();
+    throw new SecureLinkError(CloseCode.ResumeRefused, "a record the host missed must not be sent any more", { cause });
   }
   session.sendReplay(link, replay);
   session.rebind(link, drain());

@@ -257,6 +257,27 @@ html[data-status-bar-rest] body::after {
   outline-offset: -1px;
 }
 
+/* The native composer's own caret (kinds-editor.tsx): a thin bar on the left edge of the character at the cursor,
+   not a block that covers it like the terminal's own cursor above - an ordinary text caret, blinking at the same
+   cadence (BLINK_PHASE_MS, cursor-overlay.ts) and with the same hard on/off step, not a fade. */
+[data-dsp-cursor]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -1px;
+  width: 2px;
+  background: var(--color-term-cursor);
+  animation: dsp-caret-blink 1000ms steps(2, jump-none) infinite;
+}
+@keyframes dsp-caret-blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 /* Predicted cells (use-prediction-overlay.ts) sit over the grid in their own layer, in the terminal's colours, opaque
    over the cell they cover; underlined while the link is slow or glitching, mosh's flagging (design D8). */
 .wterm .term-prediction {

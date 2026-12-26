@@ -227,6 +227,19 @@ test.describe("machine order follow-ups (#205, #161)", () => {
     await expect(button).toBeFocused();
   });
 
+  test("a saved move announces its new position before the next display batch (#4245)", async ({ page }) => {
+    await page.clock.install();
+    const local = await openWorkspace(page);
+    const [up] = await moveKeys(page);
+    await rowButton(page, local).focus();
+    // A fast save can finish while the roster's next display notification is still pending.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+    await page.keyboard.press(up);
+    await expect(status(page)).toHaveText(new RegExp(`^Moved ${local} to position 1 of 2`));
+    expect(await order(page)).toEqual([local, MACHINE_NAME]);
+    await page.clock.resume();
+  });
+
   test("the announcement names this person's move, and an order another client writes clears it, never rewords it", async ({
     page,
   }) => {

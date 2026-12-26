@@ -15,9 +15,10 @@ export const findings = (source: string, code: string): { readonly message: stri
     const file = join(dir, "fixture.test.ts");
     writeFileSync(file, source);
     const result = Bun.spawnSync(
-      [join(root, "node_modules/.bin/oxlint"), "-c", ".github/scripts/lint-ratchet.oxlintrc.json", "-f", "json", file],
+      [process.execPath, "lint", "--no-script", "-c", ".github/scripts/lint-ratchet.oxlintrc.json", "-f", "json", file],
       { cwd: root },
     );
+    if (result.exitCode === null) throw new Error(`Child process terminated by ${result.signalCode}`);
     expect([0, 1]).toContain(result.exitCode);
     const { diagnostics }: { diagnostics: { code?: string; message?: string }[] } = JSON.parse(
       result.stdout.toString(),

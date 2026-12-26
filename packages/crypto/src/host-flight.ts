@@ -40,8 +40,7 @@ export interface ReadFlight {
 
 /** What the host pairs with, chosen by its authorization; a session needs nothing. */
 export type HostPairingSecret =
-  | { readonly mode: "code"; readonly code: string }
-  | { readonly mode: "link"; readonly linkSecret: Uint8Array };
+  { readonly mode: "code"; readonly code: string } | { readonly mode: "link"; readonly linkSecret: Uint8Array };
 
 /** Fixed randomness, for tests only (not exported from the package). */
 export interface HostFlightTestOptions {

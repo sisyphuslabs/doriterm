@@ -87,8 +87,8 @@ const rosterOf = (saved: unknown, selected: MemberTarget): readonly MemberTarget
   return selected.hostId === "" ? others : [selected, ...others];
 };
 
-/** Whether this is a dev build (vite dev): only a dev build may name another relay or switch to the loopback gateway. */
-export const DEV_BUILD: boolean = import.meta.env.DEV === true;
+// Bun 1.5 sets DEV in test mode. Only a development build may use a saved custom relay or the loopback gateway.
+export const DEV_BUILD: boolean = import.meta.env.DEV === true && import.meta.env.MODE !== "test";
 
 /** The settings a build may use: a release build always reaches the production relay, whatever relay was saved. */
 export function lockRelay(settings: ConnectionSettings, devBuild: boolean = DEV_BUILD): ConnectionSettings {
@@ -142,8 +142,16 @@ export function loadSettings(
 /** How a store records a change to the settings it holds; see the constructor of `ConnectionStore`. */
 export type Saver = (settings: ConnectionSettings) => void;
 
-export function saveSettings(settings: ConnectionSettings, storage: StorageLike = guardedLocalStorage()): void {
-  storage.setItem(KEY, JSON.stringify(normalizeSettings(settings)));
+/** Saves the settings; false when storage did not keep them (refused, or full). */
+export function saveSettings(settings: ConnectionSettings, storage: StorageLike = guardedLocalStorage()): boolean {
+  const saved = JSON.stringify(normalizeSettings(settings));
+  storage.setItem(KEY, saved);
+  return storage.getItem(KEY) === saved;
+}
+
+/** The machines storage holds now, or null when it holds no settings. */
+export function savedMembers(storage: StorageLike = guardedLocalStorage()): readonly MemberTarget[] | null {
+  return storage.getItem(KEY) === null ? null : loadSettings(storage).members;
 }
 
 /**

@@ -59,8 +59,13 @@ function bigFile(name: string): { readonly path: string; readonly sha: string } 
 }
 
 async function localTerminal(page: Page) {
-  await page.waitForSelector("#root > *");
   const useThis = page.getByRole("button", { name: "Use this computer" });
+  const workspace = page
+    .getByRole("button", { name: "New tab" })
+    .or(page.getByRole("button", { name: "New terminal" }))
+    .first();
+  // The first paint is "Starting Doriterm": which screen this is shows only after it.
+  await expect(useThis.or(workspace)).toBeVisible({ timeout: 60_000 });
   if (await useThis.isVisible()) await useThis.click();
   await pressNewTab(page, { timeout: 30_000 });
   const terminal = page.locator('[data-focused="true"] [data-terminal]');

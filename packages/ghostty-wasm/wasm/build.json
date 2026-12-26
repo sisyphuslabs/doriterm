@@ -33,6 +33,18 @@
       "sha256": "fca414f85fd58138c5c36fa9626be3a2475666065d582baf28289f3cbfaa362e"
     },
     {
+      "path": "patches/ghostty/0007-unwrap-rows-erased-from-their-start.patch",
+      "sha256": "772172b9a3f1999d38c29bc5785bd7845bcde2626d2072e438e1c9811183d53b"
+    },
+    {
+      "path": "patches/ghostty/0008-reserve-complete-direct-kitty-payloads.patch",
+      "sha256": "502f57328bca574ab74d23572d5fc01fa7a5138911e031224d49afdb2c51b892"
+    },
+    {
+      "path": "patches/ghostty/0009-apc-pm-sos-strings-are-utf8-safe-on-high-bytes.patch",
+      "sha256": "a09e85885841703ac7f62e32114b825bdfc064b5b8cc76fd9bc6117c33bf5616"
+    },
+    {
       "path": "patches/wterm/0001-port-to-zig-0.17-and-ghostty-1.4.patch",
       "sha256": "5eec00033d6caebf09fafa6a222a9f6abcc9ae08ae40273cecf9af7a1310e30b"
     },
@@ -43,8 +55,16 @@
     {
       "path": "patches/wterm/0003-export-kitty-placeholder-runs.patch",
       "sha256": "7e166de42ee5d11bd9d9995c96a794849400f58b91e9aa396a906f222aaaf2e9"
+    },
+    {
+      "path": "patches/wterm/0004-export-write-kitty-rgba.patch",
+      "sha256": "84ad0a9eeccb64ec65a38588f2d1f39ddcc42e33724e9de71ba6e8396f5b991a"
+    },
+    {
+      "path": "patches/wterm/0005-export-rgba-ptr-and-write-kitty-bgrx.patch",
+      "sha256": "9c870eccaf2e0f090a020f1941968151e13e1ed0a8ad4c8d11ea8ced8efc94d3"
     }
   ],
-  "sha256": "a95f3b75bb996b70f7e73c575b87e34b5860c43da1ddfd050b0508ee2802cf86",
-  "bytes": 669218
+  "sha256": "e4f25a25f6ded579316c80511872697d8d56c0af74e695575414a0468473c5ba",
+  "bytes": 671102
 }

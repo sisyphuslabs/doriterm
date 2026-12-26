@@ -2,14 +2,10 @@ import { Badge, buttonVariants, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { Inbox, LayoutGrid, MonitorSmartphone, Settings } from "lucide-react";
 import { usePendingUpdate } from "../update/update-store.ts";
-import { agentStatus } from "./attention.ts";
+import { needsYouCount } from "./attention.ts";
 import type { Session } from "./model.ts";
 import { BottomBar } from "./phone-bottom-bar.tsx";
 import type { PhoneSection } from "./phone-route.ts";
-
-/** How many agents need the person: the live ones blocked on a question, the Agents list's Needs you. */
-export const needsYouCount = (terminals: readonly Session[]): number =>
-  terminals.filter((terminal) => terminal.state === "live" && agentStatus(terminal) === "blocked").length;
 
 /** The phone lists' Settings, the round gear at the header's end; a dot on it says an update is ready (P1). */
 export function PhoneSettingsButton() {

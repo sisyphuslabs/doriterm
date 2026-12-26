@@ -41,11 +41,12 @@ export async function takeReport(
       return "cleared";
     case "report": {
       const { pid } = verdict;
-      const facts = await deps.factsOf(pid);
+      const facts = await deps.factsOf(pid, { cwd: verdict.cwd === undefined });
       let why: string | undefined;
       if (facts === undefined) why = "is not running";
       else if (facts.uid !== deps.uid) why = "runs as another user";
-      else if (root === undefined || !(await descends(pid, root, deps.factsOf))) why = "is outside this terminal";
+      else if (root === undefined || (pid !== root && !(await descends(facts.ppid, root, deps.factsOf))))
+        why = "is outside this terminal";
       if (facts === undefined || why !== undefined) {
         store.reject(address, pid);
         log(`resume: ${address}: refused a report: pid ${pid} ${why ?? "is not running"}`);

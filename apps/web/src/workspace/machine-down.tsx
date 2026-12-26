@@ -2,8 +2,8 @@ import type { HcConnection } from "@doriface/client";
 import type { MachineView } from "@doriface/protocol";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { machineLines } from "../terminal/machine-lines.ts";
-import { machineCause } from "./machine-cause.ts";
-import { ACTION_GRACE_MS } from "./machine-grace.ts";
+import { machineCause } from "../roster/machine-cause.ts";
+import { ACTION_GRACE_MS } from "../roster/machine-grace.ts";
 
 /**
  * Why a machine's line is down, once it has been down for the grace (#2464): hc's `why` in the words the machine's

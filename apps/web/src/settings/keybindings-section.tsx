@@ -19,7 +19,8 @@ import { currentPlatform } from "../keys/trigger.ts";
 import { download } from "./download.ts";
 import { ImportFileButton } from "./import-file-button.tsx";
 import { KeybindingRow } from "./keybinding-row.tsx";
-import { SettingsToolbar, Subgroup, sectionStackClass } from "./settings-layout.tsx";
+import { sectionStackClass } from "./row-classes.ts";
+import { SettingsToolbar, Subgroup } from "./settings-layout.tsx";
 
 function ImportPreview({ parsed, onClose }: { readonly parsed: ParsedKeybinds; readonly onClose: () => void }) {
   const applied = parsed.lines.filter((line) => line.status === "applies").length;

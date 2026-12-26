@@ -50,17 +50,23 @@ class ChildLink implements ChildByteLink {
   readonly #child: Subprocess<"pipe", "pipe", "inherit">;
   readonly #data = new Set<(bytes: Uint8Array) => void>();
   readonly #close = new Set<(error: Error | undefined) => void>();
+  /** How long the child may outlive `close` before it is killed; undefined leaves it to end by itself. */
+  readonly #graceMs: number | undefined;
   #open = true;
+  /** Why the child stopped taking input, when it did so before its output ended. */
+  #failure: Error | undefined;
+  #closed = false;
 
-  constructor(child: Subprocess<"pipe", "pipe", "inherit">) {
+  constructor(child: Subprocess<"pipe", "pipe", "inherit">, graceMs?: number) {
     this.#child = child;
+    this.#graceMs = graceMs;
     void this.#pump();
   }
 
   send(bytes: Uint8Array): void {
     if (!this.#open) throw new LinkClosedError("hc connect stdin is closed");
-    this.#child.stdin.write(bytes);
-    void this.#child.stdin.flush();
+    const { stdin } = this.#child;
+    void this.#input(() => Promise.all([stdin.write(bytes), stdin.flush()]));
   }
 
   onData(listener: (bytes: Uint8Array) => void): () => void {
@@ -74,9 +80,35 @@ class ChildLink implements ChildByteLink {
   }
 
   close(): void {
-    if (!this.#open) return;
-    this.#open = false;
-    void this.#child.stdin.end();
+    if (this.#closed) return;
+    this.#closed = true;
+    if (this.#open) {
+      this.#open = false;
+      void this.#input(() => this.#child.stdin.end());
+    }
+    if (this.#graceMs !== undefined) this.#killAfter(this.#graceMs);
+  }
+
+  /**
+   * A child that died takes no more input before its output has ended: the link closes then, and says why. A small write
+   * fails at once, a large one later, and ending the input can fail for a write still waiting.
+   */
+  async #input(give: () => unknown): Promise<void> {
+    try {
+      await give();
+    } catch (error) {
+      this.#failure ??= error instanceof Error ? error : new LinkClosedError(String(error));
+      this.close();
+    }
+  }
+
+  #killAfter(graceMs: number): void {
+    const grace = setTimeout(() => {
+      this.kill("SIGKILL");
+      // A failed start's unwind looks for this child later than this and finds none to name, so it is named here.
+      console.error(`doriface-host: killed hc connect pid ${this.pid}, which outlived its closed stdin`);
+    }, graceMs);
+    void this.#child.exited.finally(() => clearTimeout(grace));
   }
 
   get pid(): number {
@@ -91,8 +123,8 @@ class ChildLink implements ChildByteLink {
     for await (const chunk of this.#child.stdout) for (const listener of this.#data) listener(chunk);
     this.#open = false;
     const status = await this.#child.exited;
-    const error = status === 0 ? undefined : new LinkClosedError(`the child exited with status ${status}`);
-    for (const listener of this.#close) listener(error);
+    if (status !== 0) this.#failure ??= new LinkClosedError(`the child exited with status ${status}`);
+    for (const listener of this.#close) listener(this.#failure);
   }
 }
 
@@ -144,14 +176,18 @@ export const openOnCore = (link: ByteLink, core: HcTarget, options: OpenHcContro
 export function spawnChildLink(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>> = process.env,
+  graceMs?: number,
 ): ChildByteLink {
-  return new ChildLink(Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env }));
+  return new ChildLink(Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env }), graceMs);
 }
 
-/** `hc connect` to a core as a byte link. */
+/**
+ * `hc connect` to a core as a byte link. Once closed, a child that has not exited after the stop's grace is killed: one
+ * whose core is frozen ignores its closed stdin, and each retry would leave another behind (#5004).
+ */
 export function spawnHcLink(target: HcTarget): ChildByteLink {
   const session = target.session === undefined ? [] : ["--session", target.session];
-  return spawnChildLink([target.hc, "connect", ...session], target.env);
+  return spawnChildLink([target.hc, "connect", ...session], target.env, HC_STOP_GRACE_MS);
 }
 
 /**
@@ -170,14 +206,7 @@ export async function openHcControl(target: HcTarget, options: OpenHcControlOpti
   );
   const stop = async (): Promise<void> => {
     link.close();
-    const grace = setTimeout(() => {
-      if (running) link.kill("SIGKILL");
-    }, HC_STOP_GRACE_MS);
-    try {
-      await exited;
-    } finally {
-      clearTimeout(grace);
-    }
+    await exited;
   };
   let connection: HcConnection;
   try {
