@@ -34,13 +34,13 @@ jobs:
           tar -xzf hc.tar.gz herdr-core && ln -s herdr-core hc && echo "HC_BIN=$PWD/hc" >> "$GITHUB_ENV"
       - name: Host, invite, and the mesh
         run: |
-          mkdir -p "$RUNNER_TEMP/state"
-          bun apps/host/src/cli.ts --hc "$HC_BIN" --relay "$RELAY_URL" --session q-mac --listen 127.0.0.1:0 --state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/host.log" 2>&1 &
+          mkdir -p "$HOME/.qa-5072-state"
+          bun apps/host/src/cli.ts --hc "$HC_BIN" --relay "$RELAY_URL" --session q-mac --listen 127.0.0.1:0 --state-dir "$HOME/.qa-5072-state" > "$RUNNER_TEMP/host.log" 2>&1 &
           for _ in $(seq 1 90); do grep -q "relay: connected" "$RUNNER_TEMP/host.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/host.log"
           grep -q "relay: connected" "$RUNNER_TEMP/host.log" && echo "REACH | macOS | host connected to the hosted relay"
           bun apps/web/soak/artifact.ts mesh-pubkey "$RUNNER_TEMP/pub" 900
-          bun apps/host/src/cli.ts mesh pair --auto --no-qr --relay "$RELAY_URL" --state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/offer.txt" 2> "$RUNNER_TEMP/offer.err" &
+          bun apps/host/src/cli.ts mesh pair --auto --no-qr --relay "$RELAY_URL" --state-dir "$HOME/.qa-5072-state" > "$RUNNER_TEMP/offer.txt" 2> "$RUNNER_TEMP/offer.err" &
           for _ in $(seq 1 60); do grep -qE 'pair#' "$RUNNER_TEMP/offer.txt" && break; sleep 1; done
           grep -oE '(https|doriface)://[^ ]*pair#[^ ]+' "$RUNNER_TEMP/offer.txt" | head -1 > "$RUNNER_TEMP/link.txt"
           test -s "$RUNNER_TEMP/link.txt" || { sed 's/pair#.*/pair#<removed>/' "$RUNNER_TEMP/offer.txt" "$RUNNER_TEMP/offer.err"; exit 1; }
@@ -55,11 +55,11 @@ jobs:
         run: |
           ok=0
           for i in $(seq 1 60); do
-            bun apps/host/src/cli.ts mesh status --json --state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/mesh.json" 2>/dev/null || true
+            bun apps/host/src/cli.ts mesh status --json --state-dir "$HOME/.qa-5072-state" > "$RUNNER_TEMP/mesh.json" 2>/dev/null || true
             if grep -qE '"win"' "$RUNNER_TEMP/mesh.json" && grep -qE '"connected"' "$RUNNER_TEMP/mesh.json"; then ok=1; echo "REACH | macOS | sees both members after $((i * 5)) s"; break; fi
             sleep 5
           done
-          bun apps/host/src/cli.ts mesh status --state-dir "$RUNNER_TEMP/state" || true
+          bun apps/host/src/cli.ts mesh status --state-dir "$HOME/.qa-5072-state" || true
           bun -e 'const j = JSON.parse(await Bun.file(process.argv[1]).text()); console.log("KEYS", JSON.stringify(j).replace(/[A-Za-z0-9_+=-]{24,}/g, "<id>").slice(0, 900))' "$RUNNER_TEMP/mesh.json" || true
           echo "--- log"; grep -aE "mesh|relay|line" "$RUNNER_TEMP/host.log" | grep -avE 'pair#' | tail -40
           [ $ok = 1 ]
@@ -99,22 +99,22 @@ jobs:
           retention-days: 1
       - name: Host, join, and the mesh
         run: |
-          mkdir -p "$RUNNER_TEMP/state"
-          bun apps/host/src/cli.ts --hc "$HC_BIN" --relay "$RELAY_URL" --session q-win --listen 127.0.0.1:0 --state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/host.log" 2>&1 &
+          mkdir -p "$USERPROFILE/.qa-5072-state"
+          bun apps/host/src/cli.ts --hc "$HC_BIN" --relay "$RELAY_URL" --session q-win --listen 127.0.0.1:0 --state-dir "$USERPROFILE/.qa-5072-state" > "$RUNNER_TEMP/host.log" 2>&1 &
           for _ in $(seq 1 90); do grep -q "relay: connected" "$RUNNER_TEMP/host.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/host.log"
           grep -q "relay: connected" "$RUNNER_TEMP/host.log" && echo "REACH | Windows | host connected to the hosted relay"
           bun apps/web/soak/artifact.ts mesh-link "$RUNNER_TEMP/got" 900
           bun apps/web/soak/seal.ts open "$RUNNER_TEMP/key" "$RUNNER_TEMP/got/link.json" > "$RUNNER_TEMP/link.txt"
-          bun apps/host/src/cli.ts mesh join --from-file "$RUNNER_TEMP/link.txt" --yes --name win --state-dir "$RUNNER_TEMP/state" 2>&1 | sed 's/pair#.*/pair#<removed>/'
+          bun apps/host/src/cli.ts mesh join --from-file "$RUNNER_TEMP/link.txt" --yes --name win --state-dir "$USERPROFILE/.qa-5072-state" 2>&1 | sed 's/pair#.*/pair#<removed>/'
           rm "$RUNNER_TEMP/link.txt"
           ok=0
           for i in $(seq 1 60); do
-            bun apps/host/src/cli.ts mesh status --json --state-dir "$RUNNER_TEMP/state" > "$RUNNER_TEMP/mesh.json" 2>/dev/null || true
+            bun apps/host/src/cli.ts mesh status --json --state-dir "$USERPROFILE/.qa-5072-state" > "$RUNNER_TEMP/mesh.json" 2>/dev/null || true
             if grep -qE '"win"' "$RUNNER_TEMP/mesh.json" && grep -qE '"connected"' "$RUNNER_TEMP/mesh.json"; then ok=1; echo "REACH | Windows | sees both members after $((i * 5)) s"; break; fi
             sleep 5
           done
-          bun apps/host/src/cli.ts mesh status --state-dir "$RUNNER_TEMP/state" || true
+          bun apps/host/src/cli.ts mesh status --state-dir "$USERPROFILE/.qa-5072-state" || true
           bun -e 'const j = JSON.parse(await Bun.file(process.argv[1]).text()); console.log("KEYS", JSON.stringify(j).replace(/[A-Za-z0-9_+=-]{24,}/g, "<id>").slice(0, 900))' "$RUNNER_TEMP/mesh.json" || true
           echo "--- log"; grep -aE "mesh|relay|line" "$RUNNER_TEMP/host.log" | grep -avE 'pair#' | tail -40
           [ $ok = 1 ]
