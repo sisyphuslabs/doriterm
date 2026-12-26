@@ -167,6 +167,8 @@ export class HostSync {
     const joiner = secure !== undefined && this.#attach(gossip, secure);
     if (created) {
       running.start();
+      // The start settles as after an outage, which forgets every presence; this session's peer is online now.
+      if (secure !== undefined) this.presence(secure);
       this.#options.log(`mesh: sync started for mesh ${file.meshId}`);
     } else if (fresh.length > 0) gossip.stored(fresh);
     if (joiner) gossip.ackAdmission();

@@ -91,6 +91,20 @@ describe("a join's kept session (section 4.4, M-D1)", () => {
     expect(dialed.filter((url) => url.includes(a.hostId))).toEqual([]);
     sync.stop();
   });
+
+  test.each([
+    ["the joiner's side", false],
+    ["the inviter's side", true],
+  ])("on %s the peer is online: its line need not wait for the start's settle", async (_side, inviter) => {
+    const [a, b, c] = [peer("a"), peer("b"), peer("c")];
+    const { sync } = hostSyncOver(b, storeOf(b, meshOf([a, b, c]).records));
+    sync.adopt(keptSession(a.machine.identity.noise.publicKey, inviter));
+    const policy = sync.runtime?.policy;
+    expect(await policy?.acquire(a.signPub, "line")).toMatchObject({ ok: true });
+    // A member this host has no session with still waits.
+    expect(await policy?.acquire(c.signPub, "line")).toMatchObject({ ok: false, reason: "settling" });
+    await sync.stop();
+  });
 });
 
 describe("this host's own uplink returning (section 5.1)", () => {
