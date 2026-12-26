@@ -3,9 +3,9 @@
 // both; after one sealed handover they keep to a schedule by the clock, so nothing but the relay is between them.
 //   bun qa-two-systems.ts <mac|win> <4|8> <label>
 import { base64urlDecode, base64urlEncode, generateHostIdentity, rawStaticKey, secureLink } from "@doriface/crypto";
-import { HELLO_REQUEST_LINE } from "@doriface/client";
+import { HcConnection, HELLO_REQUEST_LINE } from "@doriface/client";
 import { connectRelayClient } from "@doriface/relay-client";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadHostIdentity } from "../../apps/host/src/state/host-keys.ts";
@@ -143,15 +143,19 @@ const stateOf = (member: { line?: unknown; state?: unknown }): string => {
   return String(member.state);
 };
 
-/** Dials `target` as `key` until it is let in, then says hello: ms from the open session to the first answer. */
+/** A moment by this machine's own clock: the two machines' clocks differ, so never compare one's with the other's. */
+const shared = (at: number): string => (at === 0 ? "never" : new Date(at).toISOString().slice(11, 23));
+
+/** Dials `target` as `key` until it is let in, at most twenty times: when its hello was answered, and whether `fresh` was in its mesh then. */
 async function visit(
   key: Parameters<typeof rawStaticKey>[0],
   target: { id: string; pub: Uint8Array },
   since: number,
   ms: number,
+  fresh?: string,
 ) {
   const refused: string[] = [];
-  while (Date.now() < since + ms) {
+  for (let tries = 0; tries < 20 && Date.now() < since + ms; tries += 1) {
     try {
       const link = await connectRelayClient({ relayUrl: RELAY, hostId: target.id, traffic: "test", bestOf: 1 });
       const secure = await secureLink(link, {
@@ -162,24 +166,46 @@ async function visit(
         suite: { kind: "hybrid" },
       });
       const openAt = Date.now();
-      const first = Promise.withResolvers<number>();
-      secure.onData(() => first.resolve(Date.now()));
-      secure.onClose((error) => first.reject(error ?? new Error("closed")));
-      secure.send(new TextEncoder().encode(HELLO_REQUEST_LINE));
-      const answeredAt = await Promise.race([first.promise, sleep(15_000).then(() => 0)]);
-      secure.close();
-      return { openAt, answeredAt, refused };
+      const connection = await HcConnection.open(secure, { handshakeTimeoutMs: 15_000 });
+      const answeredAt = Date.now();
+      let knew = "not asked";
+      if (fresh !== undefined) {
+        const names = async (): Promise<string> =>
+          JSON.stringify((await connection.call("doc.get", { name: "doriface-mesh" })).value);
+        knew = (await names()).includes(`"${fresh}"`) ? "in its first list" : "NOT in its first list";
+        if (knew.startsWith("NOT"))
+          for (let i = 0; i < 40; i += 1) {
+            if ((await names()).includes(`"${fresh}"`)) {
+              knew += `, there after ${Date.now() - answeredAt} ms`;
+              break;
+            }
+            await sleep(50);
+          }
+      }
+      connection.close();
+      return { openAt, answeredAt, refused, knew };
     } catch (error) {
-      const code = String(Reflect.get(Object(error), "code") ?? (error instanceof Error ? error.message : error)).slice(
-        0,
-        60,
+      refused.push(
+        String(Reflect.get(Object(error), "code") ?? (error instanceof Error ? error.message : error)).slice(0, 50),
       );
-      if (refused.at(-1) !== code) refused.push(code);
-      await sleep(400);
+      // Close together at first, so that a member is there as the host comes back; then slowly, for the relay's sake.
+      await sleep(tries < 12 ? 150 : 1_500);
     }
   }
-  return { openAt: 0, answeredAt: 0, refused };
+  return { openAt: 0, answeredAt: 0, refused, knew: "never let in" };
 }
+const told = (each: Awaited<ReturnType<typeof visit>>): (string | number)[] => [
+  "after ms",
+  each.answeredAt === 0 ? "NONE" : each.answeredAt - each.openAt,
+  "let in",
+  shared(each.openAt),
+  "answered",
+  shared(each.answeredAt),
+  "new machine",
+  each.knew,
+  "refused before",
+  each.refused.join(",") || "never",
+];
 
 /** Until every one of `nodes` lists every name in `names` connected: seconds since `since`, or what is missing. */
 async function whole(nodes: readonly Node[], names: readonly string[], since: number, ms: number): Promise<string> {
@@ -207,6 +233,10 @@ async function whole(nodes: readonly Node[], names: readonly string[], since: nu
   for (const each of nodes.filter(({ name }) => missing.has(name)))
     for (const { text } of each.lines.filter((line) => line.at >= since && /mesh|relay/.test(line.text)).slice(-14))
       say("log of", each.name, text.slice(11, 300));
+  if (missing.size > 0)
+    for (const each of nodes.filter(({ name }) => name === "c"))
+      for (const { text } of each.lines.filter((line) => line.at >= since).slice(-30))
+        say("log of c", text.slice(11, 260).replace(/pair#\S+/g, "pair#<removed>"));
   return missing.size === 0 ? "whole" : [...missing].map(([name, gone]) => `${name} misses ${gone}`).join("; ");
 }
 
@@ -307,10 +337,14 @@ if (mac) {
   t0 = opened.t0;
   await enter(node("c"), opened.link);
   for (const name of OTHERS.slice(1)) await enter(node(name), await invite(node("c")));
+  // As a host writes it: a file of its own, private, put in place in one step.
+  const list = join(node("c").dir, "state", "devices.json");
   writeFileSync(
-    join(node("c").dir, "state", "devices.json"),
+    `${list}.new`,
     `${JSON.stringify({ version: 1, devices: [{ clientStaticPub: opened.phone, name: "phone", pairedAt: new Date(0).toISOString() }] })}\n`,
+    { mode: 0o600 },
   );
+  renameSync(`${list}.new`, list);
 }
 say("setup", await whole(nodes, ALL, Date.now(), Math.max(20_000, t0 - Date.now() - 10_000)));
 
@@ -328,29 +362,12 @@ for (const round of [1, 2, 3].slice(0, ROUNDS)) {
     await enter(extra, await invite(node("a")));
     await until(at(80));
     const a = node("a").identity().noise;
-    const [member, person] = await Promise.all([visit(a, c, at(80), 60_000), visit(phone.noise, c, at(80), 60_000)]);
-    say(
-      "return",
-      `round ${round}`,
-      "member let in at",
-      new Date(member.openAt).toISOString(),
-      "first answer after ms",
-      member.answeredAt === 0 ? "NONE" : member.answeredAt - member.openAt,
-      "answered at",
-      new Date(member.answeredAt).toISOString(),
-      "refused before",
-      member.refused.join(",") || "never",
-    );
-    say(
-      "return",
-      `round ${round}`,
-      "phone first answer after ms",
-      person.answeredAt === 0 ? "NONE" : person.answeredAt - person.openAt,
-      "answered at",
-      new Date(person.answeredAt).toISOString(),
-      "refused before",
-      person.refused.join(",") || "never",
-    );
+    const [member, person] = await Promise.all([
+      visit(a, c, at(80), 60_000, fresh),
+      visit(phone.noise, c, at(80), 60_000),
+    ]);
+    say("return", `round ${round}`, "member", ...told(member));
+    say("return", `round ${round}`, "phone", ...told(person));
   } else {
     await node("c").stop();
     await until(at(80));
@@ -379,18 +396,11 @@ for (const round of [1, 2, 3].slice(0, ROUNDS)) {
     while (knew === 0 && Date.now() < began + 40_000)
       if ((await node("c").view()).has(fresh)) knew = Date.now();
       else await sleep(100);
-    say(
-      "return",
-      `round ${round}`,
-      "c knows the new machine by",
-      knew === 0 ? "NEVER" : new Date(knew).toISOString(),
-      "c's log",
-      node("c")
-        .lines.filter((line) => line.at >= began && /relay: connected|merged/.test(line.text))
-        .slice(0, 4)
-        .map(({ text }) => text.slice(11, 90))
-        .join(" ; "),
-    );
+    say("return", `round ${round}`, "c knows the new machine by", shared(knew));
+    for (const { at: when, text } of node("c")
+      .lines.filter((each) => each.at >= began && /relay: connected|merged/.test(each.text))
+      .slice(0, 5))
+      say("return", `round ${round}`, "c's log", shared(when), text.slice(25, 100));
   }
   // 2. All at once.
   await until(at(150));
@@ -406,26 +416,15 @@ for (const round of [1, 2, 3].slice(0, ROUNDS)) {
   await until(at(257));
   if (mac) {
     const [member, person] = await Promise.all([
-      visit(node("a").identity().noise, c, at(257), 25_000),
-      visit(phone.noise, c, at(257), 25_000),
+      visit(node("a").identity().noise, c, at(258), 25_000),
+      visit(phone.noise, c, at(258), 25_000),
     ]);
-    say(
-      "nobody answers",
-      `round ${round}`,
-      "member first answer after ms",
-      member.answeredAt === 0 ? "NONE" : member.answeredAt - member.openAt,
-      "phone after ms",
-      person.answeredAt === 0 ? "NONE" : person.answeredAt - person.openAt,
-    );
+    say("nobody answers", `round ${round}`, "member", ...told(member));
+    say("nobody answers", `round ${round}`, "phone", ...told(person));
   } else {
     const alone = node("c").start();
     const linked = await node("c").log(/relay: connected/, alone, 20_000);
-    say(
-      "nobody answers",
-      `round ${round}`,
-      "c on the relay at",
-      linked === undefined ? "NEVER" : new Date(linked.at).toISOString(),
-    );
+    say("nobody answers", `round ${round}`, "c on the relay at", linked === undefined ? "NEVER" : shared(linked.at));
   }
   await until(at(285));
   for (const each of nodes) {
