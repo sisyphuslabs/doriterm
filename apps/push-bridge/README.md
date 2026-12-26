@@ -8,6 +8,8 @@ Forwards the host's Web Push notices to the iOS and Android apps (#705). The hos
 | `POST /v1/apns-sandbox/<device token>` | APNs development (debug builds)                                                         |
 | `POST /v1/fcm/<registration token>`    | FCM HTTP v1, a data-only message                                                        |
 
+`GET /healthz` answers 200 with `{"ok":true,"apns":"configured","fcm":"not configured"}`: the bridge runs, and which providers it has credentials for. It sends no push, so it does not say whether Apple or Google accept them.
+
 Answers: 201 sent, 410 the token is unregistered (the host drops the subscription), 429 throttled, 401 no valid VAPID token for this origin, 400 or 413 not one small `aes128gcm` record, 503 the provider is not configured, 502 anything else upstream.
 
 `createBridge` in `src/bridge.ts` is a plain `fetch` handler, so it runs on Workers, Bun or Node. `src/worker.ts` is the Workers entry; `wrangler.toml` deploys it at `push-doriface.omo.dev`.
