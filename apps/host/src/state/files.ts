@@ -13,8 +13,14 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { hostProfile, profileStateDir } from "./profile.ts";
+import { hostProfile, profileSession, profileStateDir } from "./profile.ts";
 import { createPrivateFile, openPrivateStateDir, readPrivateFile, replacePrivateFile } from "./win32/private-state.ts";
+
+// The desktop app finds a profile's core by the host's own rule (docs/architecture.md, section 3).
+export { hostProfile, profileSession };
+
+/** A state dir that holds this file belongs to a mesh member (mesh-file.ts holds its format). */
+export const MESH_FILE = "mesh.json";
 
 /** Windows keeps private state with ACLs, not mode bits (#406); every other platform keeps the POSIX rules. */
 const WINDOWS = process.platform === "win32";

@@ -40,6 +40,8 @@ const own = {
   // The core's HOME is this run's too, so the host's skill install and every `hc exec` stay in it (#3220).
   ...scratchHome(dir),
   HC_SOCKET: join(dir, "c.sock"),
+  // A plain shell keeps captures free of this machine's identity, also on a core that a spec starts again (hcOn).
+  ...shellEnv(dir),
 };
 const env = {
   ...process.env,
@@ -47,8 +49,6 @@ const env = {
   // Web e2e hosts are test fixtures. They must not contact the signed release mirror in the
   // background while browser workers are measuring terminal behavior.
   DORIFACE_HC_AUTO_UPDATE: "0",
-  // A plain shell and a neutral core name keep captures free of this machine's identity.
-  ...shellEnv(dir),
 };
 const coreDir = join(dir, "state", "herdr-core", session);
 mkdirSync(coreDir, { recursive: true });

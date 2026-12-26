@@ -8,6 +8,7 @@ import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import type { ListedSpace, Session } from "./model.ts";
 import { TabPanel } from "./phone-bottom-bar.tsx";
 import type { PhoneSection } from "./phone-route.ts";
+import { EndedLine } from "./ended-line.tsx";
 import { PhoneSpace, useSpaceLine } from "./phone-space.tsx";
 import { needsYouCount } from "./attention.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
@@ -94,6 +95,7 @@ export function PhoneSpaceScreen(props: PhoneSpaceScreenProps) {
         onSearch={props.onPalette}
         onNew={props.onNew}
       />
+      <EndedLine />
       <main className="flex min-h-0 flex-1 flex-col">
         <TabPanel activeKey={tab} order={SPACE_TABS}>
           {body}

@@ -94,7 +94,10 @@ export function wireResume(opened: OpenConnection, hooks: ResumeWiringHooks): Re
     ask,
     uploading,
     false,
-    (machine, long) => hostClocks.movesAgain(connection, machine, long),
+    (machine) => ({
+      movesAgain: (long) => hostClocks.movesAgain(connection, machine, long),
+      stoodStill: (since) => hostClocks.stoodStill(connection, machine, since),
+    }),
   );
   sessionInput.set(connection, input);
   connection.raw.onFrame(() => input.heard());

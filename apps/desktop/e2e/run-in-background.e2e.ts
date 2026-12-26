@@ -106,7 +106,8 @@ test("on, closing the window keeps the app and its host running, a launch brings
     });
     await closeWindow(page);
     await expect.poll(() => windowCount(app)).toBe(0);
-    if (mac) expect(await dockVisible(app)).toBe(false);
+    // The icon goes in the event behind the last window's end, so the window can be gone before it.
+    if (mac) await expect.poll(() => dockVisible(app)).toBe(false);
     // The app is still there to answer, and so is its host, with no window left.
     expect(await hostAnswers(endpoint)).toBe("doriface.v1");
 

@@ -9,6 +9,8 @@ import { TabLabel } from "./tab-label.tsx";
 
 export interface WorkspaceTab {
   readonly id: string;
+  /** Tells two tabs sharing an id apart as React list items; defaults to id (#5388). */
+  readonly instance?: string;
   /** The same visible tab can take a saved id without arriving again. Defaults to id. */
   readonly arrivalKey?: string;
   readonly title: string;
@@ -21,6 +23,9 @@ export interface WorkspaceTab {
   /** Its close was taken and waits (#2913): the close button is busy, and turns into a spinner if the wait goes on. */
   readonly closing?: boolean;
 }
+
+/** What the strip names a tab by in its callbacks: its instance when two tabs share its id, else its id (#5388). */
+export const stripTabId = (tab: Pick<WorkspaceTab, "id" | "instance">): string => tab.instance ?? tab.id;
 
 /** What a tab asks of its strip, by tab id: one object for every tab, the same on every render. */
 export interface TabActions {
@@ -135,7 +140,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       onAuxClick={(event) => {
         if (!middleCloses(event.button)) return;
         event.preventDefault();
-        actions.close(tab.id);
+        actions.close(stripTabId(tab));
       }}
       onTouchStart={skipMenuHandler}
       onContextMenu={(event) => {
@@ -162,7 +167,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       )}
     >
       <button
-        ref={(element) => actions.button(tab.id, element)}
+        ref={(element) => actions.button(stripTabId(tab), element)}
         type="button"
         role="tab"
         aria-selected={active}
@@ -188,10 +193,10 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       // An item that opened a dialog (Rename tab…) has given it the keyboard, and the menu closes a moment
       // later: taking focus back to the tab would lose the name typed meanwhile. The question's first paint can
       // come after that close, so what the item chose decides, not who holds the keyboard as the menu goes.
-      finalFocus={() => actions.finalFocus(tab.id, menu.current)}
+      finalFocus={() => actions.finalFocus(stripTabId(tab), menu.current)}
       popupRef={menu}
       open={props.menuOpen}
-      onOpenChange={(open) => actions.menuOpenChange(tab.id, open)}
+      onOpenChange={(open) => actions.menuOpenChange(stripTabId(tab), open)}
     >
       <TabMenuItems {...props} />
     </ContextMenu>
@@ -231,7 +236,7 @@ function closeButton(tab: WorkspaceTab, active: boolean, actions: TabActions) {
         const native = event.nativeEvent;
         const finger = "pointerType" in native && native.pointerType === "touch";
         if (!active && finger) actions.select(tab.id);
-        else actions.close(tab.id);
+        else actions.close(stripTabId(tab));
       }}
       className={cn(
         // Its place is kept while hidden, so showing it never resizes the tab. A mouse shows it over the tab, the
@@ -296,7 +301,7 @@ function TabMenuItems(props: TabItemProps) {
         </MenuItem>
       ) : null}
       {offers.close && !pinned ? (
-        <MenuItem icon={<X />} onClick={() => actions.close(tab.id)}>
+        <MenuItem icon={<X />} onClick={() => actions.close(stripTabId(tab))}>
           Close tab
         </MenuItem>
       ) : null}
@@ -306,11 +311,15 @@ function TabMenuItems(props: TabItemProps) {
           <MenuItem
             icon={<ArrowRightToLine />}
             disabled={!closesRight}
-            onClick={() => actions.closeSet(tab.id, "right")}
+            onClick={() => actions.closeSet(stripTabId(tab), "right")}
           >
             Close tabs to the right
           </MenuItem>
-          <MenuItem icon={<CopyX />} disabled={!closesOthers} onClick={() => actions.closeSet(tab.id, "others")}>
+          <MenuItem
+            icon={<CopyX />}
+            disabled={!closesOthers}
+            onClick={() => actions.closeSet(stripTabId(tab), "others")}
+          >
             Close other tabs
           </MenuItem>
         </>

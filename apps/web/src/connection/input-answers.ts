@@ -36,10 +36,19 @@ export interface AskedFor {
 /** A key without an answer yet. */
 interface Unanswered extends Pick<AskedFor, "last" | "late"> {
   readonly nth: number;
-  /** What the line's clock said when it was written. */
+  readonly written: Moment;
+  /** What the line's clock said then. */
   readonly from: number;
   /** The line stood still for too long with this key on it. */
   readonly tooLong: boolean;
+}
+
+/** What the clock of the machine's host has to know, and knows, about the line. */
+export interface HostWatch {
+  /** The line stood still for a while, and has answered. */
+  readonly movesAgain: (long: boolean) => void;
+  /** Whether the host's clock and the page both stood still since a moment (HostClock.stoodStill). */
+  readonly stoodStill: (since: Moment) => Promise<boolean>;
 }
 
 /**
@@ -89,7 +98,7 @@ export class InputAnswers {
   readonly #ask: (queued: boolean) => Promise<unknown>;
   /** Ask behind every key without waiting for the last answer. */
   readonly #everyKey: boolean;
-  readonly #movesAgain: (long: boolean) => void;
+  readonly #host: HostWatch;
   readonly #news: ((news: AnswerNews) => void) | undefined;
   /** Its line's: no other machine's answer says that this one moves. */
   readonly #clock: LineClock;
@@ -112,18 +121,18 @@ export class InputAnswers {
 
   /**
    * `ask`: a small call the core answers at once; `queued` when it goes out between the pieces of a large input. `news`:
-   * told of another machine's answers and silences. `movesAgain`: the line stood still for a while, and has answered.
+   * told of another machine's answers and silences.
    */
   constructor(
     ask: (queued: boolean) => Promise<unknown>,
     uploading: () => boolean,
     everyKey: boolean,
-    movesAgain: (long: boolean) => void,
+    host: HostWatch,
     news?: (news: AnswerNews) => void,
   ) {
     this.#ask = ask;
     this.#everyKey = everyKey;
-    this.#movesAgain = movesAgain;
+    this.#host = host;
     this.#news = news;
     this.#clock = new LineClock(uploading, news === undefined ? undefined : () => this.#listen());
   }
@@ -140,7 +149,8 @@ export class InputAnswers {
   /** The session's input `nth` went to this machine. */
   wrote(nth: number, { kind, last, late }: AskedFor): void {
     this.#last = nth;
-    if (kind === "key") this.#unanswered.push({ nth, last, late, from: this.#clock.ms, tooLong: false });
+    if (kind === "key")
+      this.#unanswered.push({ nth, last, late, written: momentNow(), from: this.#clock.ms, tooLong: false });
     if (this.#booked === undefined) this.#book();
     else this.#booked();
   }
@@ -228,7 +238,7 @@ export class InputAnswers {
     // Since it last moved: this may be the answer to a later question than the first one out.
     const stoodMs = this.#clock.stoodStill(0);
     this.#clock.answered();
-    if (stoodMs >= STOOD_MS) this.#movesAgain(stoodMs >= KEY_LATE_MS);
+    if (stoodMs >= STOOD_MS) this.#host.movesAgain(stoodMs >= KEY_LATE_MS);
     this.arrivedTo(last);
     this.#news?.("answered");
     this.#tellLate(({ nth }) => nth <= last);
@@ -260,5 +270,12 @@ export class InputAnswers {
     // Once for a silence: the other keys that stood in it have their answers one by one.
     this.#unanswered = this.#unanswered.filter(({ tooLong, late }) => !tooLong || !told.has(late));
     for (const [tell, nth] of told) tell(nth);
+    // Longer on its way than the line stood still: the page did not run meanwhile. If the host's clock did not either, as on
+    // one computer that slept, nobody has judged it.
+    for (const { late, nth, written } of arrived)
+      if (!told.has(late) && ageMs(written) >= KEY_LATE_MS) {
+        told.set(late, nth);
+        void this.#host.stoodStill(written).then((stood) => stood && late(nth));
+      }
   }
 }

@@ -226,6 +226,18 @@ export class HostSync {
     if (member !== undefined) this.#running?.runtime.presence(member.signPub, secure.stream);
   }
 
+  /**
+   * This host left its mesh: what ran for it ends, and the next join starts anew (#5263). Stopping for good instead left
+   * a host that joined again without sync, its machine list empty, until it was restarted.
+   */
+  async leave(): Promise<void> {
+    await this.#running?.stop();
+    this.#running = undefined;
+    this.#seen.clear();
+    // A join that came in while the old runtime closed.
+    this.changed();
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#stopPasses();

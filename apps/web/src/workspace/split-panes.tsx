@@ -6,7 +6,7 @@ import { arrangeOnHinge, hingeIn, useViewportSegments } from "../layout/hinge.ts
 import { stackRows } from "../layout/portrait.ts";
 import type { Divider, Rect } from "../layout/rects.ts";
 import { usePortrait, useWidthTier } from "../layout/width-tier.ts";
-import type { TerminalEnd } from "../terminal/terminal-end.ts";
+import type { TerminalEnd, TerminalEndFacts } from "../terminal/terminal-end.ts";
 import type { LayoutPane, LayoutTab } from "./layout-model.ts";
 import { grantOf, paneAddress } from "@doriface/protocol/panels";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
@@ -35,7 +35,7 @@ export interface SplitPanesProps {
   readonly layout: Layout;
   /** Each tab's title as the strip shows it, so its panel is named the same (an unnamed tab takes its pane's title). */
   readonly titles: ReadonlyMap<string, string>;
-  readonly onEnd: (address: string, end: TerminalEnd, started: boolean) => void;
+  readonly onEnd: (address: string, end: TerminalEnd, started: boolean, facts?: TerminalEndFacts) => void;
   readonly onSplit: (axis: Axis, target: PaneTarget) => void;
   readonly onClose: (address: string) => void;
   readonly onEnded: (address: string, pid: number | null) => void;

@@ -6,6 +6,8 @@ export interface ConnectionNotice {
   readonly label: string;
   /** The whole sentence: a tooltip, or the phone terminal's notice line. */
   readonly detail: string;
+  /** Why it is not back yet, once that is known: a screen reader says it (HeardReason), while `detail` waits to be opened. */
+  readonly why: string | null;
   /** Offline waits on the network, not on a timer: a still glyph, not a spinner. */
   readonly offline: boolean;
 }

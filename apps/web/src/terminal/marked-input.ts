@@ -63,6 +63,8 @@ export class MarkedInput {
    */
   #dead: { readonly stream: Stream; readonly why: "lost" | "silent" } | null = null;
 
+  /** Looks again at a silence that was not believed. */
+  #again: ReturnType<typeof setTimeout> | undefined;
   /** When a dead line was asked last (`performance.now()`). */
   #askedDeadAt = Number.NEGATIVE_INFINITY;
 
@@ -189,6 +191,7 @@ export class MarkedInput {
     return () => {
       clocks();
       answers();
+      clearTimeout(this.#again);
       const [connection, machine] = [this.#connection(), this.machine];
       const session = sessionInput.get(connection);
       if (machine === undefined || session === undefined || !events.unanswered()) return;
@@ -209,8 +212,10 @@ export class MarkedInput {
     void sessionInput.get(this.#connection())?.askNow(this.machine);
   }
 
-  #heard(news: AnswerNews, { go, doubt, renew }: MarkedInputEvents): void {
+  #heard(news: AnswerNews, events: MarkedInputEvents): void {
+    const { go, doubt, renew } = events;
     const stream = this.#stream();
+    clearTimeout(this.#again);
     if (news === "answered") {
       const dead = this.#dead?.stream;
       if (dead === undefined) return;
@@ -219,7 +224,12 @@ export class MarkedInput {
       return;
     }
     if (news === "silent") {
-      if (stream === null || this.#moves(stream)) return;
+      if (stream === null || this.#connection().uploading) return;
+      if (this.#prints(stream)) {
+        // Output from just after the question disproves it only for now: the next word of a silence is 10 s away.
+        this.#again = setTimeout(() => this.#heard("silent", events), DEAD_ASK_MS);
+        return;
+      }
       this.#dead = { stream, why: "silent" };
       this.#clock().forget();
     }
@@ -228,10 +238,10 @@ export class MarkedInput {
     if (news === "failed" && this.#dead?.stream === stream) setTimeout(go, DEAD_ASK_MS);
   }
 
-  /** The answer takes long, but the line is not silent: output comes, or a file is on its way. */
-  #moves(stream: Stream): boolean {
+  /** The answer takes long, but the line is not silent: output comes. */
+  #prints(stream: Stream): boolean {
     const here = this.#streams.get(stream);
-    return here === undefined || this.#connection().uploading || here.heardAt > performance.now() - KEY_LATE_MS;
+    return here === undefined || here.heardAt > performance.now() - KEY_LATE_MS;
   }
 
   #there({ nth }: Pick<Sent, "nth">): boolean {

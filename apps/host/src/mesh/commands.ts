@@ -4,7 +4,7 @@ import { meshRevokeCommand } from "@doriface/protocol";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { withStateLock } from "../state/lock.ts";
-import { MESH_FILE } from "../state/mesh-file.ts";
+import { MESH_FILE } from "../state/files.ts";
 import type { MeshStore, MeshTx } from "../state/mesh.ts";
 import { type HostEvents, meshMemberCount } from "../telemetry/host-events.ts";
 import type { LeaveReply, MemberRef, RenameReply, RevokeReply } from "./command-replies.ts";

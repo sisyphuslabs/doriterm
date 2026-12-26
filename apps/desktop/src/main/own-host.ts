@@ -1,7 +1,8 @@
 import { base64urlDecode, hostIdOf } from "@doriface/crypto";
+import { controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import type { OwnHostEndpoint } from "../shared/bridge.ts";
 import { localHostSignPub } from "./local-host-key.ts";
-import { type LocalHost, LocalHostStartError } from "./local-host.ts";
+import { type LocalHost, LocalHostStartError, statePathTooLongError } from "./local-host.ts";
 import { requestRunningHost } from "./running-host.ts";
 
 /**
@@ -23,6 +24,8 @@ export async function startOwnHost(
   });
   const hostId = signPub === undefined ? undefined : hostIdOf(base64urlDecode(signPub));
   if (hostId === undefined || !hostIds.includes(hostId)) return undefined;
+  const problem = controlSocketPathProblem(dir);
+  if (problem !== undefined) throw statePathTooLongError(problem);
   if (runByService(dir)) return undefined;
   if ((await requestRunningHost(dir, { op: "pair-state" })).kind !== "no-host") return undefined;
   try {

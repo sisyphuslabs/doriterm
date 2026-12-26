@@ -157,6 +157,21 @@ describe("WebSocketLink", () => {
     expect(await relay.closed).toBe(CloseCode.Normal);
   });
 
+  for (const [code, sent] of [
+    [CloseCode.IdleTimeout, CloseCode.IdleTimeout],
+    [CloseCode.ProtocolError, CloseCode.Normal],
+    [undefined, CloseCode.Normal],
+  ] as const)
+    test(`closed with ${code ?? "no code"}, the relay reads ${sent}, and the link's own listeners a plain close`, async () => {
+      const relay = fakeRelay();
+      const link = await openLink(relay);
+      const heard: (Error | undefined)[] = [];
+      link.onClose((error) => heard.push(error));
+      link.close(code);
+      expect(await relay.closed).toBe(sent);
+      expect(heard).toEqual([undefined]);
+    });
+
   test("heardAt moves with data and with credit, the far side's own signs of life, and not with a pong", async () => {
     const relay = fakeRelay();
     const link = await openLink(relay, true);

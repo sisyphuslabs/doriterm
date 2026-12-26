@@ -108,8 +108,13 @@ export class WebSocketLink implements ByteLink {
     return this.#closed.add(listener);
   }
 
-  close(): void {
-    this.#shut(CloseCode.Normal, "");
+  /**
+   * A link given up as silent (4408) may be sound: at 1000 the host would end the session that is to go on over the next
+   * one. Here it is a close like any other.
+   */
+  close(code?: number): void {
+    if (isOpen(this.#ws)) closeSocket(this.#ws, code === CloseCode.IdleTimeout ? code : CloseCode.Normal, "");
+    this.#finish(CloseCode.Normal, "");
   }
 
   #credited(text: string): void {

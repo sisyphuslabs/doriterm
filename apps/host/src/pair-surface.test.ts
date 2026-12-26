@@ -81,6 +81,36 @@ describe("this computer's pairing offer", () => {
     expect(offers.state()).toEqual({ state: "expired" });
   });
 
+  test("a device that paired is still named while the next mesh invitation is open (#5394)", async () => {
+    const { offers, pairing, devices } = surface();
+    const opened = await offers.open();
+    if (opened.state !== "pending") throw new Error(`opened ${opened.state}`);
+    const claim = pairing.claimLink();
+    if ("refused" in claim) throw new Error(`claim refused: ${claim.reason}`);
+    expect(claim.complete()).toBe(true);
+    const key = generateX25519().publicKey;
+    devices.add(key, "Safari on iOS");
+    // Right after pairing, the host opens a short mesh invite so the new browser can join its mesh.
+    pairing.offer(Date.now(), true);
+    const state = offers.state();
+    if (state.state !== "paired") throw new Error(`state ${state.state}`);
+    expect(state.device?.name).toBe("Safari on iOS");
+  });
+
+  test("an agent offer waiting for approval keeps its state while another invitation is open (#5394)", async () => {
+    let waiting = true;
+    const { offers, pairing } = surface({ agentWaiting: () => waiting });
+    const opened = await offers.open(true);
+    if (opened.state !== "pending") throw new Error(`opened ${opened.state}`);
+    const claim = pairing.claimLink();
+    if ("refused" in claim) throw new Error(`claim refused: ${claim.reason}`);
+    expect(claim.complete()).toBe(true);
+    pairing.offer(Date.now(), true);
+    expect(offers.state()).toEqual({ state: "approval" });
+    waiting = false;
+    expect(offers.state()).toEqual({ state: "expired" });
+  });
+
   test("an offer that ran out reads as expired, not as paired", async () => {
     const clock = { now: Date.now() };
     const { offers } = surface({ now: () => clock.now });

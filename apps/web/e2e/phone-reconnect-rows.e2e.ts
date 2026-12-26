@@ -204,9 +204,13 @@ test("the reason in the phone header opens a sheet with the whole explanation an
   await link.drop(true);
   const line = page.locator("header[data-phone-top] [data-header-reconnecting]");
   await expect(line).toBeVisible({ timeout: 30_000 });
+  // A screen reader hears the reason with the sheet closed (#2617).
+  const heard = page.locator('header[data-phone-top] [data-heard-reason][role="status"]');
+  await expect(heard).not.toBeEmpty({ timeout: 30_000 });
+  const reason = (await heard.textContent()) ?? "";
   await line.getByRole("button", { name: /details$/ }).click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.locator("[data-terminal-line-detail]")).not.toBeEmpty();
+  await expect(sheet.locator("[data-terminal-line-detail]")).toContainText(reason);
   await expect(sheet.getByRole("button", { name: "Try again" })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Done" }).click();
   await expect(sheet).toHaveCount(0);

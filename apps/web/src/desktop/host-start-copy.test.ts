@@ -35,4 +35,12 @@ describe("host start copy", () => {
     expect(copy.next).toBe("Doriterm looks for hc on your PATH. Install herdr-core there, then retry.");
     expect(copy.next).not.toContain("/opt/homebrew");
   });
+
+  test("a state folder whose socket path is too long shows the same message and remedy as the host (#5390)", () => {
+    const cause =
+      "The folder for this computer's state has too long a path (105 characters; macOS allows 104 for the socket in it).";
+    const copy = hostStartCopy(failure("state-path-too-long", { message: cause }));
+    expect(copy.cause).toBe(cause);
+    expect(copy.next).toBe("Set DORIFACE_HOST_STATE_DIR to a shorter one.");
+  });
 });

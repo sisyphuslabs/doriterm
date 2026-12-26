@@ -123,6 +123,19 @@ test("a failed run's error line names the step, how long it ran and every test P
 
 // The bound is the behaviour under test: a quiet step ends the run long before bun test's 5 s, even while a child it
 // started still holds the output pipe (as a browser or a server would).
+test("step markers a step prints itself, as these tests do under `bun run check`, do not name the failed step", () => {
+  const output = [
+    "::group::from zero, step 4 of 6: bun install --frozen-lockfile",
+    "::group::from zero, step 5 of 6: bun run check",
+    "::group::from zero, step 1 of 2: setup",
+    "::group::from zero, step 2 of 2: cd apps/web",
+    "1 tests failed:",
+  ].join("\n");
+  expect(failure({ code: 1, output, hung: false }, 480)).toBe(
+    "from zero step 5 of 6: bun run check failed (exit 1) after 8 min",
+  );
+});
+
 test("a step that prints nothing past the bound is stopped as hung, without waiting on the child holding its output", async () => {
   const script = 'echo "::group::from zero, step 2 of 2: sleep"; sleep 30 & echo "child $!"; wait';
   const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 300);

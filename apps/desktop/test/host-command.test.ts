@@ -88,6 +88,13 @@ describe("finding hc", () => {
       expect(findHc(context({ home, env: { PATH: local } }), [])).toBe(join(local, "hc"));
       expect(findHc(context({ home, env: { PATH: "" } }), [local])).toBe(join(local, "hc"));
       expect(findHc(context({ home, env: { PATH: empty } }), [empty])).toBeUndefined();
+      // Its installer adds no `hc` where that name is taken: herdr-core alone is found, and an `hc` anywhere wins (#5259).
+      const only = join(home, "only");
+      mkdirSync(only);
+      writeFileSync(join(only, "herdr-core"), "#!/bin/sh\n");
+      chmodSync(join(only, "herdr-core"), 0o755);
+      expect(findHc(context({ home, env: { PATH: empty } }), [only])).toBe(join(only, "herdr-core"));
+      expect(findHc(context({ home, env: { PATH: only } }), [local])).toBe(join(local, "hc"));
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

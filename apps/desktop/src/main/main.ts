@@ -20,7 +20,7 @@ import {
 } from "electron";
 // The state folder alone, not the package root, whose server modules need Bun (main-bundle-node.test.ts).
 import { defaultStateDir } from "@doriface/host/state-dir";
-import { installHc } from "@doriface/host/hc-install";
+import { type HcInstalled, installHc } from "@doriface/host/hc-install";
 import electronUpdater from "electron-updater";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -379,7 +379,7 @@ function ready(): void {
   });
   app.on("will-quit", () => void crashes.stop());
   const hc = () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json")));
-  const remoteForward = new RemoteForwardClient(hcSocketPath(context.env));
+  const remoteForward = new RemoteForwardClient(() => hcSocketPath(context.env));
   app.on("will-quit", () => remoteForward.close());
   const localHost = new LocalHost({
     command: hostCommand(context),
@@ -595,7 +595,14 @@ function ready(): void {
   });
   registerLocalFilesIpc({ origin, hc, env: hostChildEnv(context) });
   registerOpenPathIpc({ origin, takeGesture: (contentsId) => gestures.take(contentsId) });
-  const hostOwner = createHostOwner(localHost);
+  // Kept as the chosen hc, so the next start runs the one just installed even where another hc comes first on PATH.
+  const installCore = async (onPhase: (phase: string) => void): Promise<HcInstalled> => {
+    const shipped = app.isPackaged ? shippedCore(platform, process.arch, process.resourcesPath) : undefined;
+    const installed = await installHc({ home: context.home, env: process.env, onPhase, shipped });
+    saveHc(savedFile("hc.json"), installed.path);
+    return installed;
+  };
+  const hostOwner = createHostOwner(localHost, () => installCore((phase) => console.log(`herdr-core: ${phase}`)));
   registerMeshJoinIpc({
     origin,
     takeGesture: (contentsId) => gestures.take(contentsId),
@@ -645,13 +652,7 @@ function ready(): void {
       if (updates === undefined || staged === null) return false;
       return restartToUpdate(kept, app.getVersion(), staged.version, () => updates.install());
     },
-    // Kept as the chosen hc, so a Retry starts the one just installed even where another hc comes first on PATH.
-    installHc: async (onPhase) => {
-      const shipped = app.isPackaged ? shippedCore(platform, process.arch, process.resourcesPath) : undefined;
-      const installed = await installHc({ home: context.home, env: process.env, onPhase, shipped });
-      saveHc(savedFile("hc.json"), installed.path);
-      return installed;
-    },
+    installHc: installCore,
     noticesSupported: () => noticesSupported(platform, Notification),
     noticePermission: () =>
       readNoticeAuthorization(systemPreferences, noticeAuthorization, () => noticeRequest.pending),

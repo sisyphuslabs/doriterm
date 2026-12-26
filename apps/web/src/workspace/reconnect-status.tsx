@@ -98,7 +98,7 @@ function useCurrentNotice(): ConnectionNotice | null {
   const failed = state.phase === "failed" ? state : null;
   const seconds = useSecondsUntil(failed?.retryAt ?? null, Math.ceil((failed?.retryInMs ?? 0) / 1000));
   if (heldOffline(online, connectionStore.settings, false))
-    return { label: "Offline", detail: "Offline. Reconnects when the network is back.", offline: true };
+    return { label: "Offline", detail: "Offline. Reconnects when the network is back.", why: null, offline: true };
   // The session's socket dropped and the session is carried on over a new one: the workspace stays as it is meanwhile.
   // A dial that failed meanwhile says why and what to do, in the words Settings uses (#2426), never a socket's message.
   if (state.phase === "open" && state.resuming === true) {
@@ -108,15 +108,16 @@ function useCurrentNotice(): ConnectionNotice | null {
     return {
       label: reconnectingLabel(to, null),
       detail: `Reconnecting${to === "" ? "" : ` to ${to}`}: ${why}`,
+      why: state.resumeFailure === undefined ? null : why,
       offline: false,
     };
   }
   if (state.phase === "open" || state.phase === "unconfigured" || state.phase === "host-failed" || state.stale === null)
     return null;
   const label = reconnectingLabel(reconnectingTo(connectionStore.settings), seconds);
-  if (failed === null) return { label, detail: label, offline: false };
+  if (failed === null) return { label, detail: label, why: null, offline: false };
   const why = failed.settling === true ? failed.error.message : hostFailure(failed.error);
-  return { label, detail: `${label}. ${why}`, offline: false };
+  return { label, detail: `${label}. ${why}`, why, offline: false };
 }
 
 /**
@@ -127,10 +128,10 @@ export const machineNotice = (away: MachineAway, why: string | null, held: boole
   const promise = held ? "" : " Your typing will be sent.";
   if (away.offline) {
     const detail = `Offline. Reconnects to ${away.machine} when the network is back.${promise}`;
-    return { label: "Offline", detail, offline: true };
+    return { label: "Offline", detail, why: null, offline: true };
   }
   const sentence = `Reconnecting to ${away.machine}.${promise}`;
-  return { label: sentence, detail: why ?? sentence, offline: false };
+  return { label: sentence, detail: why ?? sentence, why, offline: false };
 };
 
 /** The added machine of the terminal in view while it cannot be reached, and whether a lost network is why. */
@@ -160,19 +161,28 @@ const glyph = (notice: ConnectionNotice, box: "size-3.5" | "size-4") => (
 );
 
 /**
+ * The reason beside a line that says it reconnects, for a screen reader: on screen it is a tooltip or a sheet, which says
+ * nothing by itself (#2617). A live region of its own, so the seconds the line counts down do not say it again; empty
+ * when it mounts, since one that comes with its words is often not read.
+ */
+export function HeardReason({ why }: { readonly why: string | null }) {
+  const [heard, setHeard] = useState<string | null>(null);
+  useEffect(() => setHeard(why), [why]);
+  return (
+    <span role="status" data-heard-reason className="sr-only">
+      {heard}
+    </span>
+  );
+}
+
+/**
  * Status bar item while the workspace on screen is offline or waits for its connection; typing meanwhile is kept. The
  * page reconnects by itself, so it offers nothing to press: the whole sentence is its tooltip.
  */
 export function ReconnectStatus() {
   const notice = useConnectionNotice();
   if (notice === null) return null;
-  return (
-    <span role="status" className="flex min-w-0" title={notice.detail}>
-      <StatusBarItem icon={glyph(notice, "size-3.5")}>
-        <span className="text-foreground">{notice.label}</span>
-      </StatusBarItem>
-    </span>
-  );
+  return <NoticeStatus notice={notice} />;
 }
 
 /**
@@ -185,19 +195,26 @@ export function MachineLineStatus(props: {
   /** The terminal in view. */
   readonly address: string;
 }) {
-  const notice = machineNotice(props.away, props.why, useHold(props.address) !== null);
+  return <NoticeStatus notice={machineNotice(props.away, props.why, useHold(props.address) !== null)} />;
+}
+
+function NoticeStatus({ notice }: { readonly notice: ConnectionNotice }) {
   return (
-    <span role="status" className="flex min-w-0" title={notice.detail}>
-      <StatusBarItem icon={glyph(notice, "size-3.5")}>
-        <span className="text-foreground">{notice.label}</span>
-      </StatusBarItem>
-    </span>
+    <>
+      <span role="status" className="flex min-w-0" title={notice.detail}>
+        <StatusBarItem icon={glyph(notice, "size-3.5")}>
+          <span className="text-foreground">{notice.label}</span>
+        </StatusBarItem>
+      </span>
+      <HeardReason why={notice.why} />
+    </>
   );
 }
 
 /** The status bar item while the focused terminal's machine is offline; its pane offers Try again in place. */
 export function MachineOfflineStatus({ machine }: { readonly machine: string }) {
-  const notice: ConnectionNotice = { label: `${machine} is offline`, detail: `${machine} is offline`, offline: true };
+  const label = `${machine} is offline`;
+  const notice: ConnectionNotice = { label, detail: label, why: null, offline: true };
   return (
     <span role="status" data-machine-offline className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>
@@ -294,6 +311,7 @@ function NoticeLine({ notice }: { readonly notice: ConnectionNotice }) {
           {notice.label}
         </span>
       </p>
+      <HeardReason why={notice.why} />
     </div>
   );
 }

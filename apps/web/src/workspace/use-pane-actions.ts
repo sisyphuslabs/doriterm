@@ -3,7 +3,7 @@ import { docSpaces, type Axis } from "@doriface/protocol/layout";
 import { useState, type RefObject } from "react";
 import { placeWords } from "../sessions/place-words.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
-import type { TerminalEnd } from "../terminal/terminal-end.ts";
+import type { TerminalEnd, TerminalEndFacts } from "../terminal/terminal-end.ts";
 import { findTerminal } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 import type { PanelActions } from "./pane-kinds.tsx";
@@ -15,7 +15,7 @@ export interface PaneActionTargets {
   readonly layout: Layout;
   readonly onSplit: (axis: Axis, target: PaneTarget) => void;
   readonly onClose: (address: string) => void;
-  readonly onEnd: (address: string, end: TerminalEnd, started: boolean) => void;
+  readonly onEnd: (address: string, end: TerminalEnd, started: boolean, facts?: TerminalEndFacts) => void;
   readonly onEnded: (address: string, pid: number | null) => void;
 }
 
@@ -80,7 +80,7 @@ export function usePaneActions(props: PaneActionTargets): PaneActions {
       latest.current.layout.toggleZoom();
     },
     close: (address) => latest.current.onClose(address),
-    end: (address, end, started) => latest.current.onEnd(address, end, started),
+    end: (address, end, started, facts) => latest.current.onEnd(address, end, started, facts),
     ended: (address, pid) => latest.current.onEnded(address, pid),
   }));
   return actions;

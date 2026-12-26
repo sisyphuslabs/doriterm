@@ -1,5 +1,5 @@
 import { connect } from "node:net";
-import { join } from "node:path";
+import { controlSocketPath, controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import type { PairOffer } from "../shared/bridge.ts";
 import { pairOfferAnswer } from "./pair-offer.ts";
 
@@ -8,22 +8,25 @@ const MAX_ANSWER_BYTES = 1024 * 1024;
 
 export type RunningHostReply =
   | { readonly kind: "ok"; readonly result: unknown }
-  | { readonly kind: "error"; readonly message: string }
+  | { readonly kind: "error"; readonly message: string; readonly leave?: string }
   | { readonly kind: "no-host" }
   | { readonly kind: "unavailable"; readonly reason: string };
 
 /**
  * Sends one control request line to a `doriface-host` already listening on `<stateDir>/host.sock` (peer-uid guarded,
  * mode 0600 inside the 0700 state dir). Returns `no-host` only when no live listener accepts the connection, so stale
- * sockets and absent services fall through to starting the bundled host while live host refusals stay reported.
+ * sockets and absent services fall through to starting the bundled host while live host refusals stay reported. A state
+ * folder whose socket path is longer than the system accepts is `unavailable` with the shared limit and remedy (#5390).
  */
 export function requestRunningHost(
   stateDir: string,
   request: Readonly<Record<string, unknown>>,
   timeoutMs = DEFAULT_ANSWER_TIMEOUT_MS,
 ): Promise<RunningHostReply> {
+  const problem = controlSocketPathProblem(stateDir);
+  if (problem !== undefined) return Promise.resolve({ kind: "unavailable", reason: problem.message });
   return new Promise((resolve) => {
-    const socket = connect(join(stateDir, "host.sock"));
+    const socket = connect(controlSocketPath(stateDir));
     let text = "";
     let connected = false;
     let settled = false;
@@ -78,9 +81,11 @@ function parseControlReply(line: string): RunningHostReply {
   if (ok === true) return { kind: "ok", result: Reflect.get(reply, "result") };
   if (ok === false) {
     const error: unknown = Reflect.get(reply, "error");
+    const leave: unknown = Reflect.get(reply, "leave");
     return {
       kind: "error",
       message: typeof error === "string" && error !== "" ? error : "This computer's host refused the request.",
+      ...(typeof leave === "string" ? { leave } : {}),
     };
   }
   return { kind: "unavailable", reason: "This computer's host sent an answer this app does not understand." };

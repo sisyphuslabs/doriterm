@@ -236,6 +236,13 @@ try {
       if (!isJsonObject(terminal) || typeof terminal["rows"] !== "number" || typeof terminal["cols"] !== "number")
         throw new Error("hc get printed no size");
       say({ size: `${String(terminal["rows"])} ${String(terminal["cols"])}` });
+    } else if (line === "core") {
+      const read = Bun.spawnSync([hc.hc, "server", "status"], { env });
+      if (read.exitCode !== 0) throw new Error(`hc server status failed: ${read.stderr.toString()}`);
+      const status: unknown = JSON.parse(read.stdout.toString());
+      const core = isJsonObject(status) ? status["core"] : undefined;
+      if (!isJsonObject(core) || typeof core["id"] !== "string") throw new Error("hc server status named no core");
+      say({ core: core["id"] });
     } else if (line === "pending") {
       say({ pending: await requestControl(stateDir, { op: "mesh-pending" }) });
     } else if (line.startsWith("answer ")) {

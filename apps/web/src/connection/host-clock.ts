@@ -18,6 +18,10 @@ const TOGETHER_MS = 1_000;
 const ASK_AGAIN_MS = 10_000;
 /** How long after a question that failed with its line the next one goes out. */
 const AGAIN_AFTER_MS = 1_000;
+/** The host's clock may move in steps of a second (contract v1.15). */
+const STEP_MS = 1_000;
+/** From this age on the page has always warned about a key it slept with, whatever the host. */
+const WARNED_FROM_MS = 45_000;
 /** A line silent for longer is given up long before. */
 const ANSWER_WITHIN_MS = 120_000;
 
@@ -56,6 +60,11 @@ export class HostClock {
   #better: Answer | undefined;
   #usedAt = Number.NEGATIVE_INFINITY;
   #askedAt = Number.NEGATIVE_INFINITY;
+  /** The last answer that came, used or not. */
+  #heard: Answer | undefined;
+  /** When it was last heard that this clock had stood still while the page did not run either. */
+  #stoodUntil: Moment | undefined;
+  #waiting: (() => void)[] = [];
   /** The question asked last, while it is out. */
   #question: { readonly at: Moment; readonly again: ReturnType<typeof setTimeout> } | undefined;
 
@@ -99,14 +108,14 @@ export class HostClock {
         if (over()) return;
         if (sleptSince(question.at)) return this.ask();
         this.#take(clockIn(value), question.at);
-        return this.#answered();
+        return this.#tell();
       },
       (error) => {
         if (over()) return;
         // Whoever waits asks again. Nothing else would make them: the line may have come back within milliseconds.
         if (saysNoLine(error)) return void setTimeout(this.#answered, AGAIN_AFTER_MS);
         this.#set(null);
-        return this.#answered();
+        return this.#tell();
       },
     );
   }
@@ -129,9 +138,43 @@ export class HostClock {
     this.ask();
   }
 
+  /**
+   * Whether this clock and the page both stood still for a while since a moment, as on one laptop that sleeps with the
+   * host in a virtual machine: then neither knows how old input is that was on its way. Asks, and answers with that. A host
+   * without a clock (before contract v1.15) cannot say: only old input counts there.
+   */
+  async stoodStill(since: Moment): Promise<boolean> {
+    if (this.#answer === null) return ageMs(since) >= WARNED_FROM_MS;
+    if (this.#heard === undefined) return false;
+    const next = Promise.withResolvers<void>();
+    this.#waiting.push(next.resolve);
+    this.ask();
+    await next.promise;
+    return this.#stoodUntil !== undefined && this.#stoodUntil.ticks >= since.ticks;
+  }
+
+  /**
+   * Compares with the answer before. A clock that went on for longer than the page's running one was awake while the page
+   * slept, and has judged input rightly, whatever the wall clock was set to.
+   */
+  #hear(answer: Answer): void {
+    const before = this.#heard;
+    this.#heard = answer;
+    if (before === undefined || before.core !== answer.core) return;
+    const [ranMs, passedMs] = [answer.at.ticks - before.at.ticks, ageMs(before.at)];
+    const wentOnMs = ranMs + answer.ahead - before.ahead;
+    const slackMs = STEP_MS + before.wayMs + answer.wayMs + passedMs * DRIFT;
+    if (passedMs - wentOnMs > slackMs && wentOnMs <= ranMs + slackMs) this.#stoodUntil = answer.at;
+  }
+
   /** The host may have been started anew: its time is not known until it answers again. */
   forget(): void {
     this.#set(undefined);
+  }
+
+  #tell(): void {
+    for (const heard of this.#waiting.splice(0)) heard();
+    this.#answered();
   }
 
   #set(answer: Answer | null | undefined): void {
@@ -154,6 +197,7 @@ export class HostClock {
     if (clock === null) return this.#set(null);
     const at = momentNow();
     const answer = { core: clock.core, ahead: clock.now - at.ticks, wayMs: at.ticks - asked.ticks, at };
+    this.#hear(answer);
     const old = this.#better ?? this.#answer;
     if (!old || !this.time || old.core !== clock.core) return this.#set(answer);
     // Even with its whole way on top the new one is behind: the host's clock has stood still, as with a suspended VM.
@@ -208,6 +252,11 @@ export class HostClocks {
   movesAgain(connection: HcConnection, machine: string | undefined, long: boolean): void {
     // A line that is only slow stands still like this at every key, which must not wait each time.
     this.#clocks.get(connection)?.get(machine)?.recheck(!long);
+  }
+
+  /** Whether that machine's clock and the page both stood still since a moment ({@link HostClock.stoodStill}). */
+  async stoodStill(connection: HcConnection, machine: string | undefined, since: Moment): Promise<boolean> {
+    return (await this.#clocks.get(connection)?.get(machine)?.stoodStill(since)) === true;
   }
 
   /** The connection goes on over a new line. What was typed meanwhile waits for an answer there anyway. */

@@ -135,8 +135,8 @@ test("the line stands still a moment after the terminal's last output: what is t
   await ask("PAUSE");
   await type("behind");
   const typedAt = await page.evaluate(() => performance.now());
-  // It can take about 20 s, since the output is younger than the question (#5286).
-  await expect(notice()).toBeVisible({ timeout: 25_000 });
+  // The output is younger than the question, and must not put the notice off for another 10 s (#5286).
+  await expect(notice()).toBeVisible({ timeout: 15_000 });
   // What is less than 10 s old when the line goes on is in time, and runs.
   await page.waitForFunction((from) => performance.now() - from > 11_000, typedAt, { timeout: 15_000 });
   await loseAnswers(page, false);

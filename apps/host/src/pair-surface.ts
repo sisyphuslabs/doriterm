@@ -59,11 +59,16 @@ export class PairOffers {
     if (pending?.mesh === false && now < pending.expiresAt) return { state: "pending", offer: this.#view(pending) };
     const opened = this.#opened;
     if (opened === undefined) return { state: "none" };
-    if (pending !== undefined || now >= opened.expiresAt) return { state: "expired" };
+    if (now >= opened.expiresAt) return { state: "expired" };
+    // A device that paired with this offer is still named while the next invitation is open (#5394).
     const device = this.#pairedSince(opened.at);
-    if (!opened.agent || device !== null) return { state: "paired", device };
-    // An agent offer is spent when its handshake confirms; until an owner approves, no device is stored.
-    return this.#options.agentWaiting?.() === true ? { state: "approval" } : { state: "expired" };
+    if (device !== null) return { state: "paired", device };
+    if (opened.agent) {
+      // An agent offer is spent when its handshake confirms; until an owner approves, no device is stored.
+      return this.#options.agentWaiting?.() === true ? { state: "approval" } : { state: "expired" };
+    }
+    // A mesh invite that took an unused offer's place ends it; an offer consumed before its device was recorded reads paired.
+    return pending !== undefined ? { state: "expired" } : { state: "paired", device };
   }
 
   #view(offer: PendingPairing): PairingOfferView {

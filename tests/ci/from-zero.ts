@@ -54,7 +54,7 @@ const PASSED = ["USER", "LANG", "TERM"] as const;
 /** How long a step may print nothing before it counts as hung. The slowest step, the browser suite, prints every test. */
 export const SILENCE_MS = 10 * 60_000;
 
-const GROUP = /^::group::from zero, (step \d+ of \d+: .*)$/;
+const GROUP = /^::group::from zero, (step (\d+) of (\d+): .*)$/;
 /** A test in Playwright's closing list of failures: `  1) [chromium] › e2e/spec.e2e.ts:45:1 › title`. */
 const FAILED_TEST = /^\s+\d+\) \[[\w-]+\] › (.+?)\s*$/;
 
@@ -63,9 +63,16 @@ export type GuideRun = { readonly code: number; readonly output: string; readonl
 /** The error line of a failed run: the step its output opened last, how long the run took, and the failed tests. */
 export function failure(run: GuideRun, seconds: number, silenceMs = SILENCE_MS): string {
   let step = "before its first step";
+  let last: { readonly at: number; readonly of: number } | undefined;
   const failed = new Set<string>();
   for (const line of run.output.split("\n")) {
-    step = GROUP.exec(line)?.[1] ?? step;
+    const [, name, at, of] = GROUP.exec(line) ?? [];
+    // `bun run check` runs this file's own tests, whose sample markers land in the same output: a step of this run is
+    // the one after the last, out of as many.
+    if (name !== undefined && (last === undefined || (Number(at) === last.at + 1 && Number(of) === last.of))) {
+      step = name;
+      last = { at: Number(at), of: Number(of) };
+    }
     const test = FAILED_TEST.exec(line)?.[1];
     if (test !== undefined) failed.add(test);
   }

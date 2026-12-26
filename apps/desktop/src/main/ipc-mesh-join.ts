@@ -20,7 +20,7 @@ export function registerMeshJoinIpc({ origin, takeGesture, join, keepRunning }: 
       return answer;
     },
   });
-  ipcMain.handle(MeshJoinChannel.meshJoin, (event, candidate: unknown, name: unknown) =>
-    handler(event, candidate, name),
+  ipcMain.handle(MeshJoinChannel.meshJoin, (event, candidate: unknown, name: unknown, from: unknown) =>
+    handler(event, candidate, name, from),
   );
 }

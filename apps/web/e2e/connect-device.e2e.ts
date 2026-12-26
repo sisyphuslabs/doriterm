@@ -3,6 +3,7 @@
 import type { Page } from "@playwright/test";
 import { switchConnectTab } from "./connect-tabs.ts";
 import { expect, test } from "./fixtures.ts";
+import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
 
 test("Connect a device opens on a phone or browser invite: a QR and an https link that opens Join this mesh", async ({
   page,
@@ -133,4 +134,184 @@ test("a connected browser opens the device sheet from the Join screen", async ({
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
   await expect(offer).toBeEnabled();
+});
+
+// #5262: an app paired with another computer offers its own computer too. The shell's answers are stood in; the real
+// join runs in the desktop app.
+const stubComputer = (
+  page: Page,
+  core: string | null,
+  answer: Readonly<Record<string, unknown>> = { joined: { meshId: "m1", hostId: "h1" } },
+  platform?: string,
+) =>
+  page.addInitScript(
+    ({ own, reply, system }) => {
+      const joins: unknown[][] = [];
+      Reflect.set(window, "__joins", joins);
+      Reflect.set(window, "doriface", {
+        ...(system === undefined ? {} : { platform: system }),
+        localCore: async () => own,
+        meshJoin: async (...asked: unknown[]) => {
+          joins.push(asked);
+          return reply;
+        },
+      });
+    },
+    { own: core, reply: answer, system: platform },
+  );
+
+// The card needs a session encrypted to the other computer, as the app's is: a real host on the fake relay.
+let other: FakeRelayHost | undefined;
+test.beforeAll(async () => {
+  other = await startFakeRelayHost({ terminal: true });
+});
+test.afterAll(async () => {
+  await other?.stop();
+});
+
+async function openComputerTab(page: Page) {
+  if (other === undefined) throw new Error("the other computer did not start");
+  await other.route(page);
+  await page.goto(await other.pairingLink());
+  await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
+  await page
+    .getByRole("link", { name: "Open terminals" })
+    .or(page.getByRole("button", { name: "Open terminals" }))
+    .click({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Connect a device" }).first().click({ timeout: 60_000 });
+  const dialog = page.getByRole("dialog", { name: "Connect a device" });
+  await switchConnectTab(dialog, "Computer");
+  await expect(dialog.getByLabel("Join command")).toBeVisible({ timeout: 20_000 });
+  return dialog;
+}
+
+test("a computer that is not in the list is added with one click, with the invite the dialog holds (#5262)", async ({
+  page,
+}, info) => {
+  await stubComputer(page, null);
+  const dialog = await openComputerTab(page);
+  // The key in groups of four, to be compared by eye with the one the other computer shows.
+  const key = dialog.getByRole("figure").filter({ hasText: "Invited by" });
+  await expect(key.locator("p > span")).toHaveText(Array.from({ length: 10 }, () => /^[0-9A-F]{4}$/));
+  await page.screenshot({ path: info.outputPath("add-this-computer.png") });
+  await dialog.getByRole("button", { name: "Add this computer" }).click();
+  await expect(dialog.getByText("This computer was added")).toBeVisible();
+  const joins = (await page.evaluate(() => Reflect.get(window, "__joins"))) as [string, unknown, unknown][];
+  expect(joins).toHaveLength(1);
+  const [link = "", name, from] = joins[0] ?? [];
+  expect(link).toMatch(/^doriface:\/\/pair#.*m=1/);
+  // The shell is told which computer the invite has to come from: the one this page's session is encrypted to.
+  const invite = new URLSearchParams(link.split("#")[1]);
+  expect([name, from]).toEqual([undefined, { hostId: invite.get("h"), hostKey: invite.get("k") }]);
+});
+
+test("an invite that is not the connected computer's own is refused in words, and nothing joins", async ({
+  page,
+}, info) => {
+  const stranger = await startFakeRelayHost();
+  try {
+    await stubComputer(page, null);
+    // The dialog is given another computer's invite.
+    await page.addInitScript(
+      (foreign) => {
+        const read = JSON.parse;
+        const swap = (value: unknown): void => {
+          if (typeof value !== "object" || value === null) return;
+          if (typeof Reflect.get(value, "link") === "string") Reflect.set(value, "link", foreign);
+          for (const inner of Object.values(value)) swap(inner);
+        };
+        JSON.parse = ((...args: Parameters<typeof read>): unknown => {
+          const value: unknown = read(...args);
+          if (args[0].includes("doriface://pair#")) swap(value);
+          return value;
+        }) as typeof JSON.parse;
+      },
+      (await stranger.meshOffer()).link,
+    );
+    const dialog = await openComputerTab(page);
+    await expect(dialog.getByText("This invite is not from the computer you are connected to.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Add this computer" })).toBeDisabled();
+    expect(await page.evaluate(() => Reflect.get(window, "__joins"))).toEqual([]);
+    await page.screenshot({ path: info.outputPath("add-this-computer-foreign.png") });
+  } finally {
+    await stranger.stop();
+  }
+});
+
+test("a computer that is in the list already is not offered again (#5262)", async ({ page }) => {
+  if (other === undefined) throw new Error("the other computer did not start");
+  await stubComputer(page, await other.coreId());
+  const dialog = await openComputerTab(page);
+  await expect(dialog.getByRole("button", { name: "Add this computer" })).toHaveCount(0);
+});
+
+test("a computer the host says is already a member says nothing changed and shows its leave command (#5262)", async ({
+  page,
+}, info) => {
+  const leave = "doriface-host mesh leave --state-dir '/state/dir'";
+  await stubComputer(page, null, { joined: { meshId: "m1", hostId: "h1" }, already: true, leave });
+  const dialog = await openComputerTab(page);
+  await dialog.getByRole("button", { name: "Add this computer" }).click();
+  await expect(dialog.getByText("This computer is in this mesh already; nothing changed.")).toBeVisible();
+  await expect(
+    dialog.getByText("If it was disconnected from the mesh, leave it here first, then add it again."),
+  ).toBeVisible();
+  await expect(dialog.locator("[data-copy-state] code")).toHaveText(leave);
+  await expect(dialog.getByRole("button", { name: "Copy the command that leaves the mesh" })).toBeVisible();
+  await expect(dialog.getByText("This computer was added")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("add-this-computer-already.png") });
+});
+
+test("on Windows the already card names PowerShell and shows its command (#5262)", async ({ page }, info) => {
+  const leave =
+    "& 'C:\\Program Files\\Doriterm\\doriface-host.exe' mesh leave --state-dir 'C:\\Users\\me\\AppData\\Roaming\\doriface'";
+  await stubComputer(page, null, { joined: { meshId: "m1", hostId: "h1" }, already: true, leave }, "win32");
+  const dialog = await openComputerTab(page);
+  await dialog.getByRole("button", { name: "Add this computer" }).click();
+  await expect(
+    dialog.getByText("If it was disconnected from the mesh, leave it here first in PowerShell, then add it again."),
+  ).toBeVisible();
+  await expect(dialog.locator("[data-copy-state] code")).toHaveText(leave);
+  await expect(
+    dialog.getByText("If it was disconnected from the mesh, leave it here first, then add it again."),
+  ).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("add-this-computer-already-windows.png") });
+});
+
+test("the host's refusal shows its leave command on its own line with a copy button (#5262)", async ({
+  page,
+}, info) => {
+  const leave = "doriface-host mesh leave --state-dir '/state/dir'";
+  await stubComputer(page, null, {
+    refused: "failed",
+    reason:
+      `this computer has a mesh of its own already. To join another one, run this here, then join again: ${leave}\n` +
+      "Phones and browsers of its own mesh have to be paired again, and what its vault keeps, such as a voice key, is not carried over",
+    leave,
+  });
+  const dialog = await openComputerTab(page);
+  await dialog.getByRole("button", { name: "Add this computer" }).click();
+  await expect(dialog.getByText("this computer has a mesh of its own already.", { exact: false })).toBeVisible();
+  await expect(dialog.locator("[data-copy-state] code")).toHaveText(leave);
+  await expect(dialog.getByRole("button", { name: "Copy the command that leaves the mesh" })).toBeVisible();
+  await expect(dialog).toContainText("Phones and browsers of its own mesh have to be paired again");
+  await page.screenshot({ path: info.outputPath("add-this-computer-refused.png") });
+});
+
+test("an error with a colon and no leave command shows no copy button (#5262)", async ({ page }) => {
+  await stubComputer(page, null, { refused: "failed", reason: "hc could not start: exit code 1\n<stderr>" });
+  const dialog = await openComputerTab(page);
+  await dialog.getByRole("button", { name: "Add this computer" }).click();
+  await expect(dialog.getByText("hc could not start: exit code 1", { exact: false })).toBeVisible();
+  await expect(dialog).toContainText("<stderr>");
+  await expect(dialog.locator("[data-copy-state]")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Copy the command that leaves the mesh" })).toHaveCount(0);
+});
+
+test("a refused click tells the person to click the button this card has (#5262)", async ({ page }) => {
+  await stubComputer(page, null, { refused: "gesture" });
+  const dialog = await openComputerTab(page);
+  await dialog.getByRole("button", { name: "Add this computer" }).click();
+  await expect(dialog.getByText("Click Add this computer again.")).toBeVisible();
+  await expect(dialog).not.toContainText("Click Join this computer again.");
 });

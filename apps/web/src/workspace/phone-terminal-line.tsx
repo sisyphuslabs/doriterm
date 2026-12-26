@@ -1,18 +1,26 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Sheet, Spinner } from "@doriface/ui";
-import { History, Keyboard, TriangleAlert, WifiOff } from "lucide-react";
+import { History, Keyboard, SquareTerminal, TriangleAlert, WifiOff } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { dismissHistoryGap, useHistoryGap } from "../terminal/history-gap-notice.ts";
+import { endedLineDetail, endedLineLabel, endedNotices, useEndedNotices } from "./ended-notice.ts";
 import { useHold } from "../terminal/typing-state.ts";
 import { unsentInput } from "../terminal/unsent-notice.ts";
 import { type ConnectionNotice, GAP_DETAIL } from "./connection-notices.ts";
 import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { useMachineDownWhy } from "./machine-down.tsx";
-import { machineNotice, type MachineAway, useConnectionNotice, useMachineAway } from "./reconnect-status.tsx";
+import {
+  HeardReason,
+  machineNotice,
+  type MachineAway,
+  useConnectionNotice,
+  useMachineAway,
+} from "./reconnect-status.tsx";
+import { useNow } from "./use-now.ts";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
-type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "history-gap" | "unsent";
+type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "history-gap" | "unsent" | "ended";
 
 interface Line {
   readonly kind: Kind;
@@ -31,6 +39,7 @@ const MARK: Record<Kind, string> = {
   "machine-away": "data-header-reconnecting",
   "history-gap": "data-history-gap-status",
   unsent: "data-unsent-input",
+  ended: "data-ended-notice",
 };
 
 /**
@@ -56,6 +65,7 @@ const glyph = (kind: Kind): ReactNode => {
   if (kind === "offline") return <WifiOff aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
   if (kind === "history-gap") return <History aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
   if (kind === "unsent") return <Keyboard aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
+  if (kind === "ended") return <SquareTerminal aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
   return <TriangleAlert aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
 };
 
@@ -164,7 +174,12 @@ function MachineAwayLine(props: {
   const { detail } = machineNotice(props.away, why, useHold(props.address) !== null);
   // Its line needs the network even when the workspace's own link does not, so a lost network is said as Offline (#2283).
   if (offline) return <LineView line={{ kind: "offline", label: "Offline", detail }} />;
-  return <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail }} />;
+  return (
+    <>
+      <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail }} />
+      <HeardReason why={why} />
+    </>
+  );
 }
 
 function MachineOrGap(props: {
@@ -180,7 +195,8 @@ function MachineOrGap(props: {
 /**
  * The phone terminal header's second line: what the link is doing when that needs saying, else `fallback` (where the
  * terminal lives). The workspace's own link first (offline, its host past the grace, redialing), then the terminal's
- * machine line, then the note after a reconnect that may have lost output.
+ * machine line, then its own notes (typed input that was not sent, output that may be missing), and last a terminal that
+ * ended from outside: that one waits until it is dismissed, and must not cover what is said about the terminal in view.
  */
 export function PhoneTerminalLine(props: {
   readonly address: string;
@@ -191,8 +207,29 @@ export function PhoneTerminalLine(props: {
   const notice = useConnectionNotice();
   const hostDown = useHostDownWhy();
   const navigate = useNavigate();
+  const ended = useEndedNotices();
+  const now = useNow(60_000, ended.length > 0);
   const settings = useHostNeedsPerson() ? () => navigate({ to: "/settings" }) : null;
-  if (notice !== null) return <LineView line={linkLine(notice, hostDown, settings)} />;
-  if (props.connection === undefined) return <GapOr address={props.address} fallback={props.fallback} />;
-  return <MachineOrGap connection={props.connection} address={props.address} fallback={props.fallback} />;
+  if (notice !== null)
+    return (
+      <>
+        <LineView line={linkLine(notice, hostDown, settings)} />
+        <HeardReason why={notice.offline ? null : (hostDown ?? notice.why)} />
+      </>
+    );
+  const rest =
+    ended.length === 0 ? (
+      props.fallback
+    ) : (
+      <LineView
+        line={{
+          kind: "ended",
+          label: endedLineLabel(ended, now),
+          detail: endedLineDetail(ended, now),
+          action: { label: "Dismiss", run: endedNotices.dismiss },
+        }}
+      />
+    );
+  if (props.connection === undefined) return <GapOr address={props.address} fallback={rest} />;
+  return <MachineOrGap connection={props.connection} address={props.address} fallback={rest} />;
 }

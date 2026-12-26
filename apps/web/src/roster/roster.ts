@@ -276,6 +276,7 @@ export class Roster {
         gap: () => this.#gap(),
       },
       this.#options.schedule,
+      this.#known,
     );
     feed.start();
     return feed;
@@ -284,9 +285,12 @@ export class Roster {
   // The snapshot keeps old titles until the shape changes. Compare with the last state of that same shape
   // instead: it still shares unchanged entries with the next update, even after every title has changed.
   #compared: TerminalsState = NO_TERMINALS;
+  /** The terminals as last heard of on any connection, which the next one's feed starts from. */
+  #known: TerminalMap = new Map();
 
   #terminals(state: TerminalsState, byAddress: TerminalMap): void {
     this.live.publish(state, byAddress);
+    this.#known = byAddress;
     const unchanged = sameShape(this.#compared, state);
     this.#compared = state;
     if (unchanged) return;

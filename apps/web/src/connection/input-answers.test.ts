@@ -25,7 +25,7 @@ function rig() {
     },
     () => false,
     false,
-    (long) => void moved.push(long ? "long" : "short"),
+    { movesAgain: (long) => void moved.push(long ? "long" : "short"), stoodStill: () => Promise.resolve(false) },
     (what) => news.push(what),
   );
   return {

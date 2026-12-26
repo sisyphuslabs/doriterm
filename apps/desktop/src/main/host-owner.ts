@@ -1,3 +1,6 @@
+import { MESH_FILE } from "@doriface/host/state-dir";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   isMcpClient,
   isPairedDevice,
@@ -38,6 +41,12 @@ export interface HostOwner {
   meshRevoke(member: string, expect: readonly string[] | undefined): Promise<MeshRevokeAnswer>;
 }
 
+/** No hc on PATH, in the usual folders or chosen: a bare name is what the host was told to run. */
+const neverInstalled = (error: unknown): boolean =>
+  error instanceof LocalHostStartError &&
+  error.failure.code === "hc-binary-missing" &&
+  !/[\\/]/.test(error.failure.path ?? "");
+
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const unavailable = (reason: string): { readonly state: "unavailable"; readonly reason: string } => ({
   state: "unavailable",
@@ -46,6 +55,11 @@ const unavailable = (reason: string): { readonly state: "unavailable"; readonly 
 const meshFailed = (reason: string): { readonly refused: "failed"; readonly reason: string } => ({
   refused: "failed",
   reason,
+});
+const meshJoinFailed = (reason: string, leave?: string): MeshJoinAnswer => ({
+  refused: "failed",
+  reason,
+  ...(leave === undefined ? {} : { leave }),
 });
 
 function devicesOf(value: unknown, key: string): readonly PairedDevice[] | undefined {
@@ -95,13 +109,35 @@ function parseMeshJoin(result: unknown): MeshJoinAnswer {
   if (typeof result === "object" && result !== null) {
     const meshId: unknown = Reflect.get(result, "meshId");
     const hostId: unknown = Reflect.get(result, "hostId");
-    if (typeof meshId === "string" && typeof hostId === "string") return { joined: { meshId, hostId } };
+    if (typeof meshId === "string" && typeof hostId === "string") {
+      const already: unknown = Reflect.get(result, "already");
+      const leave: unknown = Reflect.get(result, "leave");
+      return {
+        joined: { meshId, hostId },
+        ...(already === true ? { already: true } : {}),
+        ...(typeof leave === "string" ? { leave } : {}),
+      };
+    }
   }
   return meshFailed("This computer's host sent a join answer this app does not understand.");
 }
 
+/** The host's words for a hostId its mesh does not hold (apps/host/src/mesh/revoke-plan.ts). */
+const NO_SUCH_MEMBER = /^no member ".*" in this host's view of the mesh/;
+
+/**
+ * The page names the machine by its hostId, so the host's answers tell apart a computer that is in no mesh from one that
+ * is in a mesh but does not know that machine, which may already be disconnected or be in another mesh (#5259).
+ */
+const classifyRevoke = (answer: MeshRevokeAnswer): MeshRevokeAnswer => {
+  if (!("refused" in answer) || answer.refused !== "failed") return answer;
+  if (answer.reason === "this host is in no mesh") return { refused: "not-member" };
+  if (NO_SUCH_MEMBER.test(answer.reason)) return { refused: "unknown-member" };
+  return answer;
+};
+
 function parseMeshRevoke(result: unknown): MeshRevokeAnswer {
-  if (result === null) return meshFailed("this host is in no mesh");
+  if (result === null) return { refused: "not-member" };
   if (typeof result === "object" && result !== null) {
     const answer = {
       written: Reflect.get(result, "written"),
@@ -116,14 +152,14 @@ function parseMeshRevoke(result: unknown): MeshRevokeAnswer {
 function mapControlReply<T>(
   reply: Exclude<RunningHostReply, { readonly kind: "no-host" }>,
   parseOk: (result: unknown) => T,
-  onUnavailable: (reason: string) => T,
+  onUnavailable: (reason: string, leave?: string) => T,
   tooOldMessage: string,
 ): T {
   switch (reply.kind) {
     case "ok":
       return parseOk(reply.result);
     case "error":
-      return onUnavailable(reply.message === "unknown control request" ? tooOldMessage : reply.message);
+      return onUnavailable(reply.message === "unknown control request" ? tooOldMessage : reply.message, reply.leave);
     case "unavailable":
       return onUnavailable(reply.reason);
   }
@@ -136,8 +172,13 @@ async function runOwnerOp<T>(
     readonly timeoutMs?: number;
     readonly viaEndpoint: (endpoint: LocalHostEndpoint) => Promise<T>;
     readonly parseControl: (result: unknown) => T;
-    readonly onUnavailable: (reason: string) => T;
+    readonly onUnavailable: (reason: string, leave?: string) => T;
     readonly tooOldMessage: string;
+    /** How this operation starts the bundled host, where it does more than start it. */
+    readonly start?: () => Promise<LocalHostEndpoint>;
+    /** The answer without a host, where starting one could only refuse; undefined starts it. */
+    readonly withoutHost?: (stateDir: string) => T | undefined;
+    readonly onStartFailed?: (details: string) => T;
   },
 ): Promise<T> {
   const running = target.runningEndpoint();
@@ -149,11 +190,13 @@ async function runOwnerOp<T>(
     if (reply.kind !== "no-host") {
       return mapControlReply(reply, op.parseControl, op.onUnavailable, op.tooOldMessage);
     }
+    const answer = op.withoutHost?.(dir);
+    if (answer !== undefined) return answer;
   }
 
   let endpoint: LocalHostEndpoint;
   try {
-    endpoint = await target.startWithoutOffer();
+    endpoint = await (op.start?.() ?? target.startWithoutOffer());
   } catch (error) {
     if (error instanceof LocalHostStartError && error.failure.code === "already-running" && dir !== undefined) {
       const retry = await requestRunningHost(dir, op.control, op.timeoutMs);
@@ -162,7 +205,7 @@ async function runOwnerOp<T>(
       }
       return op.onUnavailable(error.failure.message);
     }
-    return op.onUnavailable(errorMessage(error));
+    return (op.onStartFailed ?? op.onUnavailable)(errorMessage(error));
   }
   return op.viaEndpoint(endpoint);
 }
@@ -172,7 +215,20 @@ async function runOwnerOp<T>(
  * `doriface-host` service over its peer-uid-guarded `host.sock`, or to a freshly started bundled host without ever
  * leaking a single-use `pair-offer` or exposing the service's client token (#4668).
  */
-export function createHostOwner(target: HostOwnerTarget): HostOwner {
+export function createHostOwner(target: HostOwnerTarget, installCore?: () => Promise<unknown>): HostOwner {
+  /**
+   * Adding this computer is asking to run terminals on it, as Use this computer is (#4720), so a missing herdr-core is
+   * installed on the way (#5262). It happens here because the person's click allows the page one join, not a second.
+   */
+  const startInstalling = async (): Promise<LocalHostEndpoint> => {
+    try {
+      return await target.startWithoutOffer();
+    } catch (error) {
+      if (installCore === undefined || !neverInstalled(error)) throw error;
+      await installCore();
+      return target.startWithoutOffer();
+    }
+  };
   return {
     pairOffer: async (request) => {
       const tooOldMessage =
@@ -226,27 +282,33 @@ export function createHostOwner(target: HostOwnerTarget): HostOwner {
           yes: true,
         },
         timeoutMs: MESH_JOIN_TIMEOUT_MS,
+        start: startInstalling,
         viaEndpoint: (endpoint) => requestMeshJoin(endpoint, link, name),
         parseControl: parseMeshJoin,
-        onUnavailable: meshFailed,
+        onUnavailable: meshJoinFailed,
         tooOldMessage: "This computer's doriface-host service is too old to join a mesh; update and restart it.",
       }),
-    meshRevoke: (member, expect) =>
-      runOwnerOp(target, {
-        control: {
-          op: "mesh-revoke",
-          member,
-          compromised: false,
-          yes: expect !== undefined,
-          preview: expect === undefined,
-          ...(expect === undefined ? {} : { expect }),
-        },
-        timeoutMs: MESH_REVOKE_TIMEOUT_MS,
-        viaEndpoint: (endpoint) => requestMeshRevoke(endpoint, member, expect),
-        parseControl: parseMeshRevoke,
-        onUnavailable: meshFailed,
-        tooOldMessage:
-          "This computer's doriface-host service is too old to disconnect a machine; update and restart it.",
-      }),
+    meshRevoke: async (member, expect) =>
+      classifyRevoke(
+        await runOwnerOp<MeshRevokeAnswer>(target, {
+          control: {
+            op: "mesh-revoke",
+            member,
+            compromised: false,
+            yes: expect !== undefined,
+            preview: expect === undefined,
+            ...(expect === undefined ? {} : { expect }),
+          },
+          timeoutMs: MESH_REVOKE_TIMEOUT_MS,
+          viaEndpoint: (endpoint) => requestMeshRevoke(endpoint, member, expect),
+          parseControl: parseMeshRevoke,
+          onUnavailable: meshFailed,
+          tooOldMessage:
+            "This computer's doriface-host service is too old to disconnect a machine; update and restart it.",
+          // Only a member signs a revoke: a host that never joined a mesh is not started, nor asked to install what it runs.
+          withoutHost: (dir) => (existsSync(join(dir, MESH_FILE)) ? undefined : { refused: "not-member" }),
+          onStartFailed: (details) => ({ refused: "failed", reason: "This computer's host did not start.", details }),
+        }),
+      ),
   };
 }

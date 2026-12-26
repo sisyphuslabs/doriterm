@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { capturePairingLink, pairingLink, type UrlScope } from "./link-capture.ts";
+import type { StorageLike } from "../storage/guarded.ts";
+import {
+  capturePairingLink,
+  keepPairingLinkForReload,
+  PAIR_RELOAD_KEY,
+  pairingLink,
+  restorePairingLink,
+  type UrlScope,
+} from "./link-capture.ts";
 
 const SECRET = "A".repeat(43);
 const FRAGMENT = `#h=${"a".repeat(26)}&k=${"k".repeat(43)}&s=${"s".repeat(43)}&p=${SECRET}&r=wss://relay.invalid`;
@@ -29,6 +37,16 @@ function browser(href: string): UrlScope & { readonly entries: string[]; readonl
 }
 
 afterEach(() => pairingLink.set(null));
+
+function memoryStorage(): StorageLike & { readonly items: Map<string, string> } {
+  const items = new Map<string, string>();
+  return {
+    items,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
+  };
+}
 
 describe("capturePairingLink", () => {
   test("moves the link out of the address bar and history into memory, keeping the history state", () => {
@@ -83,5 +101,46 @@ describe("capturePairingLink", () => {
     unsubscribe();
     pairingLink.set(null);
     expect(seen).toEqual([FRAGMENT]);
+  });
+});
+
+describe("the invite kept for one recovery reload (#5384)", () => {
+  test("is kept before the reload, restored once, and removed as it is read", () => {
+    const storage = memoryStorage();
+    pairingLink.set(FRAGMENT);
+    keepPairingLinkForReload(storage);
+    expect(storage.items.get(PAIR_RELOAD_KEY)).toBe(FRAGMENT);
+    pairingLink.set(null);
+    restorePairingLink(storage, browser("https://doriface.omo.dev/pair"));
+    expect(pairingLink.get()).toBe(FRAGMENT);
+    expect(storage.items.has(PAIR_RELOAD_KEY)).toBe(false);
+    pairingLink.set(null);
+    restorePairingLink(storage, browser("https://doriface.omo.dev/pair"));
+    expect(pairingLink.get()).toBeNull();
+  });
+
+  test("is dropped without use off the pair route, and when no invite is open", () => {
+    const storage = memoryStorage();
+    pairingLink.set(FRAGMENT);
+    keepPairingLinkForReload(storage);
+    pairingLink.set(null);
+    restorePairingLink(storage, browser("https://doriface.omo.dev/settings"));
+    expect(pairingLink.get()).toBeNull();
+    expect(storage.items.has(PAIR_RELOAD_KEY)).toBe(false);
+
+    storage.items.set(PAIR_RELOAD_KEY, FRAGMENT);
+    keepPairingLinkForReload(storage);
+    expect(storage.items.has(PAIR_RELOAD_KEY)).toBe(false);
+  });
+
+  test("a link in the address bar wins over the kept one, which is still removed", () => {
+    const storage = memoryStorage();
+    storage.items.set(PAIR_RELOAD_KEY, FRAGMENT);
+    const inAddress = FRAGMENT.replace(SECRET, "B".repeat(43));
+    const window = browser(`https://doriface.omo.dev/pair${inAddress}`);
+    capturePairingLink(window);
+    restorePairingLink(storage, window);
+    expect(pairingLink.get()).toBe(inAddress);
+    expect(storage.items.has(PAIR_RELOAD_KEY)).toBe(false);
   });
 });

@@ -101,6 +101,29 @@ export const deadlineBoard = () => {
   };
 };
 
+/** What the terminals of a fake core print, for a test that has to wait for it. */
+export const printBoard = () => {
+  const outputs = new Map<Proc, string>();
+  const watchers = new Set<() => void>();
+  return {
+    print: (proc: Proc, output: string): void => {
+      outputs.set(proc, output);
+      for (const look of watchers) look();
+    },
+    /** Resolves once a terminal has really printed `text`. */
+    printed: (text: string): Promise<void> =>
+      new Promise((seen) => {
+        const look = (): void => {
+          if (![...outputs.values()].some((output) => output.includes(text))) return;
+          watchers.delete(look);
+          seen();
+        };
+        watchers.add(look);
+        look();
+      }),
+  };
+};
+
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
 /** hc's machine.exec on a started process: stdin, its caps, and a deadline a test fires. */

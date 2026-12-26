@@ -70,6 +70,8 @@ export class FakeCore {
   failMachineList = false;
   /** While set, `machine.list` answers only once it settles, as a stalled link would. */
   holdMachineList: Promise<void> | undefined;
+  /** While set, `events.subscribe` answers only once it settles, so `terminal.list` answers first. */
+  holdSubscribe: Promise<void> | undefined;
   readonly #docs = new Map<string, Doc>();
   #seq = 0;
 
@@ -105,6 +107,7 @@ export class FakeCore {
           this.failSubscribes -= 1;
           throw refused("unavailable", "events.subscribe failed");
         }
+        if (this.holdSubscribe !== undefined) await this.holdSubscribe;
         return this.#feed();
       },
       drop: () => {
@@ -124,7 +127,8 @@ export class FakeCore {
     switch (method) {
       case "terminal.list":
         return {
-          terminals: this.terminals,
+          // As hc's: the terminals of a machine that is away are left out, where the feed's snapshot has them.
+          terminals: this.terminals.filter(({ address }) => !this.#away(address)),
           hidden_finished: 0,
           machines: this.machines,
         } satisfies HcResult<"terminal.list">;
@@ -149,6 +153,10 @@ export class FakeCore {
       default:
         throw refused("method_not_found", method);
     }
+  }
+
+  #away(address: string): boolean {
+    return this.machines.some((view) => view.state !== "connected" && address.startsWith(`${view.name}/`));
   }
 
   #known(on: string | null): void {

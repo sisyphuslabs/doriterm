@@ -26,7 +26,7 @@ import { afterLeaving, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
 import { historyLinesLimit, noteViewSize, viewAttach } from "./opening-attach.ts";
 import { CreditCoalescer } from "./credit-coalescer.ts";
 import type { OutputPacer, ReplayOptions } from "./output-pacer.ts";
-import { type TerminalEnd, terminalEnd } from "./terminal-end.ts";
+import { endFacts, type TerminalEnd, type TerminalEndFacts, terminalEnd } from "./terminal-end.ts";
 import {
   type CoreAnswer,
   restartOnReattach,
@@ -71,7 +71,7 @@ interface AttachSources {
   readonly isFocused: RefObject<boolean>;
   /** The view in use takes keyboard focus once it is ready, unless a modal is open over it. */
   readonly focusWhenFree: (ready: WTerm) => void;
-  readonly onEnd: ((address: string, end: TerminalEnd) => void) | undefined;
+  readonly onEnd: ((address: string, end: TerminalEnd, facts?: TerminalEndFacts) => void) | undefined;
   readonly onEnded: (() => void) | undefined;
   /** Called as each stream (first attach or reattach) starts, before what was typed meanwhile is written to it. */
   readonly onStream?: RefObject<(() => void) | null>;
@@ -116,7 +116,7 @@ export interface Attachment {
   readonly unopened: string | null;
   readonly clearUnopened: () => void;
   /** The view's onEnd as it is now: an end acts on the tabs as they are by then. */
-  readonly onEndNow: RefObject<((address: string, end: TerminalEnd) => void) | undefined>;
+  readonly onEndNow: RefObject<((address: string, end: TerminalEnd, facts?: TerminalEndFacts) => void) | undefined>;
 }
 
 /** How long after an attach that its machine's line did not take the machine is asked: longer each time, up to the second. */
@@ -570,7 +570,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           }
           const end = terminalEnd(close);
           if (end === "lost") programLost();
-          onEndNow.current?.(address, end);
+          onEndNow.current?.(address, end, close.by === "core" ? endFacts(close) : undefined);
           if (end === "lost") settle(null);
         });
         drainTo(attached);

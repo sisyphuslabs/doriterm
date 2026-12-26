@@ -3,6 +3,7 @@ import type { HcConnection } from "@doriface/client";
 import type { Terminal, TerminalRunParams } from "@doriface/protocol";
 import { useCommittedRef, useToastManager } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { countAsAsked } from "../telemetry/track.ts";
 import { readDisplay } from "../terminal/display.ts";
 import { type Opening, openingCallsOf, openingTerminal, runWithAttach } from "../terminal/opening-attach.ts";
 import { machineOf } from "./model.ts";
@@ -93,6 +94,7 @@ export function useMachineRuns(
       if (refused(params.on ?? null)) return failed?.();
       const core = machineName(connection);
       const hold = typeAhead.hold();
+      const counting = countAsAsked();
       const display = readDisplay(document.documentElement);
       const opening = openingTerminal(params);
       const seen: OpeningSeen = { live: false, ended: false };
@@ -106,8 +108,9 @@ export function useMachineRuns(
         }
         const behind = typeAhead.left(hold, address);
         let saving: unknown;
-        if (typeAhead.holds(hold, address)) saving = place(address, behind);
-        else withoutClaim(() => (saving = place(address, behind)));
+        const placing = (): unknown => (saving = counting(() => place(address, behind)));
+        if (typeAhead.holds(hold, address)) placing();
+        else withoutClaim(placing);
         typeAhead.deliver(hold, address);
         void Promise.resolve(saving).finally(() => settle(opening?.name));
       };

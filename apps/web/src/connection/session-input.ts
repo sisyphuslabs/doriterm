@@ -1,7 +1,9 @@
 import type { HcConnection } from "@doriface/client";
-import { type AnswerNews, InputAnswers, KEY_LATE_MS } from "./input-answers.ts";
+import { type AnswerNews, type HostWatch, InputAnswers, KEY_LATE_MS } from "./input-answers.ts";
 import { ageMs, type Moment } from "./moment.ts";
 
+/** For a session whose hosts' clocks nobody watches. */
+const NO_CLOCK: HostWatch = { movesAgain: () => undefined, stoodStill: () => Promise.resolve(false) };
 /** More inputs than can be on their way: a session keeps 1 MiB of records, and one is never smaller than 50 bytes. */
 const KEPT = 20_000;
 
@@ -43,7 +45,7 @@ export class SessionInput {
   readonly #ask: (queued: boolean, machine: string | undefined) => Promise<unknown>;
   readonly #uploading: () => boolean;
   readonly #everyKey: boolean;
-  readonly #movesAgain: ((machine: string | undefined, long: boolean) => void) | undefined;
+  readonly #host: ((machine: string | undefined) => HostWatch) | undefined;
   /** What each core has answered: the one the page is connected to, and those of the machines it lists, by name. */
   readonly #answers = new Map<string | undefined, InputAnswers>();
   #written: Written[] = [];
@@ -58,31 +60,31 @@ export class SessionInput {
    * `sent`: how many records the session has sent. `ask`: a small call the core of that machine answers at once; without
    * a name, the core the page is connected to. `uploading`: whether a large request, a file, may still be on its way.
    * `everyKey`: ask behind every key without waiting for the last answer. `queued`: it goes out between the pieces of a
-   * large input. `movesAgain`: the line to that machine's core moves again after it stood still for a while.
+   * large input. `host`: the clock of that machine's host.
    */
   constructor(
     sent: () => number,
     ask: (queued: boolean, machine: string | undefined) => Promise<unknown>,
     uploading: () => boolean,
     everyKey = false,
-    movesAgain?: (machine: string | undefined, long: boolean) => void,
+    host?: (machine: string | undefined) => HostWatch,
   ) {
     this.#everyKey = everyKey;
     this.#sent = sent;
     this.#ask = ask;
     this.#uploading = uploading;
-    this.#movesAgain = movesAgain;
+    this.#host = host;
   }
 
   #of(machine: string | undefined): InputAnswers {
     const known = this.#answers.get(machine);
     if (known !== undefined) return known;
     const ask = (queued: boolean): Promise<unknown> => this.#ask(queued, machine);
-    const moves = (long: boolean): void => this.#movesAgain?.(machine, long);
+    const host = this.#host?.(machine) ?? NO_CLOCK;
     const answers =
       machine === undefined
-        ? new InputAnswers(ask, this.#uploading, this.#everyKey, moves)
-        : new InputAnswers(ask, this.#uploading, false, moves, (news) => {
+        ? new InputAnswers(ask, this.#uploading, this.#everyKey, host)
+        : new InputAnswers(ask, this.#uploading, false, host, (news) => {
             for (const listener of listeners) listener(this, machine, news);
           });
     this.#answers.set(machine, answers);

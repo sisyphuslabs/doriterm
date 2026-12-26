@@ -103,7 +103,7 @@ If the host and a client both need a rule, the rule belongs in a package. Two co
 
 `bun run lint` checks these rules through the ratchet. Tests and `*.test-support` files are exempt.
 
-1. **A package never imports an app, and an app never imports another app.** Import a package by its name, never by a path into its `src`. There are two exceptions. The desktop imports `@doriface/host/hc-install`, `hc-keep-current` and `state-dir`, so it installs and finds the core exactly as the host does. The landing's `mockup/` imports web components, so the site shows the real product.
+1. **A package never imports an app, and an app never imports another app.** Import a package by its name, never by a path into its `src`. There are two exceptions. The desktop imports `@doriface/host/control-socket-path`, `hc-install`, `hc-keep-current` and `state-dir`, so it names the control socket's path and limit and finds the core exactly as the host does. The landing's `mockup/` imports web components, so the site shows the real product.
 2. **`apps/host/src/state` imports nothing else of the host.** Persisted state must not depend on the features that use it.
 3. **`apps/web/src` has four tiers, and a module imports its own tier or a lower one:**
 

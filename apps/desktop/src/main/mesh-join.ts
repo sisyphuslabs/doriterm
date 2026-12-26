@@ -1,4 +1,4 @@
-import { buildPairingDeepLink, PAIRING_DEEP_LINK_PREFIX, parsePairingLink } from "@doriface/crypto";
+import { base64urlEncode, buildPairingDeepLink, PAIRING_DEEP_LINK_PREFIX, parsePairingLink } from "@doriface/crypto";
 import { inviteLink } from "../config/invite-link.ts";
 import type { LocalHostEndpoint } from "../shared/bridge.ts";
 import type { MeshJoinAnswer } from "../shared/mesh-join.ts";
@@ -16,6 +16,17 @@ export function machineInvite(candidate: unknown): string | undefined {
   if (link === undefined) return undefined;
   const parsed = parsePairingLink(`${PAIRING_DEEP_LINK_PREFIX}${link.slice(link.indexOf("#"))}`);
   return parsed.mesh === true ? buildPairingDeepLink(parsed) : undefined;
+}
+
+/**
+ * Whether the machine invite `link` is the own one of the computer `from` names: both its host id and the key the
+ * handshake will prove. Anything but an id and a key names no computer.
+ */
+export function invitedBy(link: string, from: unknown): boolean {
+  const field = (key: string): unknown =>
+    typeof from === "object" && from !== null ? Reflect.get(from, key) : undefined;
+  const { hostId, noiseStaticPub } = parsePairingLink(link);
+  return field("hostId") === hostId && field("hostKey") === base64urlEncode(noiseStaticPub);
 }
 
 /** Asks this computer's host to join the invite's mesh, over the token-guarded loopback gateway (#3416). */
@@ -44,11 +55,21 @@ export async function requestMeshJoin(
     typeof body === "object" && body !== null ? Reflect.get(body, key) : undefined;
   const meshId = field("meshId");
   const hostId = field("hostId");
-  if (response.ok && typeof meshId === "string" && typeof hostId === "string") return { joined: { meshId, hostId } };
+  if (response.ok && typeof meshId === "string" && typeof hostId === "string") {
+    const already = field("already");
+    const leave = field("leave");
+    return {
+      joined: { meshId, hostId },
+      ...(already === true ? { already: true } : {}),
+      ...(typeof leave === "string" ? { leave } : {}),
+    };
+  }
   const reason = field("error");
+  const leave = field("leave");
   return {
     refused: "failed",
     reason: typeof reason === "string" ? reason : `This computer's host answered ${response.status}.`,
+    ...(typeof leave === "string" ? { leave } : {}),
   };
 }
 
@@ -61,17 +82,20 @@ export interface MeshJoinIpcDeps {
 
 /**
  * Join this computer (#3416): only the app's page, only right after the person's own click or key, and only a machine
- * invite, so no script in the page can add this computer to a mesh on its own.
+ * invite, so no script in the page can add this computer to a mesh on its own. An invite the page found by itself names
+ * the computer it is connected to (`from`), and joins only when it is that computer's own: checked before anything is
+ * installed or dialed.
  */
 export function meshJoinHandler(
   deps: MeshJoinIpcDeps,
-): (event: IpcSender, candidate: unknown, name: unknown) => Promise<MeshJoinAnswer> {
-  return async (event, candidate, name) => {
+): (event: IpcSender, candidate: unknown, name: unknown, from?: unknown) => Promise<MeshJoinAnswer> {
+  return async (event, candidate, name, from) => {
     assertAppFrame(event, deps.origin);
     const id = event.sender?.id;
     if (id === undefined || !deps.takeGesture(id)) return { refused: "gesture" };
     const link = machineInvite(candidate);
     if (link === undefined || (name !== undefined && typeof name !== "string")) return { refused: "invalid" };
+    if (from !== undefined && !invitedBy(link, from)) return { refused: "other-host" };
     return deps.join(link, name);
   };
 }

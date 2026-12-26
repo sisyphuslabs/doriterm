@@ -8,6 +8,7 @@ import {
   secureLink,
 } from "@doriface/crypto";
 import { checkName } from "@doriface/mesh";
+import { meshLeaveWords } from "@doriface/protocol";
 import {
   connectRelayClient,
   type CreateSocket,
@@ -20,6 +21,10 @@ import { withPassRetry } from "../relay/pass-retry.ts";
 import type { RelayUsage } from "../relay/relay-usage.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { defaultStateDir } from "../state/files.ts";
+import type { AuthorizeIndex } from "./authorize-index.ts";
+import { runsFromSource } from "./program.ts";
+import { powerShellQuote, shellQuote } from "./via.ts";
 import { confirmFingerprint, fingerprintGiven } from "../connect/dial.ts";
 import type { ConnectTarget } from "../connect/target.ts";
 import { loadDeviceKey } from "../state/known-hosts.ts";
@@ -27,6 +32,7 @@ import { MeshStore } from "../state/mesh.ts";
 import { PairingStore } from "../state/pairing.ts";
 import { SuitePins } from "../state/suite-pins.ts";
 import { type JoinTarget, type MeshInvite, meshInviteOf } from "@doriface/mesh/join";
+import { InMeshRefused } from "./in-mesh-refused.ts";
 import { JoinRefused } from "./invite.ts";
 import { JOINER_EXPECTS, MeshLines } from "./lines.ts";
 import { JOIN_DEADLINE_MS, runJoiner } from "./join.ts";
@@ -83,13 +89,95 @@ export const OFFER_WITHDRAWN =
 const joinTargetOf = (target: ConnectTarget): JoinTarget =>
   target.kind === "link" ? { kind: "link", mesh: target.link.mesh === true } : { kind: target.kind };
 
+/** The mesh this host is in already with the member that made the invite, so joining it again changes nothing. */
+export interface AlreadyJoined {
+  readonly meshId: string;
+  /** The inviting member's, as in `Joined`. */
+  readonly hostId: string;
+}
+
+/**
+ * Whether a machine invite is from a member of this host's own mesh (#5263): a join command run twice is then a success
+ * that dials nobody. Undefined for every other invite, which `joinMesh` joins or refuses.
+ */
+export function alreadyJoined(
+  options: Pick<JoinOptions, "stateDir" | "identity" | "target" | "log">,
+): AlreadyJoined | undefined {
+  const { target, identity } = options;
+  if (target.kind !== "link" || target.link.mesh !== true || target.link.hostId === identity.hostId) return undefined;
+  const store = new MeshStore(options.stateDir, { log: options.log });
+  if (store.unreadable() !== undefined) return undefined;
+  const meshId = store.read()?.meshId;
+  const index = store.authorizeIndex();
+  if (meshId === undefined || index === undefined) return undefined;
+  const isMember = (noise: Uint8Array): boolean => index.member(base64urlEncode(noise)) !== undefined;
+  return isMember(identity.noise.publicKey) && isMember(target.link.noiseStaticPub)
+    ? { meshId, hostId: target.link.hostId }
+    : undefined;
+}
+
+/**
+ * The command that leaves this host's mesh, with the full path: a computer that only has the desktop app has no
+ * doriface-host on its PATH (#5263). POSIX gets sh quoting; Windows gets a PowerShell command, with the call operator
+ * `&` and literal single quotes, since its double quotes expand `$` and backticks.
+ */
+export function meshLeaveCommand(
+  stateDir: string,
+  platform: NodeJS.Platform = process.platform,
+  program?: string,
+): string {
+  const named = program === undefined && runsFromSource();
+  const resolved = program ?? (named ? "doriface-host" : process.execPath);
+  const state =
+    stateDir === defaultStateDir()
+      ? ""
+      : ` --state-dir ${platform === "win32" ? powerShellQuote(stateDir) : shellQuote(stateDir)}`;
+  if (platform === "win32") return `& ${powerShellQuote(resolved)} mesh leave${state}`;
+  return `${named ? resolved : shellQuote(resolved)} mesh leave${state}`;
+}
+
+/** The host's refusal for a join into a mesh it is in: its words, and the command that leaves that mesh as data (#5262). */
+export interface InMeshRefusal {
+  readonly message: string;
+  readonly leave: string;
+}
+
+/**
+ * A computer that runs its own terminals in the desktop app has a mesh of its own, made by the app without a question
+ * (#3258), so "leave first" is news to the person (#5263). The host never leaves it by itself: a phone may be paired
+ * there, and its vault is that mesh's alone. The refusal says what is in it and what to run, and carries that command
+ * beside its words so the app never reads it from the text.
+ */
+export function inMeshAlready(
+  meshId: string,
+  index: AuthorizeIndex | undefined,
+  stateDir: string,
+  platform: NodeJS.Platform = process.platform,
+): InMeshRefusal {
+  const leave = meshLeaveCommand(stateDir, platform);
+  if (index === undefined || index.machineCount > 1)
+    return { message: `this host is in mesh ${meshId} already: run mesh leave first`, leave };
+  const clients = index.clients().map((client) => client.name);
+  const held = clients.length === 0 ? "" : `, used by ${clients.join(", ")}`;
+  return {
+    message:
+      `this computer has a mesh of its own already${held}. ${meshLeaveWords(platform === "win32").joinAgain} ${leave}\n` +
+      "Phones and browsers of its own mesh have to be paired again, and what its vault keeps, such as a voice key, is not carried over",
+    leave,
+  };
+}
+
 /**
  * Section 4.2 step 2: every refusal that needs no network, checked before anything is dialed; the device/mesh split
  * itself is the shared joiner's (`meshInviteOf`), so the host and the browser refuse in the same words.
  */
 async function refuseEarly(options: JoinOptions): Promise<MeshInvite> {
-  const mesh = new MeshStore(options.stateDir, { log: options.log }).read();
-  if (mesh !== undefined) throw new JoinRefused(`this host is in mesh ${mesh.meshId} already: run mesh leave first`);
+  const store = new MeshStore(options.stateDir, { log: options.log });
+  const mesh = store.read();
+  if (mesh !== undefined) {
+    const refusal = inMeshAlready(mesh.meshId, store.authorizeIndex(), options.stateDir);
+    throw new InMeshRefused(refusal.message, refusal.leave);
+  }
   if (!checkName(options.name)) throw new JoinRefused(`"${options.name}" is not a valid mesh name`);
   const { target } = options;
   const invite = meshInviteOf(joinTargetOf(target));
