@@ -169,7 +169,7 @@ describe("TelemetryClient lifecycle, zero-send, opt-out purge, and forget", () =
       featureEnabled: true,
       fetch: async (url, init) => {
         if (url.endsWith("/v1/forget")) {
-          forgetPayload = String(init.body ?? "");
+          forgetPayload = await new Response(init.body).text();
           return forgetStatus === 202
             ? new Response(JSON.stringify({ status: "scheduled", deadline_days: 30 }), { status: 202 })
             : new Response(JSON.stringify({ error: "try_later" }), { status: 503 });
@@ -248,7 +248,7 @@ describe("flush while a flush is in flight", () => {
       preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false },
       featureEnabled: true,
       fetch: async (url) => {
-        const path = new URL(String(url)).pathname;
+        const path = new URL(url).pathname;
         if (path === "/v1/register") return new Response(JSON.stringify({ key: "k" }), { status: 200 });
         posted.push(path);
         return new Promise<Response>((resolve) => {
@@ -274,9 +274,8 @@ test("a record queued while a flush is in flight goes out in one more flush afte
     preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false },
     featureEnabled: true,
     fetch: async (url, init) => {
-      if (new URL(String(url)).pathname === "/v1/register")
-        return new Response(JSON.stringify({ key: "k" }), { status: 200 });
-      posted.push(String(init?.body ?? "").split('"logRecords"').length - 1);
+      if (new URL(url).pathname === "/v1/register") return new Response(JSON.stringify({ key: "k" }), { status: 200 });
+      posted.push((await new Response(init.body).text()).split('"logRecords"').length - 1);
       return new Promise<Response>((resolve) => answers.push(resolve));
     },
   });
