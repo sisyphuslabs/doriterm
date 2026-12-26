@@ -9,6 +9,7 @@ import { useDspSession } from "./use-dsp-session.ts";
 
 /** Mounted only while native surfaces are on: keeps the surface modules and their renderer out of the default bundle. */
 export function NativeSurfaceLayer({
+  address,
   bridge,
   stream,
   wt,
@@ -17,6 +18,7 @@ export function NativeSurfaceLayer({
   focused,
   onPointerEnd,
 }: {
+  readonly address: string;
   readonly bridge: DspBridge;
   readonly stream: RefObject<TerminalStream | null>;
   readonly wt: WTerm | null;
@@ -25,7 +27,7 @@ export function NativeSurfaceLayer({
   readonly focused: boolean;
   readonly onPointerEnd: () => void;
 }) {
-  const session = useDspSession(stream, wt);
+  const session = useDspSession(stream, wt, address);
   useEffect(() => bridge.attach(session), [bridge, session]);
   return (
     <>

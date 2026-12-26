@@ -3,6 +3,7 @@ import type { WTerm } from "@wterm/react";
 import { useCommittedRef } from "@doriface/ui";
 import { useEffect, useMemo, type RefObject } from "react";
 import { useDarkScheme } from "../terminal/use-dark-scheme.ts";
+import { ACTION_NOT_SENT, unsentInput } from "../terminal/unsent-notice.ts";
 import { SUPPORTED_KINDS } from "./kinds.tsx";
 import { useNativeSurfaces } from "./native-surfaces.ts";
 import { DspSession } from "./session.ts";
@@ -10,9 +11,10 @@ import { DspSession } from "./session.ts";
 const FALLBACK_CELL = { width: 8, height: 17 };
 
 /** One pane's surface session, answering through the pane's stream; turned off, it drops what it was drawing. */
-export function useDspSession(stream: RefObject<TerminalStream | null>, wt: WTerm | null): DspSession {
+export function useDspSession(stream: RefObject<TerminalStream | null>, wt: WTerm | null, address: string): DspSession {
   const dark = useCommittedRef(useDarkScheme());
   const view = useCommittedRef(wt);
+  const terminal = useCommittedRef(address);
   const session = useMemo(
     () =>
       new DspSession(
@@ -34,10 +36,11 @@ export function useDspSession(stream: RefObject<TerminalStream | null>, wt: WTer
             const core = view.current?.bridge;
             return core === null || core === undefined ? null : core.getScrollbackCount() + core.getCursor().row;
           },
+          dropped: () => unsentInput.note(terminal.current, ACTION_NOT_SENT),
         },
         SUPPORTED_KINDS,
       ),
-    [stream, view, dark],
+    [stream, view, dark, terminal],
   );
   const enabled = useNativeSurfaces();
   useEffect(() => {

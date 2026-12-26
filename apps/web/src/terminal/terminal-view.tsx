@@ -335,6 +335,7 @@ export function TerminalView(props: TerminalViewProps) {
         {nativeSurfaces ? (
           <Suspense fallback={null}>
             <NativeSurfaceLayer
+              address={address}
               bridge={bridge}
               stream={stream}
               wt={wt}

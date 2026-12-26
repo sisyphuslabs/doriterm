@@ -27,7 +27,7 @@ interface Chunked {
   size: number;
 }
 
-function concat(first: Uint8Array, second: Uint8Array): Uint8Array {
+export function concat(first: Uint8Array, second: Uint8Array): Uint8Array {
   const joined = new Uint8Array(first.byteLength + second.byteLength);
   joined.set(first, 0);
   joined.set(second, first.byteLength);
