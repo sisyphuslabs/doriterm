@@ -45,8 +45,12 @@ const reachable = (line: Wanted): boolean => line.state === undefined || line.st
 export class AttachedMirror {
   readonly #options: AttachedMirrorOptions;
   readonly #seen = new Map<string, Seen>();
-  /** Adds that need more than a retry (the machine is here already, a name herdr refused), until it is not wanted. */
-  readonly #held = new Set<string>();
+  /**
+   * Adds that need more than a retry (the machine is here already, a name herdr refused), with the machines this core
+   * listed then: only another list can change the answer.
+   */
+  readonly #held = new Map<string, string>();
+  #listed = "";
   readonly #pacer: AddPacer;
   #view: MeshView | undefined;
   #running: Promise<void> = Promise.resolve();
@@ -99,7 +103,8 @@ export class AttachedMirror {
     await this.#read(view, list);
     const wanted = inView ? this.#wanted() : [];
     const wantedKeys = new Set(wanted.map(keyOf));
-    for (const key of this.#held) if (!wantedKeys.has(key)) this.#held.delete(key);
+    this.#listed = JSON.stringify(list.map(({ name, target }) => [name, target]).toSorted());
+    for (const [key, at] of this.#held) if (!wantedKeys.has(key) || at !== this.#listed) this.#held.delete(key);
     this.#pacer.keep(wantedKeys);
     const here = this.#here(list);
     const stale = here.filter(({ line }) => !wantedKeys.has(keyOf(line)));
@@ -177,7 +182,7 @@ export class AttachedMirror {
   }
 
   #hold(key: string, reason: string): void {
-    this.#held.add(key);
+    this.#held.set(key, this.#listed);
     this.#options.log(`mesh: attached machine ${key} is not added: ${reason}`);
   }
 }

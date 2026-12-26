@@ -159,6 +159,19 @@ describe("a machine attached to one member is listed on every member (#2997)", (
     mirror.stop();
   });
 
+  test("a machine held back is listed once this core's own entry for it is removed (#4841)", async () => {
+    const { clock, machines, docs, mirror } = mirrored();
+    machines.seed({ name: "mine", target: "me@box1" });
+    machines.failAdds.set("box1", [hcError("already_added")]);
+    docs.docs.set(`a/${ATTACHED_DOC}`, docOf(a, "box1"));
+    await mirror.viewChanged(viewOf(a));
+    await machines.rm("mine");
+    await clock.advance(ATTACHED_POLL_MS);
+    await mirror.sync();
+    expect((await machines.list()).map((machine) => machine.name)).toEqual(["a", "box1"]);
+    mirror.stop();
+  });
+
   test("a document that is not the member's own (another self, a bad name) adds nothing", async () => {
     const { machines, docs, mirror } = mirrored();
     docs.docs.set(`a/${ATTACHED_DOC}`, { v: 1, self: self.hostId, machines: [{ name: "box1", temporary: false }] });
