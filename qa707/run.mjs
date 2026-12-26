@@ -60,17 +60,35 @@ const pair = async () => {
   const link = host("pair", "--no-qr", "--web-origin", "https://web.example", "--relay", process.env.RELAY)
     .split("\n")
     .find((line) => line.startsWith("https://web.example/pair#"));
-  await js(
-    'localStorage.setItem("doriface.relayTraffic", "test"); location.assign("/pair" + arguments[0]); return true;',
-    new URL(link).hash,
-  ).catch(() => undefined);
-  await sleep(4000);
+  await js('localStorage.setItem("doriface.relayTraffic", "test"); return true;');
   await press("Decline all", 8_000).catch(() => undefined);
+  await press("Paste invite", 8_000).catch(() => undefined);
+  // The field keeps its own value, so it is written as typing does: through the element's setter, then an input event.
+  await until("the invite field", 40_000, () =>
+    js(
+      `const f = [...document.querySelectorAll("input,textarea")].find((e) => e.getClientRects().length > 0 && e.type !== "file");
+       if (f === undefined) return false;
+       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(f), "value").set.call(f, arguments[0]);
+       f.dispatchEvent(new Event("input", { bubbles: true }));
+       return true;`,
+      link,
+    ),
+  );
+  await press("Continue");
   await press("They match");
   const added = await until("new device on the host", 60_000, () => devices().find((each) => !known.has(each)));
   await until("paired page", 60_000, async () => /This device now reaches the host|Paired/.test(await words()));
   return added;
 };
+/** Answers the phone's own question with a face that matches, as often as the app asks. */
+const unlock = () =>
+  until("an unlocked app", 60_000, async () => {
+    simctl("spawn", UDID, "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.match");
+    await sleep(3000);
+    if (!/Doriterm is locked/.test(await words())) return true;
+    await press("Try again", 2_000).catch(() => undefined);
+    return false;
+  });
 const lockPage = async () => /Doriterm is locked/.test(await words());
 const failed = [];
 const step = async (name, run) => {
@@ -82,6 +100,8 @@ const step = async (name, run) => {
     picture(`failed-${failed.length}`);
   }
 };
+simctl("spawn", UDID, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", "1");
+simctl("spawn", UDID, "notifyutil", "-p", "com.apple.BiometricKit.enrollmentChanged");
 let old;
 await step("1 the app of before pairs", async () => {
   simctl("install", UDID, OLD_APP);
@@ -93,10 +113,12 @@ await step("2 the new app over it asks to pair once more", async () => {
   await stop();
   simctl("install", UDID, NEW_APP);
   await launch();
+  const asked = await lockPage();
+  await unlock();
   await until("the notice", 40_000, async () => /Pair this phone once more/.test(await words()));
   picture("pair-again");
   if (!devices().includes(old)) throw new Error("the old entry went before the new pairing");
-  return { locked: await lockPage(), devices: devices(), stored: await stored() };
+  return { askedAtStart: asked, devices: devices(), stored: await stored() };
 });
 let fresh;
 await step("3 pairing again leaves only the new entry and no key in the page", async () => {
@@ -111,33 +133,34 @@ await step("3 pairing again leaves only the new entry and no key in the page", a
 await step("4 started again it opens with the key of the phone's store", async () => {
   await stop();
   await launch();
+  const asked = await lockPage();
+  await unlock();
   await until("the connected app", 60_000, async () => {
     const w = await words();
     return !/Doriterm is locked|once more|Join a mesh/.test(w) && /Agents|Terminals|New tab|Devices/.test(w);
   });
   if (devices().length !== 1 || devices()[0] !== fresh) throw new Error("another device paired");
-  return { page: (await words()).slice(0, 160) };
+  return { askedAtStart: asked, page: (await words()).slice(0, 160) };
 });
-await step("5 with Face ID set up, a match opens it", async () => {
+await step("5 cancelled, it stays locked and keeps the pairing", async () => {
   await stop();
-  simctl("spawn", UDID, "notifyutil", "-s", "com.apple.BiometricKit.enrollmentChanged", "1");
-  simctl("spawn", UDID, "notifyutil", "-p", "com.apple.BiometricKit.enrollmentChanged");
   await launch();
-  const before = await words();
-  picture("face-id-asks");
-  simctl("spawn", UDID, "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.match");
-  await sleep(4000);
-  return { before: before.slice(0, 160), after: (await words()).slice(0, 160), locked: await lockPage() };
+  simctl("spawn", UDID, "notifyutil", "-p", "com.apple.BiometricKit_Sim.pearl.nomatch");
+  await sleep(5000);
+  if (!(await lockPage())) throw new Error("it opened without a match");
+  if (devices().length !== 1 || devices()[0] !== fresh) throw new Error("the pairing changed");
+  return { page: (await words()).slice(0, 120) };
 });
 await step("6 what a new install finds (for the plan, no check)", async () => {
   await stop();
   simctl("uninstall", UDID, APP);
   simctl("install", UDID, NEW_APP);
   await launch();
+  await unlock();
   await sleep(3000);
   picture("new-install");
   return { page: (await words()).slice(0, 260), stored: await stored().catch(() => "none") };
 });
 say("failed", failed);
 server.close();
-process.exit(failed.filter((name) => /^[1-4]/.test(name)).length === 0 ? 0 : 1);
+process.exit(failed.filter((name) => /^[1-5]/.test(name)).length === 0 ? 0 : 1);
