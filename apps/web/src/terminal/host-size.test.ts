@@ -166,9 +166,15 @@ test("a watching view draws at the pty's size, follows it, and its first input f
   expect(view.autoResize).toBe(true);
   expect(view.resizes.at(-1)).toBe("48x43");
   expect(stream.frames).toEqual(["resize 48x43"]);
-  // In use, the view's grid is its own: the pty's size the core reports no longer moves it.
-  size.ptySized(stream, view, { cols: 123, rows: 36 });
+  // In use it leads, and its own size coming back moves nothing. Once a desk took the size it draws at that one, and its
+  // next input fits its own box again (#2976).
+  size.ptySized(stream, view, { cols: 48, rows: 43 });
   expect(view.resizes.at(-1)).toBe("48x43");
+  size.ptySized(stream, view, { cols: 123, rows: 36 });
+  expect(view.resizes.at(-1)).toBe("123x36");
+  size.inputStarts(stream, view);
+  expect(view.resizes.at(-1)).toBe("48x43");
+  expect(stream.frames).toEqual(["resize 48x43", "resize 48x43"]);
 });
 
 test("a watching view the core gave its own size keeps fitting its box, and each new size reaches the host (#2987)", () => {

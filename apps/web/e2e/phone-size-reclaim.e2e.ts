@@ -1,7 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { startIdleShell } from "./agents.ts";
 import { E2E_TOKEN } from "./config.ts";
-import { coreSize, gridSize } from "./core-size.ts";
+import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -67,9 +67,8 @@ async function sharedShell(phonePage: Page, browser: Browser, loopbackUrl: strin
   await expect(onDesktop).toContainText("$", { timeout: 20_000 });
   await onDesktop.getByRole("textbox").focus();
   await expect.poll(() => coreSize(address), { timeout: 15_000 }).toBe(await gridSize(onDesktop));
-  // A phone in use draws its own grid, which a reclaim gives the pty; one only watching draws the pty's (#2974).
-  if (startsInput) expect(await gridSize(onDesktop)).not.toBe(await gridSize(onPhone));
-  else await expect.poll(() => gridSize(onPhone), { timeout: 10_000 }).toBe(await gridSize(onDesktop));
+  // Whether it was typed on before or only watched, the phone draws at the pty's size now (#2974, #2976).
+  await expect.poll(() => gridSize(onPhone), { timeout: 10_000 }).toBe(await gridSize(onDesktop));
   return { address, onPhone, deskSize: await gridSize(onDesktop) };
 }
 
@@ -89,9 +88,10 @@ test("a phone that started input and comes back to a terminal the desktop took o
   browser,
   loopbackUrl,
 }) => {
-  const { address, onPhone } = await sharedShell(page, browser, loopbackUrl, "reclaim-visible", true);
+  const { address, onPhone, deskSize } = await sharedShell(page, browser, loopbackUrl, "reclaim-visible", true);
   await backAndForth(page);
-  await expect.poll(() => coreSize(address), { timeout: 15_000 }).toBe(await gridSize(onPhone));
+  await expect.poll(() => coreSize(address), { timeout: 15_000 }).not.toBe(deskSize);
+  await expect.poll(() => sizesAgree(address, onPhone), { timeout: 15_000 }).toBe("agree");
 });
 
 test("a phone only watching does not reclaim the desktop's size on return (D1)", async ({
