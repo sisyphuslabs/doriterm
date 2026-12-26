@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { LayoutTab } from "./layout-model.ts";
 import { stillClosing } from "./close-set.ts";
+import { terminalTab } from "./terminal-tab.test-support.ts";
 
-const tab = (key: string, pinned = false): LayoutTab =>
-  ({ key, id: key, space: "s", spaceKey: "s", machine: null, name: key, pinned, panes: [], transient: false }) as never;
+const tab = (key: string, pinned = false): LayoutTab => ({ ...terminalTab(key, [key]), name: key, pinned });
 
 describe("a pending close set reads the tabs as they are now (#1621 review)", () => {
   test("a tab pinned after the set was chosen, here or on another device, is spared", () => {

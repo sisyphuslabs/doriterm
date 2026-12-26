@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { HcRpcError } from "@doriface/protocol";
-import type { LayoutTab } from "./layout-model.ts";
 import {
   afterEnd,
   EndFailed,
@@ -10,6 +9,7 @@ import {
   renameTerminalAndTab,
   type SessionCalls,
 } from "./session-actions.ts";
+import { terminalTab as tab } from "./terminal-tab.test-support.ts";
 
 type Call = { readonly method: string; readonly params: unknown };
 
@@ -40,21 +40,6 @@ function refusing(method: "kill" | "rm", kind: string): SessionCalls {
     rm: method === "rm" ? refuse : () => Promise.resolve({}),
   };
 }
-
-/** A layout tab over these terminals, in a document unless `transient`. */
-const tab = (key: string, addresses: readonly string[], transient = false): LayoutTab => ({
-  key,
-  id: key,
-  space: "s",
-  spaceKey: "s",
-  machine: null,
-  name: "",
-  root: { kind: "leaf" } as never,
-  pinned: false,
-  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
-  readOnly: null,
-  transient,
-});
 
 /** A call refused with an hc error of this kind. */
 const refusedWith = (kind: string) => (): Promise<never> =>

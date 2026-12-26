@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { HcRpcError, type Terminal } from "@doriface/protocol";
 import type { LayoutTab } from "./layout-model.ts";
 import { copyRenames, pendingRenames } from "./rename-migration.ts";
+import { terminalTab } from "./terminal-tab.test-support.ts";
 
 const terminal = (address: string, labels: Record<string, string> = {}): Terminal => ({
   address,
@@ -14,18 +15,9 @@ const terminal = (address: string, labels: Record<string, string> = {}): Termina
   screen: "exact",
   state: "live",
 });
-const tab = (name: string, addresses: readonly (string | null)[], transient = false): LayoutTab => ({
-  key: name,
-  id: name,
-  space: "s",
-  spaceKey: "s",
-  machine: null,
+const tab = (name: string, addresses: readonly string[], transient = false): LayoutTab => ({
+  ...terminalTab(name, addresses, transient),
   name,
-  root: { kind: "leaf" } as never,
-  pinned: false,
-  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
-  readOnly: null,
-  transient,
 });
 
 describe("pendingRenames", () => {

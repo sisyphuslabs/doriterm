@@ -8,7 +8,8 @@ const conflict = (): HcRpcError =>
 
 /** An offer document another writer keeps moving: the first `lost` writes are refused as conflicts. */
 function documentWithRival(lost: number, failure: () => Error = conflict) {
-  const state = { version: 1, reads: 0, writes: [] as number[], lost };
+  const writes: number[] = [];
+  const state = { version: 1, reads: 0, writes, lost };
   return {
     state,
     calls: {
@@ -36,19 +37,19 @@ const open = () => false;
 describe("asking for an offer while another writer moves the document (#2949 review)", () => {
   test("a write lost to another writer is written again at the version read after it", async () => {
     const { calls, state } = documentWithRival(1);
-    await askOnce(calls as never, REQUEST, open);
+    await askOnce(calls, REQUEST, open);
     expect(state.writes).toEqual([1, 2]);
   });
 
   test("a failure that is no conflict is thrown at once, never written again", async () => {
     const { calls, state } = documentWithRival(1, () => new Error("doc.set failed"));
-    await expect(askOnce(calls as never, REQUEST, open)).rejects.toThrow("doc.set failed");
+    await expect(askOnce(calls, REQUEST, open)).rejects.toThrow("doc.set failed");
     expect(state.writes).toEqual([1]);
   });
 
   test("it gives up after five lost writes and says why", async () => {
     const { calls, state } = documentWithRival(10);
-    await expect(askOnce(calls as never, REQUEST, open)).rejects.toThrow("not 1");
+    await expect(askOnce(calls, REQUEST, open)).rejects.toThrow("not 1");
     expect(state.writes).toHaveLength(5);
   });
 
@@ -61,7 +62,7 @@ describe("asking for an offer while another writer moves the document (#2949 rev
       closed = true;
       return set(value, version);
     };
-    await askOnce(calls as never, REQUEST, () => closed);
+    await askOnce(calls, REQUEST, () => closed);
     expect(state.writes).toEqual([1]);
     // The guard before the read: closed after the lost write, it reads nothing more.
     expect(state.reads).toBe(1);
@@ -75,7 +76,7 @@ describe("asking for an offer while another writer moves the document (#2949 rev
       closed = true;
       return get();
     };
-    await askOnce(calls as never, REQUEST, () => closed);
+    await askOnce(calls, REQUEST, () => closed);
     expect(state.writes).toEqual([]);
   });
 });
