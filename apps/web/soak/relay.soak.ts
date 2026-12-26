@@ -209,6 +209,7 @@ async function pairAndOpen(page: Page, link: string): Promise<Locator> {
     .or(page.getByRole("button", { name: "Open terminals" }))
     .click();
   await page.getByRole("button", { name: "New tab", exact: true }).click({ timeout: 120_000 });
+  await page.getByRole("menuitem", { name: /^Terminal/ }).click();
   const terminal = page.locator("[data-terminal]").last();
   await terminal.getByRole("textbox").focus();
   // Whatever the host's prompt looks like, the shell is ready once it runs a command.
