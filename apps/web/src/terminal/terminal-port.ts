@@ -2,6 +2,11 @@ import type { TerminalHandle } from "@wterm/react";
 import { type RefObject, useEffect, useMemo } from "react";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
+/** Only the field, pending composition and focus belong to the input port. */
+export type PortHandle = Pick<TerminalHandle, "focus"> & {
+  readonly instance: Pick<NonNullable<TerminalHandle["instance"]>, "element" | "takeComposition"> | null;
+};
+
 export interface TerminalPort {
   /** The view's input path, so keys queue through a reconnect in order with typed input. */
   readonly send: (data: TerminalInput) => void;
@@ -35,7 +40,7 @@ export function pasteInto(element: HTMLElement, text: string): void {
 }
 
 /** The renderer's own field, which @wterm/dom creates inside the terminal's element: the one a soft keyboard follows. */
-const fieldOf = (handle: RefObject<TerminalHandle | null>): HTMLTextAreaElement | null => {
+const fieldOf = (handle: RefObject<PortHandle | null>): HTMLTextAreaElement | null => {
   const element = handle.current?.instance?.element;
   return element?.querySelector("textarea") ?? null;
 };
@@ -50,7 +55,7 @@ export const regainingFocus = (target: EventTarget | null): boolean => target !=
  * Whether input from the renderer is the focus report (mode 1004) its own field writes as the port lets it go and takes
  * it again: the renderer reports its field's blur and focus to the program itself, besides the view's.
  */
-export const isRegainingReport = (handle: RefObject<TerminalHandle | null>, data: string): boolean =>
+export const isRegainingReport = (handle: RefObject<PortHandle | null>, data: string): boolean =>
   (data === "\x1b[O" || data === "\x1b[I") && regainingFocus(fieldOf(handle));
 
 /**
@@ -63,7 +68,7 @@ export const isRegainingReport = (handle: RefObject<TerminalHandle | null>, data
  * follows it are marked as the port's own until this press is over. A surface with no soft keyboard to raise is left
  * alone, and so is a hardware keyboard: `inputmode` is the soft keyboard's own.
  */
-export function askingForKeyboard(handle: RefObject<TerminalHandle | null>, softKeyboard: boolean): void {
+export function askingForKeyboard(handle: RefObject<PortHandle | null>, softKeyboard: boolean): void {
   if (!softKeyboard) return;
   const field = fieldOf(handle);
   if (field === null) return;
@@ -163,7 +168,7 @@ export interface OwnedPort extends TerminalPort {
 
 /** The port over a terminal view: every paste sends a syllable still composing first, so it lands where it was typed. */
 export function portOf(
-  handle: RefObject<TerminalHandle | null>,
+  handle: RefObject<PortHandle | null>,
   send: (data: TerminalInput) => void,
   pasteFiles: (files: readonly File[]) => void,
   softKeyboard: boolean,
@@ -220,7 +225,7 @@ export function portOf(
 }
 
 export function useTerminalPort(
-  handle: RefObject<TerminalHandle | null>,
+  handle: RefObject<PortHandle | null>,
   send: (data: TerminalInput) => void,
   onPort: ((port: TerminalPort | null) => void) | undefined,
   pasteFiles: (files: readonly File[]) => void,

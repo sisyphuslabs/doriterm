@@ -1,51 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { TerminalHandle } from "@wterm/react";
+import { pressListeners, terminalField, withPortDocument } from "./terminal-port-fixture.ts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { regainingFocus, type TerminalPort, useTerminalPort } from "./terminal-port.ts";
 
-// bun test has no DOM: React's client renderer reads `window` and a container, and the port reads its field's page.
-// These stand in for exactly what is read, and are taken away after each test.
-const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };
-const container = {
-  nodeType: 1,
-  nodeName: "DIV",
-  tagName: "DIV",
-  namespaceURI: "http://www.w3.org/1999/xhtml",
-  addEventListener() {},
-  removeEventListener() {},
-  ownerDocument: { addEventListener() {}, removeEventListener() {}, defaultView: view },
-} as unknown as Element;
+withPortDocument();
 
-/** A phone terminal's focused field, whose page records the listeners a press puts on it. */
 function phoneTerminal() {
-  const listeners = new Map<string, unknown>();
-  const field = {
-    isConnected: true,
-    inputMode: "none",
-    ownerDocument: {
-      activeElement: null as unknown,
-      defaultView: {
-        addEventListener: (type: string, listener: unknown): void => void listeners.set(type, listener),
-        removeEventListener: (type: string, listener: unknown): void => {
-          if (listeners.get(type) === listener) listeners.delete(type);
-        },
-      },
-      elementFromPoint: (): null => null,
-    },
-    blur: (): void => {
-      field.ownerDocument.activeElement = null;
-    },
-  };
-  field.ownerDocument.activeElement = field;
-  const terminal = {
-    instance: { element: { querySelector: () => field }, takeComposition: () => "" },
-    focus: (): void => {
-      field.ownerDocument.activeElement = field;
-    },
-  };
-  const handle: { current: TerminalHandle | null } = { current: terminal as unknown as TerminalHandle };
-  return { handle, field, listeners };
+  return { ...terminalField(true, "none"), listeners: pressListeners() };
 }
 
 const send = (): void => undefined;
@@ -60,7 +22,7 @@ function seenPort() {
 const pasteFiles = (): void => undefined;
 
 function Port(props: {
-  readonly handle: { current: TerminalHandle | null };
+  readonly handle: Parameters<typeof useTerminalPort>[0];
   readonly onPort: (port: TerminalPort | null) => void;
   readonly softKeyboard: boolean;
 }) {
@@ -71,12 +33,12 @@ function Port(props: {
 let root: Root;
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view });
-  root = createRoot(container);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  root = createRoot(document.createElement("div"));
 });
 
 afterEach(() => {
-  for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window"]) Reflect.deleteProperty(globalThis, key);
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
 });
 
 describe("a terminal view's port across a press (#2048)", () => {
@@ -85,15 +47,15 @@ describe("a terminal view's port across a press (#2048)", () => {
     const { seen, onPort } = seenPort();
     await act(async () => root.render(<Port handle={handle} onPort={onPort} softKeyboard />));
     seen.port?.letGo(undefined, 1);
-    expect(listeners.size).toBe(4);
-    expect(regainingFocus(field as unknown as EventTarget)).toBe(true);
+    expect(listeners().length).toBe(4);
+    expect(regainingFocus(field)).toBe(true);
     // The pane goes, and its terminal with it.
-    field.isConnected = false;
+    field.remove();
     handle.current = null;
     await act(async () => root.unmount());
-    expect(listeners.size).toBe(0);
-    expect(field.ownerDocument.activeElement).toBe(null);
-    expect(regainingFocus(field as unknown as EventTarget)).toBe(false);
+    expect(listeners().length).toBe(0);
+    expect(field.ownerDocument.activeElement).toBe(document.body);
+    expect(regainingFocus(field)).toBe(false);
   });
 
   test("a new onPort alone keeps the press; a port the view replaces mid-press gives its field the focus back", async () => {
@@ -105,12 +67,12 @@ describe("a terminal view's port across a press (#2048)", () => {
     const second = seenPort();
     await act(async () => root.render(<Port handle={handle} onPort={second.onPort} softKeyboard />));
     expect(second.seen.port).toBe(holding);
-    expect(listeners.size).toBe(4);
+    expect(listeners().length).toBe(4);
     await act(async () => root.render(<Port handle={handle} onPort={second.onPort} softKeyboard={false} />));
     expect(second.seen.port).not.toBe(holding);
-    expect(listeners.size).toBe(0);
+    expect(listeners().length).toBe(0);
     expect(field.ownerDocument.activeElement).toBe(field);
-    expect(regainingFocus(field as unknown as EventTarget)).toBe(false);
+    expect(regainingFocus(field)).toBe(false);
     await act(async () => root.unmount());
   });
 });

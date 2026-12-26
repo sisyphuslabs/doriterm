@@ -1,19 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { TerminalHandle } from "@wterm/react";
+import { terminalField, withPortDocument } from "./terminal-port-fixture.ts";
 import { askingForKeyboard, portOf } from "./terminal-port.ts";
+
+withPortDocument();
 
 /** A terminal whose field still holds a composing syllable, recording what reaches the program in order. */
 function composing(syllable: string) {
   const order: string[] = [];
-  let preedit = syllable;
-  const instance = {
-    takeComposition: () => {
-      const taken = preedit;
-      preedit = "";
-      return taken;
-    },
-  };
-  const handle = { current: { instance } as unknown as TerminalHandle };
+  const { handle } = terminalField(false, "", syllable);
   const send = (data: unknown): void => void order.push(`send:${String(data)}`);
   const pasteFiles = (files: readonly File[]): void =>
     void order.push(`files:${files.map((file) => file.name).join(",")}`);
@@ -23,15 +17,8 @@ function composing(syllable: string) {
 /** A terminal whose renderer field records the input mode it carried as it was let go. */
 function withField(focused: boolean) {
   const order: string[] = [];
-  const field = {
-    inputMode: "",
-    ownerDocument: { activeElement: null as unknown },
-    blur: (): void => void order.push(`blur:${field.inputMode}`),
-  };
-  if (focused) field.ownerDocument.activeElement = field;
-  const handle = {
-    current: { instance: { element: { querySelector: () => field } } } as unknown as TerminalHandle,
-  };
+  const { handle, field } = terminalField(focused, "");
+  field.addEventListener("blur", () => order.push(`blur:${field.inputMode}`));
   return { handle, field, order };
 }
 
