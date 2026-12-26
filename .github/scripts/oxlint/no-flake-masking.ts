@@ -44,7 +44,9 @@ const rootName = (initial: Node): string | null => {
   let node = initial;
 
   while (node.type === "MemberExpression" || node.type === "CallExpression") {
-    node = child(node, node.type === "MemberExpression" ? "object" : "callee") as Node;
+    const next = child(node, node.type === "MemberExpression" ? "object" : "callee");
+    if (!next) return null;
+    node = next;
   }
 
   return node.type === "Identifier" ? String(node["name"]) : null;
@@ -56,7 +58,8 @@ const memberName = (node: Node): string | null =>
     : null;
 
 const testCall = (node: Node): boolean => {
-  const callee = child(node, "callee") as Node;
+  const callee = child(node, "callee");
+  if (!callee) return false;
   const name = rootName(callee);
   const member = memberName(callee);
 
