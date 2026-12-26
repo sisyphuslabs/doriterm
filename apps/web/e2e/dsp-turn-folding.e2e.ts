@@ -59,6 +59,7 @@ test("a finished turn keeps its own messages visible, and only its tool calls fo
 
   await toolAside.click();
   await expect(surface.getByText("read_file"), "expanding the tool aside reveals the call").toBeVisible();
+  await expect(toolAside.getByText("1 tool call"), "the expanded aside keeps its label").toBeVisible();
   await toolAside.click();
   await expect(surface.getByText("read_file"), "collapsing it again hides the call").toBeHidden();
   await expect(surface, "the prompt and reply are unaffected by folding the tool aside").toContainText(

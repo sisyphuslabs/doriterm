@@ -72,12 +72,17 @@ const thinkingOf = (content: unknown): string => {
     .join("\n\n");
 };
 
-const targetOf = (args: unknown): string => {
-  if (typeof args !== "object" || args === null) return "";
+/** What a tool call works on. A path goes whole, with its last name as `targetShort` for a row too narrow for it. */
+const targetOf = (args: unknown): { target: string; targetShort?: string } => {
+  if (typeof args !== "object" || args === null) return { target: "" };
   const named = args as Record<string, unknown>;
-  const first =
-    named["command"] ?? named["path"] ?? named["file_path"] ?? named["pattern"] ?? named["query"] ?? named["url"];
-  return typeof first === "string" ? (first.split("\n")[0] ?? "").slice(0, 120) : "";
+  const path = named["path"] ?? named["file_path"];
+  if (named["command"] === undefined && typeof path === "string") {
+    const name = path.split(/[/\\]/).findLast((part) => part !== "");
+    return name === undefined || name === path ? { target: path } : { target: path, targetShort: name };
+  }
+  const first = named["command"] ?? named["pattern"] ?? named["query"] ?? named["url"];
+  return { target: typeof first === "string" ? (first.split("\n")[0] ?? "").slice(0, 120) : "" };
 };
 
 const compactArgs = (args: unknown): string => {
@@ -533,7 +538,7 @@ export default function (pi: ExtensionAPI) {
     add(parent, {
       id,
       k: "tool",
-      p: { name, title: name, status: "running", target: targetOf(args) },
+      p: { name, title: name, status: "running", ...targetOf(args) },
       c: [
         { id: `${id}/in`, k: "code", p: { label: "Input", text: compactArgs(args) } },
         { id: `${id}/out`, k: "ansi", p: { label: "Output", text: "" } },

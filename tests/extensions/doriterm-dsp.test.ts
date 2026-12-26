@@ -372,6 +372,9 @@ describe("doriterm-dsp editor cursor tracking", () => {
   });
 });
 
+const runningCalls = (root: Parameters<typeof findAllNodes>[0]) =>
+  findAllNodes(root, ({ p }) => p["status"] === "running" && "target" in p);
+
 describe("doriterm-dsp turn and goal lifecycle", () => {
   test("a second assistant message in the same turn (a tool-using reply) gets its own id and is not dropped", async () => {
     const harness = await createHarness({ exposeFocusedEditor: true });
@@ -392,6 +395,27 @@ describe("doriterm-dsp turn and goal lifecycle", () => {
     expect(new Set(replies.map((reply) => reply.id)).size).toBe(2);
     const texts = replies.map((reply) => findNode(reply, `${reply.id}/t`)?.["text"]);
     expect(texts).toEqual(["let me check the file", "fixed it"]);
+  });
+
+  test("a tool call sends its path whole with the file name beside it, and a command without one", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+    const path = `/tmp/${"deep/".repeat(30)}file.ts`;
+
+    await harness.fire("message_start", { message: { role: "user", content: "look" } });
+    await harness.fire("tool_execution_start", { toolCallId: "c1", toolName: "read", args: { path } });
+    await harness.fire("tool_execution_start", { toolCallId: "c2", toolName: "edit", args: { path, edits: [] } });
+    await harness.fire("tool_execution_start", { toolCallId: "c3", toolName: "write", args: { path, content: "" } });
+    await harness.fire("tool_execution_start", { toolCallId: "c4", toolName: "read", args: { path: "file.ts" } });
+    await harness.fire("tool_execution_start", { toolCallId: "c5", toolName: "bash", args: { command: "ls /tmp/x" } });
+
+    const root = await harness.waitFor((node) => runningCalls(node).length === 5, "five running tool calls");
+    expect(runningCalls(root).map(({ p }) => [p["target"], p["targetShort"]])).toEqual([
+      [path, "file.ts"],
+      [path, "file.ts"],
+      [path, "file.ts"],
+      ["file.ts", undefined],
+      ["ls /tmp/x", undefined],
+    ]);
   });
 
   test("the Goal badge's node carries the objective only while the goal is active, and disappears once it completes", async () => {
