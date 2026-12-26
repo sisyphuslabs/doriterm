@@ -665,3 +665,25 @@ describe("a rate limit per device token (#830)", () => {
     expect(limiterOf({})).toBeUndefined();
   });
 });
+
+test("GET /healthz says the bridge runs and which providers are configured, and sends nothing (#3044)", async () => {
+  const { sent, fetch } = upstream();
+  const full = await config();
+  const health = async (bridge: BridgeConfig, method = "GET") => {
+    const response = await createBridge(bridge, { fetch, now: () => NOW })(
+      new Request(`${ORIGIN}/healthz`, { method }),
+    );
+    return { status: response.status, text: await response.text() };
+  };
+  const both = await health(full);
+  expect(both.status).toBe(200);
+  expect(JSON.parse(both.text)).toEqual({ ok: true, apns: "configured", fcm: "configured" });
+  expect(JSON.parse((await health({ apns: full.apns })).text)).toEqual({
+    ok: true,
+    apns: "configured",
+    fcm: "not configured",
+  });
+  expect(JSON.parse((await health({})).text)).toEqual({ ok: true, apns: "not configured", fcm: "not configured" });
+  expect((await health(full, "POST")).status).toBe(405);
+  expect(sent).toEqual([]);
+});
