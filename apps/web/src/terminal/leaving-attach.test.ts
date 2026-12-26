@@ -1,19 +1,37 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { TerminalStream } from "@doriface/client";
+import { FrameKind } from "@doriface/protocol";
+import { terminal } from "../roster/fake-core.test-support.ts";
 import { afterLeaving, dropOpeningAttach, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
 import { attachAhead, noteViewSize } from "./opening-attach.ts";
 
 // A page that has shown a terminal: with no size known yet nothing is attached ahead (#4695).
 beforeEach(() => noteViewSize(100, 30));
 
-/** A promise the test settles by hand, so each step's order is the test's, not the clock's. */
-function held<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
+/** The attach reply and the core's CLOSE frame arrive separately, under the test's control. */
+function pendingAttach(connection: object) {
+  const reply = Promise.withResolvers<TerminalStream>();
+  const closes: number[] = [];
+  const stream = new TerminalStream(
+    {
+      sendBytes() {},
+      send() {},
+      sendClose(channel) {
+        closes.push(channel);
+      },
+      unregister() {},
+      retireViewer() {},
+    },
+    { channel: 7, automatic_input: false, resize_notifications: false, terminal: terminal("t1") },
+    false,
+    true,
+  );
+  attachAhead(connection, { attach: () => reply.promise }, "t1", {});
+  return {
+    closes,
+    answer: () => reply.resolve(stream),
+    acknowledge: () => stream.frame({ channel: stream.channel, kind: FrameKind.Close, payload: new Uint8Array() }),
+  };
 }
 
 /** Whether `promise` has settled once every queued reaction has run. */
@@ -34,7 +52,7 @@ describe("an attach left by a gone view (#2475)", () => {
 
   test("the next view waits until the gone view's attach is answered", async () => {
     const connection = {};
-    const gone = held();
+    const gone = Promise.withResolvers<void>();
     noteLeaving(connection, "t1", gone.promise);
     const waiting = afterLeaving(connection, "t1");
     expect(await settled(waiting)).toBe(false);
@@ -44,7 +62,7 @@ describe("an attach left by a gone view (#2475)", () => {
 
   test("an attach that fails releases the wait too, so the next view never hangs on it", async () => {
     const connection = {};
-    const gone = held();
+    const gone = Promise.withResolvers<void>();
     noteLeaving(connection, "t1", gone.promise);
     const waiting = afterLeaving(connection, "t1");
     gone.reject(new Error("refused"));
@@ -53,8 +71,8 @@ describe("an attach left by a gone view (#2475)", () => {
 
   test("two gone views in a row: the wait holds until both are answered", async () => {
     const connection = {};
-    const first = held();
-    const second = held();
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
     noteLeaving(connection, "t1", first.promise);
     noteLeaving(connection, "t1", second.promise);
     const waiting = afterLeaving(connection, "t1");
@@ -66,14 +84,14 @@ describe("an attach left by a gone view (#2475)", () => {
 
   test("other terminals and other connections are not held by it", async () => {
     const connection = {};
-    noteLeaving(connection, "t1", held().promise);
+    noteLeaving(connection, "t1", Promise.withResolvers<void>().promise);
     expect(await settled(afterLeaving(connection, "t2"))).toBe(true);
     expect(await settled(afterLeaving({}, "t1"))).toBe(true);
   });
 
   test("once answered, the entry is cleared and a later view is not held", async () => {
     const connection = {};
-    const gone = held();
+    const gone = Promise.withResolvers<void>();
     noteLeaving(connection, "t1", gone.promise);
     gone.resolve();
     await settled(afterLeaving(connection, "t1"));
@@ -82,22 +100,14 @@ describe("an attach left by a gone view (#2475)", () => {
 
   test("a gone view's early attach is closed, and the wait lasts until the core has closed it (#2496 review)", async () => {
     const connection = {};
-    const opened = held<{ close: () => Promise<void> }>();
-    const closing = held();
-    let closes = 0;
-    attachAhead(connection, { attach: () => opened.promise as never }, "t1", {} as never);
+    const pending = pendingAttach(connection);
     const dropped = dropOpeningAttach(connection, "t1");
     noteLeaving(connection, "t1", dropped);
     const waiting = afterLeaving(connection, "t1");
-    opened.resolve({
-      close: () => {
-        closes += 1;
-        return closing.promise;
-      },
-    });
+    pending.answer();
     expect(await settled(waiting)).toBe(false);
-    expect(closes).toBe(1);
-    closing.resolve();
+    expect(pending.closes).toEqual([7]);
+    pending.acknowledge();
     expect(await settled(waiting)).toBe(true);
   });
 
@@ -107,19 +117,18 @@ describe("an attach left by a gone view (#2475)", () => {
 
   test("a first view gone while it waited settles only after the core closed its early attach (#2500 review)", async () => {
     const connection = {};
-    const opened = held<{ close: () => Promise<void> }>();
-    const closing = held();
-    attachAhead(connection, { attach: () => opened.promise as never }, "t1", {} as never);
+    const pending = pendingAttach(connection);
     const left = leaveUnopened(connection, "t1", true);
-    opened.resolve({ close: () => closing.promise });
+    pending.answer();
     expect(await settled(left)).toBe(false);
-    closing.resolve();
+    expect(pending.closes).toEqual([7]);
+    pending.acknowledge();
     expect(await settled(left)).toBe(true);
   });
 
   test("a view that had attached before leaves at once and does not take an early attach", async () => {
     const connection = {};
-    attachAhead(connection, { attach: () => held().promise as never }, "t1", {} as never);
+    pendingAttach(connection);
     expect(await settled(leaveUnopened(connection, "t1", false))).toBe(true);
     expect(await settled(dropOpeningAttach(connection, "t1"))).toBe(false);
   });
