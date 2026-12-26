@@ -33,6 +33,7 @@ import { join, resolve } from "node:path";
 import { connect as connectTls } from "node:tls";
 import { endProcesses } from "../perf/process-memory.ts";
 import type { Outcome } from "./cases.ts";
+import { FIRST_OPEN } from "./first-open.ts";
 import { treeOf } from "./processes.ts";
 
 const [part = "", newApp = "", oldApp = ""] = process.argv.slice(2);
@@ -164,6 +165,7 @@ async function round(build: "old" | "new", app: string, edge: number, way: strin
       APP: programs.app,
       HOST: programs.host,
       BUILD: build,
+      ...(part === "open" ? { WEB_DIR: process.env[build === "old" ? "WEB_OLD" : "WEB_NEW"] ?? "" } : {}),
       RESULTS,
       SIZE: "60000",
       AWAY: "85",
@@ -226,6 +228,7 @@ const COMMANDS = ["closed", "standing still"].flatMap((gone) =>
 );
 const PARTS: Readonly<Record<string, readonly Step[]>> = {
   gate: [{ name: "grid", way: "app", rounds: 10 }],
+  open: Object.keys(FIRST_OPEN).map((name) => ({ name, way: "chromium", rounds: 5 })),
   prints: [
     { name: "prints 1,100 lines, in view", way: "app", rounds: 3 },
     { name: "prints 1,100 lines, hidden tab", way: "app", rounds: 3 },
@@ -248,9 +251,10 @@ try {
   mkdirSync("shots", { recursive: true });
   rmSync(RESULTS, { force: true });
   const edge = await startRelay();
-  const apps = [["old", part === "gate" || part === "prints" ? oldApp : ""] as const, ["new", newApp] as const].filter(
-    ([, app]) => app !== "",
-  );
+  const apps = [
+    ["old", part === "gate" || part === "prints" || part === "open" ? oldApp : ""] as const,
+    ["new", newApp] as const,
+  ].filter(([, app]) => app !== "");
   const all: { readonly build: string; readonly title: string; readonly verdict: Verdict }[] = [];
   const most = Math.max(...steps.map(({ rounds }) => Number(process.env["ROUNDS"] || rounds)));
   for (let at = 1; at <= most; at += 1)

@@ -1,116 +1,123 @@
 name: Update check
 
-# Throwaway, never merged: a new terminal prints while the line is away for 75 s (#5290), in the published apps, over a relay
-# on the runner. No secret is used.
+# Throwaway, never merged (#5235): the web page of dev beside the same with the change, each with the published host, over the
+# relay's own code on the runner. The relay's log stays in a file.
 on:
   workflow_dispatch:
     inputs:
-      new:
-        description: The published version to try
-        default: 0.1.157
-      old:
-        description: The published version beside it, without the fix
-        default: 0.1.156
+      base:
+        description: The commit of dev
+        required: true
+      change:
+        description: The commit with the change
+        required: true
       rounds:
-        description: Rounds of every row; empty for as many as the proof asks for
-        default: ""
+        description: Rounds of every row
+        default: "5"
+      rows:
+        description: Which rows, as a JSON list; a part of their names
+        default: '["paired: silent, then","paired: silent, net","paired: shut.","paired: shut, network change.","paired: shut, network change, host","saved: silent, then","saved: silent, net","saved: shut.","saved: shut, network change.","saved: shut, network change, host"]'
 
 permissions:
   contents: read
 
 jobs:
-  macos:
-    name: macOS arm64, ${{ matrix.part }}, core ${{ matrix.core }}
-    runs-on: macos-15
-    outputs:
-      ran: ${{ steps.rows.outputs.ran }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [prints]
-        core: ["0.1.23"]
-    timeout-minutes: 110
-    env:
-      ONLY: "1,100 lines"
-      OLD: ${{ inputs.old }}
-      NEW: ${{ inputs.new }}
-      ROUNDS: ${{ inputs.rounds }}
+  web:
+    name: Both web pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - name: Install, three tries
-        shell: bash
-        run: |
-          # One package comes from GitHub, which now and then answers 5xx.
-          for try in 1 2 3; do
-            bun install --frozen-lockfile && exit 0
-            if [ $try -lt 3 ]; then sleep $((try * 10)); fi
-          done
-          exit 1
-      - name: Unpack both versions, signed as they are
-        working-directory: ${{ runner.temp }}
-        run: |
-          mkdir -p new && cd new
-          curl -fsSLO "https://github.com/sisyphuslabs/doriterm/releases/download/v$NEW/Doriterm-$NEW-arm64-mac.zip"
-          curl -fsSL "https://github.com/sisyphuslabs/doriterm/releases/download/v$NEW/SHA256SUMS.txt" | grep "Doriterm-$NEW-arm64-mac.zip$" | shasum -a 256 --check --strict
-          cd ..
-          curl -fsSLO "https://github.com/sisyphuslabs/doriterm/releases/download/v$OLD/Doriterm-$OLD-arm64-mac.zip"
-          shasum -a 256 "Doriterm-$OLD-arm64-mac.zip" new/*-arm64-mac.zip
-          ditto -x -k "Doriterm-$OLD-arm64-mac.zip" old-app
-          ditto -x -k new/*-arm64-mac.zip new-app
-          for build in old new; do
-            codesign --verify --deep --strict "$build-app/Doriterm.app"
-            "$build-app/Doriterm.app/Contents/Resources/bin/doriface-host" --version
-          done
-      - name: herdr-core ${{ matrix.core }}
-        shell: bash
+      - name: Build dev, then dev with the change
         env:
-          CORE: ${{ matrix.core }}
+          BASE: ${{ inputs.base }}
+          CHANGE: ${{ inputs.change }}
         run: |
-          cd "$RUNNER_TEMP" && mkdir -p hc && cd hc
-          case $CORE in
-            0.1.22) sum=90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e ;;
-            0.1.23) sum=42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09 ;;
-          esac
-          curl -fsSL "https://releases.herdr.dev/core/$CORE/herdr-core-macos-aarch64.tar.gz" -o core.tgz
-          echo "$sum  core.tgz" | shasum -a 256 --check --strict
-          tar -xzf core.tgz && ln -s herdr-core hc
-          ./hc --version
-          echo "HC_BIN=$PWD/hc" >> "$GITHUB_ENV"
-      - name: The web page of the same build
-        if: matrix.part == 'page'
-        shell: bash
+          git config user.name qa && git config user.email qa@example.invalid
+          git fetch -q origin "$BASE" "$CHANGE"
+          for which in old new; do
+            git worktree add -q --detach "$RUNNER_TEMP/$which" "$BASE" && cd "$RUNNER_TEMP/$which"
+            if [ $which = new ]; then git merge -q --no-edit "$CHANGE"; fi
+            git diff --stat "$BASE" | tail -1
+            bun install --frozen-lockfile > /dev/null
+            (cd apps/web && bunx --bun vite build --outDir "$RUNNER_TEMP/web/$which" --emptyOutDir > /dev/null)
+            cd "$GITHUB_WORKSPACE"
+          done
+          ls "$RUNNER_TEMP/web/old" | head -4; diff -rq "$RUNNER_TEMP/web/old" "$RUNNER_TEMP/web/new" | wc -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-both
+          path: ${{ runner.temp }}/web
+          retention-days: 2
+  rows:
+    name: ${{ matrix.row }}
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        row: ${{ fromJSON(inputs.rows) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: The relay's code, as CI gets it
+        env:
+          RELAY_READ_TOKEN: ${{ secrets.DORIFACE_RELAY_READ_TOKEN }}
+          RELAY_REPO: ${{ secrets.RELAY_REPO }}
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$RELAY_READ_TOKEN"; }; f'
+        run: bun run relay:fetch
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-both
+          path: ${{ runner.temp }}/web
+      - name: The published host and herdr-core
         run: |
-          mkdir -p web && unzip -q "$RUNNER_TEMP"/web-zip/*.zip -d web && cat web/build.json
-          echo "WEB_DIR=$PWD/web" >> "$GITHUB_ENV"
-          cd apps/desktop && bunx playwright install chromium
-      - name: ${{ matrix.part }}
-        id: rows
-        shell: bash
+          mkdir -p "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          curl -fsSLO https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.157/Doriterm-0.1.157-x86_64.AppImage
+          curl -fsSL https://github.com/sisyphuslabs/doriterm/releases/download/v0.1.157/SHA256SUMS.txt | grep 'Doriterm-0.1.157-x86_64.AppImage$' | sha256sum --check --strict
+          chmod +x ./*.AppImage && ./*.AppImage --appimage-extract > /dev/null
+          squashfs-root/resources/bin/doriface-host --version
+          mkdir -p "$RUNNER_TEMP/hc" && cd "$RUNNER_TEMP/hc"
+          curl -fsSL https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz -o core.tgz
+          echo "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d  core.tgz" | sha256sum --check --strict
+          tar -xzf core.tgz && ln -s herdr-core hc && echo "HC_BIN=$PWD/hc" >> "$GITHUB_ENV"
+      - name: Chromium
+        working-directory: apps/web
+        run: bunx playwright install --with-deps chromium > /dev/null
+      - name: ${{ matrix.row }}
         working-directory: apps/desktop
         env:
-          # The two-computer rows take fewer breaks where a trial asks for fewer rounds.
-          BREAKS: ${{ inputs.rounds == '' && '5,45,85' || '5' }}
+          ONLY: ${{ matrix.row }}
+          ROUNDS: ${{ inputs.rounds }}
+          DORIFACE_RELAY_DIR: ${{ github.workspace }}/.relay
         run: |
+          export WEB_OLD="$RUNNER_TEMP/web/old" WEB_NEW="$RUNNER_TEMP/web/new"
           code=0
-          if [ "${{ matrix.part }}" = two ]; then
-            BUILD="$RUNNER_TEMP/new-app" OUT=shots bun scripts/final/walk-two.ts hand,mesh || code=$?
-          elif [ "${{ matrix.part }}" = joins ]; then
-            OUT=shots bun scripts/final/walk-joins.ts "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
-          else
-            bun scripts/input-check/one-computer.ts ${{ matrix.part }} "$RUNNER_TEMP/new-app" "$RUNNER_TEMP/old-app" || code=$?
-          fi
-          # A red row is a result: the others go on. Only a script that ran nothing at all stops them.
-          if [ $code -lt 3 ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; fi
-          exit $code
+          bun scripts/input-check/one-computer.ts open "$RUNNER_TEMP/app/squashfs-root" "$RUNNER_TEMP/app/squashfs-root" || code=$?
+          # What is asked here is a comparison: only a run in which nothing ran is a red one.
+          test $code -lt 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: macos-${{ matrix.part }}-${{ matrix.core }}
-          path: apps/desktop/shots
+          name: rows-${{ strategy.job-index }}
+          path: apps/desktop/shots/gate.jsonl
           if-no-files-found: ignore
           retention-days: 7

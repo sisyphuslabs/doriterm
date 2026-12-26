@@ -14,6 +14,7 @@ import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Outcome, pasted, type Place } from "./cases.ts";
+import { FIRST_OPEN } from "./first-open.ts";
 import { Budget } from "./line.ts";
 import { printsAway } from "./prints-away.ts";
 import { commandAway, pasteAndLeave, programRestarted } from "./rows.ts";
@@ -28,6 +29,7 @@ const CASES: Readonly<Record<string, (place: Place) => Promise<Outcome>>> = {
   ),
   "program restarted in a break of 6 s": programRestarted,
   "paste and leave and come back": pasteAndLeave,
+  ...FIRST_OPEN,
   "prints 1,100 lines, in view": printsAway({ hidden: false, count: 1_100, fast: false }),
   "prints 1,100 lines, hidden tab": printsAway({ hidden: true, count: 1_100, fast: false }),
   "prints 12,000 lines, in view": printsAway({ hidden: false, count: 12_000, fast: true }),
