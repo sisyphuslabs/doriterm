@@ -48,6 +48,10 @@ function loadKept(core: string): ReadonlyMap<string, HostInfo> {
 const saveKept = (core: string, kept: ReadonlyMap<string, HostInfo>): void =>
   guardedLocalStorage().setItem(storeKey(core), JSON.stringify(Object.fromEntries(kept)));
 
+/** The same documents: the workspace, which reads them all, does not draw again for an answer that changed nothing. */
+const sameInfos = (a: ReadonlyMap<string, HostInfo>, b: ReadonlyMap<string, HostInfo>): boolean =>
+  JSON.stringify([...a]) === JSON.stringify([...b]);
+
 /**
  * Each machine's `doriface-host` document (its OS, architecture and release). A connected machine is read once and again
  * when its host rewrites it or the feed has a gap, never on a timer; what it said is kept on this device, so a machine
@@ -74,26 +78,32 @@ export function useHostInfos(connection: HcConnection, views: readonly MachineVi
       ...pairs.map(([name = "", id = ""]) => [name, id] as const),
     ]);
     const machines: (string | null)[] = [null, ...pairs.map(([name = ""]) => name)];
-    const read = (only: readonly (string | null)[]): void => {
-      void (async () => {
-        const reads = await Promise.all(
-          only.map(async (machine) => [idOf.get(machine) ?? LOCAL, await readOne(connection, machine)] as const),
-        );
-        if (!live) return;
-        // From what is stored now, so a write another window made since this one loaded is kept.
-        const next = new Map(loadKept(core));
-        for (const [id, info] of reads)
-          if (info === undefined) next.delete(id);
-          else if (info !== "failed") next.set(id, info);
-        saveKept(core, next);
-        setKept({ core, infos: next });
-      })();
+    let asked = 0;
+    const answers = new Map<string, { readonly turn: number; readonly info: HostInfo | undefined }>();
+    // Each machine is taken as it answers: one that is slow holds up no other, and an older answer never replaces a newer.
+    const read = async (machine: string | null): Promise<void> => {
+      const turn = ++asked;
+      const info = await readOne(connection, machine);
+      const id = idOf.get(machine) ?? LOCAL;
+      if (!live || info === "failed" || turn < (answers.get(id)?.turn ?? 0)) return;
+      answers.set(id, { turn, info });
+      // From what is stored now, so a write another window made since this one loaded is kept, with every answer so far:
+      // storage that refuses writes holds none of them.
+      const next = new Map(loadKept(core));
+      for (const [each, answer] of answers)
+        if (answer.info === undefined) next.delete(each);
+        else next.set(each, answer.info);
+      saveKept(core, next);
+      setKept((before) => (before.core === core && sameInfos(before.infos, next) ? before : { core, infos: next }));
     };
-    read(machines);
+    const readAll = (): void => {
+      for (const machine of machines) void read(machine);
+    };
+    readAll();
     const roster = rosterFor(connection);
     const stops = [
-      roster.onDoc((on, name) => (name === HOST_INFO_DOC && machines.includes(on) ? read([on]) : undefined)),
-      roster.onGap(() => read(machines)),
+      roster.onDoc((on, name) => (name === HOST_INFO_DOC && machines.includes(on) ? void read(on) : undefined)),
+      roster.onGap(readAll),
     ];
     return () => {
       live = false;
