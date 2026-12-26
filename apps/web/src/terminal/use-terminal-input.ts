@@ -29,7 +29,7 @@ export interface TerminalInputPath {
   /** What waited is gone unwritten (HeldInput.lost). */
   readonly lost: HeldInput["lost"];
   /**
-   * The terminal's own answers to a program (query replies, focus reports), as the renderer marks them: sent in order
+   * The terminal's own answers to a program (query replies), as the renderer marks them: sent in order
    * with what is typed, as is, and never taken for the person typing (#2794).
    */
   readonly answered: (data: string) => void;

@@ -47,11 +47,11 @@ const regaining = new WeakSet<EventTarget>();
 export const regainingFocus = (target: EventTarget | null): boolean => target !== null && regaining.has(target);
 
 /**
- * Whether input from the renderer is the focus report (mode 1004) its own field writes as the port lets it go and takes
- * it again: the renderer reports its field's blur and focus to the program itself, besides the view's.
+ * Whether `data` is the focus report (mode 1004) the renderer writes as its field gains or loses the focus. The core
+ * writes that report itself once the view tells it of the focus (HostSize.focus), so the renderer's own is never passed
+ * on: the program would hear each change twice (#5148).
  */
-export const isRegainingReport = (handle: RefObject<TerminalHandle | null>, data: string): boolean =>
-  (data === "\x1b[O" || data === "\x1b[I") && regainingFocus(fieldOf(handle));
+export const isFocusReport = (data: string): boolean => data === "\x1b[I" || data === "\x1b[O";
 
 /**
  * Lets the field under this terminal raise the soft keyboard, before the focus that reads it. On a surface that has one

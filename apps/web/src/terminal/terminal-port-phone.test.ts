@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { TerminalHandle } from "@wterm/react";
-import { isRegainingReport, portOf, regainingFocus } from "./terminal-port.ts";
+import { isFocusReport, portOf, regainingFocus } from "./terminal-port.ts";
 
 /**
  * A phone terminal whose field may already have the focus in a mode, with a syllable composing in it. What reaches the
- * program is recorded as the view passes it on: a focus change of the field, as the view reports it and as the renderer
- * writes it (mode 1004), unless the port is only taking the field again.
+ * program is recorded as the view passes it on: a focus change of the field, unless the port is only taking the field
+ * again, and never the report the renderer writes of it (mode 1004), which the core writes itself (#5148).
  */
 function phoneField(focused: boolean, inputMode: string, syllable: string) {
   const order: string[] = [];
@@ -13,7 +13,7 @@ function phoneField(focused: boolean, inputMode: string, syllable: string) {
   const reported = (gained: boolean): void => {
     const target = field as unknown as EventTarget;
     if (!regainingFocus(target)) order.push(`program:focus-${gained ? "in" : "out"}`);
-    if (!isRegainingReport(handle, gained ? "\x1b[I" : "\x1b[O")) order.push(`program:${gained ? "^[[I" : "^[[O"}`);
+    if (!isFocusReport(gained ? "\x1b[I" : "\x1b[O")) order.push(`program:${gained ? "^[[I" : "^[[O"}`);
   };
   const listeners = new Map<string, (event: unknown) => void>();
   const defaultView = {
@@ -66,16 +66,20 @@ function phoneField(focused: boolean, inputMode: string, syllable: string) {
   };
 }
 
+test("only the renderer's focus reports are kept back, not its other answers or a key", () => {
+  expect(["\x1b[I", "\x1b[O"].map(isFocusReport)).toEqual([true, true]);
+  expect(["\x1b[?62c", "\x1b[0n", "\x1b[A", "I", ""].map(isFocusReport)).toEqual([false, false, false, false, false]);
+});
+
 describe("Show keyboard on a phone terminal (#1519)", () => {
   test("a field already focused for typing is let go and taken again for the keyboard, unseen by the program, its syllable sent first", async () => {
-    const { port, handle, field, order } = phoneField(true, "text", "한");
+    const { port, field, order } = phoneField(true, "text", "한");
     port.focus();
     expect(order).toEqual(["send:한", "blur:text", "focus:text"]);
     expect(field.ownerDocument.activeElement).toBe(field);
     // The pass is over once the press is: a later move of the focus is the program's to hear.
     await Promise.resolve();
     expect(regainingFocus(field as unknown as EventTarget)).toBe(false);
-    expect(isRegainingReport(handle, "\x1b[O")).toBe(false);
   });
 
   test("a field that asks for no keyboard is let go and taken again in text mode, still unseen by the program", () => {
@@ -84,16 +88,16 @@ describe("Show keyboard on a phone terminal (#1519)", () => {
     expect(order).toEqual(["blur:none", "focus:text"]);
   });
 
-  test("a field without the focus takes it in text mode, and the program hears it", () => {
+  test("a field without the focus takes it in text mode, and the program hears it once", () => {
     const { port, order } = phoneField(false, "none", "");
     port.focus();
-    expect(order).toEqual(["program:focus-in", "program:^[[I", "focus:text"]);
+    expect(order).toEqual(["program:focus-in", "focus:text"]);
   });
 });
 
 describe("a press that lets the field go on its pointerdown and takes it on its click (#1940 with #1519)", () => {
   test("a tap: the program hears neither the pointerdown's blur nor the click's focus, and the hold ends after the click", async () => {
-    const { port, handle, field, order, listeners, button } = phoneField(true, "none", "");
+    const { port, field, order, listeners, button } = phoneField(true, "none", "");
     port.letGo(button);
     expect(order).toEqual(["blur:none"]);
     // Between the press's pointerdown and its click the field is still the port's own, and no scroll ends the press:
@@ -108,7 +112,6 @@ describe("a press that lets the field go on its pointerdown and takes it on its 
     expect(listeners.size).toBe(0);
     await Promise.resolve();
     expect(regainingFocus(field as unknown as EventTarget)).toBe(false);
-    expect(isRegainingReport(handle, "\x1b[I")).toBe(false);
   });
 
   test("a cancelled tap: the field gets its focus back in the mode it had, unseen by the program, and the hold ends", async () => {

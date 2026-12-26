@@ -54,6 +54,10 @@ export class HostSize {
   readonly #touch: boolean;
   #watching: boolean;
   #focused = false;
+  /** Whether a stream has attached: a focus lost before the first one is nothing its program needs to hear. */
+  #joined = false;
+  /** This view lost the focus with no stream to tell the core on, so the program still takes it for focused. */
+  #lossUntold = false;
   /** The grid's latest size while a hold is on; null when nothing was held. */
   #held: GridSize | null = null;
   #holding = false;
@@ -196,8 +200,9 @@ export class HostSize {
   /**
    * The core answered an attach with the pty's size. A reattach after a reconnect names whether the view is in use (the
    * focused pane, in a focused window): that one was the active viewer before the drop, and its FOCUS makes it so again,
-   * so the core applies its size now. One in the background sends no FOCUS, which would report focus-in to its program,
-   * and no size while another viewer leads (#2390). A page opened behind the window in use names it too (#4794). A fit
+   * so the core applies its size now. One in the background sends no gained FOCUS, which would report focus-in to its
+   * program, and no size while another viewer leads (#2390); a focus it lost while the link was down is told now, since
+   * nothing else tells the program (#5148). A page opened behind the window in use names it too (#4794). A fit
    * while the attach was in flight goes as any resize does.
    */
   attached(
@@ -218,6 +223,8 @@ export class HostSize {
     this.#sent = answer.size;
     this.ptySized(stream, view, answer.size);
     if (answer.reattach === "in use") this.focus(stream, true);
+    else if (this.#lossUntold) this.focus(stream, false);
+    this.#joined = true;
     if (own.cols !== answer.asked.cols || own.rows !== answer.asked.rows) this.resize(stream, own.cols, own.rows);
   }
 
@@ -294,7 +301,8 @@ export class HostSize {
         this.#sendUnsent(stream);
       }
     }
-    if (!this.#watching || !gained) stream?.focus(gained);
+    if (this.#watching && gained) this.#lossUntold = false;
+    else this.#lossUntold = stream?.focus(gained) !== true && !gained && this.#joined;
   }
 
   /**

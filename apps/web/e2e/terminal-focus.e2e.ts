@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { startIdleShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { focusesIn, routeHcSocket } from "./hc-socket.ts";
 import { commandModifier, pressShortcut } from "./platform-keys.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 
@@ -241,6 +242,49 @@ test("typing Hangul right after a drag-select composes, rather than each jamo ar
   await cdp.send("Input.imeSetComposition", { text: "\uD55C", selectionStart: 1, selectionEnd: 1 });
   await expect(terminal.getByRole("textbox")).toHaveValue("\uD55C");
   await expectHeldSelection(page, terminal);
+});
+
+/**
+ * Runs a program that asks for focus reports and shows what it is told: `cat -v` writes a focus-out as ^[[O and a
+ * focus-in as ^[[I. The echo is off, so the row ended by `told` holds only what the program heard.
+ */
+async function focusListener(page: Page): Promise<{ input: Locator; told: Locator }> {
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const input = terminal.getByRole("textbox");
+  await input.focus();
+  await page.keyboard.type("stty -echo; printf '\\033[?1004hlisten%s\\n' ing; cat -v\r");
+  await expect(terminal).toContainText("listening", { timeout: 15_000 });
+  return { input, told: terminal.locator(".term-row").filter({ hasText: "told" }) };
+}
+
+test("a program that asks for focus reports gets one for each change (#5148)", async ({ page }) => {
+  const { input, told } = await focusListener(page);
+  await input.blur();
+  await expect(input).not.toBeFocused();
+  await input.focus();
+  // The line reaches the grid whole, after any second report.
+  await page.keyboard.type("told\r");
+  await expect(told).toHaveText(/^\^\[\[O\^\[\[Itold\s*$/);
+});
+
+test("a program is told of a focus the terminal lost while the connection was down (#5148)", async ({ page }) => {
+  const socket = await routeHcSocket(page);
+  const { input, told } = await focusListener(page);
+  await socket.drop(true);
+  await expect.poll(socket.refused, { timeout: 15_000 }).toBeGreaterThan(0);
+  const sent = socket.sentFrames().length;
+  // The palette keeps the focus it takes; left nowhere or on a button, the page gives it back to the terminal.
+  const palette = page.getByRole("combobox", { name: "Command" });
+  await pressShortcut(page, "app.palette");
+  await expect(palette).toBeFocused();
+  socket.restore();
+  await expect.poll(() => focusesIn(socket.sentFrames().slice(sent)), { timeout: 20_000 }).toEqual([false]);
+  await expect(palette).toBeFocused();
+  await pressShortcut(page, "app.palette");
+  await expect(input).toBeFocused();
+  await page.keyboard.type("told\r");
+  await expect(told).toHaveText(/^\^\[\[O\^\[\[Itold\s*$/);
 });
 
 test("clicking Split right puts keyboard focus in the new pane beside the first, where typing lands", async ({

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { routeHcSocket } from "./hc-socket.ts";
+import { focusesIn, routeHcSocket } from "./hc-socket.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { scrollUpAsReader } from "./reader-scroll.ts";
@@ -89,12 +89,11 @@ test("selecting history keeps the viewport and copies the text under the pointer
   const socket = await routeHcSocket(page);
   const terminal = await history(page);
   const before = await position(terminal);
-  const sent = socket.sent().length;
+  const sent = socket.sentFrames().length;
   const selected = await selectHistory(page, terminal);
   await expect.poll(() => position(terminal)).toBe(before);
   // Keeping the view must not suppress the focus reports the program requested.
-  await expect.poll(() => socket.sent().slice(sent).join("")).toContain("\x1b[O");
-  await expect.poll(() => socket.sent().slice(sent).join("")).toContain("\x1b[I");
+  await expect.poll(() => focusesIn(socket.sentFrames().slice(sent))).toEqual(expect.arrayContaining([false, true]));
   const copied = await terminal.evaluate((element) => {
     const clipboardData = new DataTransfer();
     element.dispatchEvent(new ClipboardEvent("copy", { clipboardData, bubbles: true, cancelable: true }));
