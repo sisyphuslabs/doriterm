@@ -45,11 +45,13 @@ export async function restoreOwner(
   identity: BrowserIdentity,
   request: unknown,
   pins: SuitePins = BROWSER_DEPS.pins,
+  bestOf?: number,
 ): Promise<unknown> {
   const traffic = resolveRelayTraffic();
   const link = await connectRelayClient({
     relayUrl,
     hostId: holder.hostId,
+    ...(bestOf === undefined ? {} : { bestOf }),
     ...(traffic === undefined ? {} : { traffic }),
   });
   try {

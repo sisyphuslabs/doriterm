@@ -2,12 +2,14 @@ import { base64urlEncode } from "@doriface/crypto";
 import { parseReadmit, readmitApprovalMessage, readmitCode, type ReadmitSubject, verifyReadmit } from "@doriface/mesh";
 import { Button, Notice } from "@doriface/ui";
 import { useEffect, useState } from "react";
+import { relayUpgrades } from "../connection/relay-dial-budget.ts";
 import type { BundleView } from "../mesh/bundle-view.ts";
 import { loadBrowserIdentity } from "../mesh/identity.ts";
 import { slotKeys } from "../mesh/identity-slots.ts";
 import { inViewSlot, membershipBundle, useBrowserMembership } from "../mesh/membership-state.ts";
 import { deviceStore } from "../storage/idb.ts";
 import type { RestoreHolder } from "./blobs.ts";
+import { PendingAsks } from "./pending-asks.ts";
 import { restoreOwner } from "./transport.ts";
 
 interface Prompt {
@@ -28,24 +30,25 @@ interface Query {
 function watchPending({ mesh, slot, ignored }: Query, show: (prompt: Prompt | undefined) => void): () => void {
   let live = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let relayUrl = "";
+  const asks = new PendingAsks<BundleView["machines"][number], Prompt>(() => relayUpgrades.takeSpare(relayUrl));
   const read = async (): Promise<void> => {
     const state = await membershipBundle(slot)?.read();
     if (!live || state === undefined || state.relayUrl === "") return;
     const identity = await loadBrowserIdentity(slotKeys(deviceStore, slot));
     if (!live) return;
-    const replies = await Promise.allSettled(
-      mesh.machines.map(async (holder) => {
-        const pending = await restoreOwner(state.relayUrl, holder, identity, { t: "pending" });
-        if (!live || !Array.isArray(pending)) return [];
-        return pending.flatMap((raw: unknown) => {
-          const proof = parseReadmit(raw);
-          return proof === undefined || proof.newSig === ignored || !verifyReadmit(mesh.mesh, proof)
-            ? []
-            : [{ mesh: mesh.mesh, slot, holder, proof, relayUrl: state.relayUrl }];
-        });
-      }),
-    );
-    if (live) show(replies.flatMap((reply) => (reply.status === "fulfilled" ? reply.value : []))[0]);
+    relayUrl = state.relayUrl;
+    const prompts = await asks.round(mesh.machines, async (holder) => {
+      const pending = await restoreOwner(state.relayUrl, holder, identity, { t: "pending" }, undefined, 1);
+      if (!live || !Array.isArray(pending)) return [];
+      return pending.flatMap((raw: unknown) => {
+        const proof = parseReadmit(raw);
+        return proof === undefined || proof.newSig === ignored || !verifyReadmit(mesh.mesh, proof)
+          ? []
+          : [{ mesh: mesh.mesh, slot, holder, proof, relayUrl: state.relayUrl }];
+      });
+    });
+    if (live) show(prompts[0]);
   };
   // A failed read retries on the same cadence. Never overlap rounds.
   const schedule = (): void => {

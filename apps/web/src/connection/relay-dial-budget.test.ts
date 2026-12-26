@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { OpenConnection } from "./connect.ts";
-import { DialBudget, DialPlace, RELAY_UPGRADES_PER_MINUTE, UNREACHED_TURN_MS } from "./relay-dial-budget.ts";
+import {
+  DialBudget,
+  DialPlace,
+  RELAY_UPGRADES_PER_MINUTE,
+  SPARE_DIALS_PER_MINUTE,
+  UNREACHED_TURN_MS,
+} from "./relay-dial-budget.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load only.
@@ -204,5 +210,36 @@ describe("while no dial reaches a relay, one asks for all its machines (#5381)",
     expect(await after(1)).toHaveLength(1);
     expect(await after(UNREACHED_TURN_MS - 1)).toHaveLength(1);
     expect(await after(1)).toHaveLength(2);
+  });
+});
+
+describe("dials the page can do without", () => {
+  const RELAY = "wss://relay.example";
+  const takeAll = (budget: DialBudget): number => {
+    let taken = 0;
+    while (budget.takeSpare(RELAY)) taken += 1;
+    return taken;
+  };
+
+  test("there are a few a minute, and a machine's dial never waits for them", async () => {
+    let now = 0;
+    const budget = new DialBudget(RELAY_UPGRADES_PER_MINUTE, () => now);
+    expect(takeAll(budget)).toBe(SPARE_DIALS_PER_MINUTE);
+    expect(budget.waitMs(RELAY_UPGRADES_PER_MINUTE)).toBe(0);
+    now = 60_000;
+    expect(takeAll(budget)).toBe(SPARE_DIALS_PER_MINUTE);
+  });
+
+  test("they give way to the machines' dials", async () => {
+    const budget = new DialBudget(RELAY_UPGRADES_PER_MINUTE, () => 0);
+    await budget.acquire(RELAY_UPGRADES_PER_MINUTE - 2);
+    expect(takeAll(budget)).toBe(2);
+  });
+
+  test("there are none while no dial reaches the relay", async () => {
+    const budget = new DialBudget(RELAY_UPGRADES_PER_MINUTE, () => 0);
+    await budget.watch(RELAY, Promise.reject(new Error("1006"))).catch(() => undefined);
+    expect(budget.takeSpare(RELAY)).toBe(false);
+    expect(budget.takeSpare("wss://own.example")).toBe(true);
   });
 });

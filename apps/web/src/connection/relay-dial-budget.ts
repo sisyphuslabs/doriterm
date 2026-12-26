@@ -10,6 +10,8 @@
  * When the relay itself is not reached, as when the network goes, one asks for all of them (#5381, {@link DialBudget.acquire}).
  */
 export const RELAY_UPGRADES_PER_MINUTE = 45;
+/** Dials the page can do without, on top of the machines' own: together they stay within the relay's 60 a minute. */
+export const SPARE_DIALS_PER_MINUTE = 15;
 /** While a relay is not reached, one of the machines out of view dials it this often. */
 export const UNREACHED_TURN_MS = 10_000;
 
@@ -52,6 +54,7 @@ export class DialBudget {
   readonly #perMinute: number;
   readonly #now: () => number;
   #spent: Spent[] = [];
+  #spared: number[] = [];
   /** The relays the last dial did not reach, and when the turn of the machines out of view began. */
   readonly #unreached = new Map<string, number>();
   readonly #waiting = new Set<() => void>();
@@ -90,6 +93,19 @@ export class DialBudget {
     signal?.throwIfAborted();
     this.#spent.push({ at: this.#now(), cost });
     if (to?.place?.inView === false && this.#unreached.has(to.relayUrl)) this.#unreached.set(to.relayUrl, this.#now());
+  }
+
+  /**
+   * One socket for a question that can wait for another time, or false when there is none to spare. A machine's dial never
+   * waits for these: they are counted apart, and they give way to it.
+   */
+  takeSpare(relayUrl: string): boolean {
+    const now = this.#now();
+    this.#spared = this.#spared.filter((at) => now - at < MINUTE_MS);
+    const taken = this.#spared.length;
+    if (this.#unreached.has(relayUrl) || taken >= SPARE_DIALS_PER_MINUTE || this.waitMs(taken + 1) > 0) return false;
+    this.#spared.push(now);
+    return true;
   }
 
   /** Learns from a dial whether the relay is reached. Its refusals come on an open socket, so one that refuses is. */
