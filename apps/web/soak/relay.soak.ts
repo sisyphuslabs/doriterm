@@ -382,7 +382,7 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
     visibility: (
       await page.evaluate(() => Reflect.get(window, "__soakVisibility") as { at: number; state: string }[])
     ).map(({ at, state }) => ({ state, atS: Math.round((at - startedAt) / 1000) })),
-    reconnects: opens.filter((event) => event.kind.startsWith("/v1/client/")).length,
+    reconnects: opens.filter((event) => event.kind.includes(" /v1/client/")).length,
     pageErrors,
     consoleErrors: { count: consoleErrors.length, first: consoleErrors.slice(0, 20) },
     timeline,
