@@ -11,14 +11,13 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - { name: v0.1.156, ref: fa877885f155cbedfedd1bf9c98ff0baa7dd651f }
           - { name: 31c9de815, ref: 31c9de815a0761023e0a09b598bad3308119673d }
         size: [desktop, phone]
         set:
-          - { kind: forced, part: 1 }
-          - { kind: forced, part: 2 }
           - { kind: typed, part: 1 }
-          - { kind: typed20, part: 1 }
+          - { kind: typed, part: 2 }
+          - { kind: typed, part: 3 }
+          - { kind: typed, part: 4 }
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

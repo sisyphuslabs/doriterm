@@ -118,7 +118,21 @@ for (let run = 1; run <= Number(process.env["AB_RUNS"] ?? "12"); run += 1)
       const keys =
         (await yes(enter("echo after-$((40+4))"))) &&
         (await yes(expect.poll(text, { timeout: 30_000 }).toContain("after-44")));
-      const typed = typedAt === 0 ? (KIND.startsWith("typed") ? "nowhere to type" : "-") : await ageOf(page);
+      // The watcher looks every 50 ms: it gets time for one more look, and the finished screen itself is the proof.
+      const proven = async (): Promise<string> => {
+        await page.waitForTimeout(500);
+        const lines = (await text())
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
+        const count = lines.filter((line) => line === "typed-43").length;
+        const shown =
+          count === 1
+            ? "on the screen once"
+            : `ON THE SCREEN ${count} TIMES: ${lines.slice(-8).join(" / ").slice(0, 300)}`;
+        return `${shown}, ${await ageOf(page)}`;
+      };
+      const typed = typedAt === 0 ? (KIND.startsWith("typed") ? "nowhere to type" : "-") : await proven();
       const row = [
         VERSION,
         SIZE,
