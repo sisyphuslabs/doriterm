@@ -1,4 +1,4 @@
-import { PING, PONG, sendableCloseCode } from "./wire/index.ts";
+import { sendableCloseCode } from "./wire/index.ts";
 
 /** Creates the WebSocket for a relay URL; injectable so tests and other runtimes can supply their own. */
 export type CreateSocket = (url: string) => WebSocket;
@@ -78,27 +78,24 @@ export function relaySocketUrl(relayUrl: string, path: string): string {
 }
 
 /**
- * Times one `ping` -> `pong` on an open relay socket, in ms. The relay answers `ping` itself (contract: Relay text
- * messages), so this is the client's way to the host's Room and back. `Infinity` when the socket closed or no `pong`
- * came within `timeoutMs`.
+ * Whether the relay let this open socket in, or opened it only to close it with a refusal (a browser can read a refusal
+ * only as a close code). Either shows as soon as the socket opens: a session the Room took gets the relay's first text
+ * (`c:0`), a refused one its close. Neither comes when the host does not serve credit; a socket still open after
+ * `waitMs` was let in.
  */
-export function roomRoundTrip(ws: WebSocket, timeoutMs: number): Promise<number> {
+export function roomAdmits(ws: WebSocket, waitMs: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const start = performance.now();
-    const done = (ms: number): void => {
+    const done = (admitted: boolean): void => {
       clearTimeout(timer);
       ws.removeEventListener("message", onMessage);
       ws.removeEventListener("close", onClose);
-      resolve(ms);
+      resolve(admitted);
     };
-    const onMessage = (event: MessageEvent<unknown>): void => {
-      if (event.data === PONG) done(performance.now() - start);
-    };
-    const onClose = (): void => done(Number.POSITIVE_INFINITY);
-    const timer = setTimeout(onClose, timeoutMs);
+    const onMessage = (): void => done(true);
+    const onClose = (): void => done(false);
+    const timer = setTimeout(() => done(isOpen(ws)), waitMs);
     ws.addEventListener("message", onMessage);
     ws.addEventListener("close", onClose);
-    if (isOpen(ws)) ws.send(PING);
-    else onClose();
+    if (!isOpen(ws)) onClose();
   });
 }

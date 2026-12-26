@@ -16,6 +16,7 @@ import { helloName } from "./hello-name.ts";
 import { closeCodeOf, isFinal } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
 import { reconnectDelay } from "./reconnect-delay.ts";
+import { DialPlace } from "./relay-dial-budget.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
 import {
   type ConnectionSettings,
@@ -124,7 +125,7 @@ export class ConnectionStore {
   /** A paused retry already woke on this tick, so a same-tick `resumeOnWake` does not abort it. */
   #wokeThisTick = false;
   /** Whether this store is the workspace's selected machine (true by default for standalone stores). */
-  #selected = true;
+  readonly #place = new DialPlace();
   /** Unreachable-host streak and link stability between attempts (redial-streak.ts, doriterm#4095). */
   readonly #streak = new RedialStreak();
   /** Offline retry timer is paused because the page is hidden; wakes immediately (0 ms) on return. */
@@ -241,7 +242,7 @@ export class ConnectionStore {
 
   /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
   setSelected(selected: boolean): void {
-    this.#selected = selected;
+    this.#place.set(selected);
     if (selected) this.#streak.startOver();
   }
 
@@ -266,6 +267,7 @@ export class ConnectionStore {
     const relayFirst = this.#relayFirst;
     this.#relayFirst = false;
     const options: OpenOptions = {
+      place: this.#place,
       ...(relayFirst ? { skipDirect: true } : {}),
       // Initial fresh connect keeps best-of-3 for lowest latency; retries and post-4404 probes open 1 socket.
       ...(attempt > 0 || this.#streak.singleSocket ? { bestOf: 1 } : {}),
@@ -386,7 +388,7 @@ export class ConnectionStore {
 
   #delayFor(attempt: number, hostOffline: boolean): number {
     const offlineStreak = this.#streak.streak;
-    return reconnectDelay({ attempt, hostOffline, selected: this.#selected, offlineStreak, random: this.#random });
+    return reconnectDelay({ attempt, hostOffline, selected: this.#place.inView, offlineStreak, random: this.#random });
   }
 
   /** No network to try on: keep the waiting state and its countdown, and dial nothing (#636). */

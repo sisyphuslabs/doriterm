@@ -119,6 +119,19 @@ async function appIsGone(): Promise<void> {
   setTimeout(() => process.exit(1), APP_GONE_STOP_MS);
 }
 
+/**
+ * The skill copies in a person's home are the installed host's: a built one, or a checkout this machine's service runs
+ * (docs/install.md). A checkout someone tries or tests must not replace them. Asked once the command line was accepted,
+ * so a check that fails is a startup error.
+ */
+function isInstalled(): boolean {
+  try {
+    return !runsFromSource() || startedByService();
+  } catch (error) {
+    throw asStartupError(error);
+  }
+}
+
 async function serve(args: readonly string[]): Promise<void> {
   const { values } = parseArgs({
     args: [...args],
@@ -177,12 +190,10 @@ async function serve(args: readonly string[]): Promise<void> {
   assertListenAllowed(listen, values["unsafe-listen"]);
   // A terminal's token is its own (OSC 7577): one this host inherited never reaches the core or what it starts.
   delete process.env[TOKEN_VAR];
-  // The skill copies in a person's home are the installed host's: a built one, or a checkout this machine's service runs
-  // (docs/install.md). A checkout someone tries or tests must not replace them.
-  const installed = !runsFromSource() || startedByService();
   const appGone = values["exit-with-stdin"] ? appIsGone() : undefined;
   if (startedByService()) await waitForTurn(stateDir, log);
   // Past this point the command line was accepted: a failure is the host's, never a reason to print the usage.
+  const installed = isInstalled();
   const host = await startHost({
     listen,
     token,

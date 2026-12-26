@@ -425,6 +425,12 @@
       "description": "A cancelled MCP call gets no reply, every other call gets one, and closing stdin drops none"
     },
     {
+      "id": "relay-outage-dials",
+      "spec": "specs/tla/relay-outage-dials.tla.ts",
+      "watch": ["apps/web/src/connection/relay-dial-budget.ts", "apps/web/src/connection/connect.ts"],
+      "description": "While no dial reaches the relay, the machine in view keeps dialing, one other asks per turn, and nobody waits beside an open connection"
+    },
+    {
       "id": "relay-credit-window",
       "spec": "specs/tla/relay-credit-window.tla.ts",
       "watch": [

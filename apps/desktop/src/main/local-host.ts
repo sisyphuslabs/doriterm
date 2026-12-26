@@ -1,4 +1,5 @@
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
+import { type ControlSocketPathProblem, controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -40,6 +41,16 @@ export class LocalHostStartError extends Error {
     super(failure.details);
     this.failure = failure;
   }
+}
+
+/** A state folder whose control socket path is too long to open, named as the host names it (#5390). */
+export function statePathTooLongError(problem: ControlSocketPathProblem): LocalHostStartError {
+  return new LocalHostStartError({
+    code: "state-path-too-long",
+    message: problem.cause,
+    details: problem.message,
+    path: problem.path,
+  });
 }
 
 /** doriface-host logs this line once its loopback listener is up. */
@@ -89,6 +100,9 @@ export class LocalHost {
 
   #spawnShared(): Promise<LocalHostEndpoint> {
     if (this.#spawning !== undefined) return this.#spawning;
+    const dir = this.#options.stateDir?.();
+    const problem = dir === undefined ? undefined : controlSocketPathProblem(dir);
+    if (problem !== undefined) return Promise.reject(statePathTooLongError(problem));
     const spawning: Promise<LocalHostEndpoint> = this.#spawn().catch((error: unknown) => {
       if (this.#spawning === spawning) this.#spawning = undefined;
       throw error;

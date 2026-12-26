@@ -106,6 +106,29 @@ describe("desktop local host", () => {
       expect(state.settings).toBe(paired);
     });
 
+    test("paired with another machine, this computer's host starts beside that connection when the mesh holds it (#5262)", async () => {
+      const other = { ...own, hostId: "other" };
+      const elsewhere = { ...DEFAULT_SETTINGS, ...other, members: [other, own] };
+      const asked: (readonly string[])[] = [];
+      const started = Promise.withResolvers<void>();
+      const { state, calls } = target(elsewhere);
+      await bootConnection(
+        pairedShell(async (hostIds) => {
+          asked.push(hostIds);
+          if (!hostIds.includes("own")) return null;
+          started.resolve();
+          return { url: "ws://127.0.0.1:52017/v1/hc", token: "t0k", hostId: "own" };
+        }),
+        state,
+        undefined,
+        async () => ["other", "own"],
+      );
+      await started.promise;
+      expect(asked).toEqual([["other"], ["own"]]);
+      expect(calls).toEqual(["restoring", "start"]);
+      expect(state.settings).toBe(elsewhere);
+    });
+
     test("with another machine paired as well, the started host is reached over the relay and no pairing is lost", async () => {
       const both = { ...paired, members: [own, { ...own, hostId: "other" }] };
       const { state, calls } = target(both);

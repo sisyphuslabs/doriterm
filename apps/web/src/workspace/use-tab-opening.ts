@@ -98,7 +98,8 @@ export function useTabOpening({
           ? {
               terminal: localOf(active.panes[0]?.address ?? ""),
               tab: written(active),
-              follows: !newSpace && into === undefined,
+              // A press names the space in view: for a tab not saved yet, that is the tab's own (#5426).
+              follows: !newSpace && (into === undefined || into === active.spaceKey),
             }
           : null;
       // The selected tab chooses the destination space, never the insertion index (#3424).

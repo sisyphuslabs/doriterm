@@ -1053,3 +1053,55 @@ for (const machine of [undefined, "b"])
             all.push(await silentBehind(front, machine, ageMs, stoodMs));
       expect(all.flat()).toEqual([]);
     });
+
+/** A key's question stays without an answer from now on, and the terminal prints once more, `printsAfterMs` later. */
+async function standsBehindOutput(printsAfterMs: number) {
+  const it = rig("b");
+  it.held.send("a");
+  await it.answer(near, far);
+  jest.advanceTimersByTime(20);
+  await it.answer(near, far);
+  jest.advanceTimersByTime(2 * S);
+  it.held.send("b");
+  jest.advanceTimersByTime(20 + printsAfterMs);
+  it.stream()?.prints("$ ");
+  return it;
+}
+
+for (const printsAfterMs of [20, 900])
+  test(`the line stands still ${printsAfterMs} ms after a key's question, right behind the last output: held after 10 to 11 s, once`, async () => {
+    const it = await standsBehindOutput(printsAfterMs);
+    it.held.send("c");
+    jest.advanceTimersByTime(9_900);
+    expect(it.held.held).toBe(false);
+    jest.advanceTimersByTime(1_200);
+    expect([it.held.held, it.renewed.length]).toEqual([true, 0]);
+    it.held.typeOn();
+    jest.advanceTimersByTime(5 * S);
+    expect(it.held.held).toBe(false);
+  });
+
+test("the terminal prints every second for a minute while its question has no answer: nothing is held", async () => {
+  const it = await standsBehindOutput(20);
+  for (let second = 0; second < 60; second += 1) {
+    jest.advanceTimersByTime(1 * S);
+    it.stream()?.prints(".");
+  }
+  expect(it.held.held).toBe(false);
+});
+
+for (const [printsAfterMs, answersAfterMs] of [
+  [20, 9_000],
+  // Between the word of the watch, 10 s after the question, and the look after it.
+  [900, 9_300],
+] as const)
+  test(`the answer comes ${answersAfterMs} ms behind the last output: nothing is held then or later, and the next key goes out`, async () => {
+    const it = await standsBehindOutput(printsAfterMs);
+    jest.advanceTimersByTime(answersAfterMs);
+    await it.answer(near, far);
+    jest.advanceTimersByTime(5 * S);
+    it.held.send("c");
+    // After 10 s without an answer the host's clock is read anew first.
+    await it.answer(near, far);
+    expect([it.held.held, it.took.at(-1)?.at(-1), it.renewed.length]).toEqual([false, "c", 0]);
+  });

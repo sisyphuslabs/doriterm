@@ -1,6 +1,7 @@
 import { homedir, hostname as machineName } from "node:os";
 import { fingerprintOf } from "@doriface/crypto";
 import { controlIsLive } from "./control.ts";
+import { controlSocketPathProblem } from "./control-socket-path.ts";
 import { lanUrlsFor } from "./lan-urls.ts";
 import { coreWatches } from "./core-watches.ts";
 import { createGateway } from "./gateway.ts";
@@ -36,6 +37,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
   if (options.lanListen !== undefined && options.stateDir === undefined) {
     throw new Error("a LAN listener serves only /v1/e2ee, which needs a state dir");
   }
+  const socketProblem = options.stateDir === undefined ? undefined : controlSocketPathProblem(options.stateDir);
+  if (socketProblem !== undefined) options.log(socketProblem.message);
   if (options.stateDir !== undefined && (await controlIsLive(options.stateDir))) {
     const message = `another doriface-host is already running on ${options.stateDir}`;
     throw new StartupError("already-running", message, { path: options.stateDir });

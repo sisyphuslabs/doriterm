@@ -4,6 +4,7 @@
 import { devices, type Page } from "@playwright/test";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
+import { watchFreeze } from "./freeze-watch.ts";
 import { openSettingsSection } from "./settings-sections.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
@@ -90,50 +91,64 @@ test("on the phone every agent row's More, New space and fold button takes a tap
   }
 });
 
-test("on the phone every Settings switch takes a tap anywhere in its 44x44 box, on every section", async ({ page }) => {
-  await page.goto("/settings");
-  // A phone lists its sections on Settings' first screen, each opening the section's page (#2914).
-  const sections = page.locator("[data-settings-list]").getByRole("button");
-  await expect(sections.first()).toBeVisible({ timeout: 20_000 });
-  const body = page.locator("[data-slot=settings-body]");
-  const found: string[] = [];
-  let switches = 0;
-  // Every switch of every section, and those measured with their whole box in view: the two must match.
-  const every = new Set<string>();
-  const measured = new Set<string>();
-  for (const label of await sections.allTextContents()) {
-    // oxlint-disable-next-line no-await-in-loop -- one section at a time: each tap changes the page the next one reads
-    await openSettingsSection(page, label);
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    await expect(page.getByRole("heading", { name: label, exact: true }).first()).toBeVisible();
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    const { height, view } = await body.evaluate((element) => ({
-      height: element.scrollHeight,
-      view: element.clientHeight,
-    }));
-    for (let top = 0; top < height; top += Math.max(1, Math.floor(view * 0.75))) {
-      // oxlint-disable-next-line no-await-in-loop -- each scroll position is read after the last one settles
-      await body.evaluate((element, to) => element.scrollTo({ top: to }), top);
+test("on the phone every Settings switch takes a tap anywhere in its 44x44 box, on every section", async ({
+  page,
+}, testInfo) => {
+  await watchFreeze(page, testInfo, async (step) => {
+    step("opening /settings");
+    await page.goto("/settings");
+    // A phone lists its sections on Settings' first screen, each opening the section's page (#2914).
+    const sections = page.locator("[data-settings-list]").getByRole("button");
+    step("waiting for the Settings sections");
+    await expect(sections.first()).toBeVisible({ timeout: 20_000 });
+    const body = page.locator("[data-slot=settings-body]");
+    const found: string[] = [];
+    let switches = 0;
+    // Every switch of every section, and those measured with their whole box in view: the two must match.
+    const every = new Set<string>();
+    const measured = new Set<string>();
+    step("reading the Settings section list");
+    for (const label of await sections.allTextContents()) {
+      step(`opening ${label}`);
+      // oxlint-disable-next-line no-await-in-loop -- one section at a time: each tap changes the page the next one reads
+      await openSettingsSection(page, label);
+      step(`showing ${label}`);
       // oxlint-disable-next-line no-await-in-loop -- as above
-      const { found: short, probed } = await shortTargets(page);
-      found.push(...short.map((entry) => `${label}: ${entry}`));
-      for (const name of probed) measured.add(`${label}: ${name}`);
+      await expect(page.getByRole("heading", { name: label, exact: true }).first()).toBeVisible();
+      step(`measuring ${label}`);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const { height, view } = await body.evaluate((element) => ({
+        height: element.scrollHeight,
+        view: element.clientHeight,
+      }));
+      for (let top = 0; top < height; top += Math.max(1, Math.floor(view * 0.75))) {
+        step(`scrolling ${label} to ${top}`);
+        // oxlint-disable-next-line no-await-in-loop -- each scroll position is read after the last one settles
+        await body.evaluate((element, to) => element.scrollTo({ top: to }), top);
+        step(`measuring touch targets in ${label} at ${top}`);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const { found: short, probed } = await shortTargets(page);
+        found.push(...short.map((entry) => `${label}: ${entry}`));
+        for (const name of probed) measured.add(`${label}: ${name}`);
+      }
+      step(`counting switches in ${label}`);
+      // oxlint-disable-next-line no-await-in-loop -- counted per section, after its scroll positions
+      switches += await body.getByRole("switch").count();
+      step(`listing switches in ${label}`);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      for (const name of await body
+        .getByRole("switch")
+        .evaluateAll((all) =>
+          all.map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40) ?? ""),
+        ))
+        every.add(`${label}: ${name}`);
     }
-    // oxlint-disable-next-line no-await-in-loop -- counted per section, after its scroll positions
-    switches += await body.getByRole("switch").count();
-    // oxlint-disable-next-line no-await-in-loop -- as above
-    for (const name of await body
-      .getByRole("switch")
-      .evaluateAll((all) =>
-        all.map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40) ?? ""),
-      ))
-      every.add(`${label}: ${name}`);
-  }
-  // An empty list only means something when switches were there to measure.
-  expect(switches).toBeGreaterThan(0);
-  expect([...new Set(found)]).toEqual([]);
-  expect(
-    [...every].filter((name) => !measured.has(name)),
-    "switches never measured with their whole box in view",
-  ).toEqual([]);
+    // An empty list only means something when switches were there to measure.
+    expect(switches).toBeGreaterThan(0);
+    expect([...new Set(found)]).toEqual([]);
+    expect(
+      [...every].filter((name) => !measured.has(name)),
+      "switches never measured with their whole box in view",
+    ).toEqual([]);
+  });
 });

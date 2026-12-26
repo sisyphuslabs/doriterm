@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { generateToken } from "../auth.ts";
 import { meshCommand } from "../commands/mesh.ts";
 import { meshJoinCommand, OFFER_WITHDRAWN_NOTICE } from "../commands/mesh-join.ts";
-import { requestControl } from "../control.ts";
+import { HostRefused, requestControl } from "../control.ts";
 import { type Host, startHost } from "../host.ts";
 import { parseRecord } from "@doriface/mesh";
 import { loadHostIdentity } from "../state/host-keys.ts";
@@ -18,6 +18,7 @@ import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, HELLO, type HcSession } from "../testing/hc-session.ts";
 import { RelayClientBridge } from "../testing/relay-client-bridge.ts";
 import { openWsClient } from "../testing/ws-client.ts";
+import { meshLeaveCommand } from "./join-dial.ts";
 import { spawnHcLink } from "./hc-machines.ts";
 
 setDefaultTimeout(60_000);
@@ -305,8 +306,40 @@ describe("J-1: a link join run by the joiner's running host", () => {
       hostId: identity.hostId,
       withdrewOffer: false,
       already: true,
+      leave: meshLeaveCommand(b.dir),
     });
     expect(records(b.dir)).toEqual(before);
+  });
+
+  test("a host in a mesh already refuses a control join with its leave command beside the error", async () => {
+    const b = await start("in-mesh-refusal", false);
+    const identity = loadHostIdentity(b.dir);
+    expect(new MeshStore(b.dir, { log: () => {} }).found(identity, { name: "here", hcId: "core-here" })).toBe(true);
+    const link = buildPairingUrl({
+      webOrigin: "https://doriface.example",
+      hostId: identity.hostId,
+      noiseStaticPub: identity.noise.publicKey,
+      signPub: identity.sign.publicKey,
+      linkSecret: new Uint8Array(32).fill(7),
+      relayUrl: bridge.url,
+      mesh: true,
+    });
+    let refused: unknown;
+    try {
+      await requestControl(b.dir, {
+        op: "mesh-join",
+        target: link,
+        fingerprint: undefined,
+        name: undefined,
+        relay: undefined,
+        yes: true,
+      });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(HostRefused);
+    expect((refused as HostRefused).message).toContain("a mesh of its own already");
+    expect((refused as HostRefused).leave).toBe(meshLeaveCommand(b.dir));
   });
 });
 

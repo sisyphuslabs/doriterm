@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_RELAY_URL, generateX25519 } from "@doriface/crypto";
+import { controlSocketPathLimit, controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,8 +8,10 @@ import { join } from "node:path";
 import { createHcSession, type HcSession } from "../../host/src/testing/hc-session.ts";
 import { deviceIdOf, DeviceStore } from "../../host/src/state/devices.ts";
 import { loadHostIdentity } from "../../host/src/state/host-keys.ts";
+import { stateDirWithSocketLength } from "../../host/src/testing/socket-path.ts";
 import { createHostOwner } from "../src/main/host-owner.ts";
 import { LocalHost, LocalHostStartError } from "../src/main/local-host.ts";
+import { isMeshJoinAnswer } from "../src/shared/mesh-join.ts";
 import { isMeshRevokeAnswer } from "../src/shared/mesh-revoke.ts";
 
 const cli = join(import.meta.dir, "..", "..", "host", "src", "cli.ts");
@@ -275,6 +278,122 @@ describe("Settings owner surfaces against an already-running doriface-host servi
 
     expect(await owner.pairedDevices()).toEqual({ state: "listed", devices: [phone] });
     expect(plainStartCalls).toBe(1);
+  });
+
+  test("a state folder whose socket path is too long says why on every owner surface instead of starting a host (#5390)", async () => {
+    const limit = controlSocketPathLimit();
+    if (limit === undefined) return;
+    const long = stateDirWithSocketLength(limit + 1);
+    cleanups.push(() => rmSync(long.base, { recursive: true, force: true }));
+    let starts = 0;
+    const owner = createHostOwner({
+      startWithoutOffer: async () => {
+        starts += 1;
+        throw new Error("should not start a host with an unusable socket path");
+      },
+      runningEndpoint: () => undefined,
+      stateDir: () => long.dir,
+    });
+    const problem = controlSocketPathProblem(long.dir);
+    if (problem === undefined) throw new Error("expected a socket path problem");
+    const unavailable = { state: "unavailable", reason: problem.message } as const;
+    expect(await owner.pairOffer("open")).toEqual(unavailable);
+    expect(await owner.pairedDevices()).toEqual(unavailable);
+    expect(await owner.mcp("state")).toEqual(unavailable);
+    expect(starts).toBe(0);
+  });
+});
+
+const JOIN_LINK = "doriface://pair#x&m=1";
+const missing = (path: string) =>
+  new LocalHostStartError({ code: "hc-binary-missing", message: "not found", details: "raw", path });
+const joining = async (failure: LocalHostStartError) => {
+  const calls: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => Response.json({ meshId: "m1", hostId: "h1", withdrewOffer: false }),
+  });
+  cleanups.push(() => server.stop(true));
+  const stateDir = makeStateDir("dh5262-");
+  const owner = createHostOwner(
+    {
+      runningEndpoint: () => undefined,
+      stateDir: () => stateDir,
+      startWithoutOffer: async () => {
+        calls.push("start");
+        if (!calls.includes("install")) throw failure;
+        return { url: `ws://127.0.0.1:${server.port}/v1/hc`, token: "t0k" };
+      },
+    },
+    async () => void calls.push("install"),
+  );
+  return { owner, calls };
+};
+
+describe("adding this computer to a mesh (#5262)", () => {
+  test("a missing herdr-core is installed on the way, so one click is enough", async () => {
+    const { owner, calls } = await joining(missing("hc"));
+    expect(await owner.meshJoin(JOIN_LINK, undefined)).toEqual({ joined: { meshId: "m1", hostId: "h1" } });
+    expect(calls).toEqual(["start", "install", "start"]);
+  });
+
+  test("a chosen hc that is gone is not replaced, and only a join installs", async () => {
+    const chosen = await joining(missing("/chosen/hc"));
+    expect(await chosen.owner.meshJoin(JOIN_LINK, undefined)).toMatchObject({ refused: "failed" });
+    const listing = await joining(missing("hc"));
+    expect(await listing.owner.pairedDevices()).toMatchObject({ state: "unavailable" });
+    expect([...chosen.calls, ...listing.calls]).toEqual(["start", "start"]);
+  });
+
+  test("an already-member answer keeps its leave command through the owner, which an older host omits", async () => {
+    const stateDir = makeStateDir("dh5262-already-");
+    const leave = "doriface-host mesh leave --state-dir '/x'";
+    let result: Record<string, unknown> = {
+      meshId: "m1",
+      hostId: "h1",
+      withdrewOffer: false,
+      already: true,
+      leave,
+    };
+    await listenStubControl(stateDir, () => ({ ok: true, result }));
+    const owner = createHostOwner({
+      runningEndpoint: () => undefined,
+      stateDir: () => stateDir,
+      startWithoutOffer: async () => {
+        throw new Error("should not start a second host");
+      },
+    });
+    const answer = await owner.meshJoin(JOIN_LINK, undefined);
+    expect(answer).toEqual({ joined: { meshId: "m1", hostId: "h1" }, already: true, leave });
+    expect(isMeshJoinAnswer(answer)).toBe(true);
+    result = { meshId: "m1", hostId: "h1", withdrewOffer: false, already: true };
+    expect(await owner.meshJoin(JOIN_LINK, undefined)).toEqual({
+      joined: { meshId: "m1", hostId: "h1" },
+      already: true,
+    });
+  });
+
+  test("a refused join keeps the host's leave command, and a leave that is not a string is not passed", async () => {
+    const stateDir = makeStateDir("dh5262-leave-");
+    const leave = "doriface-host mesh leave --state-dir '/x'";
+    const reason = "this host is in mesh m1 already: run mesh leave first";
+    let reply: Record<string, unknown> = { ok: false, error: reason, leave };
+    await listenStubControl(stateDir, () => reply);
+    const owner = createHostOwner({
+      runningEndpoint: () => undefined,
+      stateDir: () => stateDir,
+      startWithoutOffer: async () => {
+        throw new Error("should not start a second host");
+      },
+    });
+    const answer = await owner.meshJoin(JOIN_LINK, undefined);
+    expect(answer).toEqual({ refused: "failed", reason, leave });
+    expect(isMeshJoinAnswer(answer)).toBe(true);
+    reply = { ok: false, error: reason };
+    expect(await owner.meshJoin(JOIN_LINK, undefined)).toEqual({ refused: "failed", reason });
+    reply = { ok: false, error: reason, leave: 7 };
+    expect(await owner.meshJoin(JOIN_LINK, undefined)).toEqual({ refused: "failed", reason });
   });
 });
 

@@ -129,10 +129,6 @@ export function ConnectDeviceDialog({ open, tab = "phone", onClose, connection, 
           <PhoneInvite connection={connection} open={open} />
         ) : shown === "computer" ? (
           <>
-            <p className="max-w-measure text-prose text-muted-foreground">
-              One command installs doriface-host and herdr-core if they are missing, runs the host as a service, and
-              joins this mesh through the relay, end to end encrypted, with no ssh or open port.
-            </p>
             <JoinCommandBlock connection={connection} open={open} machines={machines} />
             <section aria-labelledby="connect-invite" className="flex flex-col gap-3 border-t border-border pt-4">
               <h3 id="connect-invite" className="font-semibold text-foreground">
@@ -157,10 +153,12 @@ export function ConnectDeviceDialog({ open, tab = "phone", onClose, connection, 
 export function ConnectDeviceSheet({
   connection,
   onClose,
+  tab = "phone",
 }: {
   readonly connection: HcConnection;
+  readonly tab?: ConnectDeviceTab;
   readonly onClose: () => void;
 }) {
   const { entries } = useMachines(connection, NO_TERMINALS);
-  return <ConnectDeviceDialog open onClose={onClose} connection={connection} machines={entries} />;
+  return <ConnectDeviceDialog open tab={tab} onClose={onClose} connection={connection} machines={entries} />;
 }

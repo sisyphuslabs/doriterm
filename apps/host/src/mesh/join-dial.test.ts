@@ -8,7 +8,14 @@ import { DeviceStore } from "../state/devices.ts";
 import { PairingStore } from "../state/pairing.ts";
 import { admitMembers, failure, ownOf, removeSides, side, type Side } from "../testing/join-harness.ts";
 import { HostMesh } from "./host-mesh.ts";
-import { alreadyJoined, joinMesh, type JoinOptions, OFFER_WITHDRAWN } from "./join-dial.ts";
+import {
+  alreadyJoined,
+  inMeshAlready,
+  joinMesh,
+  type JoinOptions,
+  meshLeaveCommand,
+  OFFER_WITHDRAWN,
+} from "./join-dial.ts";
 import type { PendingJoin } from "./pending-joins.ts";
 
 afterEach(removeSides);
@@ -237,5 +244,43 @@ describe("J-4: a join withdraws the host's own open mesh offer (#1301)", () => {
     expect(await asked).toBe("expired");
     expect(await released.promise).toBe(pairingSlotOf(offer.code));
     slots.stop();
+  });
+});
+
+describe("the mesh leave command for each shell (#5262)", () => {
+  test("Windows gets a PowerShell command, the paths literal-quoted for spaces, apostrophes and $", () => {
+    const stateDir = "C:\\Users\\O\u2019Brien\u2018s\u201A\u201B $\\state";
+    const program = "C:\\Program Files\\Doriterm's $app\\doriface-host.exe";
+    expect(meshLeaveCommand(stateDir, "win32", program)).toBe(
+      "& 'C:\\Program Files\\Doriterm''s $app\\doriface-host.exe' mesh leave --state-dir 'C:\\Users\\O\u2019\u2019Brien\u2018\u2018s\u201A\u201A\u201B\u201B $\\state'",
+    );
+  });
+
+  test("a source run on Windows still calls the quoted command with &", () => {
+    expect(meshLeaveCommand("C:\\state", "win32")).toBe("& 'doriface-host' mesh leave --state-dir 'C:\\state'");
+  });
+
+  test("Linux and macOS keep the POSIX command and quoting", () => {
+    const stateDir = "/home/o'brien/$state";
+    expect(meshLeaveCommand(stateDir, "darwin")).toBe(
+      `doriface-host mesh leave --state-dir '${stateDir.replaceAll("'", "'\\''")}'`,
+    );
+    expect(meshLeaveCommand(stateDir, "linux", "/opt/doriterm's/doriface-host")).toBe(
+      "'/opt/doriterm'\\''s/doriface-host' mesh leave --state-dir '/home/o'\\''brien/$state'",
+    );
+  });
+
+  test("the refusal names PowerShell on Windows only, and keeps today's words on Linux and macOS", () => {
+    const member = side("member");
+    member.mesh.found(member.m.identity, ownOf(member));
+    const index = member.mesh.authorizeIndex();
+    const windows = inMeshAlready("m1", index, "C:\\state", "win32");
+    expect(windows.message).toContain("To join another one, run this here in PowerShell, then join again:");
+    expect(windows.message).toContain(`then join again: ${windows.leave}\n`);
+    for (const platform of ["linux", "darwin"] as const) {
+      const other = inMeshAlready("m1", index, "/state", platform);
+      expect(other.message).toContain("To join another one, run this here, then join again:");
+      expect(other.message).not.toContain("PowerShell");
+    }
   });
 });
