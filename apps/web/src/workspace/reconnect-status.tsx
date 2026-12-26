@@ -78,17 +78,14 @@ function useOutageShown(kind: "link" | "machine", key: string | null): boolean {
   else if (outages.get(kind)?.key !== key) outages.set(kind, { key, since: Date.now() });
   const since = outages.get(kind)?.since;
   const [now, setNow] = useState(Date.now);
+  const due = since !== undefined && now - since >= LINK_NOTICE_TIMING.delayMs;
   useEffect(() => {
-    if (since === undefined) return undefined;
-    const left = LINK_NOTICE_TIMING.delayMs - (Date.now() - since);
-    if (left <= 0) {
-      setNow(Date.now());
-      return undefined;
-    }
+    if (since === undefined || due) return undefined;
+    // Firefox may fire it a millisecond early by Date.now: then `now` moved, the outage is not due, and what is left is waited.
+    const left = Math.max(0, LINK_NOTICE_TIMING.delayMs - (Date.now() - since));
     const timer = setTimeout(() => setNow(Date.now()), left);
     return () => clearTimeout(timer);
-  }, [since]);
-  const due = since !== undefined && now - since >= LINK_NOTICE_TIMING.delayMs;
+  }, [since, now, due]);
   return useShownAfter(due, OUTAGE_SHOWN);
 }
 
