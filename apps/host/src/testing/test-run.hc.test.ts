@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUN_DIR, RUN_MARK, runProcesses, stopRunProcesses } from "./run-cores.ts";
+import { socketSafeBase } from "./short-tmp.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 
@@ -119,3 +120,40 @@ test("bun run test's runner fails a run that leaves a process which starts a cor
     rmSync(leak, { recursive: true, force: true });
   }
 }, 60_000);
+
+for (const wrapped of [false, true]) {
+  test(`repeated ${wrapped ? "wrapped" : "direct"} tests have a live scratch directory each round (#4511)`, async () => {
+    // The child must scan only its own empty base for abandoned runs.
+    const prefix = join(tmpdir(), "dt-round-");
+    const dir = mkdtempSync(socketSafeBase(prefix + "XXXXXX") === "/tmp" ? "/tmp/dt-round-" : prefix);
+    const env: Record<string, string | undefined> = { ...process.env, TMPDIR: dir };
+    delete env[RUN_DIR];
+    const command = wrapped ? "apps/host/scripts/test-run.ts" : "test";
+    try {
+      const suite = Bun.spawn(
+        [process.execPath, command, "--rerun-each", "2", "./apps/host/src/testing/repeat-run.fixture.ts"],
+        {
+          cwd: ROOT,
+          env,
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(suite.stdout).text(),
+        new Response(suite.stderr).text(),
+        suite.exited,
+      ]);
+      expect(code, stderr).toBe(0);
+      const rounds = [...stdout.matchAll(/^ROUND_DIR (.+)$/gm)].map((match) => match[1]);
+      expect(rounds).toHaveLength(2);
+      expect(new Set(rounds).size).toBe(wrapped ? 1 : 2);
+      for (const path of rounds) {
+        if (!path) throw new Error("missing run path");
+        expect(existsSync(path)).toBe(false);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
