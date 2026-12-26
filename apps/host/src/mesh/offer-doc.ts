@@ -185,17 +185,19 @@ export function serveMeshOffers(
   };
 
   const connect = async (): Promise<void> => {
-    const child = openLink(target);
-    const gone = Promise.withResolvers<void>();
-    child.onClose(() => {
-      if (link === child) linkOpen = false;
-      gone.resolve();
-    });
-    link = child;
-    linkOpen = true;
-    exited = gone.promise;
+    let child: OfferLink | undefined;
     try {
-      const connection = await openOnCore(child, target);
+      const opened = openLink(target);
+      child = opened;
+      const gone = Promise.withResolvers<void>();
+      opened.onClose(() => {
+        if (link === opened) linkOpen = false;
+        gone.resolve();
+      });
+      link = opened;
+      linkOpen = true;
+      exited = gone.promise;
+      const connection = await openOnCore(opened, target);
       if (stopped) return connection.close();
       const feed = await connection.subscribe();
       live = connection;
@@ -230,7 +232,7 @@ export function serveMeshOffers(
       approve();
       install();
     } catch (error) {
-      child.close();
+      child?.close();
       if (stopped) return;
       log(`mesh offer: cannot follow this host's core: ${String(error)}`);
       first.resolve();
