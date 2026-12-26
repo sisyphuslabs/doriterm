@@ -1,0 +1,57 @@
+name: Terminal after its machine is back
+on:
+  push:
+    branches: ["qa/away-ab"]
+permissions:
+  contents: read
+jobs:
+  ab:
+    name: "${{ matrix.version.name }}, ${{ matrix.size }}, ${{ matrix.set.kind }} ${{ matrix.set.part }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          - { name: v0.1.156, ref: fa877885f155cbedfedd1bf9c98ff0baa7dd651f }
+          - { name: 31c9de815, ref: 31c9de815a0761023e0a09b598bad3308119673d }
+        size: [desktop, phone]
+        set:
+          - { kind: natural, part: 1 }
+          - { kind: natural, part: 2 }
+          - { kind: forced, part: 1 }
+          - { kind: typed, part: 1 }
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.version.ref }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: qa
+          persist-credentials: false
+          sparse-checkout: apps/web/e2e
+      - name: The check itself, beside the version's own code
+        run: cp qa/apps/web/e2e/away-ab.e2e.ts apps/web/e2e/ && rm -rf qa && git rev-parse HEAD && git status --short
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - name: Install herdr-core
+        run: |
+          mkdir -p "$RUNNER_TEMP/hc" && cd "$RUNNER_TEMP/hc"
+          curl -fsSL https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz -o core.tgz
+          echo "3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df  core.tgz" | sha256sum --check --strict
+          tar -xzf core.tgz && ln -sf herdr-core hc
+          echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+        working-directory: apps/web
+      - name: What the person is left with
+        working-directory: apps/web
+        env:
+          AB_VERSION: ${{ matrix.version.name }}
+          AB_SIZE: ${{ matrix.size }}
+          AB_KIND: ${{ matrix.set.kind }}
+          AB_RUNS: 12
+        run: bun run test:e2e e2e/away-ab.e2e.ts --max-failures=0 --workers=1
