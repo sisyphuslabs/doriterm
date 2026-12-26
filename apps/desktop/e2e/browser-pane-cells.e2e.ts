@@ -185,21 +185,20 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         // B sits left of A after the reload; the key goes to B's page, never to the app's page.
         await clickInside(app, "/b");
         await focused(window, "Page B");
-        const [key, modifiers] = INSIDE.right;
-        await pressInside(app, "/b", key as string, modifiers as string[]);
+        await pressInside(app, "/b", INSIDE.right);
         await focused(window, "Page A");
         // pane.zoom from inside A's page shows A alone, and again every pane.
         await clickInside(app, "/a");
-        await pressInside(app, "/a", INSIDE.zoom[0] as string, INSIDE.zoom[1] as string[]);
+        await pressInside(app, "/a", INSIDE.zoom);
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a"]);
         await clickInside(app, "/a");
-        await pressInside(app, "/a", INSIDE.zoom[0] as string, INSIDE.zoom[1] as string[]);
+        await pressInside(app, "/a", INSIDE.zoom);
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a", "/b"]);
         // pane.split from inside A's page splits A; the new pane, focused, closes by its x.
         const panes = await window.locator("[data-pane-kind]").count();
         await clickInside(app, "/a");
         await focused(window, "Page A");
-        await pressInside(app, "/a", INSIDE.split[0] as string, INSIDE.split[1] as string[]);
+        await pressInside(app, "/a", INSIDE.split);
         await expect(window.locator("[data-pane-kind]")).toHaveCount(panes + 1, { timeout: 30_000 });
         await window.locator('[data-focused="true"]').getByRole("button", { name: "Close pane" }).click();
         await expect(window.locator("[data-pane-kind]")).toHaveCount(panes, { timeout: 30_000 });
@@ -210,13 +209,13 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         // ⌘L / Ctrl+L inside A's page selects A's address, never B's and never the page's own field.
         await clickInside(app, "/a");
         await focused(window, "Page A");
-        await pressInside(app, "/a", INSIDE.address[0] as string, INSIDE.address[1] as string[]);
+        await pressInside(app, "/a", INSIDE.address);
         await expect(frameOf(window, "Page A").getByRole("textbox", { name: "Address" })).toBeFocused({
           timeout: 30_000,
         });
         // ⌘F / Ctrl+F opens A's find bar with its field focused; Escape closes it.
         await clickInside(app, "/a");
-        await pressInside(app, "/a", INSIDE.find[0] as string, INSIDE.find[1] as string[]);
+        await pressInside(app, "/a", INSIDE.find);
         const find = frameOf(window, "Page A").getByRole("searchbox");
         await expect(find).toBeFocused({ timeout: 30_000 });
         await window.keyboard.press("Escape");
@@ -257,7 +256,7 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         await clickInside(app, "/b");
         await focused(window, "Page B");
         // The key goes where the person's key goes while B's page holds the keyboard: to the page (#3356).
-        await pressInside(app, "/b", INSIDE.close[0] as string, INSIDE.close[1] as string[]);
+        await pressInside(app, "/b", INSIDE.close);
         await expect(frameOf(window, "Page B")).toHaveCount(0, { timeout: 30_000 });
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).not.toContain("/b");
         // A, in its own tab: split it beside a terminal, then close it by the tab.close key (Cmd+W) from inside its
@@ -271,7 +270,7 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         });
         await clickInside(app, "/a");
         await focused(window, "Page A");
-        await pressInside(app, "/a", INSIDE.closeTab[0] as string, INSIDE.closeTab[1] as string[]);
+        await pressInside(app, "/a", INSIDE.closeTab);
         await expect(frameOf(window, "Page A")).toHaveCount(0, { timeout: 30_000 });
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual([]);
         await expect(window.locator('[role="tabpanel"]:not([hidden]) [data-terminal]')).toHaveCount(1);

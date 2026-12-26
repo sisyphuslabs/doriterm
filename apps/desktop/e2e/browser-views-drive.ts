@@ -46,16 +46,14 @@ export const clickInside = (app: ElectronApplication, path: string): Promise<voi
     view.webContents.sendInputEvent({ type: "mouseUp", ...press });
   }, path);
 
+type Modifier = "control" | "alt" | "shift" | "meta";
+type Shortcut = readonly [key: string, modifiers: readonly Modifier[]];
+
 /**
  * A key pressed while the page at `path` holds the keyboard: it goes to the native view, as the person's key does, never
  * to the app's page. `key` is Electron's key code, `modifiers` its modifier names.
  */
-export const pressInside = (
-  app: ElectronApplication,
-  path: string,
-  key: string,
-  modifiers: readonly string[],
-): Promise<void> =>
+export const pressInside = (app: ElectronApplication, path: string, [key, modifiers]: Shortcut): Promise<void> =>
   app.evaluate(
     ({ BrowserWindow, WebContentsView }, [wanted, keyCode, mods]) => {
       const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
@@ -63,7 +61,7 @@ export const pressInside = (
           each instanceof WebContentsView && new URL(each.webContents.getURL() || "about:blank").pathname === wanted,
       );
       if (!(view instanceof WebContentsView)) throw new Error(`no view shows ${wanted}`);
-      const held = [...mods] as ("control" | "alt" | "shift" | "meta")[];
+      const held = [...mods];
       view.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers: held });
       view.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers: held });
     },
@@ -71,7 +69,7 @@ export const pressInside = (
   );
 
 /** The app's pane keys and a browser's own keys (#3449) as Electron key codes and modifiers, pressed inside a page (#3356). */
-export const INSIDE = mac
+export const INSIDE: Record<"right" | "close" | "split" | "zoom" | "closeTab" | "address" | "find", Shortcut> = mac
   ? {
       right: ["Right", ["meta", "alt"]],
       close: ["W", ["meta", "shift"]],
