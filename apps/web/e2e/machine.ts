@@ -72,7 +72,7 @@ export function viaCommand(own: Readonly<Record<string, string>>, spec: MachineS
     `[ "$m" = slow ] && { echo $$ >> "${join(spec.dir, "dialing")}"; sleep 10; [ -d "${spec.dir}" ] || { echo "${spec.name} is stopped" >&2; exit 1; }; }`,
   ];
   // Ignore the appended hc connect command: an admitted dial can be paused here until after stop (#2525).
-  return `sh -c '${refusals.join("; ")}; echo $$ >> "${MACHINE_LINE_PID}"; exec env ${env} bun "${MACHINE_CONNECT}"' sh`;
+  return `sh -c '${refusals.join("; ")}; echo $$ >> "${join(spec.dir, "line.pid")}"; exec env ${env} bun "${MACHINE_CONNECT}"' sh`;
 }
 
 /** Starts each seed with `hc run --bg` in `cwd`. */
