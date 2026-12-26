@@ -101,7 +101,7 @@ export function PrivacySection() {
             <SettingRow
               inline
               title="Crash reports"
-              description="Error and crash diagnostics only. Performance traces, session replays, terminal buffers, and IP addresses are disabled."
+              description="Error and crash diagnostics only, with a random id made for crash reports only. Performance traces, session replays, terminal buffers, and IP addresses are disabled."
               disabledReason={ENV_DISABLED_REASON}
               control={(reason) => <Switch aria-label="Crash reports" checked={false} disabled {...reason} />}
             />
@@ -109,7 +109,7 @@ export function PrivacySection() {
             <SettingRow
               inline
               title="Crash reports"
-              description="Error and crash diagnostics only. Performance traces, session replays, terminal buffers, and IP addresses are disabled."
+              description="Error and crash diagnostics only, with a random id made for crash reports only. Performance traces, session replays, terminal buffers, and IP addresses are disabled."
               control={
                 <Switch
                   aria-label="Crash reports"
@@ -149,7 +149,7 @@ export function PrivacySection() {
             title="Delete my telemetry data"
             description={
               lastForget ??
-              "Deletes the local queue, rotates and removes this device's random install ID, and submits an erasure request to the collector."
+              "Deletes the local queue, removes this device's random install ID and crash report id, and submits an erasure request to the collector."
             }
             control={
               <Button variant="secondary" onClick={() => setConfirmForget(true)}>
@@ -187,7 +187,7 @@ export function PrivacySection() {
         onOpenChange={setConfirmForget}
         alert
         title="Delete telemetry data?"
-        description="This clears any unsent local events, submits a deletion request for this device's random install ID to t.omo.dev, and deletes the local install ID."
+        description="This clears any unsent local events, submits a deletion request for this device's random install ID to t.omo.dev, and deletes the local install ID and crash report id."
         actions={
           <>
             <Button variant="ghost" disabled={forgetting} onClick={() => setConfirmForget(false)}>

@@ -6,7 +6,7 @@ import { HostEvents } from "../telemetry/host-events.ts";
 import { HostTelemetrySurface } from "../telemetry/host-telemetry.ts";
 
 export const TELEMETRY_USAGE = `usage: doriface-host telemetry status [--json] [--state-dir <dir>]
-       doriface-host telemetry enable [--analytics-only | --crash-only] [--json] [--state-dir <dir>]
+       doriface-host telemetry enable [--analytics-only | --crash-only | --crash-id] [--json] [--state-dir <dir>]
        doriface-host telemetry disable [--json] [--state-dir <dir>]
        doriface-host telemetry forget [--rotate] [--local-only] [--endpoint <url>] [--json] [--state-dir <dir>]`;
 
@@ -17,12 +17,19 @@ export interface TelemetryCommandDeps {
   readonly control?: typeof requestControl | undefined;
 }
 
-function formatStatus(status: TelemetryStatus): string {
+function crashIdText(status: TelemetryStatus, crashIdCommand: string): string {
+  if (status.crashId === "agreed") return "allowed";
+  if (status.crashId === "declined") return "off (declined)";
+  return `off (not asked; run \`${crashIdCommand}\`)`;
+}
+
+function formatStatus(status: TelemetryStatus, crashIdCommand: string): string {
   const analytics = status.analyticsAllowed ? "active" : `off (${status.gateReason})`;
   const sentry = status.sentryAllowed ? "active" : "off";
   return [
     `telemetry analytics: ${analytics}`,
     `telemetry crash reporting: ${sentry}`,
+    `telemetry crash id: ${crashIdText(status, crashIdCommand)}`,
     `consent: ${status.consent}`,
     `feature flag: ${status.featureEnabled ? "on" : "off"}`,
     `queued events: ${status.queuedCount}`,
@@ -69,6 +76,7 @@ export async function telemetryCommand(
       "local-only": { type: "boolean", default: false },
       "analytics-only": { type: "boolean", default: false },
       "crash-only": { type: "boolean", default: false },
+      "crash-id": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -83,11 +91,20 @@ export async function telemetryCommand(
   if (values["analytics-only"] && values["crash-only"]) {
     throw new Error("--analytics-only and --crash-only cannot be combined");
   }
+  if (values["crash-id"] && action !== "enable") {
+    throw new Error("--crash-id applies only to `doriface-host telemetry enable`");
+  }
+  if (values["crash-id"] && (values["analytics-only"] || values["crash-only"])) {
+    throw new Error("--crash-id cannot be combined with --analytics-only or --crash-only");
+  }
 
-  const stateDir = values["state-dir"] ?? defaultStateDir(deps.env ?? process.env);
+  const env = deps.env ?? process.env;
+  const stateDir = values["state-dir"] ?? defaultStateDir(env);
+  const crashIdCommand =
+    `doriface-host telemetry enable --crash-id` + (stateDir === defaultStateDir(env) ? "" : ` --state-dir ${stateDir}`);
   const surface = new HostTelemetrySurface({
     stateDir,
-    env: deps.env ?? process.env,
+    env,
     endpoint: values.endpoint,
     featureEnabled: deps.featureEnabled,
     fetch: deps.fetch,
@@ -96,20 +113,38 @@ export async function telemetryCommand(
 
   if (action === "status") {
     const status = surface.status();
-    out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status)}\n`);
+    out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status, crashIdCommand)}\n`);
     return 0;
   }
 
   if (action === "enable") {
+    if (values["crash-id"]) {
+      if (!surface.status().sentryAllowed) {
+        throw new Error(
+          "crash reports are off: turn them on before allowing the crash id with `doriface-host telemetry enable --crash-only`",
+        );
+      }
+      surface.setPreferences({ crashId: "agreed" });
+      const status = surface.status();
+      await callControl(stateDir, { op: "telemetry-changed" }).catch(() => undefined);
+      out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status, crashIdCommand)}\n`);
+      return 0;
+    }
     const analyticsEnabled = !values["crash-only"];
     const crashReportingEnabled = !values["analytics-only"];
-    surface.setPreferences({ consent: "accepted", analyticsEnabled, crashReportingEnabled });
+    surface.setPreferences({
+      consent: "accepted",
+      analyticsEnabled,
+      crashReportingEnabled,
+      // Turning crash reports on is a yes to the crash id; turning them off clears it.
+      ...(crashReportingEnabled ? { crashId: "agreed" as const } : {}),
+    });
     // The headless notice's consent path: queued here, and sent by the running host this change reaches (or its next
     // start). A declined or crash-only choice records nothing, which the consent gate also guarantees.
     if (analyticsEnabled) new HostEvents(surface).consentDecided(analyticsEnabled, crashReportingEnabled);
     const status = surface.status();
     await callControl(stateDir, { op: "telemetry-changed" }).catch(() => undefined);
-    out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status)}\n`);
+    out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status, crashIdCommand)}\n`);
     return 0;
   }
 
@@ -120,7 +155,7 @@ export async function telemetryCommand(
       crashReportingEnabled: false,
     });
     await callControl(stateDir, { op: "telemetry-changed" }).catch(() => undefined);
-    out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status)}\n`);
+    out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status, crashIdCommand)}\n`);
     return 0;
   }
 

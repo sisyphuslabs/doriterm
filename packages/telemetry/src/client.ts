@@ -12,21 +12,22 @@ export { MemoryInstallIdStore, MemoryTelemetryQueue } from "./memory-stores.ts";
 import { encodeOtlpLogsJson } from "./otlp-json.ts";
 import { buildOtlpResource, randomHex } from "./resource-builder.ts";
 import { DORITERM_PRODUCT, validateEvent, validateResource } from "@doriface/telemetry-schema";
-import type {
-  ClientForgetResult,
-  FlushResult,
-  InstallIdStore,
-  PreferencesStore,
-  TelemetryAttributes,
-  TelemetryEnv,
-  TelemetryHostArch,
-  TelemetryOsType,
-  TelemetryPreferences,
-  TelemetryQueue,
-  TelemetrySdkLanguage,
-  TelemetryStatus,
-  TelemetrySurface,
-  TrackResult,
+import {
+  type ClientForgetResult,
+  type FlushResult,
+  isCrashIdConsent,
+  type InstallIdStore,
+  type PreferencesStore,
+  type TelemetryAttributes,
+  type TelemetryEnv,
+  type TelemetryHostArch,
+  type TelemetryOsType,
+  type TelemetryPreferences,
+  type TelemetryQueue,
+  type TelemetrySdkLanguage,
+  type TelemetryStatus,
+  type TelemetrySurface,
+  type TrackResult,
 } from "./types.ts";
 
 const DEFAULT_BATCH_SIZE = 50;
@@ -41,6 +42,8 @@ export interface TelemetryClientOptions {
   readonly instanceId?: string | undefined;
   readonly env: TelemetryEnv;
   readonly installIdStore: InstallIdStore;
+  /** The random id crash reports carry; `forget` deletes it even when the collector request fails. */
+  readonly crashIdStore?: InstallIdStore | undefined;
   readonly queue: TelemetryQueue;
   /** In a browser, a flush commits its queue edits under the same short lock as other tabs' writes, never over HTTP. */
   readonly withQueueWrite?: <T>(write: () => T) => Promise<T>;
@@ -96,6 +99,7 @@ export class TelemetryClient {
       consent: preferences.consent,
       analyticsEnabled: preferences.analyticsEnabled,
       crashReportingEnabled: preferences.crashReportingEnabled,
+      ...(preferences.crashId === undefined ? {} : { crashId: preferences.crashId }),
       ciOrTest: gate.ciOrTest,
       envDisabled: gate.envDisabled,
       sentryEnvDisabled: gate.sentryEnvDisabled,
@@ -106,7 +110,14 @@ export class TelemetryClient {
   }
 
   updatePreferences(next: TelemetryPreferences): TelemetryStatus {
-    const stamped: TelemetryPreferences = { ...next, updatedAt: next.updatedAt ?? new Date(this.#now()).toISOString() };
+    const { crashId, ...preferences } = next;
+    // Turning crash reports off clears the answer: a later yes is a new one. An unknown value reads as absent.
+    const kept = next.crashReportingEnabled && isCrashIdConsent(crashId) ? crashId : undefined;
+    const stamped: TelemetryPreferences = {
+      ...preferences,
+      ...(kept === undefined ? {} : { crashId: kept }),
+      updatedAt: next.updatedAt ?? new Date(this.#now()).toISOString(),
+    };
     this.#options.preferencesStore.write(stamped);
     if (stamped.consent === "declined" || !stamped.analyticsEnabled) {
       this.#options.queue.purge();
@@ -235,6 +246,7 @@ export class TelemetryClient {
       {
         endpoint: this.endpoint(),
         installIdStore: this.#options.installIdStore,
+        ...(this.#options.crashIdStore === undefined ? {} : { crashIdStore: this.#options.crashIdStore }),
         preferencesStore: this.#options.preferencesStore,
         purgeQueue: () => this.#purgeQueue(),
         fetch: this.#fetch,

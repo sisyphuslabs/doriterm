@@ -1,11 +1,12 @@
 import {
   type CrashHookTarget,
   type CrashReporter,
+  crashReportingStateOf,
   createCrashReporter,
   type SentryBuild,
   uncaughtExceptionHandlers,
 } from "@doriface/sentry";
-import type { TelemetryEnv, TelemetryStatus } from "@doriface/telemetry";
+import type { InstallIdStore, TelemetryEnv, TelemetryStatus } from "@doriface/telemetry";
 
 /** Set by apps/desktop/scripts/build.ts (`define`) for a release build only, from SENTRY_DSN_APP. */
 declare const DORIFACE_SENTRY_DSN: string | undefined;
@@ -25,14 +26,16 @@ export const desktopSentryBuild = (version: string): SentryBuild => ({
 export function startDesktopCrashReporting(input: {
   readonly status: TelemetryStatus;
   readonly env: TelemetryEnv;
+  readonly crashIds: InstallIdStore;
   readonly build: SentryBuild;
   readonly process?: CrashHookTarget | undefined;
 }): CrashReporter {
   const reporter = createCrashReporter({
     build: input.build,
     env: input.env,
+    crashIds: input.crashIds,
     handlers: uncaughtExceptionHandlers(input.process ?? process),
   });
-  reporter.apply(input.status);
+  reporter.apply(crashReportingStateOf(input.status));
   return reporter;
 }

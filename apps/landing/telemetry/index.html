@@ -260,8 +260,12 @@
             If you turn it on, a production build sends errors and crashes to Sentry: the error's type, its message and
             stack trace, the app version, operating system and which app it came from. Before a report leaves your
             device, terminal output, commands, environment and vault values, room ids, pairing codes, tokens,
-            home-folder user names, URL queries and request headers are removed, and no address or user field is
-            attached. No performance traces, no session recordings, no console or page activity are sent.
+            home-folder user names, URL queries and request headers are removed, and no address, name or email is
+            attached. After a separate yes, a report also carries a random id made for crash reports only, so we can
+            count how many installs an error affects. It is per app part (window, main process, host), not per person or
+            per device, and not linked to usage analytics. Until you say yes, reports go out without it. Turning crash
+            reports off or <strong>Delete my telemetry data</strong> deletes it; a desktop reinstall does not reset it.
+            No performance traces, no session recordings, no console or page activity are sent.
           </p>
           <h2 id="relay-counts">Relay counts</h2>
           <p>

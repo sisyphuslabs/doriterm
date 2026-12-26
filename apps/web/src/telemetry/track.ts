@@ -1,4 +1,5 @@
 import { followCrashReporting } from "./crash-loader.ts";
+import { guardedLocalStorage } from "../storage/guarded.ts";
 import { currentFeatureEntry, type FeatureEntry } from "./feature-entry.ts";
 import type * as JourneyModule from "./journey-track.ts";
 import type { AnsweredPrompt, AttentionAnswer, NotificationStep, OnboardingStep, ScanEnd } from "./journey.ts";
@@ -65,6 +66,7 @@ export function startCrashReporting(): void {
       reporting.startCrashReporting({
         store: runtime.telemetryConsentStore,
         env: runtime.browserTelemetryEnv(),
+        storage: guardedLocalStorage(),
         build: reporting.webSentryBuild(import.meta.env, reporting.crashSurface(), location.hostname),
         target: window,
       });

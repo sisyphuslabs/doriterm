@@ -12,6 +12,8 @@ import {
 import type { StorageLike } from "../storage/guarded.ts";
 
 export const TELEMETRY_INSTALL_ID_KEY = "doriface.telemetry.install-id.v1";
+/** The random id crash reports carry; never the one usage analytics hash. */
+export const CRASH_ID_KEY = "doriface.telemetry.crash-id.v1";
 export const TELEMETRY_QUEUE_KEY = "doriface.telemetry.queue.v1";
 export const TELEMETRY_PREFERENCES_KEY = "doriface.telemetry.preferences.v1";
 
@@ -48,13 +50,15 @@ function parseRecord(raw: unknown): QueuedTelemetryRecord | undefined {
 /** The random install_id in localStorage; created only by the SDK client after its consent gate passes. */
 export class StorageInstallIdStore implements InstallIdStore {
   readonly #storage: StorageLike;
+  readonly #key: string;
 
-  constructor(storage: StorageLike) {
+  constructor(storage: StorageLike, key: string = TELEMETRY_INSTALL_ID_KEY) {
     this.#storage = storage;
+    this.#key = key;
   }
 
   read(): string | undefined {
-    const stored = this.#storage.getItem(TELEMETRY_INSTALL_ID_KEY);
+    const stored = this.#storage.getItem(this.#key);
     return isInstallId(stored) ? stored : undefined;
   }
 
@@ -63,12 +67,12 @@ export class StorageInstallIdStore implements InstallIdStore {
   }
 
   remove(): void {
-    this.#storage.removeItem(TELEMETRY_INSTALL_ID_KEY);
+    this.#storage.removeItem(this.#key);
   }
 
   rotate(): string {
     const fresh = randomInstallId();
-    this.#storage.setItem(TELEMETRY_INSTALL_ID_KEY, fresh);
+    this.#storage.setItem(this.#key, fresh);
     return fresh;
   }
 }

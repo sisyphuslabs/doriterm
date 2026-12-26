@@ -14,7 +14,7 @@ path, an environment variable, a host name or a pairing code.
 | Surface                    | Default                              | Who receives it                                        | Identity                                      |
 | -------------------------- | ------------------------------------ | ------------------------------------------------------ | --------------------------------------------- |
 | 1. Product analytics       | off until you choose, then your call | `t.omo.dev` (our collector), mirrored to PostHog       | SHA-256 of a random install id                |
-| 2. Crash and error reports | off until you choose, then your call | Sentry                                                 | none                                          |
+| 2. Crash and error reports | off until you choose, then your call | Sentry                                                 | a random id, only after a separate yes        |
 | 3. Relay active counts     | always, anonymous                    | the reference relay only (its own access-checked page) | none (salted sketches, monthly salt)          |
 | 4. Push bridge             | only when you turn on notifications  | `push-doriface.omo.dev`, then Apple or Google          | the device's push token, used only to deliver |
 | 5. Release download counts | each download                        | `get.doriterm.com` (Cloudflare Analytics Engine)       | none                                          |
@@ -101,7 +101,7 @@ What these numbers can and cannot say:
 - Settings > Privacy > **Usage analytics** off, or **Turn off all**: sending stops and the local queue is deleted at
   once.
 - **Delete my telemetry data** (`doriface-host telemetry forget`): calls `POST https://t.omo.dev/v1/forget` with the
-  install hash, deletes the local queue and install id, and tells the bundled host to do the same. The collector
+  install hash, deletes the local queue, install id and crash report id, and tells the bundled host to do the same. The collector
   schedules deletion of every record under that hash and answers with its deadline (`deadline_days`).
 - Environment: `DORITERM_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` turn analytics off and lock
   the switch. CI and test runs never send (`isCiOrTestEnv`).
@@ -111,8 +111,16 @@ What these numbers can and cannot say:
 Sent only after you turn on **Crash reports**, and only from production builds. Errors and crashes only: no performance
 traces, no session replays, no breadcrumbs from the console or the page. Before a report leaves the device, a scrubber
 removes terminal output, commands, environment and vault values, room ids, pairing codes, tokens, home-directory user
-names, URL queries and fragments, and request headers; no IP address or user field is attached. A report holds the error
+names, URL queries and fragments, and request headers; no IP address, name or e-mail is attached. A report holds the error
 type, its scrubbed message and stack trace, the app version, the operating system and which surface it came from.
+
+A report also carries one random 32-byte id as `user.id`, only after a separate yes: an existing install with crash
+reports on is asked once, turning **Crash reports** on is a yes, and a headless host records it with `doriface-host
+telemetry enable --crash-id` (its `doriface-host telemetry status` shows whether the id is allowed). Until you say yes,
+reports go out without an id. The id is made with the first report, comes from nothing about you or your device, and is
+not the install id of usage analytics, so the two cannot be joined. It is per app part (the window, the main process,
+the host), not per person or per device. Turning **Crash reports** off or **Delete my telemetry data** deletes it; a
+desktop reinstall keeps the app data folder, so it does not reset the id, and those two are the ways to reset it.
 
 Turn it off in Settings > Privacy > **Crash reports**, or with `DORITERM_DISABLE_SENTRY=1`, `DORITERM_DISABLE_TELEMETRY=1`
 or `DO_NOT_TRACK=1`.

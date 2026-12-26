@@ -24,7 +24,8 @@ import { installHc } from "@doriface/host/hc-install";
 import electronUpdater from "electron-updater";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { CRASH_ID_FILENAME, FileInstallIdStore } from "@doriface/telemetry/node";
 import { contextMenuTemplate } from "../config/context-menu.ts";
 import { contentSecurityPolicy } from "../config/csp.ts";
 import { DEEP_LINK_SCHEME, deepLinkArg } from "../config/deep-link.ts";
@@ -119,6 +120,7 @@ import { registerCoreUpdateIpc } from "./desktop-update-ipc.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
 import { registerTelemetryIpc } from "./ipc-telemetry.ts";
+import { crashReportingStateOf } from "@doriface/sentry";
 import { desktopSentryBuild, startDesktopCrashReporting } from "./crash-reporting.ts";
 import { isPanePage } from "./browser-views.ts";
 import { browserPanes } from "./browser-panes.ts";
@@ -375,6 +377,7 @@ function ready(): void {
   const crashes = startDesktopCrashReporting({
     status: telemetry.status(),
     env: process.env,
+    crashIds: new FileInstallIdStore(dirname(telemetryFile), CRASH_ID_FILENAME),
     build: desktopSentryBuild(app.getVersion()),
   });
   app.on("will-quit", () => void crashes.stop());
@@ -523,7 +526,7 @@ function ready(): void {
     origin,
     client: telemetry,
     savePreferences: (preferences) => syncDesktopTelemetry(telemetryFile, preferences, localHost.runningEndpoint()),
-    onStatus: (status) => crashes.apply(status),
+    onStatus: (status) => crashes.apply(crashReportingStateOf(status)),
     forgetHost: () => forgetHostTelemetry(localHost.runningEndpoint()),
     flushSoon: flushTelemetrySoon,
   });

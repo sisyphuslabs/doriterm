@@ -202,8 +202,11 @@ async function serve(args: readonly string[]): Promise<void> {
   }).catch((error: unknown) => {
     throw asStartupError(error);
   });
-  const headlessNotice = new HostTelemetrySurface({ stateDir, env: process.env }).consumeHeadlessNotice();
+  const telemetrySurface = new HostTelemetrySurface({ stateDir, env: process.env });
+  const headlessNotice = telemetrySurface.consumeHeadlessNotice();
   if (headlessNotice !== undefined) log(headlessNotice);
+  const crashIdNotice = telemetrySurface.consumeCrashIdNotice();
+  if (crashIdNotice !== undefined) log(crashIdNotice);
   const session = defaults.session === undefined ? "" : `, session ${defaults.session}`;
   log(`doriface-host ${HOST_VERSION} listening on ${host.url} (hc ${host.hcVersion}${session})`);
   const e2ee = host.e2ee;

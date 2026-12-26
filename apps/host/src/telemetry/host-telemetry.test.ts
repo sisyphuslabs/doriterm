@@ -157,6 +157,25 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
           body: JSON.stringify({ consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true }),
         });
         expect(enableRes.status).toBe(200);
+        const crashIdRes = await app.request("/v1/telemetry", {
+          method: "PUT",
+          headers: { authorization: "Bearer secret-token", "content-type": "application/json" },
+          body: JSON.stringify({
+            consent: "accepted",
+            analyticsEnabled: true,
+            crashReportingEnabled: true,
+            crashId: "agreed",
+          }),
+        });
+        expect(crashIdRes.status).toBe(200);
+        expect(await crashIdRes.json()).toMatchObject({ crashId: "agreed" });
+        const garbageRes = await app.request("/v1/telemetry", {
+          method: "PUT",
+          headers: { authorization: "Bearer secret-token", "content-type": "application/json" },
+          body: JSON.stringify({ crashId: "maybe" }),
+        });
+        expect(garbageRes.status).toBe(200);
+        expect(await garbageRes.json()).toMatchObject({ crashId: "agreed" });
         surface.track("omo.doriterm_host_started", {
           "omo.launch_mode": "bundled",
           "omo.mesh_enabled": false,
@@ -172,6 +191,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
         });
         expect(optOutRes.status).toBe(200);
         expect(await optOutRes.json()).toMatchObject({ consent: "declined", queuedCount: 0, analyticsAllowed: false });
+        expect(surface.preferences().crashId).toBeUndefined();
         expect(surface.queuedCount()).toBe(0);
 
         // Forget via POST /v1/telemetry/forget removes install_id after collector 202.
