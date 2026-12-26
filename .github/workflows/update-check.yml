@@ -21,6 +21,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # GitHub can answer a release download with an error for a minute, so it is asked again for about four (#5165).
+  FETCH: curl --retry 8 --retry-max-time 300 --retry-all-errors -fsSL
+
 jobs:
   update:
     name: ${{ matrix.package.name }}, ${{ matrix.from == 'old' && 'updated' || 'first install' }}
@@ -67,14 +71,22 @@ jobs:
           no-cache: ${{ matrix.package.runner == 'windows-11-arm' }}
       - run: bun install --frozen-lockfile
         working-directory: .
-      - name: Install the release
+      - name: Fetch the release
         run: |
-          sum() { curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$1/SHA256SUMS.txt" | grep " [ *]${FILE/VERSION/$1}$" | cut -d ' ' -f 1; }
           mkdir "$RUNNER_TEMP/app"
           cd "$RUNNER_TEMP/app"
+          sum() { $FETCH "$RELEASES/v$1/SHA256SUMS.txt" | grep " [ *]${FILE/VERSION/$1}$" | cut -d ' ' -f 1; }
           setup="${FILE/VERSION/$INSTALL}"
-          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$INSTALL/$setup"
+          $FETCH -O "$RELEASES/v$INSTALL/$setup"
           echo "$(sum "$INSTALL")  $setup" | sha256sum --check
+          if [ "$KIND" = appimage ]; then
+            echo "OLD_SHA256=$(sum "$OLD")" >> "$GITHUB_ENV"
+            echo "NEW_SHA256=$(sum "$NEW")" >> "$GITHUB_ENV"
+          fi
+      - name: Install the release
+        run: |
+          cd "$RUNNER_TEMP/app"
+          setup="${FILE/VERSION/$INSTALL}"
           case "$KIND" in
             nsis)
               "./$setup" /S
@@ -92,8 +104,6 @@ jobs:
               chmod +x "$setup"
               app="$PWD/$setup"
               ldconfig -p | grep -q libfuse.so.2 || { sudo apt-get update -q; sudo apt-get install -yq libfuse2t64; }
-              echo "OLD_SHA256=$(sum "$OLD")" >> "$GITHUB_ENV"
-              echo "NEW_SHA256=$(sum "$NEW")" >> "$GITHUB_ENV"
               ;;
             deb)
               sudo apt-get update -q
@@ -138,10 +148,12 @@ jobs:
       PARTNER: ${{ matrix.app }}, other computer
       RELEASE: https://github.com/sisyphuslabs/doriterm/releases/download/v${{ inputs.new }}
     steps:
+      - name: Fetch the released host
+        run: |
+          $FETCH -O "$RELEASE/doriface-host-linux-x64"
+          $FETCH "$RELEASE/SHA256SUMS.txt" | grep ' [ *]doriface-host-linux-x64$' | sha256sum --check
       - name: Start the released host
         run: |
-          curl --retry 5 --retry-all-errors -fsSLO "$RELEASE/doriface-host-linux-x64"
-          curl --retry 5 --retry-all-errors -fsSL "$RELEASE/SHA256SUMS.txt" | grep ' [ *]doriface-host-linux-x64$' | sha256sum --check
           chmod +x doriface-host-linux-x64
           ./doriface-host-linux-x64 --install-hc
           export PATH="$HOME/.local/bin:$PATH"
@@ -195,13 +207,17 @@ jobs:
           no-cache: ${{ matrix.package.runner == 'windows-11-arm' }}
       - run: bun install --frozen-lockfile
         working-directory: .
-      - name: Install the release
+      - name: Fetch the release
         run: |
           mkdir "$RUNNER_TEMP/app"
           cd "$RUNNER_TEMP/app"
           setup="${FILE/VERSION/$NEW}"
-          curl --retry 5 --retry-all-errors -fsSLO "$RELEASES/v$NEW/$setup"
-          curl --retry 5 --retry-all-errors -fsSL "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$setup$" | sha256sum --check
+          $FETCH -O "$RELEASES/v$NEW/$setup"
+          $FETCH "$RELEASES/v$NEW/SHA256SUMS.txt" | grep " [ *]$setup$" | sha256sum --check
+      - name: Install the release
+        run: |
+          cd "$RUNNER_TEMP/app"
+          setup="${FILE/VERSION/$NEW}"
           "./$setup" /S
           # The one-click installer returns before it is done; on ARM it takes minutes.
           for _ in $(seq 1 300); do
