@@ -108,49 +108,45 @@ async function leaves(round: string, shell: string, named: boolean): Promise<voi
     const [first, second] = [await host(`one-${tag}`, true), await host(`two-${tag}`, named)];
     hosts.push(first, second);
     const version = (await run(shell, ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"])).text.trim();
-    // The second computer has a mesh of its own, as the desktop app makes one.
-    await second.call(["mesh", "pair", "--auto", "--no-qr"]);
-    const own = await meshOf(second);
-    const invite = async (): Promise<string> => {
-      const link = linkOf((await first.call(["mesh", "pair", "--auto", "--no-qr"])).text);
+    const joins = async (joiner: Host, inviter: Host, name: string): Promise<Said> => {
+      const link = linkOf((await inviter.call(["mesh", "pair", "--auto", "--no-qr"])).text);
+      if (link === "") throw new Error("no invite");
       const file = join(temp, `link-${tag}`);
       writeFileSync(file, link);
-      if (link === "") throw new Error("no invite");
-      return file;
+      return joiner.call(["mesh", "join", "--yes", "--name", name, "--from-file", file]);
     };
-    const join1 = async (): Promise<Said> =>
-      second.call(["mesh", "join", "--yes", "--name", `two-${tag}`, "--from-file", await invite()]);
-    const refused = await join1();
-    const command = /(& '.+)$/m.exec(refused.text)?.[1]?.trim() ?? "";
-    if (command === "") throw new Error(`no command shown: ${refused.text.replaceAll(/#\S+/g, "#...").slice(0, 400)}`);
-    const left = await typed(shell, command, second.env);
+    const shownIn = (said: Said): string => /(& '.+)$/m.exec(said.text)?.[1]?.trim() ?? "";
+    const left = (said: Said): boolean => /left the mesh/.test(said.text) && /EXIT 0/.test(said.text);
+    // The words for a computer that is in this mesh already.
+    const joined = await joins(second, first, `two-${tag}`);
+    const again = await joins(second, first, `two-${tag}`);
+    const command = shownIn(again);
+    if (command === "") throw new Error(`no command shown: ${again.text.replaceAll(/#\S+/g, "#...").slice(0, 400)}`);
+    const leaving = await typed(shell, command, second.env);
     const after = await meshOf(second);
-    const joined = await join1();
-    const again = await join1();
-    const command2 = /(& '.+)$/m.exec(again.text)?.[1]?.trim() ?? "";
-    const left2 = command2 === "" ? { code: null, text: "" } : await typed(shell, command2, second.env);
-    const end = await meshOf(second);
+    // The first computer is alone in its mesh now: the words for a computer with a mesh of its own.
+    const refused = await joins(first, second, `one-${tag}`);
+    const command2 = shownIn(refused);
+    const leaving2 = command2 === "" ? { code: null, text: "no command" } : await typed(shell, command2, first.env);
+    const rejoined = await joins(first, second, `one-${tag}`);
     const ok =
-      /left the mesh/.test(left.text) &&
-      /EXIT 0/.test(left.text) &&
       /joined mesh/.test(joined.text) &&
       /already in mesh/.test(again.text) &&
-      /left the mesh/.test(left2.text) &&
-      /EXIT 0/.test(left2.text);
+      left(leaving) &&
+      refused.text.includes("in PowerShell") &&
+      left(leaving2) &&
+      /joined mesh/.test(rejoined.text);
     if (!ok) failed.push(round);
     say(round, {
       ok,
       version,
-      own,
-      refusalNamesPowerShell: refused.text.includes("in PowerShell"),
       command,
-      left: left.text.trim(),
+      leaving: leaving.text.trim(),
       after,
-      joined: joined.text.trim().slice(0, 120),
-      again: again.text.trim().slice(0, 160),
-      command2Same: command2 === command,
-      left2: left2.text.trim(),
-      end,
+      refused: refused.text.trim().slice(0, 260),
+      command2,
+      leaving2: leaving2.text.trim(),
+      rejoined: rejoined.text.trim().slice(0, 200),
     });
   } catch (error) {
     failed.push(round);
