@@ -6,9 +6,8 @@ import {
   type NamingEntry,
   type RevokedEntry,
 } from "../mesh/authorize-index.ts";
-import { isRecord } from "./files.ts";
+import { isRecord, MESH_FILE } from "./files.ts";
 
-export const MESH_FILE = "mesh.json";
 /**
  * The formats this build reads. A file above the highest is refused at the guard below, before any index is rebuilt or
  * authorization runs, which is what makes an old reader refuse new semantics instead of silently dropping them.

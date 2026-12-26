@@ -126,6 +126,20 @@ jobs:
             echo "== host for the $client client"
             cat "$RUNNER_TEMP/host-$client.log"
           done
+      # Only these lines: what each connection was for that the host refused as no member.
+      - name: The questions about the mesh the hosts refused
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/refusals"
+          for client in windows macos; do
+            grep "source=roster" "$RUNNER_TEMP/host-$client.log" > "$RUNNER_TEMP/refusals/$client.txt" || true
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: soak-host-refusals
+          path: ${{ runner.temp }}/refusals/
+          retention-days: 1
 
   client:
     name: Client (${{ matrix.label }})
@@ -219,7 +233,7 @@ jobs:
 
   report:
     name: Report
-    needs: [client]
+    needs: [host, client]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -232,6 +246,10 @@ jobs:
           pattern: soak-result-*
           merge-multiple: true
           path: results
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: soak-host-refusals
+          path: refusals
       - name: Summary
         run: |
           {
@@ -240,3 +258,5 @@ jobs:
             bun apps/web/soak/report.ts results
           } >> "$GITHUB_STEP_SUMMARY"
           bun apps/web/soak/report.ts results
+      - name: Every refused connection was a question about the mesh
+        run: bun apps/web/soak/refusals.ts results refusals

@@ -17,6 +17,7 @@ import { relayCommand } from "./commands/relay.ts";
 import { hostAgentSkill, SKILL_USAGE, skillCommand } from "./commands/skill.ts";
 import { TELEMETRY_USAGE, telemetryCommand } from "./commands/telemetry.ts";
 import { installHerdrCore } from "./commands/install-hc.ts";
+import { waitForTurn } from "./commands/wait-host.ts";
 import { runsFromSource } from "./mesh/program.ts";
 import { HOST_VERSION, startHost } from "./host.ts";
 import {
@@ -180,6 +181,7 @@ async function serve(args: readonly string[]): Promise<void> {
   // (docs/install.md). A checkout someone tries or tests must not replace them.
   const installed = !runsFromSource() || startedByService();
   const appGone = values["exit-with-stdin"] ? appIsGone() : undefined;
+  if (startedByService()) await waitForTurn(stateDir, log);
   // Past this point the command line was accepted: a failure is the host's, never a reason to print the usage.
   const host = await startHost({
     listen,

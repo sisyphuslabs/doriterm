@@ -12,11 +12,11 @@ import {
 import { JoinRefused, type OwnCard } from "@doriface/mesh/join";
 import { join } from "node:path";
 import type { AuthorizeIndex } from "../mesh/authorize-index.ts";
-import { createPrivateJson, ensureStateDir, fileStamp, writePrivateJson } from "./files.ts";
+import { createPrivateJson, ensureStateDir, fileStamp, MESH_FILE, writePrivateJson } from "./files.ts";
 import { DEFAULT_LOCK_TIMEOUT_MS, withStateLock } from "./lock.ts";
 import { recordClientSession } from "./client-session-record.ts";
 import { cleanupAfterWrite, withIndex } from "./mesh-cleanup.ts";
-import { MESH_FILE, type MeshFile, meshFileJson, newMeshFile } from "./mesh-file.ts";
+import { type MeshFile, meshFileJson, newMeshFile } from "./mesh-file.ts";
 import { readMeshFile, unreadableMesh } from "./mesh-read.ts";
 import { cardBody, foundBody, persistedIndex } from "./mesh-records.ts";
 import { type MergeResult, type MeshTx, ownN, Transaction } from "./mesh-tx.ts";

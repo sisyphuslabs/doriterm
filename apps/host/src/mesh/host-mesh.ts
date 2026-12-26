@@ -19,7 +19,7 @@ import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
 import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import { serveJoin } from "./invite.ts";
-import { joinMesh } from "./join-dial.ts";
+import { alreadyJoined, joinMesh } from "./join-dial.ts";
 import { INVITER_EXPECTS, MeshLines } from "./lines.ts";
 import type { CounterFloor } from "./merge.ts";
 import { PendingJoins } from "./pending-joins.ts";
@@ -72,6 +72,8 @@ export interface MeshJoined {
   readonly meshId: string;
   readonly hostId: string;
   readonly withdrewOffer: boolean;
+  /** This host was in that mesh before the request, which changed nothing. */
+  readonly already?: true;
 }
 
 export interface MeshJoinRequest {
@@ -261,7 +263,10 @@ export class HostMesh {
   }
 
   /** `mesh join` run by this host: refusals, the pairing handshake with the host key, the welcome, then it stays up. */
-  join(request: MeshJoinRequest, confirm?: (code: string) => Promise<boolean>): Promise<MeshJoined> {
+  async join(request: MeshJoinRequest, confirm?: (code: string) => Promise<boolean>): Promise<MeshJoined> {
+    const { stateDir, identity, log } = this.#options;
+    const already = alreadyJoined({ stateDir, identity, log, target: parseTarget(request.target) });
+    if (already !== undefined) return { ...already, withdrewOffer: false, already: true };
     const members = (): number | undefined => meshMemberCount(this.#options.mesh);
     return recordMeshAction(this.#options.events, "join", () => this.#join(request, confirm), members);
   }

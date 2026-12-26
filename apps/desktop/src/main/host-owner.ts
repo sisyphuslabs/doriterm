@@ -1,3 +1,6 @@
+import { MESH_FILE } from "@doriface/host/state-dir";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   isMcpClient,
   isPairedDevice,
@@ -100,8 +103,22 @@ function parseMeshJoin(result: unknown): MeshJoinAnswer {
   return meshFailed("This computer's host sent a join answer this app does not understand.");
 }
 
+/** The host's words for a hostId its mesh does not hold (apps/host/src/mesh/revoke-plan.ts). */
+const NO_SUCH_MEMBER = /^no member ".*" in this host's view of the mesh/;
+
+/**
+ * The page names the machine by its hostId, so the host's answers tell apart a computer that is in no mesh from one that
+ * is in a mesh but does not know that machine, which may already be disconnected or be in another mesh (#5259).
+ */
+const classifyRevoke = (answer: MeshRevokeAnswer): MeshRevokeAnswer => {
+  if (!("refused" in answer) || answer.refused !== "failed") return answer;
+  if (answer.reason === "this host is in no mesh") return { refused: "not-member" };
+  if (NO_SUCH_MEMBER.test(answer.reason)) return { refused: "unknown-member" };
+  return answer;
+};
+
 function parseMeshRevoke(result: unknown): MeshRevokeAnswer {
-  if (result === null) return meshFailed("this host is in no mesh");
+  if (result === null) return { refused: "not-member" };
   if (typeof result === "object" && result !== null) {
     const answer = {
       written: Reflect.get(result, "written"),
@@ -138,6 +155,9 @@ async function runOwnerOp<T>(
     readonly parseControl: (result: unknown) => T;
     readonly onUnavailable: (reason: string) => T;
     readonly tooOldMessage: string;
+    /** The answer without a host, where starting one could only refuse; undefined starts it. */
+    readonly withoutHost?: (stateDir: string) => T | undefined;
+    readonly onStartFailed?: (details: string) => T;
   },
 ): Promise<T> {
   const running = target.runningEndpoint();
@@ -149,6 +169,8 @@ async function runOwnerOp<T>(
     if (reply.kind !== "no-host") {
       return mapControlReply(reply, op.parseControl, op.onUnavailable, op.tooOldMessage);
     }
+    const answer = op.withoutHost?.(dir);
+    if (answer !== undefined) return answer;
   }
 
   let endpoint: LocalHostEndpoint;
@@ -162,7 +184,7 @@ async function runOwnerOp<T>(
       }
       return op.onUnavailable(error.failure.message);
     }
-    return op.onUnavailable(errorMessage(error));
+    return (op.onStartFailed ?? op.onUnavailable)(errorMessage(error));
   }
   return op.viaEndpoint(endpoint);
 }
@@ -231,22 +253,27 @@ export function createHostOwner(target: HostOwnerTarget): HostOwner {
         onUnavailable: meshFailed,
         tooOldMessage: "This computer's doriface-host service is too old to join a mesh; update and restart it.",
       }),
-    meshRevoke: (member, expect) =>
-      runOwnerOp(target, {
-        control: {
-          op: "mesh-revoke",
-          member,
-          compromised: false,
-          yes: expect !== undefined,
-          preview: expect === undefined,
-          ...(expect === undefined ? {} : { expect }),
-        },
-        timeoutMs: MESH_REVOKE_TIMEOUT_MS,
-        viaEndpoint: (endpoint) => requestMeshRevoke(endpoint, member, expect),
-        parseControl: parseMeshRevoke,
-        onUnavailable: meshFailed,
-        tooOldMessage:
-          "This computer's doriface-host service is too old to disconnect a machine; update and restart it.",
-      }),
+    meshRevoke: async (member, expect) =>
+      classifyRevoke(
+        await runOwnerOp<MeshRevokeAnswer>(target, {
+          control: {
+            op: "mesh-revoke",
+            member,
+            compromised: false,
+            yes: expect !== undefined,
+            preview: expect === undefined,
+            ...(expect === undefined ? {} : { expect }),
+          },
+          timeoutMs: MESH_REVOKE_TIMEOUT_MS,
+          viaEndpoint: (endpoint) => requestMeshRevoke(endpoint, member, expect),
+          parseControl: parseMeshRevoke,
+          onUnavailable: meshFailed,
+          tooOldMessage:
+            "This computer's doriface-host service is too old to disconnect a machine; update and restart it.",
+          // Only a member signs a revoke: a host that never joined a mesh is not started, nor asked to install what it runs.
+          withoutHost: (dir) => (existsSync(join(dir, MESH_FILE)) ? undefined : { refused: "not-member" }),
+          onStartFailed: (details) => ({ refused: "failed", reason: "This computer's host did not start.", details }),
+        }),
+      ),
   };
 }
