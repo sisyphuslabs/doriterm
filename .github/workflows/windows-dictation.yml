@@ -1,7 +1,9 @@
 name: Windows dictation
 
 # The SAPI 5 addon (apps/desktop/native/speech/speech-win.cc, #749) compiles with MSVC on both release CPUs, loads in the
-# Electron the app ships and recognizes a synthesized WAV. A real microphone still needs a person with a Windows PC.
+# Electron the app ships and recognizes a synthesized WAV. speech-whisper (native/speech/whisper), which dictates Korean,
+# is built from source there too and dictates recorded speech with the model the app downloads; the job prints its share
+# of wrong characters and how long the words take on that runner. A real microphone still needs a person with a Windows PC.
 # A draft pull request skips it, and leaving draft runs it.
 on:
   pull_request:
@@ -9,10 +11,16 @@ on:
     paths:
       - .github/workflows/windows-dictation.yml
       - apps/desktop/native/speech/*win*
+      - apps/desktop/native/speech/whisper/**
       - apps/desktop/src/main/dictation.ts
+      - apps/desktop/src/main/speech*.ts
       - apps/desktop/src/shared/bridge.ts
       - apps/desktop/scripts/build-speech.ts
-      - apps/desktop/scripts/build-speech-win.*
+      - apps/desktop/scripts/build-speech-win.ts
+      - apps/desktop/scripts/build-whisper.ts
+      - apps/desktop/scripts/visual-studio.*
+      - apps/desktop/scripts/whisper-recognition.ts
+      - apps/desktop/scripts/whisper-sentences.tsv
       - apps/desktop/scripts/speech-smoke-win.mjs
       - apps/desktop/scripts/speech-wav.ps1
       - apps/desktop/package.json
@@ -36,7 +44,7 @@ jobs:
           - { arch: x64, runner: windows-2025 }
           - { arch: arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -54,19 +62,23 @@ jobs:
         working-directory: apps/desktop
         run: bun run build
       # The runner has the Visual C++ runtime, so the load below passes with or without it; a user's PC may lack it (#749).
-      - name: The addon needs no Visual C++ runtime
+      - name: Nothing dictation loads needs the Visual C++ runtime
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\*\dumpbin.exe" | Select-Object -Last 1
           if (-not $dumpbin) { throw "no dumpbin.exe beside the x64-hosted compiler the build used" }
-          $libraries = & $dumpbin /nologo /dependents apps/desktop/dist/native/speech.node
-          if ($LASTEXITCODE -ne 0) { throw "dumpbin exited $LASTEXITCODE" }
-          $libraries
-          if (-not ($libraries -match "KERNEL32\.dll")) { throw "dumpbin listed no libraries" }
-          $runtime = $libraries -match "VCRUNTIME|MSVCP"
-          if ($runtime) { throw "speech.node needs the Visual C++ runtime: $($runtime.Trim() -join ', ')" }
+          $natives = Get-ChildItem apps/desktop/dist/native -File | Where-Object Extension -in ".node", ".exe", ".dll"
+          foreach ($name in "speech.node", "speech-whisper.exe") { if ($natives.Name -notcontains $name) { throw "no $name" } }
+          foreach ($native in $natives) {
+            $libraries = & $dumpbin /nologo /dependents $native.FullName
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin exited $LASTEXITCODE for $($native.Name)" }
+            $libraries
+            if (-not ($libraries -match "\.dll")) { throw "dumpbin listed no libraries for $($native.Name)" }
+            $runtime = $libraries -match "VCRUNTIME|MSVCP"
+            if ($runtime) { throw "$($native.Name) needs the Visual C++ runtime: $($runtime.Trim() -join ', ')" }
+          }
       - name: The addon loads in Electron and recognizes a WAV
         working-directory: apps/desktop
         env:
@@ -76,3 +88,11 @@ jobs:
           bun -e 'require("electron")'
           electron=$(bun -e 'console.log(require("electron"))')
           "$electron" scripts/speech-smoke-win.mjs "$(cygpath -m "$PWD/dist/native/speech.node")"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-recordings-${{ hashFiles('apps/desktop/scripts/whisper-recognition.ts', 'apps/desktop/src/main/speech-model-files.ts') }}
+          enableCrossOsArchive: true
+      - name: Korean speech is recognized
+        working-directory: apps/desktop
+        run: bun scripts/whisper-recognition.ts dist/native/speech-whisper.exe "$RUNNER_TEMP/speech"

@@ -81,6 +81,7 @@ export function errorFor(code: string, local: boolean): VoiceError | null {
     case "dictation-mac":
     case "mic-windows":
     case "device-windows":
+    case "model-downloading":
       return code;
     // Soniox chosen, and no key this device can open in the mesh vault (#3067).
     case "soniox-key":

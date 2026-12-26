@@ -73,7 +73,11 @@ describe("packaging dictation for macOS (#726)", () => {
 });
 
 describe("packaging dictation for Windows (#749)", () => {
-  test("the SAPI addon ships outside asar at the path the main process loads it from", () => {
-    expect(win.extraResources).toContainEqual({ from: "dist/native", to: "native", filter: ["speech.node"] });
+  test("the SAPI addon and speech-whisper with its libraries ship outside asar, where the main process looks", () => {
+    expect(win.extraResources).toContainEqual({
+      from: "dist/native",
+      to: "native",
+      filter: ["speech.node", "speech-whisper*", "*.dll"],
+    });
   });
 });

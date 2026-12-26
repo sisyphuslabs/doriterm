@@ -103,6 +103,12 @@ export const Channel = {
   dictationAbort: "doriface:dictation-abort",
   /** Main to renderer: one event of the session this page started. */
   dictationEvent: "doriface:dictation-event",
+  /** Renderer to main: the state of the speech model this PC downloads for a language Windows can't recognize (#749). */
+  dictationModel: "doriface:dictation-model",
+  /** Renderer to main: download that model, or try again after a failure. */
+  dictationModelDownload: "doriface:dictation-model-download",
+  /** Main to renderer: the model's new state. */
+  dictationModelChanged: "doriface:dictation-model-changed",
   /** Renderer to main: Paste invite, the clipboard's invite link read by the shell on the person's click (#2656). */
   pasteInvite: "doriface:paste-invite",
   /** Renderer to main: the terminal menu's Paste, the clipboard's text read by the shell on the person's click. */
@@ -128,6 +134,7 @@ export const DICTATION_REFUSALS = [
   "device-mac",
   "mic-windows",
   "device-windows",
+  "model-downloading",
   "busy",
   "start-failed",
   "service",
@@ -140,11 +147,28 @@ export type DictationStartAnswer =
 
 export const MAX_START_DETAIL = 200;
 
-/** Where macOS can recognize a language: on this Mac, only on Apple's servers (no on-device download), or nowhere. */
-export const DICTATION_REACHES = ["device", "server", "none"] as const;
+/**
+ * Where a language can be recognized: on this computer, only on Apple's servers (no on-device download), on this
+ * computer once its speech model is downloaded (#749), or nowhere.
+ */
+export const DICTATION_REACHES = ["device", "server", "download", "none"] as const;
 export type DictationReach = (typeof DICTATION_REACHES)[number];
 export const isDictationReach = (value: unknown): value is DictationReach =>
   DICTATION_REACHES.some((known) => known === value);
+
+/** The downloaded speech model (#749). `total` is its size in bytes; `failed` waits for the person to try again. */
+export type DictationModel =
+  | { readonly state: "absent" | "ready" | "failed"; readonly total: number }
+  | { readonly state: "downloading"; readonly received: number; readonly total: number };
+
+const isByteCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
+
+export function isDictationModel(value: unknown): value is DictationModel {
+  if (typeof value !== "object" || value === null || !isByteCount(Reflect.get(value, "total"))) return false;
+  const state: unknown = Reflect.get(value, "state");
+  if (state === "downloading") return isByteCount(Reflect.get(value, "received"));
+  return state === "absent" || state === "ready" || state === "failed";
+}
 
 /**
  * One event of a dictation session, as the system recognizer reports it. Never carries audio. An error's `detail` is
@@ -612,6 +636,12 @@ export interface DorifaceBridge
   dictationAbort?(session: number): Promise<boolean>;
   /** Calls `listener` with every event of the sessions this page started. */
   onDictationEvent?(listener: (event: DictationEvent) => void): void;
+  /** The speech model a `download` language needs (#749); null when this build downloads none. */
+  dictationModel?(): Promise<DictationModel | null>;
+  /** Starts its download; one that runs or is finished is left alone. */
+  dictationModelDownload?(): Promise<void>;
+  /** Calls `listener` with each new state of the model. */
+  onDictationModel?(listener: (model: DictationModel) => void): void;
   /**
    * Paste invite: the shell reads the clipboard itself, only right after the person's own click or key in this page,
    * and answers only an invite link; the page holds no clipboard read permission (#2656).

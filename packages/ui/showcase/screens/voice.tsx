@@ -24,6 +24,10 @@ const STATES: readonly { readonly label: string; readonly state: VoiceState }[] 
   },
   { label: "Windows: microphone privacy is off", state: { kind: "error", reason: "mic-windows" } },
   { label: "Windows: no recognizer for the language", state: { kind: "error", reason: "device-windows" } },
+  {
+    label: "Windows: the language's speech model is still downloading",
+    state: { kind: "error", reason: "model-downloading" },
+  },
   { label: "Error: no speech heard", state: { kind: "error", reason: "no-speech" } },
   {
     label: "Unavailable: no speech recognition in this browser",

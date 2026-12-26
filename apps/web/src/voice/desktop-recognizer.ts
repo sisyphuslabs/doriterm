@@ -1,8 +1,11 @@
 import { bridgeMethod } from "../desktop/bridge.ts";
 import type { LocalAvailability, Recognizer, RecognizerClass, RecognizerOptions } from "./recognizer.ts";
 
-/** Where the system can recognize a language: on this computer, only on Apple's servers (macOS), or nowhere. */
-export type DictationReach = "device" | "server" | "none";
+/**
+ * Where the app can recognize a language: on this computer, only on Apple's servers (macOS), on this computer once its
+ * speech model is downloaded (Windows, #749), or nowhere.
+ */
+export type DictationReach = "device" | "server" | "download" | "none";
 
 /**
  * The desktop app's recognizer: the system's own (macOS Speech, #726; Windows SAPI, #749), run by the app's main
@@ -15,8 +18,8 @@ export interface DesktopDictation {
   reach(lang: string): Promise<DictationReach>;
   /**
    * A session id, or why none started (`mic-system`, `speech-system`, `device-mac`, `mic-windows`, `device-windows`,
-   * `busy`, `start-failed` with the recognizer's own message as `detail`, `service`). `server`: the person's yes to
-   * Apple's servers for `lang`.
+   * `model-downloading`, `busy`, `start-failed` with the recognizer's own message as `detail`, `service`). `server`:
+   * the person's yes to Apple's servers for `lang`.
    */
   start(
     lang: string,
@@ -33,7 +36,7 @@ export type DesktopDictationEvent =
   | { readonly session: number; readonly kind: "result"; readonly text: string; readonly final: boolean }
   | { readonly session: number; readonly kind: "error"; readonly code: string; readonly detail?: string };
 
-const field = (value: unknown, key: string): unknown =>
+export const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 
 /** One event from the shell, checked: the page treats the bridge as an untrusted boundary. */
@@ -58,12 +61,12 @@ export function parseDictationEvent(value: unknown): DesktopDictationEvent | nul
 
 /** The shell's answer; a shell from before Apple's servers answered true or false for the device alone. */
 function parseReach(value: unknown): DictationReach {
-  if (value === "device" || value === "server") return value;
+  if (value === "device" || value === "server" || value === "download") return value;
   return value === true ? "device" : "none";
 }
 
-const report = (what: string) => (error: unknown) => console.error(`dictation ${what}: ${String(error)}`);
-const settle = (result: unknown, what: string): void => {
+export const report = (what: string) => (error: unknown) => console.error(`dictation ${what}: ${String(error)}`);
+export const settle = (result: unknown, what: string): void => {
   if (result instanceof Promise) result.catch(report(what));
 };
 
@@ -106,7 +109,8 @@ const emit = (target: EventTarget, type: string, fields: Record<string, unknown>
 /**
  * The shell's sessions as the page's `Recognizer`: the same events a browser recognizer fires, so `Dictation` drives it
  * unchanged. On the device unless `processLocally` is turned off for a language with the person's yes to Apple's
- * servers; there is nothing to install.
+ * servers. A language whose model is not downloaded yet counts as available, so the person's press reaches the shell,
+ * which downloads it and refuses this start.
  */
 export function desktopRecognizer(shell: DesktopDictation): RecognizerClass {
   const live = new Map<number, DesktopRecognizer>();
@@ -175,8 +179,10 @@ export function desktopRecognizer(shell: DesktopDictation): RecognizerClass {
     if (lang === undefined) return "none";
     return shell.reach(lang).catch((): DictationReach => "none");
   };
-  const available = async (options: RecognizerOptions): Promise<LocalAvailability> =>
-    (await reach(options)) === "device" ? "available" : "unavailable";
+  const available = async (options: RecognizerOptions): Promise<LocalAvailability> => {
+    const where = await reach(options);
+    return where === "device" || where === "download" ? "available" : "unavailable";
+  };
   const server = async (options: RecognizerOptions): Promise<boolean> => (await reach(options)) === "server";
   return Object.assign(DesktopRecognizer, { available, server });
 }

@@ -5,6 +5,7 @@ import { HcInstallError, type HcInstalled } from "@doriface/host/hc-install";
 import { Channel } from "../src/shared/bridge.ts";
 import { ipcHandlers, type IpcReplySender, type IpcSender } from "../src/main/ipc-handlers.ts";
 import { DictationHost } from "../src/main/dictation.ts";
+import { ModelBench, TOTAL } from "./speech-model-fakes.ts";
 import { LocalHostStartError } from "../src/main/local-host.ts";
 import { readNoticeAuthorization } from "../src/main/notice-authorization.ts";
 import type { DesktopNotice, PairOfferRequest } from "../src/shared/bridge.ts";
@@ -554,8 +555,35 @@ describe("dictation over IPC (#726)", () => {
     expect(speech.started).toEqual(["en-US"]);
   });
 
+  test("the page reads the speech model's state and starts its download; a foreign frame does neither (#749)", async () => {
+    using bench = new ModelBench();
+    const { handlers } = setup(
+      undefined,
+      undefined,
+      null,
+      undefined,
+      new DictationHost(speechAddon(), { status: () => "granted", ask: async () => true }, "win32", {
+        model: bench.store,
+        start: () => ({ stop: () => undefined, abort: () => undefined }),
+      }),
+    );
+    await Promise.all(
+      foreign.flatMap((event) => [
+        expect(handlers.dictationModel(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.dictationModelDownload(event)).rejects.toThrow("refused IPC"),
+      ]),
+    );
+    expect(await handlers.dictationModel(app)).toEqual({ state: "absent", total: TOTAL });
+    const ready = bench.ready();
+    await handlers.dictationModelDownload(app);
+    await ready;
+    expect(await handlers.dictationModel(app)).toEqual({ state: "ready", total: TOTAL });
+  });
+
   test("a build without the system recognizer answers no and refuses every start", async () => {
     const { handlers } = setup();
+    expect(await handlers.dictationModel(app)).toBeNull();
+    await handlers.dictationModelDownload(app);
     expect(await handlers.dictationAvailable(app, "en-US")).toBe("none");
     expect(await handlers.dictationStart(page, "en-US", true)).toEqual({ refused: "service" });
     expect(await handlers.dictationStop(page, 1)).toBe(false);

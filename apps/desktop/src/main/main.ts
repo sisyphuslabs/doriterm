@@ -88,7 +88,7 @@ import {
   syncDesktopTelemetry,
 } from "./telemetry.ts";
 import { shippedCore } from "./shipped-core.ts";
-import { loadSpeech, speechAddonPath } from "./speech.ts";
+import { koreanSpeech, loadSpeech, speechAddonPath } from "./speech.ts";
 import { registerAppScheme, serveApp } from "./protocol.ts";
 import { launchUntilReady } from "./startup.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
@@ -151,14 +151,9 @@ const devUrl = devSetting === undefined || devSetting === "" ? undefined : loopb
 const origin = devUrl === undefined ? APP_ORIGIN : new URL(devUrl).origin;
 const csp = contentSecurityPolicy({ devServer: devUrl, sentryDsn: desktopSentryBuild(app.getVersion()).dsn });
 // The on-device system recognizer; the page is told whether this build carries it through its preload.
-const speech =
-  platform === "darwin" || platform === "win32"
-    ? loadSpeech(speechAddonPath(app.isPackaged, process.resourcesPath, app.getAppPath()))
-    : undefined;
-const noticeAuthorization =
-  platform === "darwin"
-    ? loadNoticeAuthorization(speechAddonPath(app.isPackaged, process.resourcesPath, app.getAppPath()))
-    : undefined;
+const addonPath = speechAddonPath(app.isPackaged, process.resourcesPath, app.getAppPath());
+const speech = platform === "darwin" || platform === "win32" ? loadSpeech(addonPath) : undefined;
+const noticeAuthorization = platform === "darwin" ? loadNoticeAuthorization(addonPath) : undefined;
 const noticeRequest = new NoticeRequest(noticeAuthorization);
 const rawRelayTraffic = process.env["DORIFACE_RELAY_TRAFFIC"];
 const relayTraffic = rawRelayTraffic === "test" || rawRelayTraffic === "internal" ? rawRelayTraffic : undefined;
@@ -408,6 +403,14 @@ function ready(): void {
             ask: () => systemPreferences.askForMediaAccess("microphone"),
           },
           platform === "win32" ? "win32" : "darwin",
+          platform === "win32"
+            ? koreanSpeech(addonPath, {
+                dir: savedFile("speech-model"),
+                fetcher: (url, signal) => net.fetch(url, { signal }),
+                onChange: (model) => liveWindow()?.webContents.send(Channel.dictationModelChanged, model),
+                log: (line) => console.log(line),
+              })
+            : undefined,
         );
   app.on("will-quit", () => dictation?.stopAll());
   // A checkout has no release feed (app-update.yml) to update from, and neither has the macOS electron-builder --dir

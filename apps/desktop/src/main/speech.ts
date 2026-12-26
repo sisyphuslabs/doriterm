@@ -1,12 +1,36 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
-import type { SpeechAddon } from "./dictation.ts";
+import { dirname, join } from "node:path";
+import type { KoreanSpeech, SpeechAddon } from "./dictation.ts";
+import { SpeechModelStore, type SpeechModelOptions } from "./speech-model.ts";
+import { SPEECH_MODEL_FILES } from "./speech-model-files.ts";
+import { spawnWhisper, WhisperRun } from "./speech-whisper.ts";
+import { realTimer } from "./updater.ts";
 
 const require = createRequire(import.meta.url);
 
 /** Where the addon is: beside the app's other resources when packaged (outside asar), in dist/native in a checkout. */
 export function speechAddonPath(packaged: boolean, resourcesPath: string, appPath: string): string {
   return packaged ? join(resourcesPath, "native", "speech.node") : join(appPath, "dist", "native", "speech.node");
+}
+
+/**
+ * Korean on Windows (#749): speech-whisper.exe beside the addon, and the model it downloads into `dir`. Undefined where
+ * the program is not installed; Korean is then as unavailable as SAPI makes it.
+ */
+export function koreanSpeech(
+  addonPath: string,
+  options: Pick<SpeechModelOptions, "dir" | "fetcher" | "onChange" | "log">,
+): KoreanSpeech | undefined {
+  const file = join(dirname(addonPath), "speech-whisper.exe");
+  if (!existsSync(file)) return undefined;
+  const { log } = options;
+  const timer = realTimer;
+  return {
+    model: new SpeechModelStore({ ...options, files: SPEECH_MODEL_FILES, timer, now: () => performance.now() }),
+    start: (model, session, onEvent) =>
+      new WhisperRun({ file, model, session, onEvent, spawn: spawnWhisper, timer, log }),
+  };
 }
 
 const METHODS = ["ready", "speechStatus", "requestSpeech", "supportsOnDevice", "start", "stop", "abort"] as const;

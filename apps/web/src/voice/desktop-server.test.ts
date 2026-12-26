@@ -136,9 +136,10 @@ describe("macOS's own error is shown, never swallowed", () => {
 });
 
 describe("the bridge boundary", () => {
-  test("the shell's reach is read as one of three; an older shell's true or false is device or none", async () => {
+  test("the shell's reach is read as one of four; an older shell's true or false is device or none", async () => {
     expect(await reachOf("device")).toBe("device");
     expect(await reachOf("server")).toBe("server");
+    expect(await reachOf("download")).toBe("download");
     expect(await reachOf("none")).toBe("none");
     expect(await reachOf(true)).toBe("device");
     expect(await reachOf(false)).toBe("none");

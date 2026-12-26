@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { quote, runWithVisualStudio } from "./visual-studio.ts";
 
 /** Where the addon's build reads from and writes to. */
 export interface AddonBuild {
@@ -54,9 +55,6 @@ export function compilerArguments({ root, headers, library, outdir }: AddonBuild
   };
 }
 
-/** An argument with a space is quoted as on the command line. */
-const quote = (argument: string): string => (/\s/.test(argument) ? `"${argument}"` : argument);
-
 /**
  * The command file cl.exe reads (`cl.exe @file`). In a command file `/link` passes the rest of its line to the linker,
  * so the linker's arguments are a line of their own.
@@ -67,7 +65,7 @@ export function compilerCommandFile({ compile, link }: ReturnType<typeof compile
 
 /**
  * Builds the Windows dictation addon (native/speech/speech-win.cc, #749) with MSVC for the CPU this runs on, through
- * scripts/build-speech-win.ps1 (which finds the toolchain) from the command file written beside the output. MSVC and
+ * scripts/visual-studio.ps1 (which finds the toolchain) from the command file written beside the output. MSVC and
  * the Windows SDK come with the Windows CI images and with Visual Studio's C++ desktop workload; without them, or
  * without Electron's import library, the build fails.
  */
@@ -90,34 +88,20 @@ export async function buildWindowsSpeech(root: string): Promise<boolean> {
   }
   const commandFile = join(outdir, "speech.rsp");
   await Bun.write(commandFile, compilerCommandFile(compilerArguments({ root, headers, library, outdir })));
-  const proc = Bun.spawn(
-    [
-      "powershell.exe",
-      "-NoProfile",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-File",
-      join(root, "scripts", "build-speech-win.ps1"),
-      "-CommandFile",
-      commandFile,
-      "-WorkingDirectory",
-      outdir,
-      "-Arch",
-      process.arch,
-    ],
-    { env: process.env, stdout: "inherit", stderr: "inherit" },
-  );
-  return (await proc.exited) === 0;
+  const built = await runWithVisualStudio(root, outdir, [["cl.exe", `@${commandFile}`]]);
+  if (built) console.log(`built dist/native/speech.node (${process.arch})`);
+  return built;
 }
 
 /**
- * Builds the addon on a contributor's PC, and when there is none (no MSVC, no network) says why instead of failing the
- * build (#749); the app then tells the user it can't dictate. `warn` prints the one line that says so.
+ * Builds one of the dictation programs on a contributor's PC, and when it can't (no compiler, no network) says why
+ * instead of failing the build (#749); the app then tells the user what it can't do. `warn` prints the one line.
  */
 export async function buildWindowsSpeechOptional(
   root: string,
   build: (root: string) => Promise<boolean>,
   warn: (line: string) => void,
+  { missing, without }: { readonly missing: string; readonly without: string },
 ): Promise<void> {
   let why: string;
   try {
@@ -126,7 +110,5 @@ export async function buildWindowsSpeechOptional(
   } catch (error) {
     why = error instanceof Error ? error.message : String(error);
   }
-  warn(
-    `no Windows dictation: speech.node was not built (${why}); the app packages without it and says it can't dictate`,
-  );
+  warn(`Windows dictation: ${missing} was not built (${why}); the app packages without it and says ${without}`);
 }

@@ -1,7 +1,8 @@
 /**
  * Why a dictation ended without a transcript. `mic-system`, `speech-system`, `device-mac` and `dictation-mac` come
  * only from the macOS desktop app, whose recognizer is the system's own (#726); `mic-windows` and `device-windows` only from the Windows
- * app, which dictates through SAPI on the device (#749). `start-failed` is either app's recognizer failing to start.
+ * app, which dictates through SAPI on the device (#749), as does `model-downloading`: the language's speech model is not
+ * on the PC yet, and this start began or continued its download. `start-failed` is either app's recognizer failing to start.
  */
 export type VoiceError =
   | "permission"
@@ -18,7 +19,8 @@ export type VoiceError =
   | "dictation-mac"
   | "start-failed"
   | "mic-windows"
-  | "device-windows";
+  | "device-windows"
+  | "model-downloading";
 
 interface ErrorCopy {
   readonly tone: "warning" | "error";
@@ -127,6 +129,13 @@ export const VOICE_ERROR_COPY: Readonly<Record<VoiceError, ErrorCopy>> = {
     title: (language) => `Dictation in ${language} doesn't work on this PC`,
     body: (language) =>
       `Windows has no offline speech recognizer for ${language} here. You can dictate in English: choose English (United States) in Settings > Voice input. If English is missing too, add its speech pack in Windows Settings. No audio left this PC.`,
+    retry: true,
+  },
+  "model-downloading": {
+    tone: "warning",
+    title: (language) => `${language} isn't ready yet`,
+    body: () =>
+      "Doriterm is downloading the speech model for this language to this PC, once. Try again when it is ready. Settings > Voice input shows the progress. Nothing was typed.",
     retry: true,
   },
 };
