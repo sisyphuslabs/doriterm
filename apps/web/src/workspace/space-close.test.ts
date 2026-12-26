@@ -6,7 +6,10 @@ import { layoutSpaces, type ListedSpace } from "./model.ts";
 import { phoneSpaces } from "./phone-space-rows.ts";
 import type { SessionCalls } from "./session-actions.ts";
 import { closeCounts, closeRefusal, closeSpace, spaceWaiting } from "./space-close.ts";
+import * as spaceCloseModule from "./space-close.ts";
 import { LAYOUT_LOADING, type MachineLayout } from "./use-layout-docs.ts";
+
+const SPACE_NOT_TOLD_APART: string = spaceCloseModule.SPACE_NOT_TOLD_APART;
 
 const terminal = (fields: Partial<Terminal>): Terminal => ({
   address: "t1",
@@ -24,7 +27,11 @@ const terminal = (fields: Partial<Terminal>): Terminal => ({
 const tab = (id: string, address: string): JsonObject => ({
   id,
   name: "",
-  root: { children: [{ content: { terminal: address }, id: `p-${id}`, type: "block" }], id, type: "row" },
+  root: {
+    children: [{ content: { terminal: address }, id: `p-${id}`, type: "block" }],
+    id,
+    type: "row",
+  },
 });
 const space = (id: string, name: string, folder: string, tabs: readonly JsonObject[]): JsonObject => ({
   folder,
@@ -40,6 +47,14 @@ const HERE: JsonObject = {
     space("spc-docs", "docs", "", [tab("d1", "t5")]),
   ],
 };
+const twinDoc = (): JsonObject => ({
+  spaces: [
+    space("dup", "one", "", [tab("t1", "t1")]),
+    space("dup", "two", "", [tab("t2", "t2")]),
+    space("", "three", "", [tab("t3", "t3")]),
+    space("", "four", "", [tab("t4", "t4")]),
+  ],
+});
 const THERE: JsonObject = { spaces: [space("spc-site", "", "/srv/web", [tab("s1", "t1")])] };
 const TERMINALS = [
   terminal({ address: "t1" }),
@@ -222,6 +237,87 @@ describe("closing a space", () => {
     const { layouts, id } = setup();
     expect(closeRefusal(layouts, "spc-gone")).toBe("This space is no longer in the layout.");
     expect(closeRefusal(layouts, id("api"))).toBeNull();
+  });
+});
+
+describe("closing the picked space among spaces sharing an id (#5388)", () => {
+  const terminals = [
+    terminal({ address: "t1" }),
+    terminal({ address: "t2" }),
+    terminal({ address: "t3" }),
+    terminal({ address: "t4" }),
+  ];
+  const twinSetup = () => {
+    const here = machineLayout(null, twinDoc());
+    const layouts = [here.layout];
+    const spaces = layoutSpaces(layouts, terminals);
+    return {
+      here,
+      layouts,
+      spaces,
+      duo: spaces.filter((each) => each.id === spaceKey(null, "dup")),
+      idless: spaces.filter((each) => each.id === spaceKey(null, "")),
+    };
+  };
+
+  test("two spaces with the same id: each row lists its own tabs and closing the picked one leaves the other", async () => {
+    const { here, layouts, spaces, duo } = twinSetup();
+    expect(duo.map((each) => each.addresses)).toEqual([["t1"], ["t2"]]);
+    expect(duo.map((each) => each.spot?.at)).toEqual([0, 1]);
+    const [first, second] = duo;
+    const hc = hcEnds();
+
+    await closeSpace(hc.calls, layouts, spaces, terminals, second?.id ?? "", undefined, second?.spot);
+
+    expect(here.state.doc === null ? [] : docSpaces(here.state.doc).map((each) => each.name)).toEqual([
+      "one",
+      "three",
+      "four",
+    ]);
+    expect(docSpaces(here.state.doc ?? {}).map((each) => each.tabs)).toEqual([["t1"], ["t3"], ["t4"]]);
+    expect(hc.ended).toEqual(["t2"]);
+    expect(first?.id).toBe(second?.id);
+  });
+
+  test("two spaces without ids: closing the picked one leaves the other; without a pick nothing closes and the menu says why", async () => {
+    const { here, layouts, spaces, idless } = twinSetup();
+    expect(idless.map((each) => each.addresses)).toEqual([["t3"], ["t4"]]);
+    const [first, second] = idless;
+    const hc = hcEnds();
+
+    expect(closeRefusal(layouts, second?.id ?? "")).toBe(SPACE_NOT_TOLD_APART);
+    expect(spaceWaiting(layouts, [], second?.id ?? "", false)).toContain(SPACE_NOT_TOLD_APART);
+    await expect(closeSpace(hc.calls, layouts, spaces, terminals, second?.id ?? "")).rejects.toThrow(
+      SPACE_NOT_TOLD_APART,
+    );
+    expect(hc.ended).toEqual([]);
+    expect(here.state.writes).toBe(0);
+
+    await closeSpace(hc.calls, layouts, spaces, terminals, second?.id ?? "", undefined, second?.spot);
+    expect(here.state.doc === null ? [] : docSpaces(here.state.doc).map((each) => each.name)).toEqual([
+      "one",
+      "two",
+      "three",
+    ]);
+    expect(hc.ended).toEqual(["t4"]);
+    expect(first?.id).toBe(second?.id);
+  });
+
+  test("another device changed the spaces sharing the id: the close stops with why and writes nothing", async () => {
+    const { here, layouts, spaces, duo } = twinSetup();
+    const second = duo[1];
+    const hc = hcEnds();
+    // The document the write will read is not the one the pick was made on: the other device removed the first twin.
+    here.state.doc = {
+      spaces: [space("dup", "one", "", [tab("t1", "t1")]), space("dup", "two-x", "", [])],
+    };
+
+    await expect(
+      closeSpace(hc.calls, layouts, spaces, terminals, second?.id ?? "", undefined, second?.spot),
+    ).rejects.toThrow(SPACE_NOT_TOLD_APART);
+
+    expect(here.state.writes).toBe(0);
+    expect(here.state.doc === null ? [] : docSpaces(here.state.doc).map((each) => each.name)).toEqual(["one", "two-x"]);
   });
 });
 

@@ -8,7 +8,6 @@ import {
   docSpaces,
   freshId,
   renameTab as renameDocTab,
-  closeSet,
   pinEdit,
   placePinned,
   type SentWrite,
@@ -33,6 +32,8 @@ import {
   buildTabs,
   landingPane,
   layoutIds,
+  findTabByKeyOrInstance,
+  tabInstance,
   localOf,
   looseKey,
   pick,
@@ -94,6 +95,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */
   readonly dropPane: (address: string) => void;
   readonly closeTab: (key: string) => void;
+  /** Closes every picked tab in one write, or none when one of them changed on another device (#5388). */
+  readonly closeTabSet: (tabs: readonly LayoutTab[]) => void;
   /** The pane this screen split off last, which grows in from the pane it came from. */
   readonly fresh: string | null;
   /**
@@ -459,7 +462,7 @@ export function useLayout(
     keepHere,
     setLoose,
   });
-  const panels = usePanels({ active, tabs, layoutOf, show, focused });
+  const panels = usePanels({ active, tabs, layoutOf, show, focused, told });
   // A split whose pane closed while its terminal started opens it in a new tab, in view only while the person is still on
   // the tab it was asked from (`asked`, null once that tab closed too): a tab picked meanwhile stays in view (#1763).
   const tabInstead = useCallback(
@@ -577,9 +580,25 @@ export function useLayout(
     },
     [focusedIn],
   );
-  const { dropPane, closeTab } = useTabClose(tabs, active, view.spaces, layoutOf, setLoose, setView, leavePane);
+  const { dropPane, closeTab, closeTabSet } = useTabClose(
+    tabs,
+    active,
+    view.spaces,
+    layoutOf,
+    setLoose,
+    setView,
+    leavePane,
+    told,
+  );
 
-  const moves = usePaneMoves({ active, focused, layoutOf, show, setView, history: history.current });
+  const moves = usePaneMoves({
+    active,
+    focused,
+    layoutOf,
+    show,
+    setView,
+    history: history.current,
+  });
   const drops = useTerminalDrops({
     tabs,
     focused: view.focused,
@@ -597,7 +616,7 @@ export function useLayout(
       const layout = tab === undefined ? undefined : byMachine.get(tab.machine);
       if (tab === undefined || tab.transient || layout === undefined) throw new Error("This tab is not saved yet.");
       if (layout.readOnly !== null) throw new Error(layout.readOnly);
-      await layout.edit((doc) => (doc === null ? null : renameDocTab(doc, tab.id, name)));
+      await layout.edit((doc) => (doc === null ? null : renameDocTab(doc, tab.id, name, tab.spot)));
     },
     [byMachine, tabs],
   );
@@ -619,14 +638,15 @@ export function useLayout(
   );
   const closeSetOf = useCallback(
     (key: string, which: "right" | "others"): readonly string[] => {
-      const tab = tabs.find((each) => each.key === key);
-      const doc = tab === undefined ? null : (byMachine.get(tab.machine)?.doc ?? null);
-      if (tab === undefined || doc === null) return [];
-      const pins = new Set(tabs.filter((each) => each.machine === tab.machine && each.pinned).map((each) => each.id));
-      const closing = new Set(closeSet(doc, tab.id, which, pins));
-      return tabs.filter((each) => each.spaceKey === tab.spaceKey && closing.has(each.id)).map((each) => each.key);
+      const tab = findTabByKeyOrInstance(tabs, key);
+      if (tab === undefined || tab.transient) return [];
+      const strip = spaceTabs(tabs, tab.spaceKey);
+      const at = strip.indexOf(tab);
+      if (at === -1) return [];
+      const after = which === "right" ? strip.slice(at + 1) : strip.filter((_, index) => index !== at);
+      return after.filter((each) => !each.pinned).map(tabInstance);
     },
-    [byMachine, tabs],
+    [tabs],
   );
 
   return {
@@ -646,6 +666,7 @@ export function useLayout(
     split,
     dropPane,
     closeTab,
+    closeTabSet,
     fresh,
     claimed,
     seen,

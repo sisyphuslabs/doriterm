@@ -64,7 +64,7 @@ import { useArrivalReady, workspaceSettled } from "./use-arrival-ready.ts";
 import { behindModal, useFocusSidebar } from "./use-focus-sidebar.ts";
 import { focusInPlace, SIDEBAR_TARGET, TERMINAL_TARGET } from "./focus-targets.ts";
 import { useSidebarShown, useSidebarSize } from "./layout-store.ts";
-import { findTerminal } from "./layout-model.ts";
+import { findTerminal, tabInstance } from "./layout-model.ts";
 import type { MachineIds } from "../layout/tab-keys.ts";
 import { readDisplay } from "../terminal/display.ts";
 import { attachAhead, openingCallsOf } from "../terminal/opening-attach.ts";
@@ -502,7 +502,7 @@ export function DesktopShell(props: DesktopShellProps) {
             <WorkspaceTabBar
               layout={layout}
               tabs={tabList}
-              activeId={layout.active?.key ?? ""}
+              activeId={layout.active === null ? "" : tabInstance(layout.active)}
               {...(newTabKeys === undefined ? {} : { newTabKeys })}
               onSelect={layout.selectTab}
               onClose={onCloseTab}

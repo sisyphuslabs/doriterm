@@ -78,7 +78,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
   );
   // A space whose layout takes no edits can take no new tab and no close: both wait, with why, and come back by
   // themselves (#2455). While the line is down New tab says the line's reason, and nothing is written of a short drop.
-  const refused = closing.refusal(space.id);
+  const refused = closing.refusal(space.id, space.spot);
   const line = useLines().of(space.machine ?? null);
   const waiting = line === null ? refused : line.looksOff ? line.why : null;
   // Back from a terminal opened here mounts this screen anew: its tabs come back where they were (#1553).

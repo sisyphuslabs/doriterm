@@ -1,4 +1,5 @@
 import { IconButton, Menu, MenuItem, MenuReason, type Space } from "@doriface/ui";
+import type { EntrySpot } from "@doriface/protocol/layout";
 import { ArrowDown, ArrowUp, Ellipsis, Pencil, X } from "lucide-react";
 import { useId } from "react";
 import { useSpaceClosing } from "./space-close-context.ts";
@@ -13,7 +14,7 @@ export function SpaceActions({
   space,
   reorder,
 }: {
-  readonly space: Space;
+  readonly space: Space & { readonly spot?: EntrySpot };
   readonly reorder: SpaceReorder | undefined;
 }) {
   return (
@@ -31,14 +32,14 @@ export function SpaceMenuItems({
   space,
   reorder,
 }: {
-  readonly space: Pick<Space, "id">;
+  readonly space: Pick<Space, "id"> & { readonly spot?: EntrySpot };
   readonly reorder: SpaceReorder | undefined;
 }) {
   const renaming = useSpaceRenaming();
   const closing = useSpaceClosing();
   const reason = useId();
   // Both write the same layout, so one reason stands for both.
-  const waiting = closing.waiting(space.id);
+  const waiting = closing.waiting(space.id, space.spot);
   const why = waiting === null ? {} : { "aria-describedby": reason };
   return (
     <>
@@ -75,8 +76,8 @@ export function SpaceMenuItems({
         {...why}
         icon={<X />}
         destructive
-        disabled={closing.refusal(space.id) !== null}
-        onClick={() => closing.ask(space.id)}
+        disabled={closing.refusal(space.id, space.spot) !== null}
+        onClick={() => closing.ask(space.id, space.spot)}
       >
         Close space…
       </MenuItem>

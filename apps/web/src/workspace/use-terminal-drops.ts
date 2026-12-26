@@ -231,7 +231,7 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       }
       const hadFocus = active === key;
       const written = await layout.edit((doc) =>
-        doc === null ? null : moveTabToSpace(doc, tab.id, docSpace, layout.pins),
+        doc === null ? null : moveTabToSpace(doc, tab.id, docSpace, layout.pins, { tab: tab.spot }),
       );
       if (!written) return false;
       if (hadFocus) show(key, landingPane(tabs, focused, key));

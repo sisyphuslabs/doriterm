@@ -11,6 +11,7 @@ import { DesktopShell } from "./desktop-shell.tsx";
 import { showPalette, togglePalette } from "./palette-store.ts";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
 import { SpaceClose } from "./space-close-dialog.tsx";
+import type { SpaceAsk } from "./space-close-dialog.tsx";
 import { SpaceRename } from "./space-rename-dialog.tsx";
 import { PhoneShell } from "./phone-shell.tsx";
 import type { SessionVerb } from "./use-app-actions.ts";
@@ -82,7 +83,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const { phone, phoneOpen, showOnPhone, phonePanes, phoneTitle, panelActions } = route;
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
-  const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
+  const [spaceClosing, setSpaceClosing] = useState<SpaceAsk | null>(null);
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
     togglePalette();
