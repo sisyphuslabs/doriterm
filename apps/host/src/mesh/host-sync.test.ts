@@ -154,7 +154,10 @@ describe("a member's sync session (section 8.2)", () => {
     expect(sync.round.running).toBe(false);
     expect(dialed).toHaveLength(before);
     sync.runtime?.presence(other.signPub, "mesh");
-    const line = await sync.runtime?.policy.acquire(other.signPub, "line");
+    const granted = sync.runtime?.policy.acquire(other.signPub, "line");
+    // Granted within one window.
+    await clock.advance(60_000);
+    const line = await granted;
     expect(line?.ok).toBe(true);
     await sync.stop();
   });

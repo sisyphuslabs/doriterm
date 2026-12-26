@@ -6,7 +6,7 @@ import { type Gate, MemberGates } from "./member-gates.ts";
 export const DIAL_LIMITS = {
   budget: 12,
   /** A round's dials in one window: four returns in a mesh of ROUND_MACHINES. */
-  roundBudget: 12,
+  roundBudget: 28,
   windowMs: 60_000,
   halvedForMs: 600_000,
   probeFirstMs: 30_000,
