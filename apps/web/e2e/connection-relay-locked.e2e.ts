@@ -49,19 +49,18 @@ test("with a custom relay address saved, the app dials the production relay and 
 }) => {
   await saveCustomRelay(page);
   const dialled: string[] = [];
-  const production = new Promise<string>((resolve) => {
-    void page.routeWebSocket(PRODUCTION, (ws) => {
-      dialled.push(ws.url());
-      resolve(ws.url());
-      ws.close();
-    });
-  });
-  await page.routeWebSocket(CUSTOM, (ws) => {
+  const production = Promise.withResolvers<string>();
+  await page.routeWebSocket(PRODUCTION, async (ws) => {
     dialled.push(ws.url());
-    ws.close();
+    await ws.close();
+    production.resolve(ws.url());
+  });
+  await page.routeWebSocket(CUSTOM, async (ws) => {
+    dialled.push(ws.url());
+    await ws.close();
   });
   await page.goto("/");
-  expect(await production).toMatch(new RegExp(`/v1/client/${"a".repeat(26)}`));
+  expect(await production.promise).toMatch(new RegExp(`/v1/client/${"a".repeat(26)}`));
   expect(dialled.filter((url) => CUSTOM.test(url))).toEqual([]);
 });
 

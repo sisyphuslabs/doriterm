@@ -14,9 +14,9 @@ const SETTINGS_KEY = "doriface.connection";
 async function refuseEverySocketButTheRelay(page: Page): Promise<string[]> {
   const refused: string[] = [];
   // Registered before the relay's route below: Playwright tries the last route first, so the relay keeps its own.
-  await page.routeWebSocket(/.*/, (socket) => {
+  await page.routeWebSocket(/.*/, async (socket) => {
     refused.push(socket.url());
-    socket.close({ code: 1008, reason: "only the relay" });
+    await socket.close({ code: 1008, reason: "only the relay" });
   });
   return refused;
 }

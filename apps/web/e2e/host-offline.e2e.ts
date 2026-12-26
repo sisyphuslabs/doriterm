@@ -11,8 +11,8 @@ test.describe("the screen shown while this device cannot reach its host", () => 
   ] as const) {
     test(`a ${code} close reads as plain words, and the workspace comes back by itself`, async ({ page }) => {
       let offline = true;
-      await page.routeWebSocket(HC_SOCKET, (ws) => {
-        if (offline) ws.close({ code, reason });
+      await page.routeWebSocket(HC_SOCKET, async (ws) => {
+        if (offline) await ws.close({ code, reason });
         else ws.connectToServer();
       });
       await page.goto("/");
