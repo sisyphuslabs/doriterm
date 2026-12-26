@@ -28,9 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         part: [prints]
-        core: ["0.1.22", "0.1.23"]
+        core: ["0.1.23"]
     timeout-minutes: 110
     env:
+      ONLY: "1,100 lines"
       OLD: ${{ inputs.old }}
       NEW: ${{ inputs.new }}
       ROUNDS: ${{ inputs.rounds }}

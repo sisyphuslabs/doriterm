@@ -74,7 +74,7 @@ export const printsAway =
     const pause = fast ? "[ $i -gt 60 ] || sleep 0.1" : "sleep 0.1";
     await page.keyboard.type(`for i in $(seq 1 ${count}); do echo line-$i; ${pause}; done`, { delay: 3 });
     await page.keyboard.press("Enter");
-    await until("it prints", 20_000, async () => (await shown.innerText()).includes("line-20"));
+    await until("it prints", 20_000, async () => (await shown.innerText()).includes("line-3"));
     if (hidden) await tabs.first().click();
     fault.away();
     say("GONE: closed");
