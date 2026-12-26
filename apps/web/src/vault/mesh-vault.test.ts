@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { JsonValue } from "@doriface/protocol";
-import { contextOf, testDevice } from "../../../../packages/vault/src/testing.ts";
+import { contextOf, MESH, testDevice } from "../../../../packages/vault/src/testing.ts";
 import { memoryStore } from "../storage/idb.ts";
 import { MeshVault, type MeshVaultDeps, SONIOX_ENTRY } from "./mesh-vault.ts";
 import type { VaultReplica } from "./vault-sync.ts";
 
-function machine(): VaultReplica {
+function machine(): VaultReplica & { readonly text: () => string } {
   let held: { value: JsonValue; version: number } = { value: null, version: 0 };
   return {
+    text: () => JSON.stringify(held.value),
     on: null,
     get: async () => held,
     set: async (value, version) => {
@@ -18,10 +19,13 @@ function machine(): VaultReplica {
   };
 }
 
+const soniox = (apiKey: string) => ({ apiKey, model: "stt-rt-v6", baseUrl: "https://api.soniox.com" });
+
 async function device(
   replica: VaultReplica,
   members: () => readonly string[],
   signer?: Awaited<ReturnType<typeof testDevice>>["signer"],
+  selected: () => string = () => MESH,
 ) {
   const fresh = await testDevice();
   const me = signer === undefined ? fresh : { ...fresh, signer, signPub: signer.signPub };
@@ -29,7 +33,7 @@ async function device(
   const deps: MeshVaultDeps = {
     scope: async () => ({
       member: {
-        mesh: base.mesh,
+        mesh: selected(),
         members: new Set(members()),
         removed: new Set<string>(),
         records: [],
@@ -41,7 +45,7 @@ async function device(
     storage: memoryStore(),
     now: base.now,
   };
-  return { me, vault: new MeshVault(deps) };
+  return { me, deps, vault: new MeshVault(deps) };
 }
 
 describe("the Soniox entry through the mesh vault", () => {
@@ -105,6 +109,49 @@ describe("the Soniox entry through the mesh vault", () => {
     const outsider = await device(machine(), () => []);
     await outsider.vault.sync();
     expect(outsider.vault.snapshot.phase).toBe("joining");
+  });
+});
+
+describe("one device in two meshes", () => {
+  test("each mesh keeps its key on a machine both reach, and after the other mesh changed generation", async () => {
+    const shared = machine();
+    const signPubs: string[] = [];
+    let mesh = "mesh-home";
+    const laptop = await device(
+      shared,
+      () => signPubs,
+      undefined,
+      () => mesh,
+    );
+    const phone = await device(
+      shared,
+      () => signPubs,
+      undefined,
+      () => "mesh-home",
+    );
+    signPubs.push(laptop.me.signPub, phone.me.signPub);
+    await laptop.vault.saveSoniox(soniox("sk-home"));
+    await phone.vault.sync();
+    await laptop.vault.sync();
+    mesh = "mesh-work";
+    await laptop.vault.saveSoniox(soniox("sk-work"));
+    expect(shared.text()).toContain("mesh-home");
+
+    // The home mesh loses a device and rotates; the work mesh stays on its first generation.
+    signPubs.pop();
+    mesh = "mesh-home";
+    await laptop.vault.sync();
+    expect(laptop.vault.snapshot.soniox).toMatchObject({ kind: "saved", replace: true });
+    mesh = "mesh-work";
+    await laptop.vault.sync();
+    // Read with no copy of its own, so what the machine holds is what is checked.
+    const fromMachine = async () =>
+      (await new MeshVault({ ...laptop.deps, storage: memoryStore() }).sonioxKey())?.apiKey;
+    expect((await laptop.vault.sonioxKey())?.apiKey).toBe("sk-work");
+    expect(await fromMachine()).toBe("sk-work");
+    mesh = "mesh-home";
+    expect((await laptop.vault.sonioxKey())?.apiKey).toBe("sk-home");
+    expect(await fromMachine()).toBe("sk-home");
   });
 });
 

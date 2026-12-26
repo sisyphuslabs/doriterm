@@ -4,7 +4,8 @@ import type { VaultDoc } from "./doc.ts";
 import { TIER, type TierHandle } from "./keyholder.ts";
 import { type DeviceBody, readDevice, readTier, readWrap, recordId, type TierBody, type WrapBody } from "./records.ts";
 
-export const TIER_MARK = `tier:${TIER}`;
+/** The ledger mark of a mesh's generation: each mesh counts its own, so one mesh's rotation never dates another's vault. */
+export const tierMark = (mesh: string): string => `tier:${TIER}:${mesh}`;
 
 export interface ResolvedTier {
   readonly id: string;
@@ -45,7 +46,7 @@ export function resolveVault(doc: VaultDoc, ctx: VaultContext): ResolvedVault {
     const body = readTier(record, ctx.mesh);
     if (body === undefined || !ctx.members.has(body.by)) continue;
     highestGen = Math.max(highestGen, body.gen);
-    if (!ctx.ledger.allows(TIER_MARK, body.gen)) {
+    if (!ctx.ledger.allows(tierMark(ctx.mesh), body.gen)) {
       stale = true;
       continue;
     }
@@ -111,7 +112,7 @@ export async function unlockTier(
     // oxlint-disable-next-line no-await-in-loop -- tried in turn: the first wrap that opens is enough
     const handle = await ctx.key.unwrap(fromBase64(wrap), tier.gen, tier.publicKey);
     if (handle !== undefined) {
-      ctx.ledger.accept(TIER_MARK, tier.gen);
+      ctx.ledger.accept(tierMark(ctx.mesh), tier.gen);
       return handle;
     }
   }

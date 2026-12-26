@@ -19,7 +19,7 @@ import {
   type ResolvedTier,
   type ResolvedVault,
   resolveVault,
-  TIER_MARK,
+  tierMark,
   unlockTier,
 } from "./resolve.ts";
 
@@ -202,7 +202,7 @@ async function newGeneration(doc: VaultDoc, ctx: VaultContext, resolved: Resolve
     next = withEntry(next, tierId, await handle.seal(draft));
     ctx.ledger.accept(entryMark(envelope.id), draft.rev);
   }
-  ctx.ledger.accept(TIER_MARK, gen);
+  ctx.ledger.accept(tierMark(ctx.mesh), gen);
   ctx.memory.remember(tierId, resolved.devices.keys());
   return { ...next, wraps: { ...next.wraps, [tierId]: await signedWraps(ctx, tierId, handle, resolved.devices) } };
 }
