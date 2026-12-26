@@ -1,0 +1,34 @@
+--- a/src/terminal/kitty/graphics_storage.zig
++++ b/src/terminal/kitty/graphics_storage.zig
+@@ -1382,9 +1382,12 @@ pub const ImageStorage = struct {
+         return min_delay;
+     }
+ 
+-    /// Clear placements intersecting the active screen, then reclaim every
+-    /// image with no remaining placement. Unlike protocol d=A, a terminal
+-    /// clear also reclaims images that were already unplaced.
++    /// Clear placements intersecting the active screen and reclaim the images
++    /// this leaves with no placement. An image that was already unplaced
++    /// stays: its program took it off the screen with a lowercase delete,
++    /// which keeps the data to place again, and may clear the screen before
++    /// it does. Only an image with no id of its own goes, because nothing can
++    /// place it again. The rest are bounded by the storage limit.
+     pub fn clearScreen(
+         self: *ImageStorage,
+         io: std.Io,
+@@ -1394,13 +1397,11 @@ pub const ImageStorage = struct {
+         const placements_before = self.placements.count();
+         const images_before = self.images.count();
+ 
+-        // Delete unused placements and images. Orphaned relative
+-        // placements must be reaped before the image sweep so that
+-        // their images are reclaimable too.
+         self.deleteVisiblePlacements(alloc, t, true);
+-        _ = self.removeOrphans(t.screens.active, null);
++        _ = self.removeOrphans(t.screens.active, alloc);
+         var image_it = self.images.iterator();
+         while (image_it.next()) |entry| {
++            if (!entry.value_ptr.metadata.implicit_id) continue;
+             self.deleteIfUnused(alloc, entry.key_ptr.*);
+         }
+ 
