@@ -1,0 +1,41 @@
+name: QA brew
+on:
+  push:
+    branches: ["qa/v0.1.157-brew-open"]
+permissions:
+  contents: read
+env:
+  V: "0.1.157"
+  PREV_TAP: 93dce48bb0e0345fe35140e21dc0550e09221008
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+defaults: { run: { shell: bash } }
+jobs:
+  brew:
+    name: "${{ matrix.way }} (${{ matrix.runner }})"
+    strategy:
+      fail-fast: false
+      matrix: { runner: [macos-15, macos-15-intel], way: [fresh, upgrade, upgrade while open] }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env: { WAY: "${{ matrix.way }}" }
+    steps:
+      - name: Install or upgrade, and start
+        run: |
+          APP=/Applications/Doriterm.app; BIN=$APP/Contents/MacOS/Doriterm
+          ver() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' $APP/Contents/Info.plist; }
+          main() { pgrep -f "^$BIN" | head -1 || true; }
+          start() { xattr -dr com.apple.quarantine $APP; open $APP; sleep 12; test -n "$(main)"; }
+          test ! -e $APP
+          if [ "$WAY" = fresh ]; then brew install --cask code-yeongyu/tap/doriterm; else
+            brew tap code-yeongyu/tap; T=$(brew --repository code-yeongyu/tap); NEW=$(git -C "$T" rev-parse HEAD); git -C "$T" fetch -q --unshallow 2>/dev/null || true
+            git -C "$T" checkout -q "$PREV_TAP"; brew install --cask code-yeongyu/tap/doriterm; FROM=$(ver); test "$FROM" != "$V"
+            if [ "$WAY" = "upgrade while open" ]; then start; OLD=$(main); echo "BREW open: $FROM runs as $OLD"; fi
+            git -C "$T" checkout -q "$NEW"; brew upgrade --cask doriterm 2>&1 | tee up.txt; echo "BREW upgraded from $FROM"; grep -F "If Doriterm is open, quit and reopen it to start the new version." up.txt; echo "BREW hint shown by brew upgrade"
+            if [ "$WAY" = "upgrade while open" ]; then
+              NOW=$(main); if [ -z "$NOW" ]; then echo "BREW open: the upgrade closed the app"; elif [ "$NOW" = "$OLD" ]; then echo "BREW open: the old app runs on as $OLD"; else echo "BREW open: another process runs, $NOW"; fi
+              osascript -e 'quit app "Doriterm"' || true; for _ in $(seq 1 30); do [ -z "$(main)" ] && break; sleep 1; done; test -z "$(main)"; echo "BREW open: the app quits in an orderly way"
+            fi
+          fi
+          test "$(ver)" = "$V"; spctl -a -vv $APP 2>&1 | grep "source=Notarized Developer ID"; codesign --verify --deep --strict $APP; start
+          test "$(ver)" = "$V"; echo "BREW PASS $WAY $V $(uname -m), app whole, runs"
