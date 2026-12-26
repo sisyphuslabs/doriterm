@@ -105,6 +105,7 @@ class FakeTuiEditor {
 interface Harness {
   readonly editor: FakeTuiEditor;
   readonly sendKey: (raw: string, applyToEditor?: () => void) => void;
+  readonly rawInput: (data: string) => unknown;
   readonly sendEvent: (event: Record<string, unknown>) => void;
   readonly waitForEditor: (
     predicate: (props: Record<string, unknown>) => boolean,
@@ -115,6 +116,7 @@ interface Harness {
   readonly root: () => DspNode | undefined;
   readonly waitFor: (predicate: (root: DspNode) => boolean, label: string) => Promise<DspNode>;
   readonly setEditorTextCalls: () => readonly string[];
+  readonly thinkingLevels: () => readonly string[];
   readonly setFocused: (component: unknown) => void;
 }
 
@@ -183,6 +185,7 @@ async function createHarness(options: {
   const handlers = new Map<string, (event: unknown, ctx: unknown) => Promise<void>>();
   const busHandlers = new Map<string, (event: unknown) => void>();
   const setEditorTextCalls: string[] = [];
+  const thinkingLevels: string[] = [];
   let inputListener: ((data: string) => unknown) | null = null;
   let focused: unknown = editor;
 
@@ -206,7 +209,9 @@ async function createHarness(options: {
     },
     exec: async () => ({ code: 1, stdout: "", stderr: "" }),
     setModel: async () => true,
-    setThinkingLevel: () => undefined,
+    setThinkingLevel: (level: string) => {
+      thinkingLevels.push(level);
+    },
     getCommands: () => options.commands ?? [],
   });
 
@@ -298,6 +303,7 @@ async function createHarness(options: {
     sendKey: (raw, applyToEditor) => {
       if (inputListener?.(raw) === undefined) applyToEditor?.();
     },
+    rawInput: (data) => inputListener?.(data),
     sendEvent: (event) => session.event("omo", event),
     waitForEditor,
     fire: async (event, payload) => {
@@ -307,6 +313,7 @@ async function createHarness(options: {
     root,
     waitFor,
     setEditorTextCalls: () => [...setEditorTextCalls],
+    thinkingLevels: () => [...thinkingLevels],
     setFocused: (component) => {
       focused = component;
     },
@@ -957,5 +964,365 @@ describe("doriterm-dsp composer attachments", () => {
 
     harness.sendEvent({ ev: "remove", id: rowId, item: "1" });
     await harness.waitFor((node) => findOneByKind(node, "attachments") === undefined, "the row closes");
+  });
+});
+
+const apcFrame = (verb: "r" | "e", payload: Record<string, unknown>): string =>
+  `\u001b_dsp;${verb};${JSON.stringify(payload)}\u001b\\`;
+
+const flushMicrotasks = (): Promise<void> =>
+  Array.from({ length: 10 }).reduce<Promise<void>>((chain) => chain.then(() => undefined), Promise.resolve());
+
+describe("doriterm-dsp APC input framing", () => {
+  afterEach(() => jest.useRealTimers());
+
+  test("dispatches two coalesced DSP APC frames in a single onInput chunk", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    const coalesced =
+      apcFrame("e", { ev: "change", id: "dock/bar/think", value: "high" }) +
+      apcFrame("e", { ev: "toggle", id: "dock/bar/model", open: true });
+    expect(harness.rawInput(coalesced)).toEqual({ consume: true });
+
+    expect(harness.thinkingLevels()).toEqual(["high"]);
+    await harness.waitFor(
+      (node) => findNode(node, "dock/bar/model")?.["open"] === true,
+      "coalesced toggle opens picker",
+    );
+  });
+
+  test("dispatches coalesced ack + toggle so the ack immediately releases the inflight frame", async () => {
+    jest.useFakeTimers();
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => Promise<void>>();
+    const writes: string[] = [];
+    let inputListener: ((data: string) => unknown) | null = null;
+
+    registerDoritermDsp({
+      on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<void>) => handlers.set(event, handler),
+      events: { on: () => () => undefined },
+      exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+      setModel: async () => true,
+      setThinkingLevel: () => undefined,
+      getCommands: () => [],
+    });
+
+    const ctx = {
+      mode: "tui",
+      cwd: "/tmp",
+      scopedModels: [],
+      modelRegistry: { getAvailable: () => [], find: () => undefined },
+      getContextUsage: () => undefined,
+      sessionManager: { getEntries: () => [] },
+      ui: {
+        getEditorText: () => "",
+        setEditorText: () => undefined,
+        onTerminalInput: (handler: (data: string) => unknown) => {
+          inputListener = handler;
+          return () => undefined;
+        },
+        setWidget: (_name: string, factory: (tui: unknown) => unknown) => {
+          factory({ terminal: { write: (data: string) => writes.push(data) } });
+        },
+      },
+    };
+
+    const onStart = handlers.get("session_start");
+    const onShutdown = handlers.get("session_shutdown");
+    if (onStart === undefined || onShutdown === undefined) throw new Error("handlers not registered");
+    await onStart({}, ctx);
+
+    inputListener?.(apcFrame("r", { r: "hello", v: 1 }));
+    await flushMicrotasks();
+    // Flush the initial frame so inflight = true (awaiting ack).
+    jest.advanceTimersByTime(30);
+    const frameWrites = () => writes.filter((w) => w.startsWith("\u001b_dsp;f;"));
+    expect(frameWrites()).toHaveLength(1);
+
+    // Coalesce ack + toggle(model open) in one PTY read.
+    const coalesced = apcFrame("e", { ev: "ack" }) + apcFrame("e", { ev: "toggle", id: "dock/bar/model", open: true });
+    expect(inputListener?.(coalesced)).toEqual({ consume: true });
+
+    // Because ack released inflight immediately, the toggle's frame flushes in 24ms (not 1500ms ACK_TIMEOUT_MS).
+    jest.advanceTimersByTime(30);
+    expect(frameWrites()).toHaveLength(2);
+    expect(frameWrites()[1]).toContain('"open":true');
+
+    // Release the second frame so shutdown finishes cleanly.
+    inputListener?.(apcFrame("e", { ev: "ack" }));
+    await onShutdown({}, ctx);
+  });
+
+  test("reassembles a DSP APC frame split across multiple onInput chunks without leaking bytes", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    // Open model picker so any leaked bytes would immediately corrupt picker.query via pickerKey().
+    harness.sendEvent({ ev: "toggle", id: "dock/bar/model", open: true });
+    await harness.waitFor((node) => findNode(node, "dock/bar/model")?.["open"] === true, "picker opens");
+
+    const frame = apcFrame("e", { ev: "change", id: "dock/bar/think", value: "medium" });
+    // Split inside the introducer, mid-JSON, and right between ESC and \ of ST.
+    const chunks = [frame.slice(0, 4), frame.slice(4, 18), frame.slice(18, frame.length - 1), frame.slice(-1)];
+    for (const chunk of chunks) {
+      expect(harness.rawInput(chunk)).toEqual({ consume: true });
+    }
+
+    expect(harness.thinkingLevels()).toEqual(["medium"]);
+    expect(findNode(harness.root() as DspNode, "dock/bar/model")?.["query"]).toBe("");
+  });
+
+  test("separates mixed keystrokes and DSP APC frames in arrival order", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    // Normal keystrokes before and after an APC frame pass through as { data } while APC executes.
+    const mixed = `ab${apcFrame("e", { ev: "change", id: "dock/bar/think", value: "low" })}cd`;
+    expect(harness.rawInput(mixed)).toEqual({ data: "abcd" });
+    expect(harness.thinkingLevels()).toEqual(["low"]);
+
+    // Text before a toggle-open APC is forwarded, while keys after it go straight to pickerKey.
+    const openMidChunk = `x${apcFrame("e", { ev: "toggle", id: "dock/bar/model", open: true })}claude`;
+    expect(harness.rawInput(openMidChunk)).toEqual({ data: "x" });
+    const withQuery = await harness.waitFor(
+      (node) => findNode(node, "dock/bar/model")?.["query"] === "claude",
+      "keys after toggle-open APC routed to picker",
+    );
+    expect(findNode(withQuery, "dock/bar/model")?.["open"]).toBe(true);
+
+    // Close picker via lone Escape (must not be buffered as a partial APC introducer).
+    harness.sendKey("\u001b");
+    await harness.waitFor((node) => findNode(node, "dock/bar/model")?.["open"] === false, "Escape closes picker");
+
+    // Text followed by a split APC frame does not leak raw APC bytes, and trailing text arrives on completion.
+    const splitFrame = apcFrame("e", { ev: "change", id: "dock/bar/think", value: "high" });
+    expect(harness.rawInput(`hi${splitFrame.slice(0, 15)}`)).toEqual({ data: "hi" });
+    expect(harness.rawInput(`${splitFrame.slice(15)}!`)).toEqual({ data: "!" });
+    expect(harness.thinkingLevels()).toEqual(["low", "high"]);
+  });
+
+  test("drops an oversized or truncated malformed APC without leaking bytes and recovers on the next frame", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true });
+
+    // Oversized APC with no ST followed by a fresh introducer resyncs on the new frame.
+    expect(harness.rawInput(`\u001b_dsp;${"x".repeat(300_000)}`)).toEqual({ consume: true });
+    expect(harness.rawInput(apcFrame("e", { ev: "change", id: "dock/bar/think", value: "low" }))).toEqual({
+      consume: true,
+    });
+    expect(harness.thinkingLevels()).toEqual(["low"]);
+
+    // Multi-chunk oversized APC: tail chunks before ST must not leak into the editor or pickerKey,
+    // and bytes immediately after ST (including ST split across ESC and \) must resume normally.
+    expect(harness.rawInput(`\u001b_dsp;${"a".repeat(200_000)}`)).toEqual({ consume: true });
+    expect(harness.rawInput("b".repeat(100_000))).toEqual({ consume: true });
+    expect(harness.rawInput("middle_tail_must_drop")).toEqual({ consume: true });
+    expect(harness.rawInput("leaked_tail\u001b\\ok")).toEqual({ data: "ok" });
+
+    // Oversized APC whose ST is split across chunks (\u001b then \) also drops cleanly and forwards text after ST.
+    expect(harness.rawInput(`\u001b_dsp;${"c".repeat(300_000)}`)).toEqual({ consume: true });
+    expect(harness.rawInput("still_dropping\u001b")).toEqual({ consume: true });
+    expect(harness.rawInput("\\after")).toEqual({ data: "after" });
+
+    // Oversized APC interrupted by a split fresh introducer (\u001b_ds then p;...) recovers and parses the new frame.
+    expect(harness.rawInput(`\u001b_dsp;${"d".repeat(300_000)}\u001b_ds`)).toEqual({ consume: true });
+    expect(
+      harness.rawInput(`p;e;${JSON.stringify({ ev: "change", id: "dock/bar/think", value: "medium" })}\u001b\\`),
+    ).toEqual({
+      consume: true,
+    });
+    expect(harness.thinkingLevels()).toEqual(["low", "medium"]);
+
+    // Unterminated malformed APC immediately followed by a valid frame resyncs cleanly.
+    const resync = `\u001b_dsp;corrupt${apcFrame("e", { ev: "change", id: "dock/bar/think", value: "high" })}`;
+    expect(harness.rawInput(resync)).toEqual({ consume: true });
+    expect(harness.thinkingLevels()).toEqual(["low", "medium", "high"]);
+  });
+});
+
+describe("doriterm-dsp open() re-entrancy and shutdown lifecycle", () => {
+  afterEach(() => jest.useRealTimers());
+
+  test("concurrent hello replies run open() once with no duplicate transcript/cost and only one beacon interval", async () => {
+    jest.useFakeTimers();
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => Promise<void>>();
+    const writes: string[] = [];
+    let inputListener: ((data: string) => unknown) | null = null;
+    const entriesDeferred = Promise.withResolvers<unknown[]>();
+
+    const session = new DspSession(
+      {
+        reply: (bytes) => {
+          // Do not auto-reply to hello here so the test explicitly sends concurrent hello replies.
+          const decoded = decoder.decode(bytes);
+          if (!decoded.includes('"r":"hello"')) inputListener?.(decoded);
+        },
+        size: () => ({ cols: 80, cellWidth: 8, cellHeight: 17 }),
+        dark: () => true,
+        line: () => 0,
+      },
+      SUPPORTED_KINDS,
+    );
+
+    registerDoritermDsp({
+      on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<void>) => handlers.set(event, handler),
+      events: { on: () => () => undefined },
+      exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+      setModel: async () => true,
+      setThinkingLevel: () => undefined,
+      getCommands: () => [],
+    });
+
+    const ctx = {
+      mode: "tui",
+      cwd: "/tmp",
+      scopedModels: [],
+      modelRegistry: { getAvailable: () => [], find: () => undefined },
+      getContextUsage: () => undefined,
+      sessionManager: { getEntries: () => entriesDeferred.promise },
+      ui: {
+        getEditorText: () => "",
+        setEditorText: () => undefined,
+        onTerminalInput: (handler: (data: string) => unknown) => {
+          inputListener = handler;
+          return () => undefined;
+        },
+        setWidget: (_name: string, factory: (tui: unknown) => unknown) => {
+          factory({
+            terminal: {
+              write: (data: string) => {
+                writes.push(data);
+                session.read(encoder.encode(data));
+              },
+            },
+          });
+        },
+      },
+    };
+
+    const onStart = handlers.get("session_start");
+    const onShutdown = handlers.get("session_shutdown");
+    if (onStart === undefined || onShutdown === undefined) throw new Error("handlers not registered");
+    await onStart({}, ctx);
+
+    const helloReply = apcFrame("r", { r: "hello", v: 1 });
+    // Send two concurrent hello replies while uiContextEntries() is still pending.
+    inputListener?.(helloReply);
+    inputListener?.(helloReply);
+
+    entriesDeferred.resolve([
+      { type: "message", message: { role: "user", content: "hi there" } },
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          content: "hello back",
+          usage: { input: 100, cacheRead: 0, cacheWrite: 0, cost: { total: 0.25 } },
+        },
+      },
+    ]);
+    await flushMicrotasks();
+
+    jest.advanceTimersByTime(30);
+    const root = session.getSnapshot().surface?.root;
+    expect(root).toBeDefined();
+    if (root === undefined) throw new Error("expected open surface");
+
+    const prompts = findAllNodes(root, (node) => node.p["chatPart"] === "prompt");
+    const replies = findAllNodes(root, (node) => node.p["chatPart"] === "reply");
+    expect(prompts).toHaveLength(1);
+    expect(replies).toHaveLength(1);
+    expect(findNode(root, "dock/bar/cost")?.["text"]).toBe("$0.250");
+
+    const adoptWrites = () => writes.filter((w) => w.includes('"adopt":true')).length;
+    expect(adoptWrites()).toBe(0);
+    jest.advanceTimersByTime(1500);
+    expect(adoptWrites()).toBe(1);
+    jest.advanceTimersByTime(1500);
+    expect(adoptWrites()).toBe(2);
+
+    await onShutdown({}, ctx);
+    jest.advanceTimersByTime(10_000);
+    expect(adoptWrites()).toBe(2);
+  });
+
+  test("session_shutdown arriving during pending uiContextEntries() prevents post-shutdown publish and leaks zero intervals", async () => {
+    jest.useFakeTimers();
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => Promise<void>>();
+    const writes: string[] = [];
+    let inputListener: ((data: string) => unknown) | null = null;
+    const entriesDeferred = Promise.withResolvers<unknown[]>();
+
+    const activeIntervals = new Set<ReturnType<typeof setInterval>>();
+    const realSetInterval = globalThis.setInterval;
+    const realClearInterval = globalThis.clearInterval;
+    globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+      const id = realSetInterval(...args);
+      activeIntervals.add(id);
+      return id;
+    }) as typeof setInterval;
+    globalThis.clearInterval = ((id?: ReturnType<typeof setInterval>) => {
+      if (id !== undefined) activeIntervals.delete(id);
+      realClearInterval(id);
+    }) as typeof clearInterval;
+
+    try {
+      registerDoritermDsp({
+        on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<void>) => handlers.set(event, handler),
+        events: { on: () => () => undefined },
+        exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+        setModel: async () => true,
+        setThinkingLevel: () => undefined,
+        getCommands: () => [],
+      });
+
+      const ctx = {
+        mode: "tui",
+        cwd: "/tmp",
+        scopedModels: [],
+        modelRegistry: { getAvailable: () => [], find: () => undefined },
+        getContextUsage: () => undefined,
+        sessionManager: { getEntries: () => entriesDeferred.promise },
+        ui: {
+          getEditorText: () => "",
+          setEditorText: () => undefined,
+          onTerminalInput: (handler: (data: string) => unknown) => {
+            inputListener = handler;
+            return () => undefined;
+          },
+          setWidget: (_name: string, factory: (tui: unknown) => unknown) => {
+            factory({ terminal: { write: (data: string) => writes.push(data) } });
+          },
+        },
+      };
+
+      const onStart = handlers.get("session_start");
+      const onShutdown = handlers.get("session_shutdown");
+      if (onStart === undefined || onShutdown === undefined) throw new Error("handlers not registered");
+      await onStart({}, ctx);
+
+      // Trigger open(); it now awaits entriesDeferred.promise.
+      inputListener?.(apcFrame("r", { r: "hello", v: 1 }));
+      const writesBeforeShutdown = writes.length;
+
+      // Shut down before uiContextEntries() resolves.
+      await onShutdown({}, ctx);
+
+      // Now resolve uiContextEntries() and let any pending microtasks/timers settle.
+      entriesDeferred.resolve([{ type: "message", message: { role: "user", content: "late entry" } }]);
+      await flushMicrotasks();
+      jest.advanceTimersByTime(10_000);
+
+      expect(writes.slice(writesBeforeShutdown)).toEqual([]);
+      expect(activeIntervals.size).toBe(0);
+
+      // A late hello reply after shutdown must also be ignored.
+      inputListener?.(apcFrame("r", { r: "hello", v: 1 }));
+      await flushMicrotasks();
+      jest.advanceTimersByTime(10_000);
+      expect(writes.slice(writesBeforeShutdown)).toEqual([]);
+      expect(activeIntervals.size).toBe(0);
+    } finally {
+      globalThis.setInterval = realSetInterval;
+      globalThis.clearInterval = realClearInterval;
+    }
   });
 });

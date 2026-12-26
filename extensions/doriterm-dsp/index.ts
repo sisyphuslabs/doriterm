@@ -20,6 +20,7 @@ const ENTER_KEY = /^(?:\r|\n|\u001b\[13(?:;\d+)?u)$/;
 const isEnterKey = (data: string): boolean => ENTER_KEY.test(data);
 const SWALLOWS_APC = ["TMUX", "STY", "ZELLIJ"] as const;
 const CHUNK_CHARS = 48_000;
+const MAX_APC_BUFFER_CHARS = 262_144;
 const FRAME_DELAY_MS = 24;
 const BEACON_MS = 1500;
 const MAX_KEPT_BLOB_CHARS = 8 * 1024 * 1024;
@@ -262,11 +263,14 @@ export default function (pi: ExtensionAPI) {
   } | null = null;
   let active = false;
   let opened = false;
+  let opening = false;
+  let shutDown = false;
+  let pendingApc = "";
+  let droppingApc = false;
   let seq = 0;
   let counter = 0;
   let chunkCounter = 0;
   let inflight = false;
-  let closing = false;
   let idle: (() => void) | null = null;
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -417,12 +421,13 @@ export default function (pi: ExtensionAPI) {
   });
 
   const schedule = (): void => {
+    if (shutDown) return;
     if (flushTimer === null) flushTimer = setTimeout(flush, FRAME_DELAY_MS);
   };
 
   function flush(): void {
     flushTimer = null;
-    if (!opened || inflight || closing) return;
+    if (!opened || inflight || shutDown) return;
     const ops: Op[] = structural.splice(0);
     for (const [id, props] of propUpdates) ops.push(["set", id, props]);
     propUpdates.clear();
@@ -666,7 +671,7 @@ export default function (pi: ExtensionAPI) {
   };
 
   const syncEditor = (): void => {
-    if (!opened || uiContext === null) return;
+    if (!opened || shutDown || uiContext === null) return;
     const text = uiContext.ui.getEditorText?.() ?? "";
     const pendingKeys = pendingCursorKeys.splice(0);
     const cursor = resolveEditorCursor({
@@ -688,6 +693,7 @@ export default function (pi: ExtensionAPI) {
   };
 
   const scheduleEditorSync = (): void => {
+    if (shutDown) return;
     if (editorSyncTimer !== null) return;
     editorSyncTimer = setTimeout(() => {
       editorSyncTimer = null;
@@ -758,7 +764,7 @@ export default function (pi: ExtensionAPI) {
 
   const refreshChrome = (): void => {
     const ctx = sessionCtx;
-    if (!opened || ctx === null) return;
+    if (!opened || shutDown || ctx === null) return;
     const model = ctx.model;
     const everyModel = modelChoices(ctx);
     const options = everyModel.filter((option) => matchesQuery(option, picker.query));
@@ -838,17 +844,22 @@ export default function (pi: ExtensionAPI) {
 
   const refreshBranch = async (): Promise<void> => {
     const ctx = sessionCtx;
-    if (ctx === null) return;
+    if (ctx === null || shutDown) return;
     const run = (args: string[]) => pi.exec("git", args, { cwd: ctx.cwd, timeout: 3000 }).catch(() => null);
     const head = await run(["rev-parse", "--abbrev-ref", "HEAD"]);
+    if (shutDown) return;
     let name = head?.code === 0 ? head.stdout.trim() : "";
-    if (name === "HEAD") name = (await run(["rev-parse", "--short", "HEAD"]))?.stdout.trim() ?? "";
+    if (name === "HEAD") {
+      name = (await run(["rev-parse", "--short", "HEAD"]))?.stdout.trim() ?? "";
+      if (shutDown) return;
+    }
     if (name === branch) return;
     branch = name;
     refreshChrome();
   };
 
   const tick = (): void => {
+    if (shutDown) return;
     write("o", { id: SURFACE, adopt: true });
     ticks += 1;
     syncEditor();
@@ -868,97 +879,105 @@ export default function (pi: ExtensionAPI) {
   };
 
   const open = async (): Promise<void> => {
-    if (opened) return;
-    surface.c = [
-      { id: "main", k: "col", p: {}, c: [] },
-      {
-        id: "dock",
-        k: "col",
-        p: {},
-        c: [
-          {
-            id: "dock/editor",
-            k: "editor",
-            p: { role: "omo.composer", text: "", cursor: 0, placeholder: "Message omo" },
-            c: [],
-          },
-          {
-            id: "dock/bar",
-            k: "row",
-            p: { wrap: true },
-            c: [
-              { id: "dock/bar/badges", k: "row", p: { wrap: true }, c: [] },
-              {
-                id: "dock/bar/pick",
-                k: "row",
-                p: { wrap: true },
-                c: [
-                  {
-                    id: MODEL_ID,
-                    k: "select",
-                    p: {
-                      variant: "quiet",
-                      size: "sm",
-                      aria: "Model",
-                      fixed: true,
-                      tabs: true,
-                      search: true,
-                      allLabel: "All",
-                      value: "",
-                      options: [],
+    if (opened || opening || shutDown) return;
+    opening = true;
+    try {
+      surface.c = [
+        { id: "main", k: "col", p: {}, c: [] },
+        {
+          id: "dock",
+          k: "col",
+          p: {},
+          c: [
+            {
+              id: "dock/editor",
+              k: "editor",
+              p: { role: "omo.composer", text: "", cursor: 0, placeholder: "Message omo" },
+              c: [],
+            },
+            {
+              id: "dock/bar",
+              k: "row",
+              p: { wrap: true },
+              c: [
+                { id: "dock/bar/badges", k: "row", p: { wrap: true }, c: [] },
+                {
+                  id: "dock/bar/pick",
+                  k: "row",
+                  p: { wrap: true },
+                  c: [
+                    {
+                      id: MODEL_ID,
+                      k: "select",
+                      p: {
+                        variant: "quiet",
+                        size: "sm",
+                        aria: "Model",
+                        fixed: true,
+                        tabs: true,
+                        search: true,
+                        allLabel: "All",
+                        value: "",
+                        options: [],
+                      },
+                      c: [],
                     },
-                    c: [],
-                  },
-                  {
-                    id: THINK_ID,
-                    k: "select",
-                    p: { variant: "quiet", size: "sm", fixed: true, aria: "Thinking level", value: "", options: [] },
-                    c: [],
-                  },
-                ],
-              },
-              {
-                id: "dock/bar/stats",
-                k: "row",
-                p: { wrap: true },
-                c: [
-                  stat("dock/bar/tps", "running", "- tok/s"),
-                  stat("dock/bar/cache", "cache", "-"),
-                  {
-                    id: "dock/bar/ctx",
-                    k: "meter",
-                    p: {
-                      style: "bar",
-                      size: "sm",
-                      width: 96,
-                      value: null,
-                      label: "-",
-                      thresholds: { warn: 0.7, bad: 0.9 },
+                    {
+                      id: THINK_ID,
+                      k: "select",
+                      p: { variant: "quiet", size: "sm", fixed: true, aria: "Thinking level", value: "", options: [] },
+                      c: [],
                     },
-                    c: [],
-                  },
-                  { id: "dock/bar/cost", k: "text", p: { text: fmtMoney(0), tone: "dim" }, c: [] },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ];
-    const entries = (await uiContextEntries()) ?? [];
-    for (const entry of entries) {
-      if (entry?.type !== "message") continue;
-      const text = textOf(entry.message?.content);
-      if (entry.message?.role === "user" && text !== "") addUser(text, imagesOf(entry.message?.content));
-      else if (entry.message?.role === "assistant" && text !== "") addAssistant(text);
-      if (entry.message?.role === "assistant") account(entry.message?.usage);
+                  ],
+                },
+                {
+                  id: "dock/bar/stats",
+                  k: "row",
+                  p: { wrap: true },
+                  c: [
+                    stat("dock/bar/tps", "running", "- tok/s"),
+                    stat("dock/bar/cache", "cache", "-"),
+                    {
+                      id: "dock/bar/ctx",
+                      k: "meter",
+                      p: {
+                        style: "bar",
+                        size: "sm",
+                        width: 96,
+                        value: null,
+                        label: "-",
+                        thresholds: { warn: 0.7, bad: 0.9 },
+                      },
+                      c: [],
+                    },
+                    { id: "dock/bar/cost", k: "text", p: { text: fmtMoney(0), tone: "dim" }, c: [] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+      const entries = (await uiContextEntries()) ?? [];
+      if (shutDown) return;
+      for (const entry of entries) {
+        if (entry?.type !== "message") continue;
+        const text = textOf(entry.message?.content);
+        if (entry.message?.role === "user" && text !== "") addUser(text, imagesOf(entry.message?.content));
+        else if (entry.message?.role === "assistant" && text !== "") addAssistant(text);
+        if (entry.message?.role === "assistant") account(entry.message?.usage);
+      }
+      if (shutDown) return;
+      opened = true;
+      publish();
+      syncEditor();
+      refreshChrome();
+      void refreshBranch();
+      if (beacon !== null) clearInterval(beacon);
+      beacon = setInterval(tick, BEACON_MS);
+    } finally {
+      opening = false;
     }
-    opened = true;
-    publish();
-    syncEditor();
-    refreshChrome();
-    void refreshBranch();
-    beacon = setInterval(tick, BEACON_MS);
   };
 
   let sessionEntries: (() => Promise<any[]>) | null = null;
@@ -1093,43 +1112,124 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
-  const onInput = (data: string): { consume: true } | undefined => {
-    if (!data.startsWith(INTRODUCER) || !data.endsWith(ST)) {
-      if (picker.open) {
-        pickerKey(data);
-        return { consume: true };
-      }
-      if (opened && slashMenu.open && slashMenuKey(data)) return { consume: true };
-      if (opened && isEnterKey(data)) {
-        const redirect = SLASH_REDIRECTS.get((uiContext?.ui.getEditorText?.() ?? "").trim());
-        if (redirect !== undefined) {
-          uiContext?.ui.setEditorText?.("");
-          redirect();
-          return { consume: true };
+  type InputSegment =
+    { readonly kind: "text"; readonly text: string } | { readonly kind: "frame"; readonly body: string };
+
+  const trailingDropPrefix = (input: string, from: number): string => {
+    const maxLen = Math.min(INTRODUCER.length - 1, input.length - from);
+    for (let len = maxLen; len >= 1; len -= 1) {
+      if (input.endsWith(INTRODUCER.slice(0, len))) return input.slice(input.length - len);
+    }
+    return "";
+  };
+
+  const splitApcInput = (data: string): InputSegment[] => {
+    const input = pendingApc === "" ? data : pendingApc + data;
+    pendingApc = "";
+    const segments: InputSegment[] = [];
+    let at = 0;
+    while (at < input.length) {
+      if (droppingApc) {
+        const end = input.indexOf(ST, at);
+        const nextIntro = input.indexOf(INTRODUCER, at);
+        if (nextIntro >= 0 && (end < 0 || nextIntro < end)) {
+          droppingApc = false;
+          at = nextIntro;
+          continue;
         }
+        if (end >= 0) {
+          droppingApc = false;
+          at = end + ST.length;
+          continue;
+        }
+        pendingApc = trailingDropPrefix(input, at);
+        break;
       }
-      if (opened) {
-        if (pendingCursorKeys.length >= 64) pendingCursorKeys.shift();
-        pendingCursorKeys.push(data);
-        scheduleEditorSync();
+      const start = input.indexOf(INTRODUCER, at);
+      if (start < 0) {
+        // Hold a trailing partial introducer from ESC _ onward (length 2..5) so a split introducer reassembles,
+        // without delaying a lone Escape key (\u001b).
+        let heldLen = 0;
+        const maxPrefix = Math.min(INTRODUCER.length - 1, input.length - at);
+        for (let len = maxPrefix; len >= 2; len -= 1) {
+          if (input.endsWith(INTRODUCER.slice(0, len))) {
+            heldLen = len;
+            break;
+          }
+        }
+        const textEnd = input.length - heldLen;
+        if (textEnd > at) segments.push({ kind: "text", text: input.slice(at, textEnd) });
+        if (heldLen > 0) pendingApc = input.slice(textEnd);
+        break;
       }
-      return undefined;
+      if (start > at) segments.push({ kind: "text", text: input.slice(at, start) });
+      const bodyStart = start + INTRODUCER.length;
+      const end = input.indexOf(ST, bodyStart);
+      const nextIntro = input.indexOf(INTRODUCER, bodyStart);
+      if (nextIntro >= 0 && (end < 0 || nextIntro < end)) {
+        // An unterminated malformed frame followed by a new introducer: drop the malformed prefix and resync.
+        at = nextIntro;
+        continue;
+      }
+      if (end < 0) {
+        if (input.length - start <= MAX_APC_BUFFER_CHARS) {
+          pendingApc = input.slice(start);
+        } else {
+          droppingApc = true;
+          pendingApc = trailingDropPrefix(input, bodyStart);
+        }
+        break;
+      }
+      segments.push({ kind: "frame", body: input.slice(bodyStart, end) });
+      at = end + ST.length;
     }
-    const body = data.slice(INTRODUCER.length, data.length - ST.length);
+    return segments;
+  };
+
+  const handleKeyInput = (chunk: string): boolean => {
+    if (picker.open) {
+      pickerKey(chunk);
+      return true;
+    }
+    if (opened && slashMenu.open && slashMenuKey(chunk)) return true;
+    if (opened && isEnterKey(chunk)) {
+      const redirect = SLASH_REDIRECTS.get((uiContext?.ui.getEditorText?.() ?? "").trim());
+      if (redirect !== undefined) {
+        uiContext?.ui.setEditorText?.("");
+        redirect();
+        return true;
+      }
+    }
+    if (opened) {
+      if (pendingCursorKeys.length >= 64) pendingCursorKeys.shift();
+      pendingCursorKeys.push(chunk);
+      scheduleEditorSync();
+    }
+    return false;
+  };
+
+  const handleDspFrame = (body: string): void => {
+    if (body.length < 2 || body[1] !== ";") return;
     const verb = body.slice(0, 1);
-    let json: Record<string, unknown> = {};
+    let parsed: unknown;
     try {
-      json = JSON.parse(body.slice(2));
+      parsed = JSON.parse(body.slice(2));
     } catch {
-      return { consume: true };
+      return;
     }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
+    const json = parsed as Record<string, unknown>;
+    if (verb === "e" && json["ev"] === "ack") {
+      acked();
+      return;
+    }
+    if (shutDown) return;
     if (verb === "r" && json["r"] === "hello" && json["v"] === 1) {
       if (helloRetryTimer !== null) clearTimeout(helloRetryTimer);
       helloRetryTimer = null;
       active = true;
       void open();
-    } else if (verb === "e" && json["ev"] === "ack") acked();
-    else if (verb === "e" && json["ev"] === "gone" && opened) publish();
+    } else if (verb === "e" && json["ev"] === "gone" && opened) publish();
     else if (verb === "e" && json["ev"] === "change" && json["id"] === MODEL_ID && typeof json["value"] === "string") {
       const [provider, ...rest] = json["value"].split("/");
       const model = sessionCtx?.modelRegistry.find(provider ?? "", rest.join("/"));
@@ -1208,7 +1308,25 @@ export default function (pi: ExtensionAPI) {
         if (text !== "") uiContext?.ui.setEditorText?.(text);
       }
     }
-    return { consume: true };
+  };
+
+  const onInput = (data: string): { consume: true } | { data: string } | undefined => {
+    const hadPending = pendingApc !== "" || droppingApc;
+    const segments = splitApcInput(data);
+    let forwarded = "";
+    for (const segment of segments) {
+      if (segment.kind === "frame") {
+        handleDspFrame(segment.body);
+      } else if (!handleKeyInput(segment.text)) {
+        forwarded += segment.text;
+      }
+    }
+    if (forwarded === "") {
+      if (data === "" && !hadPending && pendingApc === "" && !droppingApc) return undefined;
+      return { consume: true };
+    }
+    if (forwarded === data && !hadPending && pendingApc === "" && !droppingApc) return undefined;
+    return { data: forwarded };
   };
 
   pi.events.on("ask-user:asked", (event: { request?: unknown }) => {
@@ -1241,7 +1359,7 @@ export default function (pi: ExtensionAPI) {
       "omo-dsp",
       (tui: { terminal: { write(data: string): void }; getFocusedComponent?: () => unknown }) => {
         hostTui = tui;
-        if (terminal === null) {
+        if (terminal === null && !shutDown) {
           terminal = tui.terminal;
           // A session that starts with native-surfaces off never answers this first hello (the client gates its own
           // byte-parsing on that live toggle), so without a retry this surface could never activate even after the
@@ -1249,6 +1367,7 @@ export default function (pi: ExtensionAPI) {
           // toggle self-heal on its own, so this retry only ever matters for the one, first handshake.
           const hello = `${APC};q;${JSON.stringify({ q: "hello", v: [1], app: "omo", features: [] })}${ST}`;
           const sendHello = (): void => {
+            if (shutDown) return;
             emit(hello);
             helloRetryTimer = setTimeout(sendHello, HELLO_RETRY_MS);
           };
@@ -1358,16 +1477,22 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async () => {
+    shutDown = true;
+    active = false;
+    pendingApc = "";
+    droppingApc = false;
     if (editorSyncTimer !== null) clearTimeout(editorSyncTimer);
     editorSyncTimer = null;
-    closing = true;
     if (flushTimer !== null) clearTimeout(flushTimer);
     flushTimer = null;
     if (helloRetryTimer !== null) clearTimeout(helloRetryTimer);
     helloRetryTimer = null;
-    if (!opened) return;
     if (beacon !== null) clearInterval(beacon);
     beacon = null;
+    if (!opened) {
+      releaseFrame();
+      return;
+    }
     // The terminal answers every frame, and a late answer reaches the shell once omo is gone: wait for the one in flight.
     if (inflight) await new Promise<void>((resolve) => (idle = resolve));
     write("x", { id: SURFACE, keep: true });
