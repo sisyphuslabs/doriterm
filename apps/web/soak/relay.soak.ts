@@ -200,6 +200,8 @@ const summary = (values: readonly number[]) => {
 
 async function pairAndOpen(page: Page, link: string): Promise<Locator> {
   await page.goto(`/pair${new URL(link).hash}`);
+  // A new browser is asked about usage data first; nothing behind that question can be pressed.
+  await page.getByRole("button", { name: "Decline all" }).click({ timeout: 60_000 });
   await page.getByRole("button", { name: "They match" }).click({ timeout: 60_000 });
   await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 120_000 });
   await page
@@ -207,6 +209,7 @@ async function pairAndOpen(page: Page, link: string): Promise<Locator> {
     .or(page.getByRole("button", { name: "Open terminals" }))
     .click();
   await page.getByRole("button", { name: "New tab", exact: true }).click({ timeout: 120_000 });
+  await page.getByRole("menuitem", { name: /^Terminal/ }).click();
   const terminal = page.locator("[data-terminal]").last();
   await terminal.getByRole("textbox").focus();
   // Whatever the host's prompt looks like, the shell is ready once it runs a command.
