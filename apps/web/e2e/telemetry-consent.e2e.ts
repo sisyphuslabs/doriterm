@@ -24,6 +24,7 @@ test.describe("telemetry first-run consent and Settings > Privacy (#3471)", () =
     });
 
     await page.goto("/");
+    await expect(page.getByRole("complementary", { name: "Workspace" })).toBeVisible();
     await expect(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" })).toHaveCount(0);
     expect(externalRequests).toEqual([]);
 
