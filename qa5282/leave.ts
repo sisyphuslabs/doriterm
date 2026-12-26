@@ -70,11 +70,14 @@ async function host(name: string, named: boolean): Promise<Host> {
     { env, stdio: ["ignore", "ignore", "pipe"] },
   );
   child.stderr.pipe(createWriteStream(log));
-  await until(
-    `${name} on the relay`,
-    90_000,
-    () => existsSync(log) && readFileSync(log, "utf8").includes("relay: connected"),
+  const read = (): string => (existsSync(log) ? readFileSync(log, "utf8") : "");
+  let ended: number | null | undefined;
+  child.once("exit", (code) => (ended = code));
+  await until(`${name} on the relay`, 60_000, () => ended !== undefined || read().includes("relay: connected")).catch(
+    () => undefined,
   );
+  if (!read().includes("relay: connected"))
+    throw new Error(`${name} is not on the relay, exit ${String(ended)}: ${read().slice(-900)}`);
   return {
     state,
     env,
