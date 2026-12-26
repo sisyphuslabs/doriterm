@@ -9,7 +9,13 @@ import { unsentInput } from "../terminal/unsent-notice.ts";
 import { type ConnectionNotice, GAP_DETAIL } from "./connection-notices.ts";
 import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { useMachineDownWhy } from "./machine-down.tsx";
-import { machineNotice, type MachineAway, useConnectionNotice, useMachineAway } from "./reconnect-status.tsx";
+import {
+  HeardReason,
+  machineNotice,
+  type MachineAway,
+  useConnectionNotice,
+  useMachineAway,
+} from "./reconnect-status.tsx";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
 type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "history-gap" | "unsent";
@@ -164,7 +170,12 @@ function MachineAwayLine(props: {
   const { detail } = machineNotice(props.away, why, useHold(props.address) !== null);
   // Its line needs the network even when the workspace's own link does not, so a lost network is said as Offline (#2283).
   if (offline) return <LineView line={{ kind: "offline", label: "Offline", detail }} />;
-  return <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail }} />;
+  return (
+    <>
+      <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail }} />
+      <HeardReason why={why} />
+    </>
+  );
 }
 
 function MachineOrGap(props: {
@@ -192,7 +203,13 @@ export function PhoneTerminalLine(props: {
   const hostDown = useHostDownWhy();
   const navigate = useNavigate();
   const settings = useHostNeedsPerson() ? () => navigate({ to: "/settings" }) : null;
-  if (notice !== null) return <LineView line={linkLine(notice, hostDown, settings)} />;
+  if (notice !== null)
+    return (
+      <>
+        <LineView line={linkLine(notice, hostDown, settings)} />
+        <HeardReason why={notice.offline ? null : (hostDown ?? notice.why)} />
+      </>
+    );
   if (props.connection === undefined) return <GapOr address={props.address} fallback={props.fallback} />;
   return <MachineOrGap connection={props.connection} address={props.address} fallback={props.fallback} />;
 }
