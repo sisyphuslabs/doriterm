@@ -7,6 +7,7 @@ import {
   type KeyProtection,
   maintain,
   openersOf,
+  parseVaultDoc,
   type MemberSigner,
   readEntry,
   resolveVault,
@@ -68,6 +69,8 @@ export type SonioxView =
   | { readonly kind: "none" }
   | { readonly kind: "locked" }
   | { readonly kind: "rolled-back" }
+  /** A newer build sealed the vault; `kept`: dictation goes on with the key this device had (#3404). */
+  | { readonly kind: "outdated"; readonly kept: boolean }
   | {
       readonly kind: "saved";
       readonly model: string;
@@ -107,6 +110,7 @@ const LEDGER = "vault-ledger";
 const HOLDERS = "vault-holders";
 const STRANGERS = "vault-strangers";
 const PINS = "vault-recipient-pins";
+const LAST_OPEN = "vault-last-open";
 const INITIAL: MeshVaultSnapshot = {
   phase: "loading",
   soniox: { kind: "none" },
@@ -144,7 +148,25 @@ function holdersOf(value: unknown): Record<string, string[]> {
   );
 }
 
-const text = (read: EntryRead & { kind: "open" }, field: string, fallback: string): string => {
+type OpenEntry = EntryRead & { readonly kind: "open" };
+
+/** The last document this device opened, still encrypted, with the members it was read under. */
+interface LastOpen {
+  readonly mesh: string;
+  readonly members: readonly string[];
+  readonly doc: VaultDoc;
+}
+
+function lastOpenOf(value: unknown): LastOpen | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const mesh: unknown = Reflect.get(value, "mesh");
+  const members: unknown = Reflect.get(value, "members");
+  if (typeof mesh !== "string" || !Array.isArray(members)) return undefined;
+  const named = members.filter((member): member is string => typeof member === "string");
+  return { mesh, members: named, doc: parseVaultDoc(Reflect.get(value, "doc")) };
+}
+
+const text = (read: OpenEntry, field: string, fallback: string): string => {
   const value = read.payload.fields[field]?.value;
   return typeof value === "string" && value !== "" ? value : fallback;
 };
@@ -210,13 +232,28 @@ export class MeshVault {
     const ctx = (await this.#context())?.ctx;
     // The document read last belongs to the mesh it was synced for; another mesh's selection does not open it.
     if (this.#doc === undefined || ctx === undefined || this.#docMesh !== ctx.mesh) return undefined;
-    const read = await readEntry(this.#doc, ctx, SONIOX_ENTRY);
-    if (read.kind !== "open") return undefined;
+    const current = await readEntry(this.#doc, ctx, SONIOX_ENTRY);
+    const read = current.kind === "outdated" ? await this.#lastOpened(ctx) : current;
+    if (read?.kind !== "open") return undefined;
     return {
       apiKey: text(read, "$default", ""),
       model: text(read, "model", SONIOX_DEFAULTS.model),
       baseUrl: text(read, "base_url", SONIOX_DEFAULTS.baseUrl),
     };
+  }
+
+  /**
+   * The Soniox entry as this device last opened it, for a device that a newer build's vault has outgrown (#3404): it
+   * keeps what it had until its app is updated. Only a current member gets here (`#context`); the copy is read under the
+   * members of its own time, since the one who sealed it may have left since, and with pins of its own, so an old
+   * announcement in it never reads as a changed key.
+   */
+  async #lastOpened(ctx: VaultContext): Promise<OpenEntry | undefined> {
+    const last = lastOpenOf(await this.#deps.storage.get(LAST_OPEN));
+    if (last === undefined || last.mesh !== ctx.mesh) return undefined;
+    const then = { ...ctx, members: new Set(last.members), pins: recipientPins() };
+    const read = await readEntry(last.doc, then, SONIOX_ENTRY);
+    return read.kind === "open" ? read : undefined;
   }
 
   async #context(): Promise<{ readonly ctx: VaultContext; readonly scope: VaultScope } | undefined> {
@@ -283,6 +320,10 @@ export class MeshVault {
       opens: holders.has(device.signPub),
     }));
     const read = await readEntry(doc, ctx, SONIOX_ENTRY);
+    if (read.kind === "open") {
+      const last: LastOpen = { mesh: ctx.mesh, members: [...ctx.members], doc };
+      await this.#deps.storage.put(LAST_OPEN, last);
+    }
     const soniox: SonioxView =
       read.kind === "open"
         ? {
@@ -295,7 +336,9 @@ export class MeshVault {
           }
         : read.kind === "missing"
           ? { kind: "none" }
-          : { kind: read.kind };
+          : read.kind === "outdated"
+            ? { kind: "outdated", kept: (await this.#lastOpened(ctx)) !== undefined }
+            : { kind: read.kind };
     const keyChangesWaiting = ctx.pins?.pending().size ?? 0;
     return { phase: "ready", soniox, members, protection: ctx.key.protection, keyChangesWaiting };
   }

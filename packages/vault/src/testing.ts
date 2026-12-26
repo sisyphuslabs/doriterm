@@ -1,7 +1,7 @@
 import { recipientPins } from "./pins.ts";
 import { base64urlEncode } from "@doriface/crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { RevisionLedger, recipientOf, unseal } from "typevault/core";
+import { RevisionLedger, recipientOf, toBase64, unseal } from "typevault/core";
 import {
   type DeviceKey,
   type HolderMemory,
@@ -11,7 +11,9 @@ import {
   strangerMemory,
   type VaultContext,
 } from "./context.ts";
+import type { VaultDoc } from "./doc.ts";
 import { type Keyholder, localKeyholder } from "./keyholder.ts";
+import { signRecord, wrapDigest } from "./records.ts";
 
 export const MESH = "mesh-test";
 export const NOW = "2026-11-24T00:00:00.000Z";
@@ -65,3 +67,32 @@ export const contextOf = (device: TestDevice, members: readonly TestDevice[]): V
   removed: new Set(),
   now: () => NOW,
 });
+
+/** The first byte of a wrap format no build reads: age's is the letter "a", and 2 is the next one (#3404). */
+const NEWER_FORMAT = 0xff;
+
+/** `doc` with every wrap replaced by one in a format only a newer build reads, signed by the member `by`. */
+export async function sealedByNewerBuild(doc: VaultDoc, by: TestDevice): Promise<VaultDoc> {
+  const wrap = toBase64(Uint8Array.of(NEWER_FORMAT, 1, 2, 3));
+  const wraps: Record<string, VaultDoc["wraps"][string]> = {};
+  for (const [tier, holders] of Object.entries(doc.wraps)) {
+    const kept: Record<string, VaultDoc["wraps"][string][string]> = {};
+    for (const holder of Object.keys(holders)) {
+      const body = {
+        v: 1,
+        type: "vault-wrap",
+        mesh: MESH,
+        tier,
+        holder,
+        recipient: by.deviceKey.recipient,
+        digest: wrapDigest(wrap),
+        by: by.signPub,
+        at: NOW,
+      } as const;
+      // oxlint-disable-next-line no-await-in-loop -- one signature after another
+      kept[holder] = { [by.signPub]: { ...(await signRecord(body, by.signer)), wrap } };
+    }
+    wraps[tier] = kept;
+  }
+  return { ...doc, wraps };
+}

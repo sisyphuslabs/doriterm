@@ -90,6 +90,19 @@ export function memberWraps(
   return out;
 }
 
+/** The first byte of each wrap format this build opens: age's header starts with the letter "a". */
+const READABLE_FORMATS: ReadonlySet<number | undefined> = new Set([0x61]);
+
+/**
+ * Whether a current member sealed the tier key in a format this build does not know (#3404): then no other device can
+ * hand this one the key, and only updating the app opens the vault.
+ */
+export function sealedByNewer(doc: VaultDoc, ctx: VaultContext, tier: ResolvedTier): boolean {
+  return [...memberWraps(doc, ctx, tier.id).values()]
+    .flat()
+    .some(({ wrap }) => !READABLE_FORMATS.has(fromBase64(wrap)[0]));
+}
+
 /** Members whose announced key has a wrap of the current tier signed by a current member: the devices that can open it. */
 export function openersOf(doc: VaultDoc, ctx: VaultContext, resolved: ResolvedVault): ReadonlySet<string> {
   if (resolved.tier === undefined) return new Set();
