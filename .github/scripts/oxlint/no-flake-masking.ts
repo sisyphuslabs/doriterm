@@ -1,26 +1,11 @@
 // Ported from interfere-inc/landmines 0.1.0 (MIT, Copyright (c) 2026 Interfere, Inc.),
 // packages/landmines/src/rules/no-flake-masking.ts. Detection is unchanged; the upstream per-file
 // allowlist option is dropped because this repo pins per-file counts in the lint ratchet.
-export type Node = {
-  readonly type: string;
-  readonly [key: string]: unknown;
-};
-
-type RuleContext = {
-  readonly report: (problem: { readonly node: Node; readonly messageId: string }) => void;
-};
+import { child, isNode, type Node, type RuleContext } from "./node.ts";
 
 const testFunctions = new Set(["test", "it", "describe", "suite"]);
 const configTimeouts = new Set(["testTimeout", "hookTimeout"]);
 const testTimeouts = new Set(["timeout"]);
-
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" && value !== null && typeof Reflect.get(value, "type") === "string";
-
-const child = (node: Node, key: string): Node | undefined => {
-  const value = node[key];
-  return isNode(value) ? value : undefined;
-};
 
 const argumentsOf = (node: Node): (Node | undefined)[] => {
   const values = Array.isArray(node["arguments"]) ? (node["arguments"] as unknown[]) : [];

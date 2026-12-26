@@ -3,14 +3,7 @@
 // keep upstream's detection, including its `{ spy: true }` observation exception. Upstream does not
 // know bun:test, so bun's mock.module and its vi.mock alias are added here. Per-file counts are pinned
 // in the lint ratchet.
-export type Node = {
-  readonly type: string;
-  readonly [key: string]: unknown;
-};
-
-type RuleContext = {
-  readonly report: (problem: { readonly node: Node; readonly messageId: string }) => void;
-};
+import { child, isNode, type Node, type RuleContext } from "./node.ts";
 
 // Each mocking object (a module's export, also a global when the runner injects it) and the methods on
 // it that replace a whole module. bun:test's `vi.mock` is an alias of `mock.module`.
@@ -28,14 +21,6 @@ const mockerOf = (module: string | null, name: string | null): Mocker | undefine
   mockers.find((mocker) => mocker.module === module && mocker.name === name);
 
 const testModules: ReadonlySet<string> = new Set(mockers.map((mocker) => mocker.module));
-
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" && value !== null && typeof Reflect.get(value, "type") === "string";
-
-const child = (node: Node, key: string): Node | undefined => {
-  const value = node[key];
-  return isNode(value) ? value : undefined;
-};
 
 const nodes = (node: Node, key: string): readonly Node[] => {
   const values = Array.isArray(node[key]) ? (node[key] as unknown[]) : [];
@@ -89,6 +74,11 @@ const loadedModule = (initial: Node): string | null => {
   return nameOf(nodes(node, "arguments")[0]);
 };
 
+const loadedTestModule = (node: Node): string | null => {
+  const module = loadedModule(node);
+  return module !== null && testModules.has(module) ? module : null;
+};
+
 // upstream: `vi.mock(path, { spy: true })` keeps the real module and only observes it.
 const observes = (call: Node): boolean => {
   const args = nodes(call, "arguments");
@@ -123,11 +113,6 @@ const noModuleMock = {
     const imported = new Set<string>();
     const declarators: Node[] = [];
     const calls: Node[] = [];
-
-    const loadedTestModule = (node: Node): string | null => {
-      const module = loadedModule(node);
-      return module !== null && testModules.has(module) ? module : null;
-    };
 
     const objectOf = (initial: Node): Mocker | undefined => {
       const node = unwrap(initial);

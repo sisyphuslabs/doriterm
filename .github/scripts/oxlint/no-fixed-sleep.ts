@@ -1,15 +1,7 @@
 // Ported from interfere-inc/landmines 0.1.0 (MIT, Copyright (c) 2026 Interfere, Inc.),
 // packages/landmines/src/rules/no-fixed-sleep.ts. Detection is unchanged; the upstream per-file
 // allowlist option is dropped because this repo pins per-file counts in the lint ratchet.
-export type Node = {
-  readonly type: string;
-  readonly parent?: Node;
-  readonly [key: string]: unknown;
-};
-
-type RuleContext = {
-  readonly report: (problem: { readonly node: Node; readonly messageId: string }) => void;
-};
+import { child, isNode, type Node, type RuleContext } from "./node.ts";
 
 const testCallees = new Set(["test", "it", "beforeEach", "afterEach", "beforeAll", "afterAll"]);
 const timerModules = new Set(["node:timers/promises", "timers/promises"]);
@@ -26,14 +18,6 @@ const isSetTimeout = (node: Node): boolean =>
   (node.type === "Identifier" && node["name"] === "setTimeout") ||
   isMember(node, "globalThis", "setTimeout") ||
   isMember(node, "window", "setTimeout");
-
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" && value !== null && typeof Reflect.get(value, "type") === "string";
-
-const child = (node: Node, key: string): Node | undefined => {
-  const value = node[key];
-  return isNode(value) ? value : undefined;
-};
 
 const calleeRoot = (node: Node): string | undefined => {
   if (node.type === "CallExpression") return calleeRoot(child(node, "callee") as Node);
