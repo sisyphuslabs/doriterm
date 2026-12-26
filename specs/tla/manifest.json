@@ -201,7 +201,7 @@
       "id": "update-watch-real",
       "spec": "specs/tla/update-watch-real.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, offers nothing of a channel left since, verifies one file at a time, arms the stall timer only while downloading, and downloads nothing below the feed's floor"
+      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, offers nothing of a channel left since, verifies one file at a time, arms the stall timer only while downloading, shows a stalled download again once it moves, and downloads nothing below the feed's floor"
     },
     {
       "id": "auto-install",

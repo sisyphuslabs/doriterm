@@ -104,6 +104,15 @@ function watch(
   return { ...fake, timer, statuses, ready, refused, logged, reports, updates, verified, entered };
 }
 
+/** A watch with a download that never ends by itself: the test decides what it reports. */
+function slowWatch() {
+  const w = watch();
+  w.updater.downloadUpdate = () => new Promise(() => undefined);
+  w.updates.start();
+  w.emit("update-available", { version: "0.1.17" });
+  return w;
+}
+
 const DOWNLOADED = { version: "0.1.17", downloadedFile: "/cache/pending/Doriterm-0.1.17-x86_64.AppImage" };
 
 describe("UpdateWatch", () => {
@@ -454,6 +463,47 @@ describe("UpdateWatch", () => {
     });
     w.emit("error", new Error("late"));
     expect(w.logged.at(-1)).toBe("update: late");
+  });
+
+  test("a stalled download that goes on again shows its progress, and the ten minutes start again (#5365)", () => {
+    const w = slowWatch();
+    w.emit("download-progress", { percent: 40 });
+    w.timer.fire();
+    expect(w.updates.status).toEqual(expect.objectContaining({ state: "failed", reason: "stalled" }));
+    expect(w.timer.live()).toEqual([]);
+    w.emit("download-progress", { percent: 41 });
+    expect(w.updates.status).toEqual({ state: "downloading", version: "0.1.17", percent: 41 });
+    expect(w.timer.live()).toEqual([STALL_MS]);
+    w.emit("download-progress", { percent: 60 });
+    w.emit("download-progress", { percent: 99.4 });
+    expect(w.updates.status).toEqual({ state: "downloading", version: "0.1.17", percent: 99 });
+    w.timer.fire();
+    expect(w.updates.status).toEqual(expect.objectContaining({ state: "failed", reason: "stalled" }));
+  });
+
+  test("a stalled download of a channel left since stays quiet when it reports progress (#5365)", () => {
+    const w = slowWatch();
+    w.updates.setChannel("beta");
+    w.timer.fire();
+    const stalled = w.updates.status;
+    expect(stalled).toEqual(expect.objectContaining({ state: "failed", reason: "stalled" }));
+    w.emit("download-progress", { percent: 50 });
+    expect([w.updates.status, w.timer.live()]).toEqual([stalled, []]);
+  });
+
+  test("late progress after another failure, or while a check runs, changes nothing (#5365)", () => {
+    const broken = slowWatch();
+    broken.emit("error", new Error("sha512 checksum mismatch"));
+    const failed = broken.updates.status;
+    broken.emit("download-progress", { percent: 50 });
+    expect([broken.updates.status, broken.timer.live()]).toEqual([failed, []]);
+
+    const checking = slowWatch();
+    checking.timer.fire();
+    checking.updates.check();
+    expect(checking.updates.status).toEqual({ state: "checking" });
+    checking.emit("download-progress", { percent: 50 });
+    expect(checking.updates.status).toEqual({ state: "checking" });
   });
 
   test("an error during a download is a download failure, and an up-to-date answer says so", () => {

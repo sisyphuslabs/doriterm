@@ -250,9 +250,10 @@ export class UpdateWatch {
     });
     updater.on("update-available", (info) => this.#available(info));
     updater.on("download-progress", (progress) => {
-      if (this.#status.state !== "downloading") return;
-      this.#armStall(this.#status.version);
-      this.#set({ ...this.#status, percent: Math.round(progress.percent) });
+      const version = this.#moving();
+      if (version === undefined) return;
+      this.#armStall(version);
+      this.#set({ state: "downloading", version, percent: Math.round(progress.percent) });
     });
     updater.on("update-downloaded", (info) => void this.#downloaded(info.version, info.downloadedFile));
     updater.on("error", (error) => {
@@ -310,6 +311,19 @@ export class UpdateWatch {
     this.#staged = update;
     this.#set({ state: "ready", version });
     this.#options.onReady({ version });
+  }
+
+  /**
+   * The version whose progress counts: the download shown, or one the stalled line gave up on that goes on again (#5365).
+   * Not a transfer of a channel left since, which can report progress until it ends, nor any after another failure or
+   * during a check.
+   */
+  #moving(): string | undefined {
+    const status = this.#status;
+    if (status.state === "downloading") return status.version;
+    const download = this.#download;
+    const stalled = status.state === "failed" && status.reason === "stalled";
+    return stalled && download?.running === true && !this.#left(download) ? download.version : undefined;
   }
 
   /** Whether a download was offered by a channel the person has left since. */

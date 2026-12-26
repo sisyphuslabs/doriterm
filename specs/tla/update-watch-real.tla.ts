@@ -72,6 +72,8 @@ let installedMissing = false;
 // Whether the system refuses the next install, as it does for an app in a folder the user may not write to.
 let refuses: "no" | "by its event" | "by a throw" = "no";
 let deadButton = false;
+// Whether a transfer of the chosen channel that was not told to stop reported progress and the line still said it stalled.
+let movedButStalled = false;
 
 const inFlight = (): InFlight => {
   let settle: Settle = { resolve: () => undefined, reject: () => undefined };
@@ -184,7 +186,11 @@ export const checkFails = () => answered(() => heard.error?.(new Error("check"))
 // A check that settles with no answer event: no feed configured.
 export const noFeed = () => answered(() => undefined, false);
 export const progress = () => {
-  if (transfer !== undefined) heard.progress?.({ percent: 50 });
+  if (transfer === undefined) return;
+  heard.progress?.({ percent: 50 });
+  const status = watch.status;
+  const live = !transfer.stopped && transfer.from === watch.channel;
+  if (live && status.state === "failed" && status.reason === "stalled") movedButStalled = true;
 };
 export const downloaded = (file: "named" | "missing") => {
   const done = transfer;
@@ -295,6 +301,8 @@ export const checkingMeansACheckIsOut = () => state() !== "checking" || check !=
 export const neverDownloadsBelowFloor = () => !downloadedBelowFloor;
 export const stallTimerOnlyWhileDownloading = () =>
   stallTimers.length === 0 || (stallTimers.length === 1 && (state() === "downloading" || transfer?.stopped === true));
+// A stalled download that goes on again is shown as downloading (#5365).
+export const aDownloadThatMovesIsShown = () => !movedButStalled;
 export const retryTimerOnlyAfterAFailure = () =>
   retryTimers.length === 0 || (retryTimers.length === 1 && state() === "failed");
 // While a finished download is verified no check may start: that download answers instead. Nor while one that was told to
