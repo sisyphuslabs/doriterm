@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { ReactNode } from "react";
-import type { TerminalEnd } from "./terminal-end.ts";
+import type { TerminalEnd, TerminalEndFacts } from "./terminal-end.ts";
 import type { TerminalPort } from "./terminal-port.ts";
 
 /** Typed text, or the bytes a bound key sends. */
@@ -44,9 +44,9 @@ export interface TerminalViewProps {
   readonly onPort?: (port: TerminalPort | null) => void;
   /**
    * Every time the stream ends, with why (see TerminalEnd) and whether the program had started: the person typed into
-   * this view, so it was up and taking input (#3844).
+   * this view, so it was up and taking input (#3844). A core CLOSE also carries its end facts.
    */
-  readonly onEnd?: (address: string, end: TerminalEnd, started: boolean) => void;
+  readonly onEnd?: (address: string, end: TerminalEnd, started: boolean, facts?: TerminalEndFacts) => void;
   /** The action of a view whose program had ended before it attached, which reports it `finished` (default Close tab). */
   readonly closeLabel?: string;
   /** Once the view shows that its program had ended before it attached: there is no terminal left to type into. */

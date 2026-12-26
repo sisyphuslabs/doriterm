@@ -2,6 +2,7 @@ import { IconButton, Menu, MenuItem } from "@doriface/ui";
 import { Plus, Server, Smartphone } from "lucide-react";
 import { PhoneRootHeader } from "../workspace/phone-root-header.tsx";
 import { PhoneSettingsButton } from "../workspace/phone-tab-bar.tsx";
+import { EndedLine } from "../workspace/ended-line.tsx";
 import { ConnectionLine } from "../workspace/reconnect-status.tsx";
 import { useMachinesContext } from "../roster/use-machines.ts";
 import { DevicesHub } from "./devices-hub.tsx";
@@ -29,6 +30,7 @@ export function PhoneDevicesScreen() {
         <PhoneSettingsButton />
       </PhoneRootHeader>
       <ConnectionLine />
+      <EndedLine />
       <main className="flex min-h-0 flex-1 flex-col">
         <DevicesHub phone />
       </main>

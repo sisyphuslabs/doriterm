@@ -16,6 +16,7 @@ import { PhoneListLoading } from "./phone-loading.tsx";
 import { PhoneRootHeader } from "./phone-root-header.tsx";
 import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSettingsButton, PhoneTabBar } from "./phone-tab-bar.tsx";
+import { EndedLine } from "./ended-line.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
 import { RovingLists } from "./roving-lists.tsx";
 import type { MachineIds } from "../layout/tab-keys.ts";
@@ -102,6 +103,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
       </PhoneRootHeader>
       <UpdateBannerSlot />
       <ConnectionLine />
+      <EndedLine />
       {/* The page's one main landmark: the list, under the header (#1378). */}
       <main className="flex min-h-0 flex-1 flex-col">
         <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>

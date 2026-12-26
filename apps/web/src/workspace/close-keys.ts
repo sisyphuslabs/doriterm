@@ -1,4 +1,5 @@
 import { actionChosen } from "../keys/dispatcher.ts";
+import { tabInstance } from "./layout-model.ts";
 import type { Layout } from "./use-layout.ts";
 
 /** Closes the focused pane, whatever it shows: a terminal asks first whether its session keeps running, a panel just goes. */
@@ -24,6 +25,6 @@ export function closeTabKey(
   if (active === null) return false;
   const panelBeside = focused !== null && focused.address === null && active.panes.length > 1;
   if (panelBeside && !actionChosen()) return closeFocused(layout, onClosePane);
-  onCloseTab(active.key);
+  onCloseTab(tabInstance(active));
   return true;
 }

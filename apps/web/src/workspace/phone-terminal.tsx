@@ -28,9 +28,11 @@ import { PhoneSessionExtrasContext } from "./phone-session-extras.ts";
 import { PhoneTabsChip, useTabsPlace } from "./phone-tab-switcher.tsx";
 import { PhoneKeys } from "./phone-keys.tsx";
 import { KEYS_BAR_HEIGHT, keysBottom, keysPlacement } from "./phone-keys-placement.ts";
+import { useKeyboardBeforeDictation } from "./keyboard-before-dictation.ts";
 import { afterEnd } from "./session-actions.ts";
 import { afterGrace } from "./use-dead-panes.ts";
 import { useQuietKeyboard } from "./use-quiet-keyboard.ts";
+import { recordFinished } from "./ended-notice.ts";
 import { useStickyKeys } from "./use-sticky-keys.ts";
 import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
 import { takeTyping } from "./pending-typing.ts";
@@ -232,6 +234,7 @@ function usePhoneKeyboard(
   // A mouse-only device has no soft keyboard to ride on: its keys bar is opened and closed by hand (#287).
   const mouseOnly = useMouseOnly();
   useQuietKeyboard(port, scope, keyboard.up);
+  const upBeforeDictation = useKeyboardBeforeDictation(keyboard.up, dictating);
   const [keysShown, setKeysShown] = useState(false);
   const [menu, setMenu] = useState(false);
   // Whether the keys rode on the keyboard as the session menu or the packs panel opened: either takes the focus, and with
@@ -257,6 +260,7 @@ function usePhoneKeyboard(
     mouseOnly,
     inset: keyboard.inset,
     cramped: keyboard.cramped,
+    upBeforeDictation,
     keysAt,
     barHeight,
     placed,
@@ -341,11 +345,11 @@ function PhoneOutput({ session, focused, connection, current, keyboard, onEnded 
               // An End of this session leaves the screen only once it has removed the terminal (see afterEnd), and
               // a program that ended in its first seconds before it started stays for the just-born grace, so its
               // failure shows (afterGrace).
-              onEnd={(address, end, started) =>
-                closesTab(end)
-                  ? afterGrace(session.created_ms, started, () => afterEnd(address, () => onEnded(address)))
-                  : undefined
-              }
+              onEnd={(address, end, started, facts) => {
+                if (!closesTab(end)) return undefined;
+                if (end === "finished") recordFinished(connection, address, facts);
+                return afterGrace(session.created_ms, started, () => afterEnd(address, () => onEnded(address)));
+              }}
               // The header already has Back; this one closes the ended session.
               closeLabel="Close"
               below={below}
@@ -426,7 +430,7 @@ function SessionHeader({
 }
 
 function PhoneInputDock({ screen, session, speech, keyboard }: SessionControls) {
-  const { port, sticky, inset, keysAt, packs, onPacksChange, placed } = keyboard;
+  const { port, sticky, inset, keysAt, packs, onPacksChange, placed, upBeforeDictation } = keyboard;
   const { terminal, terminals, onOpen } = screen;
   const { browsing, ended, offline, title, host } = session;
   const { voice, mic, dictating, untyped } = speech;
@@ -445,9 +449,14 @@ function PhoneInputDock({ screen, session, speech, keyboard }: SessionControls) 
             port.current?.send(text);
             port.current?.focus();
           }}
-          // The mic is the card's again once the dock goes (the card comes back), else the header's: focused after
-          // that render, so the focus never falls to the page with the one it would have reached.
-          onClose={() => requestAnimationFrame(() => mic.current?.focus())}
+          // A keyboard that was up as the dictation began comes back: the terminal takes the focus inside the Cancel
+          // tap, as iOS raises a keyboard only for a focus in the gesture that asks, and a focused mic raises none
+          // (#2638). Else the mic is the card's again once the dock goes (the card comes back), else the header's:
+          // focused after that render, so the focus never falls to the page with the one it would have reached.
+          onClose={() => {
+            if (upBeforeDictation.current) port.current?.focus();
+            else requestAnimationFrame(() => mic.current?.focus());
+          }}
           className="pb-[max(0.5rem,var(--safe-bottom))]"
           {...(inset > 0 ? { style: { marginBottom: `${inset}px` } } : {})}
         />

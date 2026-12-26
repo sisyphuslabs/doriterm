@@ -1,24 +1,40 @@
 import type { JsonObject, MachineView, Terminal } from "@doriface/protocol";
 import {
+  docSpaces,
   editTab,
+  type EntrySpot,
+  findSpace,
   type Node,
   panesOf,
   removePane,
   removeSpace as removedSpace,
   removeTab,
-  tabsOf,
+  sameJson,
+  spaceEntries,
+  tabEntries,
 } from "@doriface/protocol/layout";
 import { notNowText } from "./connection-notices.ts";
+import { spaceKey } from "../layout/view.ts";
 import { removable } from "./machine-removal.ts";
 import { liveTabs, type ListedSpace } from "./model.ts";
 import { endedAnyway, endSession, isGone, type SessionCalls } from "./session-actions.ts";
 import { spacePlace } from "./space-place.ts";
 import { LAYOUT_LOADING, type MachineLayout } from "./use-layout-docs.ts";
 
-/** Why space `id` cannot be closed now: its layout takes no edits (or it is gone); null when it can. */
-export function closeRefusal(layouts: readonly MachineLayout[], id: string): string | null {
-  const place = spacePlace(layouts, id);
-  if (place === undefined) return "This space is no longer in the layout.";
+/** What the person is told when the picked space cannot be told apart from another with the same id (#5388). */
+export const SPACE_NOT_TOLD_APART =
+  "This space could not be told apart from another with the same id, so it was not closed.";
+
+/** Why space `id` cannot be closed now: its layout takes no edits (or it is gone, or the picked one cannot be told apart); null when it can. */
+export function closeRefusal(layouts: readonly MachineLayout[], id: string, spot?: EntrySpot): string | null {
+  const place = spacePlace(layouts, id, spot);
+  if (place === undefined) {
+    const exists = layouts.some(
+      (layout) =>
+        layout.doc !== null && docSpaces(layout.doc).some((each) => spaceKey(layout.machineId, each.id) === id),
+    );
+    return exists ? SPACE_NOT_TOLD_APART : "This space is no longer in the layout.";
+  }
   const { readOnly } = place.layout;
   return readOnly === null ? null : `The layout cannot take changes now: ${readOnly}`;
 }
@@ -34,10 +50,11 @@ export function spaceWaiting(
   views: readonly MachineView[],
   id: string,
   cutOff: boolean,
+  spot?: EntrySpot,
 ): string | null {
-  const refusal = closeRefusal(layouts, id);
+  const refusal = closeRefusal(layouts, id, spot);
   if (refusal === null) return null;
-  const layout = spacePlace(layouts, id)?.layout;
+  const layout = spacePlace(layouts, id, spot)?.layout ?? spacePlace(layouts, id)?.layout;
   const view = layout?.machine == null ? undefined : views.find((each) => each.name === layout.machine);
   const back = "Rename and Close come back by themselves.";
   if (!cutOff && view?.state === "unreachable")
@@ -84,19 +101,31 @@ export function closeCounts(
 const NO_DROPS: SpaceCloseDrops = { closing: () => undefined, kept: () => undefined };
 
 /**
- * The document with every pane of space `spaceId` that shows one of `ended` (terminals as the document names them) taken
+ * The document with every pane of the picked space that shows one of `ended` (terminals as the document names them) taken
  * out, and a tab left with no pane with it, as a dropped pane goes (#354); null when no such pane is there.
  */
-function withoutEnded(doc: JsonObject, spaceId: string, ended: ReadonlySet<string>): JsonObject | null {
+function withoutEnded(
+  doc: JsonObject,
+  spaceId: string,
+  ended: ReadonlySet<string>,
+  spaceSpot?: EntrySpot,
+): JsonObject | null {
+  const space = findSpace(doc, spaceId, spaceSpot);
+  if (space === null) return null;
+  const spaceIndex = spaceEntries(doc).findIndex((each) => each.spot.entry === space.spot.entry);
   let next: JsonObject | null = null;
-  for (const tab of tabsOf(doc).filter((each) => each.space === spaceId)) {
+  for (const entry of tabEntries(doc).filter((each) => each.space === spaceIndex)) {
+    const tab = entry.tab;
     const gone = panesOf(tab.root).filter((pane) => pane.terminal !== null && ended.has(pane.terminal));
     if (gone.length === 0) continue;
     let root: Node | null = tab.root;
     for (const pane of gone) root = root === null ? null : removePane(root, pane.id);
     const left = root;
     const from: JsonObject = next ?? doc;
-    next = left === null || panesOf(left).length === 0 ? removeTab(from, tab.id) : editTab(from, tab.id, () => left);
+    next =
+      left === null || panesOf(left).length === 0
+        ? removeTab(from, tab.id, entry.spot)
+        : editTab(from, tab.id, () => left, entry.spot);
   }
   return next;
 }
@@ -120,11 +149,17 @@ export async function closeSpace(
   terminals: readonly Terminal[],
   id: string,
   drops: SpaceCloseDrops = NO_DROPS,
+  spot?: EntrySpot,
 ): Promise<void> {
-  const refusal = closeRefusal(layouts, id);
-  const place = spacePlace(layouts, id);
+  const refusal = closeRefusal(layouts, id, spot);
+  const place = spacePlace(layouts, id, spot);
   if (refusal !== null || place === undefined) throw new Error(refusal ?? "This space is no longer in the layout.");
-  const addresses = new Set(spaces.find((space) => space.id === id)?.addresses ?? []);
+  const listed = spaces.find(
+    (each) =>
+      each.id === id &&
+      (each.spot === undefined || each.spot.entry === place.spot.entry || sameJson(each.spot.entry, place.spot.entry)),
+  );
+  const addresses = new Set(listed?.addresses ?? []);
   const members = terminals.filter((terminal) => terminal.state === "live" && addresses.has(terminal.address));
   drops.closing(members.map((terminal) => terminal.address));
   const outcomes = await Promise.allSettled(members.map((terminal) => endSession(calls, terminal.address)));
@@ -141,7 +176,15 @@ export async function closeSpace(
   });
   const failed = outcomes.find((outcome) => outcome.status === "rejected" && !isGone(outcome.reason));
   if (failed?.status !== "rejected") {
-    await place.layout.edit((doc) => (doc === null ? null : removedSpace(doc, place.space)));
+    let changed = false;
+    const written = await place.layout.edit((doc, trial) => {
+      const next = doc === null ? null : removedSpace(doc, place.space, place.spot);
+      // Each real run says it anew: a retry can find the space gone that an earlier run could not tell apart.
+      if (trial !== true)
+        changed = doc !== null && next === null && spaceEntries(doc).some((each) => each.space.id === place.space);
+      return next;
+    });
+    if (!written && changed) throw new Error(SPACE_NOT_TOLD_APART);
     return;
   }
   const { machine } = place.layout;
@@ -153,6 +196,7 @@ export async function closeSpace(
       return running || !member.address.startsWith(prefix) ? [] : [member.address.slice(prefix.length)];
     }),
   );
-  if (ended.size > 0) await place.layout.edit((doc) => (doc === null ? null : withoutEnded(doc, place.space, ended)));
+  if (ended.size > 0)
+    await place.layout.edit((doc) => (doc === null ? null : withoutEnded(doc, place.space, ended, place.spot)));
   throw failed.reason;
 }

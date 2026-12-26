@@ -1,7 +1,16 @@
-import { type DocEdit, editTab, panesOf, pathTo, removePane, removeTab, tabsOf } from "@doriface/protocol/layout";
+import {
+  type DocEdit,
+  editTab,
+  findTab,
+  panesOf,
+  pathTo,
+  removePane,
+  removeTab,
+  tabsOf,
+} from "@doriface/protocol/layout";
 import { type Dispatch, type SetStateAction, useEffect, useEffectEvent, useRef } from "react";
 import { useStableCallback } from "./use-stable-callback.ts";
-import { findTerminal, type LayoutPane, type LayoutTab } from "./layout-model.ts";
+import { findTerminal, type LayoutPane, type LayoutTab, TAB_NOT_TOLD_APART } from "./layout-model.ts";
 
 /** One machine's layout as a drop needs it: whether it takes edits now, and the edit. */
 export interface DropTarget {
@@ -47,6 +56,7 @@ export function useDropPane(
   layoutOf: (machine: string | null) => DropTarget | undefined,
   setLoose: Dispatch<SetStateAction<readonly string[]>>,
   leave: (leaving: Leaving) => () => void,
+  told: (message: string) => void = () => undefined,
 ): (address: string) => void {
   const pending = useRef(new Set<string>());
   const dropPane = useStableCallback((address: string): void => {
@@ -63,22 +73,27 @@ export function useDropPane(
       return;
     }
     // Whether the edit last found the pane already out of the document: nothing is written, and it stays gone.
-    let gone = false;
+    let goneNow = false;
     const undo = leave(found);
     void layout
       .edit((doc, trial) => {
-        const tab = doc === null ? undefined : tabsOf(doc).find((each) => each.id === found.tab.id);
-        const out = tab === undefined || pathTo(tab.root, found.pane.id) === null;
-        if (trial !== true) gone = out;
+        const entry = doc === null ? null : findTab(doc, found.tab.id, found.tab.spot);
+        const tab = entry?.tab;
+        const out = tab !== undefined && pathTo(tab.root, found.pane.id) === null;
+        const gone = tab === undefined && (doc === null || !tabsOf(doc).some((each) => each.id === found.tab.id));
+        if (trial !== true) goneNow = out || gone;
         if (doc === null || tab === undefined || out) return null;
         // A tab's only pane is its root: removing it leaves no tree at all, so the tab goes with it (#354).
         const root = removePane(tab.root, found.pane.id);
         return root === null || panesOf(root).length === 0
-          ? removeTab(doc, found.tab.id)
-          : editTab(doc, found.tab.id, () => root);
+          ? removeTab(doc, found.tab.id, found.tab.spot)
+          : editTab(doc, found.tab.id, () => root, found.tab.spot);
       })
       .then((written) => {
-        if (!written && !gone) undo();
+        if (!written && !goneNow) {
+          undo();
+          told(TAB_NOT_TOLD_APART);
+        }
         return written;
       });
   });

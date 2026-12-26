@@ -1,7 +1,7 @@
 import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { heldOffline } from "../connection/settings.ts";
 import { connectionStore } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
@@ -17,6 +17,7 @@ import { notConnectedTo } from "./connection-notices.ts";
 import { OWN_LINE, useLineOwner } from "../roster/line-wait.ts";
 import { stateReason } from "../roster/machine-state.ts";
 import { useLayout } from "./use-layout.ts";
+import { endedNotices } from "./ended-notice.ts";
 import { afterEnd } from "./session-actions.ts";
 import { useDeadPanes } from "./use-dead-panes.ts";
 import { useDropOnce } from "./use-drop-once.ts";
@@ -44,6 +45,8 @@ const TERMINAL_NOTES = [historyGaps, unsentInput, typingStates];
 /** The connection's roster, layout and device-local preferences, shared by both shell sizes. */
 export function useWorkspaceState(connection: HcConnection) {
   const attachedName = useMachineName(connection);
+  const coreId = connection.hello.core.id;
+  useEffect(() => endedNotices.bind(coreId), [coreId]);
   const fed = useTerminals(connection);
   useForgetEndedNotes(TERMINAL_NOTES, fed.loaded, fed.terminals);
   const roster = useMachines(connection, fed.terminals);

@@ -3,7 +3,7 @@ import { spaceIdOfKey } from "../layout/view.ts";
 import { useCallback, useEffect, useMemo } from "react";
 import { nextAfterClosing, phoneSpaces } from "./phone-space-rows.ts";
 import { spacesInOrder } from "./sidebar-model.ts";
-import { findTerminal } from "./layout-model.ts";
+import { findTerminal, tabInstance } from "./layout-model.ts";
 import { liveTabs, spaceOfAddress, type ListedSpace, type Session } from "./model.ts";
 import { useSpaceMove } from "./space-order.ts";
 import { useSteady } from "./steady.ts";
@@ -123,8 +123,8 @@ export function phoneTabClose(
       const closingPanes = found.tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address]));
       const space = spaceOfAddress(spaces, open);
       const next = space === undefined ? null : nextAfterClosing(liveTabs(space, sessions), closingPanes);
-      afterClose.current = { key: found.tab.key, leave: () => phone.leave(next) };
+      afterClose.current = { key: tabInstance(found.tab), leave: () => phone.leave(next) };
     }
-    closeTab(found.tab.key);
+    closeTab(tabInstance(found.tab));
   };
 }

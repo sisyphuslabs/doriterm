@@ -10,9 +10,12 @@ import {
   readDocument,
   removeSpace,
   removeTab,
+  removeTabs,
   renameSpace,
   renameTab,
   tabsOf,
+  tabEntries,
+  spaceEntries,
 } from "./document.ts";
 import { panesOf, splitPane, terminalBlock, removePane } from "./tree.ts";
 
@@ -160,7 +163,10 @@ describe("the herdr-app document", () => {
 
   test("keeps fields it does not know on the nodes it edits", () => {
     const value = setAt(FIXTURE, [...FIRST_PATH, "border"], { color: "accent", width: 2 });
-    expect(at(splitRight(ok(value), FIRST), ...FIRST_PATH, "border")).toEqual({ color: "accent", width: 2 });
+    expect(at(splitRight(ok(value), FIRST), ...FIRST_PATH, "border")).toEqual({
+      color: "accent",
+      width: 2,
+    });
   });
 
   test("a document with a node type this version does not know is read-only, never guessed at", () => {
@@ -172,7 +178,10 @@ describe("the herdr-app document", () => {
       kind: "unreadable",
       reason: "a layout node without a type",
     });
-    expect(readDocument({ spaces: 3 })).toEqual({ kind: "unreadable", reason: "spaces is not a list" });
+    expect(readDocument({ spaces: 3 })).toEqual({
+      kind: "unreadable",
+      reason: "spaces is not a list",
+    });
   });
 
   test("a document never written reads as empty", () => {
@@ -215,7 +224,12 @@ describe("spaces and their tabs' order (#404)", () => {
       ["a1", "a2", "a3", "n"],
     ]);
     const made = addTab(two, { id: "spc-h", folder: "", name: "Home" }, tab("h1"));
-    expect(docSpaces(made ?? {}).at(-1)).toEqual({ id: "spc-h", name: "Home", folder: "", tabs: ["h1"] });
+    expect(docSpaces(made ?? {}).at(-1)).toEqual({
+      id: "spc-h",
+      name: "Home",
+      folder: "",
+      tabs: ["h1"],
+    });
   });
 
   test("a move reorders only its own space's tabs, clamps, and writes nothing when it changes nothing", () => {
@@ -228,7 +242,11 @@ describe("spaces and their tabs' order (#404)", () => {
   });
 
   test("a rename sets only that space's name, keeps its other fields, and writes nothing when it changes nothing", () => {
-    const [alpha, beta] = docSpaces(two).map((each) => ({ folder: each.folder, id: each.id, name: each.name }));
+    const [alpha, beta] = docSpaces(two).map((each) => ({
+      folder: each.folder,
+      id: each.id,
+      name: each.name,
+    }));
     const kept: JsonObject = {
       spaces: [
         { ...alpha, extra: 1, tabs: [] },
@@ -278,21 +296,22 @@ describe("closing one entry of several with the same id, or with none (#5388)", 
     const one = { name: "one", root: terminalBlock("p1", "t1") };
     const other = { name: "other", root: terminalBlock("p2", "t2") };
     const doc: JsonObject = { spaces: [{ id: "s", name: "s", tabs: [one, other] }] };
-    expect(tabsOfSpaces(removeTab(doc, ""))).toEqual([[other]]);
+    expect(tabsOfSpaces(removeTab(doc, "", tabEntries(doc)[0]?.spot))).toEqual([[other]]);
     const twin = { id: "a", name: "twin", root: terminalBlock("p3", "t3") };
     const twice: JsonObject = { spaces: [{ id: "s", name: "s", tabs: [{ id: "a", name: "first" }, twin] }] };
-    expect(tabsOfSpaces(removeTab(twice, "a"))).toEqual([[twin]]);
+    expect(tabsOfSpaces(removeTab(twice, "a", tabEntries(twice)[0]?.spot))).toEqual([[twin]]);
   });
 
   test("a closed space takes no other space with it", () => {
     const first = { name: "first", tabs: [] };
     const second = { name: "second", tabs: [] };
     const doc: JsonObject = { spaces: [first, second] };
-    const closed = removeSpace(doc, "");
+    const closed = removeSpace(doc, "", spaceEntries(doc)[0]?.spot);
     expect(closed?.["spaces"]).toEqual([second]);
     expect(Array.isArray(closed?.["spaces"]) ? closed["spaces"][0] : null).toBe(second);
     const twin = { id: "s", name: "twin", tabs: [] };
-    expect(removeSpace({ spaces: [{ id: "s", name: "first", tabs: [] }, twin] }, "s")?.["spaces"]).toEqual([twin]);
+    const twice: JsonObject = { spaces: [{ id: "s", name: "first", tabs: [] }, twin] };
+    expect(removeSpace(twice, "s", spaceEntries(twice)[0]?.spot)?.["spaces"]).toEqual([twin]);
   });
 });
 
@@ -458,12 +477,21 @@ const spacesOfEdit = (edited: JsonObject | null): readonly JsonValue[] => {
 describe("entries an edit cannot show survive it untouched (#5378)", () => {
   const notSpace: JsonValue = "a space that is not an object";
   const notTab: JsonValue = "a tab that is not an object";
-  const badTree: JsonObject = { id: "tb-bad", name: "", root: { id: "tb-bad", type: "grid", children: [] } };
+  const badTree: JsonObject = {
+    id: "tb-bad",
+    name: "",
+    root: { id: "tb-bad", type: "grid", children: [] },
+  };
   const notList: JsonObject = { folder: "", id: "sp-broken", name: "broken", tabs: "nope" };
   const doc: JsonObject = {
     note: "kept",
     spaces: [
-      { folder: "", id: "sp-a", name: "alpha", tabs: [{ ...tab("a1"), name: "" }, notTab, badTree] },
+      {
+        folder: "",
+        id: "sp-a",
+        name: "alpha",
+        tabs: [{ ...tab("a1"), name: "" }, notTab, badTree],
+      },
       notSpace,
       notList,
       { folder: "", id: "sp-b", name: "beta", tabs: [tab("b1")] },
@@ -488,30 +516,29 @@ describe("entries an edit cannot show survive it untouched (#5378)", () => {
   });
 
   test("moving a tab leaves every other tab whose id matches or is missing (#5378 review)", () => {
+    const idlessTabs: readonly JsonObject[] = [{ name: "one" }, { name: "two" }];
     const idless: JsonObject = {
       spaces: [
-        { folder: "", id: "sa", name: "a", tabs: [{ name: "one" }, { name: "two" }] },
+        { folder: "", id: "sa", name: "a", tabs: [...idlessTabs] },
         { folder: "", id: "sb", name: "b", tabs: [] },
       ],
     };
-    const moved = moveTabToSpace(idless, "", "sb");
+    const moved = moveTabToSpace(idless, "", "sb", new Set(), {
+      tab: { at: 0, of: 2, entry: idlessTabs[0] ?? {} },
+    });
     expect(tabsOf(moved ?? {}).filter((each) => each.space === "sa")).toHaveLength(1);
     expect(tabsOf(moved ?? {}).filter((each) => each.space === "sb")).toHaveLength(1);
+    const twinA: JsonObject = { ...tab("dup"), name: "one" };
+    const twinB: JsonObject = { ...tab("dup"), name: "two" };
     const twins: JsonObject = {
       spaces: [
-        {
-          folder: "",
-          id: "sa",
-          name: "a",
-          tabs: [
-            { ...tab("dup"), name: "one" },
-            { ...tab("dup"), name: "two" },
-          ],
-        },
+        { folder: "", id: "sa", name: "a", tabs: [twinA, twinB] },
         { folder: "", id: "sb", name: "b", tabs: [] },
       ],
     };
-    const told = moveTabToSpace(twins, "dup", "sb");
+    const told = moveTabToSpace(twins, "dup", "sb", new Set(), {
+      tab: { at: 0, of: 2, entry: twinA },
+    });
     expect(
       tabsOf(told ?? {})
         .filter((each) => each.space === "sa")
@@ -547,5 +574,142 @@ describe("entries an edit cannot show survive it untouched (#5378)", () => {
     expect(moved).toHaveLength(4);
     expect(moved[1]).toBe(notSpace);
     expect(moved.some((each) => each === notList)).toBe(true);
+  });
+});
+
+/** The tabs stored in a space, as written, for the pick tests below. */
+const rawTabsAt = (doc: JsonObject | null, spaceAt = 0): readonly JsonValue[] => {
+  const space = rawSpaces(doc)[spaceAt];
+  return isJsonObject(space) && Array.isArray(space["tabs"]) ? space["tabs"] : [];
+};
+const rawTab = (id: string, name: string, row: string): JsonObject => ({
+  ...(id === "" ? {} : { id }),
+  name,
+  root: { children: [], id: row, type: "row" },
+});
+const spot = (entry: JsonValue, index: number, of: number) => ({
+  at: index,
+  of,
+  entry: entry as JsonObject,
+});
+const withTabs = (tabs: readonly JsonObject[]): JsonObject => ({
+  spaces: [{ folder: "", id: "sa", name: "a", tabs }],
+});
+const remote = (tabs: readonly JsonObject[]): JsonObject => structuredClone(withTabs(tabs));
+const remoteSpaces = (spaces: readonly JsonObject[]): JsonObject => structuredClone({ spaces });
+
+describe("closing or editing one entry among those sharing an id (#5388)", () => {
+  const one = rawTab("", "one", "r1");
+  const two = rawTab("", "two", "r2");
+  const noIds: JsonObject = { spaces: [{ folder: "", id: "sa", name: "a", tabs: [one, two] }] };
+
+  test("two tabs without ids: closing either leaves the other, and with nothing saying which none closes", () => {
+    const first = removeTab(noIds, "", spot(one, 0, 2));
+    expect(rawTabsAt(first)).toEqual([two]);
+    expect(rawTabsAt(first)[0]).toBe(two);
+    const second = removeTab(noIds, "", spot(two, 1, 2));
+    expect(rawTabsAt(second)).toEqual([one]);
+    expect(removeTab(noIds, "")).toBeNull();
+  });
+
+  test("two tabs with the same id: closing each keeps the other; rename, edit, move and move-to-space act on the picked one", () => {
+    const a = rawTab("dup", "one", "r1");
+    const b = rawTab("dup", "two", "r2");
+    const other = rawTab("other", "other", "r3");
+    const doc: JsonObject = {
+      spaces: [
+        { folder: "", id: "sa", name: "a", tabs: [a, b, other] },
+        { folder: "", id: "sb", name: "b", tabs: [] },
+      ],
+    };
+    const spotB = spot(b, 1, 2);
+    expect(rawTabsAt(removeTab(doc, "dup", spotB))[0]).toBe(a);
+    expect(rawTabsAt(removeTab(doc, "dup", spot(a, 0, 2)))[0]).toBe(b);
+    expect(removeTab(doc, "dup")).toBeNull();
+    expect(tabsOf(renameTab(doc, "dup", "renamed", spotB) ?? {}).map((each) => each.name)).toEqual([
+      "one",
+      "renamed",
+      "other",
+    ]);
+    expect(renameTab(doc, "dup", "renamed")).toBeNull();
+    const edited = editTab(doc, "dup", (root) => ({ ...root, id: "moved-root" }), spotB);
+    expect(tabsOf(edited ?? {}).map((each) => each.root["id"])).toEqual(["r1", "moved-root", "r3"]);
+    expect(editTab(doc, "dup", (root) => root)).toBeNull();
+    const moved = moveTab(doc, "dup", 0, new Set(), spotB);
+    expect(tabsOf(moved ?? {}).map((each) => each.name)).toEqual(["two", "one", "other"]);
+    expect(moveTab(doc, "dup", 0)).toBeNull();
+    const there = moveTabToSpace(doc, "dup", "sb", new Set(), { tab: spotB });
+    expect(rawTabsAt(there)[0]).toBe(a);
+    expect(rawTabsAt(there, 1)).toEqual([b]);
+    expect(moveTabToSpace(doc, "dup", "sb")).toBeNull();
+  });
+
+  test("two spaces with the same id or none: closing, renaming or moving each acts on the picked one only", () => {
+    const a = rawTab("a1", "one", "r1");
+    const b = rawTab("b1", "two", "r2");
+    const s1: JsonObject = { folder: "", id: "dup", name: "one", tabs: [a] };
+    const s2: JsonObject = { folder: "", id: "dup", name: "two", tabs: [b] };
+    const doc: JsonObject = { spaces: [s1, s2] };
+    expect(rawSpaces(removeSpace(doc, "dup", spot(s2, 1, 2)))).toEqual([s1]);
+    expect(rawSpaces(removeSpace(doc, "dup", spot(s2, 1, 2)))[0]).toBe(s1);
+    expect(rawSpaces(removeSpace(doc, "dup", spot(s1, 0, 2)))[0]).toBe(s2);
+    expect(removeSpace(doc, "dup")).toBeNull();
+    const renamed = renameSpace(doc, "dup", "renamed", spot(s2, 1, 2));
+    expect(docSpaces(renamed ?? {}).map((each) => each.name)).toEqual(["one", "renamed"]);
+    expect(renameSpace(doc, "dup", "renamed")).toBeNull();
+    expect(rawSpaces(moveSpace(doc, "dup", 0, spot(s2, 1, 2)))[0]).toBe(s2);
+    expect(moveSpace(doc, "dup", 0)).toBeNull();
+    const n1: JsonObject = { folder: "", name: "one", tabs: [] };
+    const n2: JsonObject = { folder: "", name: "two", tabs: [] };
+    const noSpaceIds: JsonObject = { spaces: [n1, n2] };
+    expect(rawSpaces(removeSpace(noSpaceIds, "", spot(n2, 1, 2)))).toEqual([n1]);
+    expect(removeSpace(noSpaceIds, "")).toBeNull();
+  });
+
+  test("a close set removes every picked tab, or none when one of them changed (#5388)", () => {
+    const a = rawTab("dup", "one", "r1");
+    const b = rawTab("dup", "two", "r2");
+    const c = rawTab("dup", "three", "r3");
+    const other = rawTab("o", "other", "r4");
+    const doc: JsonObject = { spaces: [{ folder: "", id: "sa", name: "a", tabs: [a, b, other] }] };
+    const picks = [
+      { id: "dup", spot: spot(b, 1, 2) },
+      { id: "o", spot: spot(other, 0, 1) },
+    ];
+    const closed = removeTabs(doc, picks);
+    expect(rawTabsAt(closed).map((each) => (isJsonObject(each) ? each["name"] : null))).toEqual(["one"]);
+    const changed: JsonObject = {
+      spaces: [{ folder: "", id: "sa", name: "a", tabs: [a, c, other] }],
+    };
+    expect(removeTabs(changed, picks)).toBeNull();
+  });
+
+  test("another device's change in between: nothing closes when the picked entry cannot be told apart", () => {
+    const a = rawTab("dup", "one", "r1");
+    const b = rawTab("dup", "two", "r2");
+    const c = rawTab("dup", "three", "r3");
+    const other = rawTab("other", "other", "r4");
+    // Another device's write, read back from the core: the entries are new objects.
+    const spotB = spot(b, 1, 2);
+    // Another device removed one sharing the id, added one, reordered them or replaced the picked one.
+    expect(removeTab(remote([b]), "dup", spotB)).toBeNull();
+    expect(removeTab(remote([a]), "dup", spotB)).toBeNull();
+    expect(removeTab(remote([a, b, c]), "dup", spotB)).toBeNull();
+    expect(removeTab(remote([b, a]), "dup", spotB)).toBeNull();
+    expect(removeTab(remote([a, c]), "dup", spotB)).toBeNull();
+    // Another device changed something unrelated: the picked tab is still told apart and closes.
+    const unrelated = removeTab(remote([a, b, other]), "dup", spotB);
+    expect(rawTabsAt(unrelated).map((each) => (isJsonObject(each) ? each["name"] : null))).toEqual(["one", "other"]);
+    const s1: JsonObject = { folder: "", id: "dup", name: "one", tabs: [] };
+    const s2: JsonObject = { folder: "", id: "dup", name: "two", tabs: [] };
+    const s3: JsonObject = { folder: "", id: "dup", name: "three", tabs: [] };
+    expect(removeSpace(remoteSpaces([s1]), "dup", spot(s2, 1, 2))).toBeNull();
+    expect(removeSpace(remoteSpaces([s1, s2, s3]), "dup", spot(s2, 1, 2))).toBeNull();
+    expect(removeSpace(remoteSpaces([s2, s1]), "dup", spot(s2, 1, 2))).toBeNull();
+    expect(
+      rawSpaces(removeSpace(remoteSpaces([s1, s2, s3]), "dup", spot(s3, 2, 3))).map((each) =>
+        isJsonObject(each) ? each["name"] : null,
+      ),
+    ).toEqual(["one", "two"]);
   });
 });

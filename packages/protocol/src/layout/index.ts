@@ -2,15 +2,25 @@ export {
   addTab,
   docSpaces,
   editTab,
+  type EntrySpot,
+  findSpace,
+  findTab,
   LAYOUT_DOC,
   moveSpace,
   moveTab,
   moveTabToSpace,
+  type MovePicks,
   readDocument,
   removeSpace,
   removeTab,
+  removeTabs,
   renameSpace,
   renameTab,
+  type SpaceEntry,
+  spaceEntries,
+  type TabEntry,
+  type TabPick,
+  tabEntries,
   tabsOf,
 } from "./document.ts";
 export type { DocSpace, DocTab, NewSpace, ReadDocument } from "./document.ts";
@@ -67,6 +77,6 @@ export {
 } from "./order.ts";
 export type { OrderRank } from "./order.ts";
 export type { SentWrite } from "./sent-write.ts";
-export { UnansweredWriteError } from "./sent-write.ts";
+export { sameJson, UnansweredWriteError } from "./sent-write.ts";
 export { DocWriteError, LayoutDoc } from "./sync.ts";
 export type { DocCalls, DocEdit, DocState, EditShown, UnsavedEdits } from "./sync.ts";

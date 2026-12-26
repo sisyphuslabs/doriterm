@@ -9,6 +9,8 @@ import { EmptySpace } from "./empty-space.tsx";
 import { LayoutUnread } from "./layout-unread.tsx";
 import type { ListedSpace } from "./model.ts";
 import { SpaceCloseContext } from "./space-close-context.ts";
+import * as layoutModel from "./layout-model.ts";
+import type { LayoutTab } from "./layout-model.ts";
 import type { Layout } from "./use-layout.ts";
 import { useLayout } from "./use-layout.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
@@ -28,7 +30,11 @@ const container = {
 let root: Root;
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: view.document });
+  Object.assign(globalThis, {
+    IS_REACT_ACT_ENVIRONMENT: true,
+    window: view,
+    document: view.document,
+  });
   root = createRoot(container);
 });
 
@@ -37,7 +43,11 @@ afterEach(async () => {
   for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window", "document"]) Reflect.deleteProperty(globalThis, key);
 });
 
-const pane = (id: string, terminal: string): JsonObject => ({ id, type: "block", content: { terminal } });
+const pane = (id: string, terminal: string): JsonObject => ({
+  id,
+  type: "block",
+  content: { terminal },
+});
 const tab = (id: string, terminal: string): JsonObject => ({
   id,
   name: "",
@@ -51,16 +61,26 @@ const DOC: JsonObject = {
 };
 
 const quiet = (): void => undefined;
+const TAB_NOT_TOLD_APART: string = layoutModel.TAB_NOT_TOLD_APART;
+const identityOf = (entry: Pick<LayoutTab, "key" | "spot">): string =>
+  entry.spot !== undefined && entry.spot.of > 1 ? `${entry.key}#${entry.spot.of}.${entry.spot.at}` : entry.key;
+
+const sharedTabs = (): JsonObject => ({
+  spaces: [{ folder: "", id: "sa", name: "a", tabs: [tab("dup", "t1"), tab("dup", "t2")] }],
+});
 
 interface Page {
   readonly layout: () => Layout;
   readonly doc: () => JsonObject | null;
   readonly writes: () => number;
+  readonly told: () => readonly string[];
   readonly update: (change: (doc: JsonObject) => JsonObject) => void;
+  readonly mutateDoc: (change: (doc: JsonObject) => JsonObject) => void;
 }
 
-async function openPage(readOnly: string | null = null): Promise<Page> {
-  const store = { doc: DOC as JsonObject | null, writes: 0 };
+async function openPage(readOnly: string | null = null, initial: JsonObject = DOC): Promise<Page> {
+  const store = { doc: initial as JsonObject | null, writes: 0 };
+  const said: string[] = [];
   let got: Layout | undefined;
   let draw: (() => void) | undefined;
   function Probe(): null {
@@ -85,7 +105,7 @@ async function openPage(readOnly: string | null = null): Promise<Page> {
       };
       return [layout];
     }, [tick]);
-    got = useLayout("core", layouts, [], quiet, true, quiet, quiet);
+    got = useLayout("core", layouts, [], quiet, true, (message) => said.push(message), quiet);
     return null;
   }
   await act(async () => root.render(createElement(Probe)));
@@ -96,9 +116,13 @@ async function openPage(readOnly: string | null = null): Promise<Page> {
     },
     doc: () => store.doc,
     writes: () => store.writes,
+    told: () => said,
     update: (change) => {
       store.doc = change(store.doc ?? {});
       draw?.();
+    },
+    mutateDoc: (change) => {
+      store.doc = change(store.doc ?? {});
     },
   };
 }
@@ -161,6 +185,74 @@ describe("an empty space on the desktop (#5378)", () => {
     expect(page.layout().active?.key).toBe("tb-a");
     expect(page.layout().selectedSpace).toBe(spaceKey(null, "spc-b"));
     expect(page.layout().shown.map((each) => each.key)).toEqual(["tb-a"]);
+  });
+});
+
+describe("closing a tab among tabs sharing an id (#5388)", () => {
+  test("two tabs sharing a key: closing the picked instance closes only it, and a remote change closes nothing with the notice", async () => {
+    const page = await openPage(null, sharedTabs());
+    const [first, second] = page.layout().tabs;
+    const picked = second === undefined ? "" : identityOf(second);
+    expect(page.layout().tabs.every((each) => each.key === first?.key)).toBe(true);
+
+    await act(async () => page.layout().closeTab(picked));
+
+    expect(page.writes()).toBe(1);
+    expect(page.layout().tabs.map((each) => each.panes[0]?.address)).toEqual(["t1"]);
+    expect(page.told()).toEqual([]);
+
+    // Another device changed the entries sharing the id before the write: nothing closes, the person is told.
+    const stale = await openPage(null, sharedTabs());
+    const staleSecond = stale.layout().tabs[1];
+    const stalePick = staleSecond === undefined ? "" : identityOf(staleSecond);
+    stale.mutateDoc(() => ({
+      spaces: [{ folder: "", id: "sa", name: "a", tabs: [tab("dup", "t2")] }],
+    }));
+
+    await act(async () => stale.layout().closeTab(stalePick));
+
+    expect(stale.writes()).toBe(0);
+    expect(stale.told()).toEqual([TAB_NOT_TOLD_APART]);
+    expect(stale.layout().tabs).toHaveLength(2);
+  });
+
+  test("two tabs without ids: closing the picked instance closes only it", async () => {
+    const page = await openPage(null, {
+      spaces: [{ folder: "", id: "sa", name: "a", tabs: [tab("", "t1"), tab("", "t2")] }],
+    });
+    const second = page.layout().tabs[1];
+    const picked = second === undefined ? "" : identityOf(second);
+    expect(picked).not.toBe("");
+
+    await act(async () => page.layout().closeTab(picked));
+
+    expect(page.writes()).toBe(1);
+    expect(page.layout().tabs.map((each) => each.panes[0]?.address)).toEqual(["t1"]);
+    expect(page.told()).toEqual([]);
+  });
+
+  test("a terminal-addressed drop closes only the tab showing that terminal", async () => {
+    const page = await openPage(null, sharedTabs());
+
+    await act(async () => {
+      page.layout().dropPane("t2");
+      await Promise.resolve();
+    });
+
+    expect(page.writes()).toBe(1);
+    expect(page.layout().tabs.map((each) => each.panes[0]?.address)).toEqual(["t1"]);
+    expect(page.told()).toEqual([]);
+  });
+
+  test("a tab with its own id still closes as before, silently", async () => {
+    const page = await openPage();
+    const key = page.layout().tabs[0]?.key ?? "";
+
+    await act(async () => page.layout().closeTab(key));
+
+    expect(page.writes()).toBe(1);
+    expect(page.layout().tabs).toEqual([]);
+    expect(page.told()).toEqual([]);
   });
 });
 
