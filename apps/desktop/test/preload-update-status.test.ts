@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { Channel, type DorifaceBridge } from "../src/shared/bridge.ts";
+import { BrowserChannel } from "../src/shared/browser.ts";
 
 /** Electron's ipcRenderer as far as onUpdateStatus uses it, counting the listeners it holds. */
 const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -65,4 +66,20 @@ test("an install answer that overtakes its phases still leaves every phase to th
   expect(phases).toEqual(["download", "verify", "install"]);
   expect(held()).toBe(before);
   ipcRenderer.invoke = () => Promise.resolve(null);
+});
+
+test("browser.onRevoked forwards string pane ids and removes its ipc listener on stop", () => {
+  if (exposed?.browser === undefined) throw new Error("the preload exposes its browser bridge");
+  const before = held();
+  const seen: string[] = [];
+  const stop = exposed.browser.onRevoked((id) => void seen.push(id));
+  expect(held()).toBe(before + 1);
+  for (const listener of listeners.get(BrowserChannel.revoked) ?? []) {
+    listener({}, "tb/p1");
+    listener({}, 42);
+    listener({}, null);
+  }
+  expect(seen).toEqual(["tb/p1"]);
+  stop();
+  expect(held()).toBe(before);
 });

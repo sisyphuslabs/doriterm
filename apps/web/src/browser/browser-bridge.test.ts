@@ -38,3 +38,36 @@ test("the address bar shows a page without its scheme or a bare trailing slash, 
   expect(shownAddress("https://example.com/docs/?q=1")).toBe("example.com/docs/?q=1");
   expect(shownAddress("not a url")).toBe("not a url");
 });
+
+test("desktopBrowser wires onRevoked when the desktop shell provides it and omits it on older shells", () => {
+  const base = {
+    show() {},
+    hide() {},
+    close() {},
+    command() {},
+    onState: () => () => {},
+  };
+  expect(desktopBrowser({ doriface: { browser: base } })?.onRevoked).toBeUndefined();
+
+  let unsubscribed = false;
+  let listener: ((id: string) => void) | undefined;
+  const browser = desktopBrowser({
+    doriface: {
+      browser: {
+        ...base,
+        onRevoked: (cb: (id: string) => void) => {
+          listener = cb;
+          return () => {
+            unsubscribed = true;
+          };
+        },
+      },
+    },
+  });
+  const seen: string[] = [];
+  const stop = browser?.onRevoked?.((id) => void seen.push(id));
+  listener?.("tb/p1");
+  stop?.();
+  expect(seen).toEqual(["tb/p1"]);
+  expect(unsubscribed).toBe(true);
+});

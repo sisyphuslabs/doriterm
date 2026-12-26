@@ -108,3 +108,164 @@ test("close detaches every session it opened and stops listening", async () => {
   });
   expect(listeners.size).toBe(0);
 });
+
+test("closing mid-attach immediately detaches the leaked Chromium target session without recording it", async () => {
+  const attachPending = Promise.withResolvers<{ readonly sessionId: string }>();
+  const sent: { method: string; params: object | undefined; sessionId: string | undefined }[] = [];
+  const emitted: Record<string, unknown>[] = [];
+  const pane: PaneDebugger = {
+    sendCommand: async (method, params, sessionId) => {
+      sent.push({ method, params, sessionId });
+      if (method === "Target.getTargetInfo") return { targetInfo: { targetId: "REAL-PAGE", type: "page" } };
+      if (method === "Target.attachToTarget") return attachPending.promise;
+      return {};
+    },
+    on: () => {},
+    off: () => {},
+  };
+  const session = new PaneCdpSession(pane, page, (message) => void emitted.push(message));
+  const { result } = await session.handle({ id: 1, method: "Target.getTargets" });
+  const targetId = String(Reflect.get(Object(Reflect.get(Object(result), "targetInfos"))[0], "targetId"));
+
+  const attaching = session.handle({ id: 2, method: "Target.attachToTarget", params: { targetId, flatten: true } });
+  // Wait for Target.getTargetInfo to settle so Target.attachToTarget is now in flight.
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(sent.map((each) => each.method)).toEqual(["Target.getTargetInfo", "Target.attachToTarget"]);
+
+  await session.close();
+  attachPending.resolve({ sessionId: "REAL-LEAKED" });
+  const reply = await attaching;
+
+  expect(reply["error"]).toBeDefined();
+  expect(emitted).toEqual([]);
+  expect(sent.at(-1)).toEqual({
+    method: "Target.detachFromTarget",
+    params: { sessionId: "REAL-LEAKED" },
+    sessionId: undefined,
+  });
+});
+
+test("closing while Target.getTargetInfo is in flight aborts before calling Target.attachToTarget", async () => {
+  const infoPending = Promise.withResolvers<{ readonly targetInfo: { readonly targetId: string } }>();
+  const sent: string[] = [];
+  const pane: PaneDebugger = {
+    sendCommand: async (method) => {
+      sent.push(method);
+      if (method === "Target.getTargetInfo") return infoPending.promise;
+      return {};
+    },
+    on: () => {},
+    off: () => {},
+  };
+  const session = new PaneCdpSession(pane, page, () => {});
+  const { result } = await session.handle({ id: 1, method: "Target.getTargets" });
+  const targetId = String(Reflect.get(Object(Reflect.get(Object(result), "targetInfos"))[0], "targetId"));
+
+  const attaching = session.handle({ id: 2, method: "Target.attachToTarget", params: { targetId, flatten: true } });
+  await session.close();
+  infoPending.resolve({ targetInfo: { targetId: "REAL-PAGE" } });
+  const reply = await attaching;
+
+  expect(reply["error"]).toBeDefined();
+  expect(sent).toEqual(["Target.getTargetInfo"]);
+});
+
+test("detaching a nested OOPIF or worker session works from root and parent sessions and cleans up its children", async () => {
+  const { session, sessionId, fire, sent, emitted } = await attached();
+  fire("Target.attachedToTarget", { sessionId: "REAL-FRAME", targetInfo: { type: "iframe" } }, "REAL-CHILD");
+  const frameId = String(Reflect.get(Object(emitted.at(-1)?.["params"]), "sessionId"));
+  fire("Target.attachedToTarget", { sessionId: "REAL-WORKER", targetInfo: { type: "worker" } }, "REAL-FRAME");
+  const workerId = String(Reflect.get(Object(emitted.at(-1)?.["params"]), "sessionId"));
+
+  // Detach nested frame from the root session: detaches REAL-FRAME on REAL-CHILD and drops grandchild workerId.
+  const detachReply = await session.handle({
+    id: 5,
+    method: "Target.detachFromTarget",
+    params: { sessionId: frameId },
+  });
+  expect(detachReply).toEqual({ id: 5, result: {} });
+  expect(sent.at(-1)).toEqual({
+    method: "Target.detachFromTarget",
+    params: { sessionId: "REAL-FRAME" },
+    sessionId: "REAL-CHILD",
+  });
+  expect(emitted.at(-1)).toEqual({
+    method: "Target.detachedFromTarget",
+    params: { sessionId: frameId },
+    sessionId,
+  });
+
+  // Detached frame and its grandchild worker are no longer routable, while the parent page stays live.
+  const deadFrame = await session.handle({
+    id: 6,
+    sessionId: frameId,
+    method: "Runtime.evaluate",
+    params: { expression: "1" },
+  });
+  const deadWorker = await session.handle({
+    id: 7,
+    sessionId: workerId,
+    method: "Runtime.evaluate",
+    params: { expression: "1" },
+  });
+  expect(Reflect.get(Object(deadFrame["error"]), "code")).toBe(-32001);
+  expect(Reflect.get(Object(deadWorker["error"]), "code")).toBe(-32001);
+
+  const pageAlive = await session.handle({
+    id: 8,
+    sessionId,
+    method: "Runtime.evaluate",
+    params: { expression: "1+1" },
+  });
+  expect(pageAlive).toEqual({ id: 8, sessionId, result: { result: { type: "number", value: 2 } } });
+
+  // Detaching another nested worker via the parent page session envelope also works.
+  fire("Target.attachedToTarget", { sessionId: "REAL-WORKER-2", targetInfo: { type: "worker" } }, "REAL-CHILD");
+  const worker2Id = String(Reflect.get(Object(emitted.at(-1)?.["params"]), "sessionId"));
+  const parentDetach = await session.handle({
+    id: 9,
+    sessionId,
+    method: "Target.detachFromTarget",
+    params: { sessionId: worker2Id },
+  });
+  expect(parentDetach).toEqual({ id: 9, sessionId, result: {} });
+  expect(sent.at(-1)).toEqual({
+    method: "Target.detachFromTarget",
+    params: { sessionId: "REAL-WORKER-2" },
+    sessionId: "REAL-CHILD",
+  });
+});
+
+test("detaching a parent page session cleans up all nested child and grandchild sessions", async () => {
+  const { session, sessionId, fire, emitted } = await attached();
+  fire("Target.attachedToTarget", { sessionId: "REAL-FRAME", targetInfo: { type: "iframe" } }, "REAL-CHILD");
+  const frameId = String(Reflect.get(Object(emitted.at(-1)?.["params"]), "sessionId"));
+  fire("Target.attachedToTarget", { sessionId: "REAL-WORKER", targetInfo: { type: "worker" } }, "REAL-FRAME");
+  const workerId = String(Reflect.get(Object(emitted.at(-1)?.["params"]), "sessionId"));
+
+  expect(await session.handle({ id: 10, method: "Target.detachFromTarget", params: { sessionId } })).toEqual({
+    id: 10,
+    result: {},
+  });
+
+  const before = emitted.length;
+  fire("Runtime.consoleAPICalled", { type: "log" }, "REAL-FRAME");
+  fire("Runtime.consoleAPICalled", { type: "log" }, "REAL-WORKER");
+  expect(emitted.length).toBe(before);
+
+  const frameCmd = await session.handle({
+    id: 11,
+    sessionId: frameId,
+    method: "Runtime.evaluate",
+    params: { expression: "1" },
+  });
+  const workerCmd = await session.handle({
+    id: 12,
+    sessionId: workerId,
+    method: "Runtime.evaluate",
+    params: { expression: "1" },
+  });
+  expect(Reflect.get(Object(frameCmd["error"]), "code")).toBe(-32001);
+  expect(Reflect.get(Object(workerCmd["error"]), "code")).toBe(-32001);
+});

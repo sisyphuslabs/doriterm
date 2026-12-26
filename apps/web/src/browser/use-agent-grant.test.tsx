@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { DesktopBrowser } from "./browser-bridge.ts";
-import { APP_INSTANCE, useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
+import { AgentGrantRevoked, APP_INSTANCE, useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
 
 // bun test has no DOM: React's client renderer reads `window` and a container, as in use-tab-opening.test.tsx.
 const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };
@@ -35,9 +35,12 @@ function fakeBrowser(grantImpl: (id: string, key: string) => Promise<{ readonly 
   readonly browser: DesktopBrowser;
   readonly granted: { readonly id: string; readonly key: string }[];
   readonly revoked: string[];
+  readonly emitRevoked: (id: string) => void;
+  readonly revokedListeners: () => number;
 } {
   const granted: { readonly id: string; readonly key: string }[] = [];
   const revoked: string[] = [];
+  const listeners = new Set<(id: string) => void>();
   const browser: DesktopBrowser = {
     show: async () => undefined,
     hide: async () => undefined,
@@ -51,8 +54,20 @@ function fakeBrowser(grantImpl: (id: string, key: string) => Promise<{ readonly 
     revoke: async (id) => {
       revoked.push(id);
     },
+    onRevoked: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
   };
-  return { browser, granted, revoked };
+  return {
+    browser,
+    granted,
+    revoked,
+    emitRevoked: (id) => {
+      for (const listener of listeners) listener(id);
+    },
+    revokedListeners: () => listeners.size,
+  };
 }
 
 function Harness({
@@ -61,14 +76,16 @@ function Harness({
   grant,
   placed,
   answer,
+  onRevoked,
 }: {
   readonly browser: DesktopBrowser;
   readonly id: string;
   readonly grant: PaneGrant | null;
   readonly placed: boolean;
   readonly answer: (key: string, endpoint: BrowserEndpoint) => void;
+  readonly onRevoked?: () => void;
 }) {
-  useAgentGrant(browser, id, grant, placed, answer);
+  useAgentGrant(browser, id, grant, placed, answer, onRevoked);
   return null;
 }
 
@@ -226,4 +243,126 @@ test.each([true, false])("another app taking the grant releases the local pane (
   if (pending) await finish();
   expect(revoked).toEqual(["tb/p1"]);
   expect(answers).toHaveLength(pending ? 0 : 1);
+});
+
+describe("useAgentGrant internal revocation via BrowserChannel.revoked", () => {
+  test("internal revocation for this pane calls onRevoked once, ignores other panes, and unsubscribes on unmount", async () => {
+    const { browser, emitRevoked, revokedListeners } = fakeBrowser(async () => ({ port: 45001 }));
+    let cleared = 0;
+
+    await act(async () => {
+      root.render(
+        <Harness
+          browser={browser}
+          id="tb/p1"
+          grant={{ driver: "review-agent", key: KEY, answeredBy: null }}
+          placed
+          answer={() => undefined}
+          onRevoked={() => {
+            cleared += 1;
+          }}
+        />,
+      );
+    });
+    expect(revokedListeners()).toBe(1);
+
+    await act(async () => {
+      emitRevoked("tb/other");
+    });
+    expect(cleared).toBe(0);
+
+    await act(async () => {
+      emitRevoked("tb/p1");
+      emitRevoked("tb/p1");
+    });
+    expect(cleared).toBe(1);
+
+    await act(async () => {
+      root.render(null);
+    });
+    expect(revokedListeners()).toBe(0);
+  });
+
+  test("internal revocation clears the hold through AgentGrantRevoked context when no direct callback is passed", async () => {
+    const { browser, emitRevoked } = fakeBrowser(async () => ({ port: 45002 }));
+    let takenBack = 0;
+
+    await act(async () => {
+      root.render(
+        <AgentGrantRevoked.Provider
+          value={() => {
+            takenBack += 1;
+          }}
+        >
+          <Harness
+            browser={browser}
+            id="tb/p1"
+            grant={{ driver: "review-agent", key: KEY, answeredBy: null }}
+            placed
+            answer={() => undefined}
+          />
+        </AgentGrantRevoked.Provider>,
+      );
+    });
+
+    await act(async () => {
+      emitRevoked("tb/p1");
+    });
+    expect(takenBack).toBe(1);
+  });
+
+  test("internal revocation while grant IPC is in flight suppresses publishing the dead endpoint", async () => {
+    const pending = Promise.withResolvers<{ readonly port: number }>();
+    const { browser, emitRevoked } = fakeBrowser(() => pending.promise);
+    const answers: BrowserEndpoint[] = [];
+    let cleared = 0;
+
+    await act(async () => {
+      root.render(
+        <Harness
+          browser={browser}
+          id="tb/p1"
+          grant={{ driver: "review-agent", key: KEY, answeredBy: null }}
+          placed
+          answer={(_key, endpoint) => void answers.push(endpoint)}
+          onRevoked={() => {
+            cleared += 1;
+          }}
+        />,
+      );
+    });
+
+    await act(async () => {
+      emitRevoked("tb/p1");
+      pending.resolve({ port: 45003 });
+      await pending.promise;
+    });
+    expect(cleared).toBe(1);
+    expect(answers).toEqual([]);
+  });
+
+  test("a grant owned by another app instance does not subscribe to or trigger onRevoked", async () => {
+    const { browser, emitRevoked, revokedListeners } = fakeBrowser(async () => ({ port: 45004 }));
+    let cleared = 0;
+
+    await act(async () => {
+      root.render(
+        <Harness
+          browser={browser}
+          id="tb/p1"
+          grant={{ driver: "review-agent", key: KEY, answeredBy: "other-app-instance" }}
+          placed
+          answer={() => undefined}
+          onRevoked={() => {
+            cleared += 1;
+          }}
+        />,
+      );
+    });
+    expect(revokedListeners()).toBe(0);
+    await act(async () => {
+      emitRevoked("tb/p1");
+    });
+    expect(cleared).toBe(0);
+  });
 });

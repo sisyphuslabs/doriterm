@@ -40,14 +40,22 @@ const sameKey = (a: Buffer, b: Buffer): boolean => a.length === b.length && timi
  */
 export class PaneCdpGateway {
   readonly #contents: (id: string) => PaneContents | undefined;
+  readonly #onRevoked: (id: string) => void;
+  readonly #makeServer: (listener: (socket: Socket) => void) => Server;
   readonly #grants = new Map<string, Grant>();
   #server: Server | undefined;
   #listenGen = 0;
   #listening: Promise<number> | undefined;
   #port = 0;
 
-  constructor(contents: (id: string) => PaneContents | undefined) {
+  constructor(
+    contents: (id: string) => PaneContents | undefined,
+    onRevoked: (id: string) => void = () => {},
+    makeServer: (listener: (socket: Socket) => void) => Server = createServer,
+  ) {
     this.#contents = contents;
+    this.#onRevoked = onRevoked;
+    this.#makeServer = makeServer;
   }
 
   /** Grants pane `id` to whoever holds the secret whose SHA-256 is `key` (hex); a new grant replaces the old one. */
@@ -57,27 +65,35 @@ export class PaneCdpGateway {
     this.#end(id);
     const grant: Grant = { key: Buffer.from(key, "hex"), sockets: new Set(), attached: false };
     this.#grants.set(id, grant);
-    const port = await this.#listen();
+    let port: number;
+    try {
+      port = await this.#listen();
+    } catch (error) {
+      if (this.#grants.get(id) === grant) this.#grants.delete(id);
+      throw error;
+    }
     // Another pane can keep the shared listener alive after this grant was revoked or replaced.
     if (this.#grants.get(id) !== grant) throw new Error("the pane's grant ended while the CDP listener was starting");
     return { port };
   }
 
   /** Ends pane `id`'s grant: its connections close at once and the pane's debugger is detached. */
-  revoke(id: string): void {
-    this.#end(id);
+  revoke(id: string, notify = true): void {
+    const ended = this.#end(id);
     if (this.#grants.size === 0) void this.stop();
+    if (ended && notify) this.#onRevoked(id);
   }
 
-  #end(id: string): void {
+  #end(id: string): boolean {
     const grant = this.#grants.get(id);
-    if (grant === undefined) return;
+    if (grant === undefined) return false;
     this.#grants.delete(id);
     for (const socket of grant.sockets) socket.destroy();
     const contents = this.#contents(id);
     if (grant.attached && contents !== undefined && !contents.isDestroyed() && contents.debugger.isAttached()) {
       contents.debugger.detach();
     }
+    return true;
   }
 
   granted(id: string): boolean {
@@ -99,7 +115,7 @@ export class PaneCdpGateway {
     if (this.#listening !== undefined) return this.#listening;
     const gen = ++this.#listenGen;
     const pending = (async (): Promise<number> => {
-      const server = createServer((socket) => this.#accept(socket));
+      const server = this.#makeServer((socket) => this.#accept(socket));
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", () => resolve());

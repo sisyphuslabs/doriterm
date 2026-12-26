@@ -20,6 +20,9 @@ export function browserPanes(window: () => BrowserWindow | undefined): {
     (id) => agents.granted(id),
     (id, found) => window()?.webContents.send(BrowserChannel.found, id, found),
   );
-  const agents = new PaneCdpGateway((id) => views.contents(id));
+  const agents = new PaneCdpGateway(
+    (id) => views.contents(id),
+    (id) => window()?.webContents.send(BrowserChannel.revoked, id),
+  );
   return { views, agents };
 }

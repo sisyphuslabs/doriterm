@@ -90,7 +90,7 @@ export function routeOf(
   onPage: boolean,
 ): "emulate" | "forward" | CdpError {
   if (!onPage) return EMULATED.has(method) ? "emulate" : notFound(method);
-  if (method === "Page.close") return "emulate";
+  if (method === "Page.close" || method === "Target.detachFromTarget") return "emulate";
   if (!PAGE_METHODS.has(method)) return notFound(method);
   if (method === "Page.navigate" && !webPage(params["url"])) {
     return new CdpError(-32000, "A browser pane opens only http and https pages");

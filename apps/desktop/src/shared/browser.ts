@@ -21,6 +21,8 @@ export const BrowserChannel = {
   grant: "doriface:browser-grant",
   /** Renderer to main: the person took pane `id` back, or the hold ended; its agent connections close. */
   revoke: "doriface:browser-revoke",
+  /** Main to renderer: pane `id`'s agent grant ended in the main process (DevTools detached, or the page closed). */
+  revoked: "doriface:browser-revoked",
   /** Renderer to main: pane `id`'s page as a PNG data URL, shown in its place while a divider drag resizes it (#3395). */
   snapshot: "doriface:browser-snapshot",
   /** Main to renderer: pane `id`'s find in page found its `active` match (1-based) of `total` (#3449). */
@@ -128,8 +130,13 @@ export function pageKeyStep(chord: KeyChord, handed: boolean, loading: boolean):
 
 /** Run in the page's own isolated world: whether the focus is somewhere keys edit text (a frame counts, unseen). */
 export const EDITING_SCRIPT = `(() => {
-  const at = document.activeElement;
-  if (at === null) return false;
+  let at = document.activeElement;
+  for (let depth = 0; depth < 32; depth += 1) {
+    const next = at?.shadowRoot?.activeElement ?? null;
+    if (next === null || next === at) break;
+    at = next;
+  }
+  if (at === null || at === undefined) return false;
   if (at.isContentEditable || at.tagName === "TEXTAREA" || at.tagName === "IFRAME" || at.tagName === "SELECT") return true;
   return at.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(at.type);
 })()`;
@@ -208,5 +215,6 @@ export interface BrowserBridge {
   onFound(listener: (id: string, found: BrowserFound) => void): () => void;
   grant(id: string, key: string): Promise<BrowserGrant>;
   revoke(id: string): Promise<void>;
+  onRevoked(listener: (id: string) => void): () => void;
   snapshot(id: string): Promise<string | null>;
 }

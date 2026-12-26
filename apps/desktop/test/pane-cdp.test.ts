@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { connect, type Socket } from "node:net";
+import { EventEmitter } from "node:events";
+import { connect, createServer, type Server, type Socket } from "node:net";
 import { keyOf, PaneCdpGateway, type PaneContents } from "../src/main/pane-cdp.ts";
 
 function fakeContents() {
@@ -23,6 +24,21 @@ function fakeContents() {
     isDestroyed: () => false,
   };
   return { contents, attached: () => attached };
+}
+
+function failingServer(message: string): Server {
+  const emitter = new EventEmitter();
+  return Object.assign(emitter, {
+    listen: () => {
+      queueMicrotask(() => emitter.emit("error", new Error(message)));
+      return emitter;
+    },
+    close: (cb?: () => void) => {
+      cb?.();
+      return emitter;
+    },
+    address: () => null,
+  }) as unknown as Server;
 }
 
 async function client(port: number) {
@@ -128,6 +144,124 @@ test("revoking one opening pane leaves the shared listener only with its remaini
     expect((await second).port).toBeGreaterThan(0);
     expect(gateway.granted("tb/p1")).toBe(false);
     expect(gateway.granted("tb/p2")).toBe(true);
+  } finally {
+    await gateway.stop();
+  }
+});
+
+test("internal debugger detach fires onRevoked once and clears the grant", async () => {
+  const pane = fakeContents();
+  const revoked: string[] = [];
+  const gateway = new PaneCdpGateway(
+    () => pane.contents,
+    (id) => void revoked.push(id),
+  );
+  try {
+    const { port } = await gateway.grant("tb/p1", keyOf("s"));
+    const agent = await client(port);
+    agent.send({ secret: "s" });
+    const answer = agent.next();
+    agent.send({ id: 1, method: "Browser.getVersion" });
+    await answer;
+    expect(pane.attached()).toBe(true);
+
+    // Simulate DevTools taking the page and detaching the debugger internally.
+    pane.contents.debugger.detach();
+    await agent.closed;
+    expect(gateway.granted("tb/p1")).toBe(false);
+    expect(revoked).toEqual(["tb/p1"]);
+  } finally {
+    await gateway.stop();
+  }
+});
+
+test("onRevoked fires only for active internal revokes, never for ungranted panes, silent revokes, or grant replacement", async () => {
+  const pane = fakeContents();
+  const revoked: string[] = [];
+  const gateway = new PaneCdpGateway(
+    () => pane.contents,
+    (id) => void revoked.push(id),
+  );
+  try {
+    gateway.revoke("tb/missing");
+    expect(revoked).toEqual([]);
+
+    await gateway.grant("tb/p1", keyOf("first"));
+    await gateway.grant("tb/p1", keyOf("second"));
+    expect(revoked).toEqual([]);
+
+    gateway.revoke("tb/p1", false);
+    expect(gateway.granted("tb/p1")).toBe(false);
+    expect(revoked).toEqual([]);
+
+    await gateway.grant("tb/p1", keyOf("third"));
+    gateway.revoke("tb/p1");
+    expect(gateway.granted("tb/p1")).toBe(false);
+    expect(revoked).toEqual(["tb/p1"]);
+  } finally {
+    await gateway.stop();
+  }
+});
+
+test("a #listen failure removes the pending grant so pane shortcuts are not left bricked", async () => {
+  const pane = fakeContents();
+  let attempts = 0;
+  const gateway = new PaneCdpGateway(
+    () => pane.contents,
+    () => {},
+    (listener) => {
+      attempts += 1;
+      return attempts === 1 ? failingServer("EADDRNOTAVAIL") : createServer(listener);
+    },
+  );
+  try {
+    await expect(gateway.grant("tb/p1", keyOf("first"))).rejects.toThrow("EADDRNOTAVAIL");
+    expect(gateway.granted("tb/p1")).toBe(false);
+
+    // Once the listener can bind again, a fresh grant succeeds cleanly.
+    const { port } = await gateway.grant("tb/p1", keyOf("second"));
+    expect(port).toBeGreaterThan(0);
+    expect(gateway.granted("tb/p1")).toBe(true);
+  } finally {
+    await gateway.stop();
+  }
+});
+
+test("a #listen failure does not delete a newer grant that replaced the failing one", async () => {
+  const pane = fakeContents();
+  const failFirst = Promise.withResolvers<void>();
+  let attempts = 0;
+  const delayedFailServer = (): Server => {
+    const emitter = new EventEmitter();
+    return Object.assign(emitter, {
+      listen: () => {
+        void failFirst.promise.then(() => emitter.emit("error", new Error("bind failed")));
+        return emitter;
+      },
+      close: (cb?: () => void) => {
+        cb?.();
+        return emitter;
+      },
+      address: () => null,
+    }) as unknown as Server;
+  };
+  const gateway = new PaneCdpGateway(
+    () => pane.contents,
+    () => {},
+    (listener) => {
+      attempts += 1;
+      return attempts === 1 ? delayedFailServer() : createServer(listener);
+    },
+  );
+  try {
+    const first = gateway.grant("tb/p1", keyOf("first"));
+    // Trigger stop so the second grant starts a fresh listen generation while the first is still awaiting.
+    await gateway.stop();
+    const second = gateway.grant("tb/p1", keyOf("second"));
+    failFirst.resolve();
+    await expect(first).rejects.toThrow("bind failed");
+    expect((await second).port).toBeGreaterThan(0);
+    expect(gateway.granted("tb/p1")).toBe(true);
   } finally {
     await gateway.stop();
   }

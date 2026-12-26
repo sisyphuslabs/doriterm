@@ -15,6 +15,13 @@ export const browser: BrowserBridge = {
     return { port };
   },
   revoke: async (id) => void (await ipcRenderer.invoke(BrowserChannel.revoke, id)),
+  onRevoked(listener) {
+    const take = (_event: unknown, id: unknown): void => {
+      if (typeof id === "string") listener(id);
+    };
+    ipcRenderer.on(BrowserChannel.revoked, take);
+    return () => void ipcRenderer.removeListener(BrowserChannel.revoked, take);
+  },
   snapshot: async (id) => {
     const image: unknown = await ipcRenderer.invoke(BrowserChannel.snapshot, id);
     return typeof image === "string" && image.startsWith("data:image/png;base64,") ? image : null;

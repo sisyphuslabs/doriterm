@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { runInNewContext } from "node:vm";
 import {
+  EDITING_SCRIPT,
   isCommandChord,
   pageKeyStep,
   parseBrowserCommand,
@@ -14,6 +16,9 @@ const chord = (code: string, mods: Partial<Omit<KeyChord, "code">> = {}): KeyCho
   shift: mods.shift === true,
   meta: mods.meta === true,
 });
+
+const evalEditing = (activeElement: unknown): unknown =>
+  runInNewContext(EDITING_SCRIPT, { document: { activeElement } });
 
 describe("a key pressed inside a browser pane's page (#3449)", () => {
   test("a key the app takes goes to the app; any other stays with the page", () => {
@@ -58,5 +63,90 @@ describe("a key pressed inside a browser pane's page (#3449)", () => {
     expect(parseBrowserCommand({ kind: "find", text: "a", forward: "yes", next: false })).toBeNull();
     expect(parseBrowserCommand({ kind: "focus", on: "page" })).toEqual({ kind: "focus", on: "page" });
     expect(parseBrowserCommand({ kind: "focus", on: "elsewhere" })).toBeNull();
+  });
+
+  test("EDITING_SCRIPT detects light DOM and nested Shadow DOM text fields without looping forever", () => {
+    expect(evalEditing(null)).toBe(false);
+    expect(evalEditing({ tagName: "DIV", isContentEditable: false })).toBe(false);
+    expect(evalEditing({ tagName: "INPUT", type: "checkbox", isContentEditable: false })).toBe(false);
+    expect(evalEditing({ tagName: "INPUT", type: "text", isContentEditable: false })).toBe(true);
+    expect(evalEditing({ tagName: "TEXTAREA", isContentEditable: false })).toBe(true);
+    expect(evalEditing({ tagName: "DIV", isContentEditable: true })).toBe(true);
+    expect(evalEditing({ tagName: "IFRAME", isContentEditable: false })).toBe(true);
+    expect(evalEditing({ tagName: "SELECT", isContentEditable: false })).toBe(true);
+
+    // Single-level open Shadow DOM (e.g. GitHub / YouTube / Reddit web component input).
+    expect(
+      evalEditing({
+        tagName: "REDDIT-SEARCH-LARGE",
+        isContentEditable: false,
+        shadowRoot: { activeElement: { tagName: "INPUT", type: "search", isContentEditable: false } },
+      }),
+    ).toBe(true);
+
+    // Multi-level nested open Shadow DOM reaching a textarea or contenteditable editor.
+    expect(
+      evalEditing({
+        tagName: "OUTER-HOST",
+        isContentEditable: false,
+        shadowRoot: {
+          activeElement: {
+            tagName: "INNER-HOST",
+            isContentEditable: false,
+            shadowRoot: { activeElement: { tagName: "TEXTAREA", isContentEditable: false } },
+          },
+        },
+      }),
+    ).toBe(true);
+    expect(
+      evalEditing({
+        tagName: "OUTER-HOST",
+        isContentEditable: false,
+        shadowRoot: {
+          activeElement: {
+            tagName: "INNER-HOST",
+            isContentEditable: false,
+            shadowRoot: { activeElement: { tagName: "DIV", isContentEditable: true } },
+          },
+        },
+      }),
+    ).toBe(true);
+
+    // Shadow DOM hosting a non-editing control still allows back/forward navigation.
+    expect(
+      evalEditing({
+        tagName: "CUSTOM-BUTTON",
+        isContentEditable: false,
+        shadowRoot: { activeElement: { tagName: "BUTTON", isContentEditable: false } },
+      }),
+    ).toBe(false);
+    expect(
+      evalEditing({
+        tagName: "CUSTOM-SUBMIT",
+        isContentEditable: false,
+        shadowRoot: { activeElement: { tagName: "INPUT", type: "submit", isContentEditable: false } },
+      }),
+    ).toBe(false);
+
+    // Open shadow root with null activeElement falls back to the host itself; closed shadowRoot is null.
+    expect(
+      evalEditing({
+        tagName: "EDITABLE-HOST",
+        isContentEditable: true,
+        shadowRoot: { activeElement: null },
+      }),
+    ).toBe(true);
+    expect(evalEditing({ tagName: "CLOSED-HOST", isContentEditable: false, shadowRoot: null })).toBe(false);
+
+    // Self-referential or deeply nested shadow roots terminate safely.
+    const cyclic: Record<string, unknown> = { tagName: "CYCLIC-HOST", isContentEditable: false };
+    cyclic["shadowRoot"] = { activeElement: cyclic };
+    expect(evalEditing(cyclic)).toBe(false);
+
+    let deep: Record<string, unknown> = { tagName: "INPUT", type: "text", isContentEditable: false };
+    for (let i = 0; i < 40; i += 1) {
+      deep = { tagName: "WRAPPER-HOST", isContentEditable: false, shadowRoot: { activeElement: deep } };
+    }
+    expect(evalEditing(deep)).toBe(false);
   });
 });

@@ -46,6 +46,8 @@ export interface DesktopBrowser {
   /** Lets the agent holding the secret whose SHA-256 is `key` drive pane `id` (#3207); absent in an older desktop app. */
   grant?(id: string, key: string): Promise<{ readonly port: number }>;
   revoke?(id: string): Promise<void>;
+  /** Pane `id`'s agent grant ended in the desktop app (DevTools detached, or the page closed); absent in an older app. */
+  onRevoked?(listener: (id: string) => void): () => void;
   /** Pane `id`'s page as an image URL, shown in its place while a divider drag resizes it (#3395); absent in an older app. */
   snapshot?(id: string): Promise<string | null>;
 }
@@ -106,6 +108,14 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
             return { port };
           },
           revoke: async (id: string) => void (await Reflect.apply(Reflect.get(browser, "revoke"), browser, [id])),
+        }
+      : {}),
+    ...(typeof Reflect.get(browser, "onRevoked") === "function"
+      ? {
+          onRevoked: (listener: (id: string) => void) => {
+            const stop: unknown = Reflect.apply(Reflect.get(browser, "onRevoked"), browser, [listener]);
+            return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
+          },
         }
       : {}),
     ...(typeof Reflect.get(browser, "snapshot") === "function"
