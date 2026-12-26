@@ -3,7 +3,7 @@ name: QA 706 iOS keyboard
 # Temporary, never merged (#706): the debug app in a simulator, a real terminal, the soft keyboard up.
 on:
   push:
-    branches: [qa/706-ios-landscape]
+    branches: [qa/706-ios-field]
 permissions:
   contents: read
 concurrency:

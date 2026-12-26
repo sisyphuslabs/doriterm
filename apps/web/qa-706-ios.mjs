@@ -243,7 +243,20 @@ await inTurn(["dark", "light"], async (theme) => {
   await attempt(`${theme} keyboard`, () => tap("Show keyboard"));
   await measure(`${theme}-portrait-open`);
   await attempt(`${theme} landscape`, () => wd("POST", "/orientation", { orientation: "LANDSCAPE" }));
+  if ((await keyboard()) === null) await attempt(`${theme} keyboard again`, () => tap("Show keyboard"));
   await measure(`${theme}-landscape-open`);
+  // The input field above the keys (#666), opened by its own key.
+  await attempt(`${theme} field`, async () => {
+    await tap("Type in a field", KEYS);
+    await measure(`${theme}-landscape-field`);
+    say(
+      `${theme} field edges`,
+      await js(
+        `return [...document.querySelectorAll('[aria-label="Input card"], [aria-label="Type into the terminal"]')].map((e) => { const r = e.getBoundingClientRect(); return [e.getAttribute("aria-label"), Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]; });`,
+      ),
+    );
+    await tap("Type in a field", KEYS);
+  });
   await attempt(`${theme} portrait`, () => wd("POST", "/orientation", { orientation: "PORTRAIT" }));
   // Last, because a hardware key can put the soft keyboard away.
   if (theme === "light") {
