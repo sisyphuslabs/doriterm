@@ -33,6 +33,8 @@ describe("the hybrid devices", () => {
     const reread = new HybridDevices(dir);
     expect([reread.has(device), reread.has(other)]).toEqual([true, false]);
     expect(reread.size()).toBe(1);
+    reread.clear();
+    expect([reread.has(device), reread.size(), new HybridDevices(dir).size()]).toEqual([false, 0, 0]);
   });
 });
 
@@ -62,6 +64,13 @@ describe("refusing an X25519 kind", () => {
         closeCode: CloseCode.UnknownDevice,
       });
     }
+  });
+  test("with signed rollback on: X25519 is accepted even from a hybrid device, and hybrid sessions are not remembered", () => {
+    devices.add(device);
+    const policy = { requireHybrid: false, rollbackPq: true, devices };
+    expect(suiteRefusal(hello(SessionKind.Session, "x25519", device), policy)).toBeUndefined();
+    rememberSuite({ suite: "hybrid", remoteStatic: other }, policy);
+    expect(devices.has(other)).toBe(false);
   });
 });
 

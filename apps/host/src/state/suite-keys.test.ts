@@ -1,7 +1,7 @@
 import { hostIdentityFromSecrets, readSuiteRecord } from "@doriface/crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PrivateStateRefused } from "./private-state-refused.ts";
@@ -15,8 +15,8 @@ let dir: string;
 let seeds: number;
 
 /** A store at a fixed time whose new seeds are 0x41.., 0x42.., in order, so every value below is reproducible. */
-const store = (now: number, requireHybrid = false): SuiteKeyStore =>
-  new SuiteKeyStore(dir, identity, { now: () => now, requireHybrid, seed: () => fill(0x41 + seeds++, 64) });
+const store = (now: number, requireHybrid = false, rollbackPq = false): SuiteKeyStore =>
+  new SuiteKeyStore(dir, identity, { now: () => now, requireHybrid, rollbackPq, seed: () => fill(0x41 + seeds++, 64) });
 
 const read = (record: Uint8Array) => {
   const result = readSuiteRecord(record, { hostId: identity.hostId });
@@ -77,6 +77,55 @@ describe("the host's suite keys", () => {
     expect([required.seq, required.requireHybrid]).toEqual([2, true]);
     expect(read(store(T0, true).suite().record).seq).toBe(2);
     expect(read(store(T0, false).suite().record)).toMatchObject({ seq: 3, requireHybrid: false });
+  });
+
+  test("turning signed rollback on signs seq + 1 without the hybrid bit while keeping ML-KEM keys, and turning it off re-enables hybrid", () => {
+    const initial = store(T0).suite();
+    expect(read(initial.record)).toMatchObject({ seq: 1, suites: { x25519: true, hybrid: true } });
+
+    const rolledBack = store(T0, false, true).suite();
+    expect(read(rolledBack.record)).toMatchObject({
+      seq: 2,
+      suites: { x25519: true, hybrid: false },
+      requireHybrid: false,
+    });
+    expect(rolledBack.kemKeys.map((pair) => pair.publicKey)).toEqual(initial.kemKeys.map((pair) => pair.publicKey));
+    expect(read(store(T0, false, true).suite().record).seq).toBe(2);
+
+    const restored = store(T0, false, false).suite();
+    expect(read(restored.record)).toMatchObject({
+      seq: 3,
+      suites: { x25519: true, hybrid: true },
+      requireHybrid: false,
+    });
+  });
+
+  test("switching directly from requireHybrid to rollbackPq bumps seq once and clears requireHybrid", () => {
+    expect(read(store(T0, true).suite().record)).toMatchObject({ seq: 1, requireHybrid: true });
+    const rolledBack = read(store(T0, false, true).suite().record);
+    expect(rolledBack).toMatchObject({
+      seq: 2,
+      suites: { x25519: true, hybrid: false },
+      requireHybrid: false,
+    });
+  });
+
+  test("combining requireHybrid and rollbackPq is refused", () => {
+    expect(() => store(T0, true, true)).toThrow("--require-pq cannot be combined with --rollback-pq");
+  });
+
+  test("a legacy v1 suite-keys.json without the hybrid field reads with hybrid enabled", () => {
+    const first = store(T0).suite();
+    const legacy = {
+      version: 1,
+      seq: 4,
+      requireHybrid: false,
+      current: { seed: Buffer.from(fill(0x41, 64)).toString("base64url"), createdAt: T0 },
+    };
+    writeFileSync(join(dir, "suite-keys.json"), JSON.stringify(legacy), { mode: 0o600 });
+    const loaded = read(store(T0).suite().record);
+    expect(loaded).toMatchObject({ seq: 4, suites: { x25519: true, hybrid: true }, requireHybrid: false });
+    expect(loaded.kemKey).toEqual(read(first.record).kemKey);
   });
 
   test.skipIf(process.platform === "win32")("a key file other users can read is refused, not tightened", () => {

@@ -5,6 +5,8 @@ import type { HybridDevices } from "../state/hybrid-devices.ts";
 export interface SuitePolicy {
   /** The require switch: every X25519 kind is refused. */
   readonly requireHybrid: boolean;
+  /** Signed rollback mode: X25519 is accepted from all devices and hybrid sessions are not pinned here. */
+  readonly rollbackPq?: boolean | undefined;
   readonly devices: HybridDevices;
 }
 
@@ -13,7 +15,7 @@ export interface SuitePolicy {
  * with this host; undefined lets the hello through to the usual authorization.
  */
 export function suiteRefusal(hello: ClientHello, policy: SuitePolicy | undefined): Authorization | undefined {
-  if (policy === undefined || hello.suite === "hybrid") return undefined;
+  if (policy === undefined || policy.rollbackPq === true || hello.suite === "hybrid") return undefined;
   if (policy.requireHybrid) {
     return {
       accept: false,
@@ -34,5 +36,6 @@ export function rememberSuite(
   secure: { readonly suite?: "hybrid" | undefined; readonly remoteStatic: Uint8Array },
   policy: SuitePolicy | undefined,
 ): void {
-  if (policy !== undefined && secure.suite === "hybrid") policy.devices.add(secure.remoteStatic);
+  if (policy !== undefined && policy.rollbackPq !== true && secure.suite === "hybrid")
+    policy.devices.add(secure.remoteStatic);
 }

@@ -25,7 +25,16 @@ export function e2eeDeps(
   events?: HostEvents,
 ) {
   const devices = new DeviceStore(stateDir);
-  const suiteKeys = new SuiteKeyStore(stateDir, identity, { requireHybrid: options.requirePq, log: options.log });
+  const suiteKeys = new SuiteKeyStore(stateDir, identity, {
+    requireHybrid: options.requirePq,
+    rollbackPq: options.rollbackPq,
+    log: options.log,
+  });
+  const hybridDevices = new HybridDevices(stateDir);
+  if (suiteKeys.rollbackPq) {
+    suiteKeys.available();
+    hybridDevices.clear();
+  }
   const mcp = new McpSwitch(stateDir);
   const policy = options.policy ?? policyFromEnv(process.env);
   const pairing = new PairingStore(stateDir, options.log);
@@ -86,7 +95,8 @@ export function e2eeDeps(
     approvals: meshParts.hostMesh.pending,
     suite: {
       requireHybrid: suiteKeys.requireHybrid,
-      devices: new HybridDevices(stateDir),
+      rollbackPq: suiteKeys.rollbackPq,
+      devices: hybridDevices,
       hostSuite: () => suiteKeys.available(),
     },
     rekeyInterval: options.rekeyInterval,

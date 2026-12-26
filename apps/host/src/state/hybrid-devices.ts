@@ -36,6 +36,13 @@ export class HybridDevices {
     });
   }
 
+  clear(): void {
+    withStateLock(this.#dir, () => {
+      if (this.#read().length > 0) writePrivateJson(this.#path, { version: 1, keys: [] });
+    });
+    this.#known = undefined;
+  }
+
   /** Re-read only when the file changed on disk, at the cost of one stat per check. */
   #keys(): ReadonlySet<string> {
     const stamp = fileStamp(this.#path);
