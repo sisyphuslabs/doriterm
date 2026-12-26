@@ -66,6 +66,10 @@ export const printsAway =
       await until("its prompt", 30_000, async () => /[$#%]\s*$/.test((await shown.innerText()).trimEnd()));
       await shown.getByRole("textbox").focus();
     }
+    // macOS greets its shell with several lines. The fault needs a page with no history of its own at the break.
+    await page.keyboard.type("clear", { delay: 3 });
+    await page.keyboard.press("Enter");
+    await until("a clear screen", 20_000, async () => (await shown.innerText()).trim().split("\n").length <= 2);
     await watchText(page);
     const pause = fast ? "[ $i -gt 60 ] || sleep 0.1" : "sleep 0.1";
     await page.keyboard.type(`for i in $(seq 1 ${count}); do echo line-$i; ${pause}; done`, { delay: 3 });

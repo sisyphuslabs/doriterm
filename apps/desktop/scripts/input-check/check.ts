@@ -93,7 +93,8 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
       say("the terminal records");
       const test = CASES[name];
       if (test === undefined) throw new Error("no such case");
-      outcome = await test({ page: opened.page, file, fault: opened.fault, say });
+      const result = await test({ page: opened.page, file, fault: opened.fault, say });
+      outcome = { ...result, arrived: `${result.arrived} [${opened.versions}]` };
     } catch (error) {
       failure = String(error).split("\n")[0] ?? "";
     }
