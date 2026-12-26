@@ -3,6 +3,7 @@ import {
   agentPairingCode,
   CloseCode,
   closeCodeOf,
+  encodePairingHello,
   fingerprintOf,
   type KeyPair,
   PAIRING_TTL_MS,
@@ -284,6 +285,8 @@ async function pair(
   pairSlot?: string,
   agent = false,
 ): Promise<KnownHost> {
+  // A name no host accepts is refused here, in its own words, before anything is dialed.
+  encodePairingHello(options.deviceName);
   const checked = known.get(host.hostId);
   confirmReplacement(checked, host, options);
   const secure = await new SuitePins(options.stateDir).dial(
