@@ -16,7 +16,7 @@ export interface PromptOption {
    * Empty for a row only the cursor reaches: it is reached with ↑/↓ from where the cursor is on the live screen.
    */
   readonly keys: readonly string[];
-  /** Keys pressed once the row is reached, before typing (Codex opens a row's notes with Tab). */
+  /** Keys pressed once the row is reached, e.g. Tab to open notes or Space to toggle a cursor-only checkbox. */
   readonly open: readonly string[];
   /** The agent's No row: choosing it is recorded as a decline. */
   readonly declines: boolean;
