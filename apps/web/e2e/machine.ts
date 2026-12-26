@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { E2E_MACHINE_DIR } from "./config.ts";
 import { startMachineHost } from "./machine-host.ts";
 import { scratchHome } from "./scratch-home.ts";
+import { replyPid } from "./reply-pid.ts";
 
 export const MACHINE_NAME = "build-box";
 /** Holds `off` or `login`, or `slow` for a dial that answers late; absent means the machine answers. */
@@ -134,26 +135,6 @@ export function running(pid: number): boolean {
 }
 
 /**
- * The `pid` of the reply with `id` in hc connect's output (one JSON-RPC reply per line); undefined when it has none.
- * A line that is not JSON (hc's own words on a failed connect) is no reply and is passed over.
- */
-export function replyPid(output: string, id: number): number | undefined {
-  for (const line of output.split("\n")) {
-    if (line.trim() === "") continue;
-    let reply: unknown;
-    try {
-      reply = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (Reflect.get(Object(reply), "id") !== id) continue;
-    const pid: unknown = Reflect.get(Object(Reflect.get(Object(reply), "result")), "pid");
-    return typeof pid === "number" ? pid : undefined;
-  }
-  return undefined;
-}
-
-/**
  * Resolves once `pid` has exited. hc answers server.stop before its core has exited, and a core that is not this
  * process's child gives no exit event, so the process table is asked until it is gone or the bound runs out (#2525).
  */
@@ -229,11 +210,11 @@ export async function addMachine(
     const control = Bun.spawn([peer, "connect", "--session", session], { env: there, stdin: "pipe", stdout: "pipe" });
     // Read while it runs, so a stopping core can never wait on a full pipe; the status reply names the core's pid.
     const replies = new Response(control.stdout).text();
-    control.stdin.write(
+    await control.stdin.write(
       '{"jsonrpc":"2.0","id":1,"method":"server.status"}\n{"jsonrpc":"2.0","id":2,"method":"server.stop"}\n',
     );
     await control.stdin.flush();
-    void control.stdin.end();
+    await control.stdin.end();
     await control.exited;
     // The stop resolves once the core has exited, not once it has answered: a check right after it, or a dial that
     // follows, then never meets a core still on its way out (#2525).

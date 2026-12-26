@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { coresLeftUnder } from "./core-processes.ts";
+import { replyPid } from "./reply-pid.ts";
 
 const alive = (pid: number): boolean => {
   try {
@@ -29,17 +30,16 @@ async function startCore(via: string): Promise<number> {
     XDG_RUNTIME_DIR: join(via, "run"),
   };
   const control = Bun.spawn([hc, "connect", "--session", "left-behind"], { env, stdin: "pipe", stdout: "pipe" });
-  control.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
+  await control.stdin.write('{"jsonrpc":"2.0","id":1,"method":"server.status"}\n');
   await control.stdin.flush();
   const reader = control.stdout.getReader();
   const { value } = await reader.read();
   reader.releaseLock();
-  void control.stdin.end();
+  await control.stdin.end();
   await control.exited;
   const reply = new TextDecoder().decode(value).split("\n")[0] ?? "";
-  const result: unknown = Reflect.get(JSON.parse(reply) as object, "result");
-  const pid = typeof result === "object" && result !== null ? Number(Reflect.get(result, "pid")) : Number.NaN;
-  if (!Number.isInteger(pid)) throw new Error(`server.status answered no pid: ${reply}`);
+  const pid = replyPid(reply, 1);
+  if (pid === undefined) throw new Error(`server.status answered no pid: ${reply}`);
   return pid;
 }
 
