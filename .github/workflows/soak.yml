@@ -176,13 +176,11 @@ jobs:
         working-directory: apps/web
         timeout-minutes: 12
         run: bunx playwright install chromium
-      # A release build dials the production relay alone, whatever relay its host was paired over (#389): on any other, the
-      # page pairs and then finds its host offline. A development build stays on the relay of the link.
       - name: Build the web app
         working-directory: apps/web
-        env:
-          NODE_ENV: ${{ inputs.relay == 'production' && 'production' || 'development' }}
         run: bunx --bun vite build --outDir "$RUNNER_TEMP/web-dist" --emptyOutDir
+      - name: Lock the page to the soak's relay
+        run: bun apps/web/soak/lock-to-relay.ts "$RUNNER_TEMP/web-dist"
       # Only now: the host's offer is open for 10 minutes from the moment this key arrives.
       - name: Publish this client's public key
         run: |
