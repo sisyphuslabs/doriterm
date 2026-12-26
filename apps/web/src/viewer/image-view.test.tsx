@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import { act, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { ImageView } from "./image-view.tsx";
@@ -53,5 +53,37 @@ test("acknowledging image zoom and rotation preserves the frame without a second
     expect(container.querySelector("img")?.style.transform).toBe("rotate(180deg)");
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+test("a zoom chosen right after a pinch is kept once the pinch would have settled", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const patches: ViewerPatch[] = [];
+  jest.useFakeTimers();
+  try {
+    await act(async () =>
+      root.render(
+        <ImageView
+          path="sample.png"
+          url="blob:sample"
+          where="sample.png"
+          size={320}
+          control={{ state: { path: "sample.png", zoom: "actual" }, onChange: (patch) => patches.push(patch) }}
+        />,
+      ),
+    );
+    const box = container.querySelector('[data-slot="viewer-image"]');
+    if (!box) throw new Error("image was not mounted");
+    // A trackpad pinch arrives as a wheel event with Control held; happy-dom's WheelEvent leaves the modifier out.
+    const pinch = Object.assign(new WheelEvent("wheel", { deltaY: -50, bubbles: true }), { ctrlKey: true });
+    await act(async () => box.dispatchEvent(pinch));
+    expect(box.getAttribute("aria-label")).not.toBe("sample.png at 100%");
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "9", ctrlKey: true, bubbles: true })));
+    await act(async () => jest.advanceTimersByTime(1_000));
+    expect(patches).toEqual([{ zoom: "fit" }]);
+  } finally {
+    await act(async () => root.unmount());
+    jest.useRealTimers();
   }
 });

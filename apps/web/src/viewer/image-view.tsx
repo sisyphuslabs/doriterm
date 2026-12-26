@@ -50,6 +50,9 @@ export function ImageView({
     .filter((part) => part !== null)
     .join(" · ");
   const setZoom = (zoom: ViewerZoom) => {
+    // A zoom asked for wins over the pinch a wheel was about to save.
+    if (wheelEnd.current !== null) clearTimeout(wheelEnd.current);
+    wheelEnd.current = null;
     setLive(null);
     setPendingZoom(zoom);
     control.onChange({ zoom });
