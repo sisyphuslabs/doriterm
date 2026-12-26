@@ -821,6 +821,31 @@ describe("doriterm-dsp composer slash commands", () => {
     expect(harness.editor.getText()).toBe("/re");
   });
 
+  test.each([
+    { typed: "/", rest: "tree", key: "Enter", raw: "\r", inserted: "/tree " },
+    { typed: "/re", rest: "name", key: "Enter", raw: "\r", inserted: "/rename " },
+    { typed: "/re", rest: "name", key: "Tab", raw: "\t", inserted: "/rename " },
+    { typed: "", rest: "/ren", key: "Enter", raw: "\r", inserted: "/rename " },
+  ])("$key right behind $rest picks from the list for all letters, not the one before them (#4689)", async (keys) => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+    if (keys.typed !== "") await openMenu(harness, keys.typed);
+
+    // A slow link delivers these together, so no timer runs between them.
+    for (const char of keys.rest) harness.sendKey(char, () => harness.editor.insert(char));
+    harness.sendKey(keys.raw);
+    expect(harness.setEditorTextCalls()).toEqual([keys.inserted]);
+  });
+
+  test("Down right behind the letters moves in their own list, and Enter picks what it reached (#4689)", async () => {
+    const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
+    await openMenu(harness, "/");
+
+    for (const char of "re") harness.sendKey(char, () => harness.editor.insert(char));
+    harness.sendKey("\u001b[B");
+    harness.sendKey("\r");
+    expect(harness.setEditorTextCalls()).toEqual(["/rename "]);
+  });
+
   test("Escape dismisses the menu for the current token, and it reopens once that token changes", async () => {
     const harness = await createHarness({ exposeFocusedEditor: true, commands: [] });
 
