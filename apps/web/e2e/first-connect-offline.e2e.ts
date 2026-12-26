@@ -1,14 +1,13 @@
 import type { Page } from "@playwright/test";
 import { E2E_HOST_PORT } from "./config.ts";
 import { expect, test } from "./fixtures.ts";
+import { freePort } from "./free-loopback-port.ts";
 import { LAN_HC_URL } from "./hc-socket.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
 
 const OFFLINE_NOTICE = /You are offline/;
-/** A loopback port nothing listens on (port 1, privileged and unused): the connect is refused, not closed. */
-const REFUSED_URL = "ws://127.0.0.1:1/v1/hc";
 
 const osOfflineFromStart = (page: Page) =>
   page.addInitScript(() =>
@@ -79,10 +78,17 @@ test.describe("the first-connect screen while the OS reports no network", () => 
   });
 
   test.describe("this computer's port refusing the link", () => {
-    test.use({ loopbackUrl: REFUSED_URL });
+    // A restricted port can be blocked by WebKit before a connection is attempted (#4430).
+    test.use({
+      loopbackUrl: async ({ loopbackUrl }, use) => {
+        const refused = new URL(loopbackUrl);
+        refused.port = String(await freePort());
+        await use(refused.href);
+      },
+    });
 
-    test("says why with its next steps, and is not blamed on the network", async ({ page }) => {
-      const attempts = await firstConnectFails(page, REFUSED_URL, false);
+    test("says why with its next steps, and is not blamed on the network", async ({ page, loopbackUrl }) => {
+      const attempts = await firstConnectFails(page, loopbackUrl, false);
       await expect(page.getByRole("status").filter({ hasText: OFFLINE_NOTICE })).toHaveCount(0);
       await saysWhyWithNextSteps(page, attempts);
     });
