@@ -8,6 +8,7 @@ import type { Clock, Random } from "./clock.ts";
 import type { FormatAnswers } from "./format-answers.ts";
 import { type HcControl, type HcMachines, type HcTarget, openHcControl } from "./hc-machines.ts";
 import type { LineLink } from "./lines.ts";
+import { closeSocketDir, openSocketDir } from "../control-socket-path.ts";
 import { LINE_SOCKET, type LineSocket, listenLineSocket } from "./line-socket.ts";
 import { MeshRuntime } from "./runtime.ts";
 import type { DocStore } from "./status-doc.ts";
@@ -125,11 +126,13 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     onView: (_view, result) => options.merged(result.added),
     formats: options.formats,
   });
-  const socket: Promise<LineSocket | undefined> = listenLineSocket({
-    path: join(options.stateDir, LINE_SOCKET),
-    grant: (hostId, attached) => runtime.lines.grant(hostId, attached),
-    log,
-  }).catch((error: unknown) => {
+  const listen = async (): Promise<LineSocket> =>
+    listenLineSocket({
+      path: join(openSocketDir(options.stateDir), LINE_SOCKET),
+      grant: (hostId, attached) => runtime.lines.grant(hostId, attached),
+      log,
+    });
+  const socket: Promise<LineSocket | undefined> = listen().catch((error: unknown) => {
     log(`mesh: line.sock not started: ${String(error)}`);
     return undefined;
   });
@@ -143,6 +146,7 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     stop: async () => {
       runtime.stop();
       (await socket)?.stop();
+      closeSocketDir(options.stateDir);
       await core.close();
     },
   };

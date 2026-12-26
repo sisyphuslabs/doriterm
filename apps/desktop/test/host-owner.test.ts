@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_RELAY_URL, generateX25519 } from "@doriface/crypto";
-import { controlSocketPathLimit, controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,7 +7,6 @@ import { join } from "node:path";
 import { createHcSession, type HcSession } from "../../host/src/testing/hc-session.ts";
 import { deviceIdOf, DeviceStore } from "../../host/src/state/devices.ts";
 import { loadHostIdentity } from "../../host/src/state/host-keys.ts";
-import { stateDirWithSocketLength } from "../../host/src/testing/socket-path.ts";
 import { createHostOwner } from "../src/main/host-owner.ts";
 import { LocalHost, LocalHostStartError } from "../src/main/local-host.ts";
 import { isMeshJoinAnswer } from "../src/shared/mesh-join.ts";
@@ -278,29 +276,6 @@ describe("Settings owner surfaces against an already-running doriface-host servi
 
     expect(await owner.pairedDevices()).toEqual({ state: "listed", devices: [phone] });
     expect(plainStartCalls).toBe(1);
-  });
-
-  test("a state folder whose socket path is too long says why on every owner surface instead of starting a host (#5390)", async () => {
-    const limit = controlSocketPathLimit();
-    if (limit === undefined) return;
-    const long = stateDirWithSocketLength(limit + 1);
-    cleanups.push(() => rmSync(long.base, { recursive: true, force: true }));
-    let starts = 0;
-    const owner = createHostOwner({
-      startWithoutOffer: async () => {
-        starts += 1;
-        throw new Error("should not start a host with an unusable socket path");
-      },
-      runningEndpoint: () => undefined,
-      stateDir: () => long.dir,
-    });
-    const problem = controlSocketPathProblem(long.dir);
-    if (problem === undefined) throw new Error("expected a socket path problem");
-    const unavailable = { state: "unavailable", reason: problem.message } as const;
-    expect(await owner.pairOffer("open")).toEqual(unavailable);
-    expect(await owner.pairedDevices()).toEqual(unavailable);
-    expect(await owner.mcp("state")).toEqual(unavailable);
-    expect(starts).toBe(0);
   });
 });
 

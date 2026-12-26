@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { controlSocketPathLimit, controlSocketPathProblem } from "../../host/src/control-socket-path.ts";
+import { mkdirSync, rmSync } from "node:fs";
+import { controlSocketPathLimit, socketDir } from "../../host/src/control-socket-path.ts";
+import { listenControl } from "../../host/src/control.ts";
 import { stateDirWithSocketLength } from "../../host/src/testing/socket-path.ts";
 import { requestRunningHost } from "../src/main/running-host.ts";
 
@@ -10,15 +11,23 @@ afterEach(() => {
 });
 
 describe("asking a running host over its control socket", () => {
-  test("a state folder whose socket path is too long names the limit and remedy instead of no host (#5390)", async () => {
+  test("a host whose state folder has too long a path for a socket is found and answers (#3246)", async () => {
     const limit = controlSocketPathLimit();
     if (limit === undefined) return;
     const long = stateDirWithSocketLength(limit + 1);
     bases.push(long.base);
-    const reply = await requestRunningHost(long.dir, { op: "pair-state" });
-    const problem = controlSocketPathProblem(long.dir);
-    if (problem === undefined) throw new Error("expected a socket path problem");
-    expect(reply).toEqual({ kind: "unavailable", reason: problem.message });
+    mkdirSync(long.dir, { recursive: true, mode: 0o700 });
+    await expect(requestRunningHost(long.dir, { op: "pair-state" })).resolves.toEqual({ kind: "no-host" });
+    const control = listenControl(long.dir, async () => ({ state: "none" }), { peer: () => ({ allowed: true }) });
+    bases.push(socketDir(long.dir));
+    try {
+      expect(await requestRunningHost(long.dir, { op: "pair-state" })).toEqual({
+        kind: "ok",
+        result: { state: "none" },
+      });
+    } finally {
+      control.stop();
+    }
   });
 
   test("at the limit a missing host still reads as no host, as it does today", async () => {

@@ -1,5 +1,6 @@
 import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
+import { socketDir } from "../control-socket-path.ts";
 import { isRecord } from "../state/files.ts";
 import { CONNECTION_FAILED_EXIT, type SessionEnd, sessionExitCode } from "./exit-code.ts";
 import type { Output } from "./pipe.ts";
@@ -113,7 +114,7 @@ export async function meshBridge(options: MeshBridgeOptions): Promise<number> {
     try {
       const { hostId, attached } = options;
       const line = attached === undefined ? { hostId } : { hostId, attached };
-      opened = await request(join(options.stateDir, LINE_SOCKET_NAME), line, caller.gone);
+      opened = await request(join(socketDir(options.stateDir), LINE_SOCKET_NAME), line, caller.gone);
     } catch (error) {
       options.log(notRunning(error) ? "doriface-host is not running" : `line.sock: ${String(error)}`);
       return CONNECTION_FAILED_EXIT;
