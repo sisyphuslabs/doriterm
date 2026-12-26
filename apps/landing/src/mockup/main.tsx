@@ -1,4 +1,4 @@
-import { TooltipProvider } from "@doriface/ui";
+import { ToastProvider, TooltipProvider } from "@doriface/ui";
 import { lazy, StrictMode, Suspense, useEffect, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { applyFrameMessage, applyTheme } from "./frame-message.ts";
@@ -43,10 +43,12 @@ if (root !== null) {
   createRoot(root).render(
     <StrictMode>
       <TooltipProvider delay={400}>
-        <Suspense fallback={null}>
-          <Scene />
-          <Ready />
-        </Suspense>
+        <ToastProvider>
+          <Suspense fallback={null}>
+            <Scene />
+            <Ready />
+          </Suspense>
+        </ToastProvider>
       </TooltipProvider>
     </StrictMode>,
   );

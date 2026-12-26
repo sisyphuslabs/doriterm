@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
-test.use({ serviceWorkers: "block" });
+test.use({ serviceWorkers: "block", permissions: ["clipboard-read", "clipboard-write"] });
 
 test("a changed file opened from Files has its path from the space, a Modified chip, Read-only and line numbers (mockup 01)", async ({
   page,
@@ -48,4 +48,7 @@ test("a changed file opened from Files has its path from the space, a Modified c
   };
   await shoot("dark", "night");
   await shoot("light", "day");
+  await header.getByRole("button", { name: "Copy path" }).click();
+  await expect(header.getByRole("button", { name: "Copied" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(join(dir, "src", "deploy.ts"));
 });
