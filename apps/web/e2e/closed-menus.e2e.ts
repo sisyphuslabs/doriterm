@@ -2,10 +2,26 @@ import type { Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 import { pointOnRowStart } from "./terminal-points.ts";
-import { Touch } from "./touch.ts";
+import { Touch, type TouchPoint } from "./touch.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
+
+interface Fiber {
+  readonly child: Fiber | null;
+  readonly sibling: Fiber | null;
+  readonly memoizedProps: unknown;
+}
+
+interface FiberRoot {
+  readonly current: Fiber;
+}
+declare global {
+  interface Window {
+    pointMenuRoots?: Set<FiberRoot>;
+    menuTransitions: Set<string>;
+  }
+}
 
 interface PointMenus {
   readonly closed: number;
@@ -15,8 +31,8 @@ interface PointMenus {
 /** A stand-in for React DevTools, added before the app loads: React hands every committed root to it. */
 async function collectReactRoots(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const roots = new Set<unknown>();
-    Reflect.set(window, "__dorifaceFiberRoots", roots);
+    const roots = new Set<FiberRoot>();
+    window.pointMenuRoots = roots;
     Reflect.set(window, "__REACT_DEVTOOLS_GLOBAL_HOOK__", {
       supportsFiber: true,
       isDisabled: false,
@@ -24,7 +40,7 @@ async function collectReactRoots(page: Page): Promise<void> {
       inject: () => 1,
       checkDCE: () => undefined,
       onScheduleFiberRoot: () => undefined,
-      onCommitFiberRoot: (_renderer: number, root: unknown) => roots.add(root),
+      onCommitFiberRoot: (_renderer: number, root: FiberRoot) => roots.add(root),
       onPostCommitFiberRoot: () => undefined,
       onCommitFiberUnmount: () => undefined,
     });
@@ -38,12 +54,7 @@ async function collectReactRoots(page: Page): Promise<void> {
  */
 const pointMenus = (page: Page): Promise<PointMenus> =>
   page.evaluate(() => {
-    interface Fiber {
-      readonly child: Fiber | null;
-      readonly sibling: Fiber | null;
-      readonly memoizedProps: unknown;
-    }
-    const roots = Reflect.get(window, "__dorifaceFiberRoots") as Set<{ readonly current: Fiber }> | undefined;
+    const roots = window.pointMenuRoots;
     if (roots === undefined) throw new Error("the React DevTools hook never saw a root");
     let closed = 0;
     let closedWithMenu = 0;
@@ -78,7 +89,7 @@ const pointMenus = (page: Page): Promise<PointMenus> =>
 async function recordMenuTransitions(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const seen = new Set<string>();
-    Reflect.set(window, "__dorifaceMenuTransitions", seen);
+    window.menuTransitions = seen;
     const names = ["data-starting-style", "data-ending-style"];
     const note = (element: Element): void => {
       if (!element.matches("[role=menu]")) return;
@@ -97,8 +108,7 @@ async function recordMenuTransitions(page: Page): Promise<void> {
   });
 }
 
-const menuTransitions = (page: Page): Promise<string[]> =>
-  page.evaluate(() => [...(Reflect.get(window, "__dorifaceMenuTransitions") as Set<string>)].toSorted());
+const menuTransitions = (page: Page): Promise<string[]> => page.evaluate(() => [...window.menuTransitions].toSorted());
 
 test("a closed point menu mounts nothing, so a pane's link and selection menus cost no render while closed (#842)", async ({
   page,
@@ -114,11 +124,38 @@ test("a closed point menu mounts nothing, so a pane's link and selection menus c
   expect((await pointMenus(page)).closedWithMenu).toBe(0);
 });
 
+// Playwright exposes held native touch through CDP only. Other engines can drive the
+// selection handler with touch pointers while the page still owns hit testing and timing.
+function touchPointer(page: Page, at: TouchPoint, type: "pointerdown" | "pointerup"): Promise<void> {
+  return page.evaluate(
+    ({ x, y, event }) => {
+      const target = document.elementFromPoint(x, y);
+      if (!target) throw new Error("no element at the word under the held pointer");
+      target.dispatchEvent(
+        new PointerEvent(event, {
+          pointerType: "touch",
+          pointerId: 1,
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons: event === "pointerdown" ? 1 : 0,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        }),
+      );
+    },
+    { ...at, event: type },
+  );
+}
+
 test.describe("on a phone", () => {
   test.use(PHONE);
 
   test("a held touch's menu still animates in and out, and mounts nothing again once it has closed (#842)", async ({
     page,
+    browserName,
   }) => {
     await collectReactRoots(page);
     await recordMenuTransitions(page);
@@ -127,10 +164,12 @@ test.describe("on a phone", () => {
     await expect(terminal).toContainText("menu-motion word", { timeout: 15_000 });
 
     const at = await pointOnRowStart(terminal, "menu-motion word");
-    const touch = await Touch.on(page);
-    await touch.down(at);
+    const touch = browserName === "chromium" ? await Touch.on(page) : undefined;
+    if (touch) await touch.down(at);
+    else await touchPointer(page, at, "pointerdown");
     await expect.poll(() => page.locator(".term-selection-cells > div").count()).toBeGreaterThan(0);
-    await touch.up(at);
+    if (touch) await touch.up(at);
+    else await touchPointer(page, at, "pointerup");
     const menu = page.getByRole("menu", { name: "Selected text" });
     await expect(menu).toBeVisible();
     // A root that mounts already open skips Base UI's enter transition: the popup would appear with no scale or fade.
