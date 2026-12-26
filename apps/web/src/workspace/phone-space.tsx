@@ -13,6 +13,7 @@ import { keepPanes, shapeKey, shapePanes, type TabShape } from "./tab-shape.ts";
 import { usePaneTails } from "./use-pane-tails.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
+import { EndedLine } from "./ended-line.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
@@ -170,6 +171,7 @@ function SpaceFrame(props: {
         <div className="flex min-w-0 flex-1 flex-col py-1">{props.title}</div>
       </header>
       <ConnectionLine />
+      <EndedLine />
       <main className="flex min-h-0 flex-1 flex-col">{props.children}</main>
     </PushedScreen>
   );

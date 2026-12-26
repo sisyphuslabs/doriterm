@@ -1,5 +1,24 @@
 import type { StreamClose } from "@doriface/client";
 
+export interface EndFacts {
+  readonly reason: string | null | undefined;
+  readonly exit_code: number | null | undefined;
+  readonly signal: number | null | undefined;
+}
+
+/** The end facts a stream carries, plus when the core says the program ended, so the workspace can say so at once. */
+export interface TerminalEndFacts extends EndFacts {
+  readonly finished_ms?: number | null;
+}
+
+/** The facts of a core CLOSE, as the workspace's ended note reads them. */
+export const endFacts = (close: StreamClose): TerminalEndFacts => ({
+  reason: close.reason,
+  exit_code: close.exit_code,
+  signal: close.signal,
+  finished_ms: close.finished_ms,
+});
+
 /**
  * Why a terminal view stopped showing its program, so the tab can decide its fate:
  * - `exited`: the program ended by itself, with an exit code or by a key the person typed (TYPED_SIGNALS).
@@ -15,9 +34,11 @@ import type { StreamClose } from "@doriface/client";
 export type TerminalEnd = "exited" | "finished" | "lost" | "detached" | "dropped" | "closed";
 
 /** What Ctrl+C and Ctrl+\ send: SIGINT and SIGQUIT. */
-const TYPED_SIGNALS: ReadonlySet<number | null> = new Set([2, 3]);
-const endedByItself = ({ reason, exit_code, signal }: StreamClose): boolean =>
-  reason === "exited" && (exit_code !== null || TYPED_SIGNALS.has(signal));
+export const TYPED_SIGNALS: ReadonlySet<number> = new Set([2, 3]);
+
+/** Whether the core's exit facts say the program ended by itself: an exit code, or Ctrl+C / Ctrl+\. */
+export const endedByItself = ({ reason, exit_code, signal }: EndFacts): boolean =>
+  reason === "exited" && (typeof exit_code === "number" || (typeof signal === "number" && TYPED_SIGNALS.has(signal)));
 
 export function terminalEnd(close: StreamClose): TerminalEnd {
   switch (close.by) {

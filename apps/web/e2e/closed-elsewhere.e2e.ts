@@ -51,10 +51,11 @@ const killIt = ({ here }: Typing): void => {
 };
 const ENDED = "The terminal in view ended";
 const CLOSED = "The terminal in view was closed elsewhere";
+const KILLED = "killed by signal 9";
 const ways: readonly (readonly [string, boolean, (at: Typing) => void, string])[] = [
   ["another device closes the terminal", false, endIt, ENDED],
   ["another device closes the pane", true, endIt, ENDED],
-  ["its program is killed", false, killIt, ENDED],
+  ["its program is killed", false, killIt, KILLED],
   ["the tab is taken out of the layout", false, ({ nextTab }) => seed([nextTab]), CLOSED],
   ["the pane is taken out of the layout", true, ({ nextTab }) => seed([{ ...nextTab, id: "tb-here" }]), CLOSED],
 ];
@@ -64,9 +65,11 @@ for (const [way, split, close, said] of ways) {
     const at = await typing(page, split);
     close(at);
     // Typed on without a pause, whenever the terminal goes: a key before that is its own, one after it is not sent.
+    // A killed program's reason is in the workspace's ended line, the other ways say it in the short notice.
     const typeOn = async (): Promise<string> => {
       await page.keyboard.press("c");
-      return (await notice(page).textContent()) ?? "";
+      const lines = await page.locator("[data-ended-notice]").allTextContents();
+      return `${lines.join(" ")} ${(await notice(page).textContent()) ?? ""}`;
     };
     await expect.poll(typeOn, { intervals: [50], timeout: 15_000 }).toContain(said);
     await page.keyboard.press("d");
@@ -131,4 +134,5 @@ test("a program that ends by itself hands the keyboard on at once, and nothing i
   await page.keyboard.type("ef");
   await expect(paneOf(page, at.next)).toContainText("$ ef");
   await expect(notice(page)).not.toContainText("The terminal in view");
+  await expect(page.locator("[data-ended-notice]")).toHaveCount(0);
 });

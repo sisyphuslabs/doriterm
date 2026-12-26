@@ -48,7 +48,7 @@ import {
   regainingFocus,
   useTerminalPort,
 } from "./terminal-port.ts";
-import type { TerminalEnd } from "./terminal-end.ts";
+import type { TerminalEnd, TerminalEndFacts } from "./terminal-end.ts";
 import type { TerminalViewProps } from "./terminal-view-props.ts";
 import { Unopened } from "./unopened.tsx";
 import { JumpToBottom, TerminalScrollbar, useTerminalScroll } from "./terminal-scroll.tsx";
@@ -104,7 +104,10 @@ export function TerminalView(props: TerminalViewProps) {
     started.current = true;
     sizeFromHere();
   }, [sizeFromHere]);
-  const endWith = useCallback((ended: string, end: TerminalEnd): void => onEnd?.(ended, end, started.current), [onEnd]);
+  const endWith = useCallback(
+    (ended: string, end: TerminalEnd, facts?: TerminalEndFacts): void => onEnd?.(ended, end, started.current, facts),
+    [onEnd],
+  );
   const veil = useGridHold(
     wt,
     pane,
