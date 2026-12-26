@@ -81,6 +81,11 @@ function view() {
       focusWhenFree: () => undefined,
       onEnd: undefined,
       onEnded: undefined,
+      connectionEnded: () => undefined,
+      programLost: () => undefined,
+      drainTo: () => undefined,
+      streamEnded: () => undefined,
+      lost: () => undefined,
       holdPaint: (_hold, held) => held,
       hostSize,
     });
