@@ -134,13 +134,22 @@ test("the desktop feed names the stable version's files under the channel, with 
   expect(feed.status).toBe(200);
   expect(feed.headers.get("Cache-Control")).toBe("public, max-age=60");
   const body = await feed.text();
-  const parsed = Bun.YAML.parse(body) as { files: { url: string }[]; path: string; stagingPercentage: number };
-  expect(parsed.files.map((f) => f.url)).toEqual([
-    "0.1.17/Doriterm-0.1.17-arm64-mac.zip",
-    "0.1.17/Doriterm-0.1.17-arm64.dmg",
-  ]);
-  expect(parsed.path).toBe("0.1.17/Doriterm-0.1.17-arm64-mac.zip");
-  expect(parsed).toMatchObject({ version: "0.1.17", stagingPercentage: 25, minimumVersion: "0.1.10", sha512: "aaaa" });
+  const parsed: unknown = Bun.YAML.parse(body);
+  if (typeof parsed !== "object" || parsed === null || !("files" in parsed) || !Array.isArray(parsed.files))
+    throw new Error("missing desktop update files");
+  const urls = parsed.files.map((file: unknown) => {
+    if (typeof file !== "object" || file === null || !("url" in file) || typeof file.url !== "string")
+      throw new Error("missing desktop update URL");
+    return file.url;
+  });
+  expect(urls).toEqual(["0.1.17/Doriterm-0.1.17-arm64-mac.zip", "0.1.17/Doriterm-0.1.17-arm64.dmg"]);
+  expect(parsed).toMatchObject({
+    path: "0.1.17/Doriterm-0.1.17-arm64-mac.zip",
+    version: "0.1.17",
+    stagingPercentage: 25,
+    minimumVersion: "0.1.10",
+    sha512: "aaaa",
+  });
   expect(fields(h.points[0] ?? { blobs: [], doubles: [], indexes: [] })).toMatchObject({
     kind: "check",
     route: "desktop-update",
@@ -150,7 +159,7 @@ test("the desktop feed names the stable version's files under the channel, with 
     platform: "mac",
   });
 
-  const update = await route(new Request(new URL(parsed.files[1]?.url ?? "", `${ORIGIN}/desktop/stable/`).href), h.ctx);
+  const update = await route(new Request(new URL(urls[1] ?? "", `${ORIGIN}/desktop/stable/`).href), h.ctx);
   expect([update.status, await update.text()]).toEqual([200, DMG_BYTES]);
   expect(fields(h.points[1] ?? { blobs: [], doubles: [], indexes: [] })).toMatchObject({
     kind: "desktop",

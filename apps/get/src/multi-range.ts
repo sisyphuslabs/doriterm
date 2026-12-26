@@ -137,7 +137,10 @@ export function multipartBody(
       // The client went away while this body was opening: nothing will read it.
       // The stream's cancel can set `cancelled` during the await above, which narrowing cannot see.
       const late = cancelled as Cancelled;
-      if (late !== null) return void (await source.cancel(late.reason));
+      if (late !== null) {
+        await source.cancel(late.reason);
+        return;
+      }
       reader = source.getReader();
       chunk = new Uint8Array(0);
       chunkStart = next.offset;
