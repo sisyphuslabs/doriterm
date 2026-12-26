@@ -5,5 +5,5 @@
     "rootDir": ".",
     "types": ["bun"]
   },
-  "include": ["capacitor.config.ts", "package.json"]
+  "include": ["capacitor.config.ts", "package.json", "scripts"]
 }
