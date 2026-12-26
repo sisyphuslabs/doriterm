@@ -89,3 +89,37 @@ export const FIRST_OPEN: Readonly<Record<string, (place: Place) => Promise<Outco
     LINES.map(([name, how]) => [`${session} session, ${name}.`, firstOpen({ session, ...how })] as const),
   ),
 );
+
+/** The page as a person opens it: loaded anew, connected with its first dial, then a paste over a sound line. */
+export async function livePage({ page, file, fault, say }: Place): Promise<Outcome> {
+  const before = fault.dials?.() ?? 0;
+  const from = Date.now();
+  await page.reload();
+  await until("the page is connected", 60_000, async () => (await page.locator("[data-connected]").count()) > 0);
+  const connectedMs = Date.now() - from;
+  await until("the terminal again", 60_000, async () => (await terminalOf(page).count()) > 0);
+  await Bun.sleep(1_500);
+  const dials = (fault.dials?.() ?? 0) - before;
+  await terminalOf(page).getByRole("textbox").focus();
+  const block = Array.from({ length: 937 }, (_, at) => `${String(at).padStart(8, "0")}:${"x".repeat(54)}\n`).join("");
+  const paste = block + TYPED;
+  await terminalOf(page).evaluate((terminal, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    terminal
+      .querySelector("textarea, [role=textbox]")
+      ?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, block);
+  await page.getByRole("button", { name: "Paste", exact: true }).click({ timeout: 30_000 });
+  await type(page, TYPED, 100);
+  await came("all of it", 60_000, () => received(file).length >= paste.length);
+  await Bun.sleep(2_000);
+  const text = received(file);
+  const notices = await page.locator("[data-held-input]").allInnerTexts();
+  say(`connected after ${connectedMs} ms with ${dials} connections`);
+  return {
+    ok: text === paste && notices.length === 0,
+    arrived: `${text === paste ? "whole" : "NOT WHOLE"}: ${text.length} of ${paste.length} bytes, connected after ${connectedMs} ms, ${dials} connections opened`,
+    notices,
+  };
+}
