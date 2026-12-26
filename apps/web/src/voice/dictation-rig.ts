@@ -50,6 +50,7 @@ export function rig(options: {
   readonly local?: Availability;
   readonly install?: () => Promise<boolean>;
   readonly support?: Support;
+  readonly keepsListening?: boolean;
 }): Rig {
   const made: Fake[] = [];
   const remembered: Engine[] = [];
@@ -74,6 +75,7 @@ export function rig(options: {
         };
   const recognizer: RecognizerClass = Object.assign(Recognizer, statics);
   const dictation = new Dictation({
+    ...(options.keepsListening === undefined ? {} : { keepsListening: options.keepsListening }),
     support: options.support ?? { kind: "ok", recognizer },
     language: () => "ko-KR",
     engine: () => engine,

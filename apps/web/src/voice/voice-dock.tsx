@@ -1,5 +1,5 @@
 import { VoiceStrip, type VoiceState } from "@doriface/ui";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect } from "react";
 import { useNow } from "../workspace/use-now.ts";
 import type { DictationState } from "./dictation.ts";
 import type { Unavailable } from "./recognizer.ts";
@@ -25,6 +25,9 @@ function shown(state: Exclude<DictationState, { kind: "idle" }>, now: number): V
       return { kind: "listening", seconds: seconds(state.since), heard: state.heard, text: state.text };
     case "transcribing":
       return { kind: "transcribing", seconds: seconds(state.since) };
+    case "ready":
+      // Words the person already ended are on their way to the terminal: no editor to flash and take the focus.
+      return state.deliver === undefined ? state : { kind: "transcribing", seconds: 0 };
     default:
       return state;
   }
@@ -34,12 +37,22 @@ export interface VoiceDockProps {
   readonly voice: Voice;
   /** The terminal's title, e.g. "Claude Code". */
   readonly target: string;
-  /** Types the transcript at the terminal's cursor: plain input on its stream, never followed by Return. */
+  /** Types at the terminal's cursor: plain input on its stream. The transcript holds no Return; Ctrl/Cmd+Enter adds its own. */
   readonly onType: (text: string) => void;
   /** After Cancel, Close, Discard or Not now, with nothing typed. */
   readonly onClose: () => void;
   readonly className?: string;
   readonly style?: CSSProperties;
+}
+
+/**
+ * Whether Return pressed here ends the dictation: in the terminal, on the mic, on the strip (its Cancel keeps its own
+ * Return) or with nothing focused. A field, a list or a dialog elsewhere keeps the key.
+ */
+function endsDictation(target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || target === document.body) return true;
+  if (target.closest('[aria-label="Cancel dictation"]') !== null) return false;
+  return target.closest("[data-terminal], [data-voice-strip], [data-voice-mic]") !== null;
 }
 
 /**
@@ -54,6 +67,27 @@ function ActiveVoiceDock({ voice, target, onType, onClose, className, style }: V
   const settings = useVoiceSettings();
   const now = useNow(1_000);
   const { dictation, state } = voice;
+  const underWay = state.kind === "listening" || state.kind === "transcribing";
+  useEffect(() => {
+    if (!underWay) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Enter" || event.altKey || event.isComposing || !endsDictation(event.target)) return;
+      // The program must not get this Return: it would submit its prompt before the words are there.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) dictation.stop(event.ctrlKey || event.metaKey ? "send" : "type");
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
+  }, [dictation, underWay]);
+  const deliver = state.kind === "ready" ? state.deliver : undefined;
+  useLayoutEffect(() => {
+    if (deliver === undefined) return;
+    const text = dictation.take();
+    if (text === null) return;
+    onType(text);
+    if (deliver === "send") onType("\r");
+  }, [dictation, deliver, onType]);
   if (state.kind === "idle") return null;
   return (
     <VoiceStrip
@@ -65,7 +99,7 @@ function ActiveVoiceDock({ voice, target, onType, onClose, className, style }: V
         dictation.close();
         onClose();
       }}
-      onStop={() => dictation.stop()}
+      onStop={() => dictation.stop("type")}
       onRetry={() => void dictation.start()}
       onAllow={() => void dictation.allowService()}
       onDevice={() => void dictation.keepOnDevice()}

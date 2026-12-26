@@ -92,6 +92,47 @@ test("Escape in the strip cancels: listening stops and nothing is typed, and a r
   expect(hcOn("host", ["read", address])).not.toContain("escaped");
 });
 
+async function listening(page: Page): Promise<void> {
+  await mic(page).click();
+  await pane(page).getByRole("button", { name: "Allow" }).click();
+  await expect(strip(page)).toHaveAttribute("data-voice-strip", "listening");
+}
+
+test("Cmd/Ctrl+Enter while listening ends the dictation, types it and sends it", async ({ page }) => {
+  const speech = await stubSpeech(page);
+  await page.goto("/");
+  await openShell(page);
+  await listening(page);
+  await speech.say(["echo sent-$((6*7))", true]);
+  await page.keyboard.press(chordOf(`${await commandModifier(page)}+enter`));
+  await speech.end();
+  await expect(strip(page)).toHaveCount(0);
+  expect(await speech.stops()).toBe(1);
+  await expect.poll(() => hcOn("host", ["read", address])).toContain("sent-42");
+});
+
+const UNSENT = [
+  ["Enter", (page: Page) => page.keyboard.press("Enter")],
+  ["Shift+Enter", (page: Page) => page.keyboard.press("Shift+Enter")],
+  ["Done", (page: Page) => pane(page).getByRole("button", { name: "Done", exact: true }).click()],
+  ["the mic pressed again", (page: Page) => mic(page).click()],
+] as const;
+
+for (const [name, end] of UNSENT) {
+  test(`${name} ends the dictation and leaves it typed at the cursor, unsent`, async ({ page }) => {
+    const speech = await stubSpeech(page);
+    await page.goto("/");
+    await openShell(page);
+    await listening(page);
+    await speech.say(["echo held-$((6*7))", true]);
+    await end(page);
+    await speech.end();
+    await expect(strip(page)).toHaveCount(0);
+    await expect.poll(() => hcOn("host", ["read", address])).toContain("$ echo held-$((6*7))");
+    expect(hcOn("host", ["read", address])).not.toContain("held-42");
+  });
+}
+
 test("Cmd/Ctrl+Enter in the transcript types it at the cursor, with no Return", async ({ page }) => {
   const speech = await stubSpeech(page);
   const typed = "echo keys-$((5*5))";

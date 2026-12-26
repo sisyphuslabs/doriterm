@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { voiceBlocked } from "../settings/voice-support.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
-import type { DictationHandle, DictationState } from "./dictation.ts";
+import type { Delivery, DictationHandle, DictationState } from "./dictation.ts";
 import type { Unavailable } from "./recognizer.ts";
 import { voiceStore } from "./voice-store.ts";
 
@@ -10,7 +10,7 @@ export interface Voice {
   readonly state: DictationState;
   /** Why the mic cannot listen in this browser at all, or null when it can. */
   readonly unavailable: Unavailable | null;
-  /** The mic, the palette row and a bound key: start a dictation, or end the one under way. */
+  /** The mic, the palette row and a bound key: start a dictation; end a listening one as Done does; else close. */
   readonly toggle: () => void;
 }
 
@@ -133,7 +133,7 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
     keepOnDevice: async (): Promise<void> => real?.keepOnDevice(),
     useServer: (): void => real?.useServer(),
     chooseSoniox: async (): Promise<void> => real?.chooseSoniox(),
-    stop: (): void => real?.stop(),
+    stop: (deliver?: Delivery): void => real?.stop(deliver),
     cancel: (): void => handle.close(),
     close: (): void => {
       turn += 1;
@@ -163,7 +163,13 @@ export function useDictation(): Voice {
       trackFeatureUsed("dictation");
       void dictation.start();
     };
-    const toggle = (): void => (dictation.state.kind === "idle" ? start() : dictation.close());
+    const toggle = (): void => {
+      const { kind } = dictation.state;
+      if (kind === "idle") return start();
+      // A second press never throws away what was said: it ends the take as Done does.
+      if (kind === "listening" || kind === "transcribing") return dictation.stop();
+      return dictation.close();
+    };
     return { dictation, unavailable: computeUnavailable(), toggle };
   });
   const state = useSyncExternalStore(voice.dictation.subscribe, () => voice.dictation.state);

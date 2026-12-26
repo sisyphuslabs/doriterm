@@ -16,6 +16,7 @@ test("Done waits for the last words, then offers Korean and English as one trans
   expect(state()).toEqual({
     kind: "ready",
     transcript: "마이그레이션 롤백 스크립트부터 보여줘. Then run the db tests again.",
+    deliver: "type",
   });
 });
 
@@ -131,4 +132,36 @@ test("the recognizer's own end of speech ends listening, and the transcript stil
   expect(state()).toEqual({ kind: "ready", transcript: "git status" });
   dictation.edit("git status --short");
   expect(dictation.take()).toBe("git status --short");
+});
+
+test.each(["type", "send"] as const)(
+  "a dictation the person ends to %s says so with its transcript",
+  async (deliver) => {
+    const { dictation, state, last } = rig({ engine: "service" });
+    await dictation.start();
+    dictation.stop(deliver);
+    expect(last().stopped).toBe(true);
+    last().say(["git status", true]);
+    last().emit("end");
+    expect(state()).toEqual({ kind: "ready", transcript: "git status", deliver });
+  },
+);
+
+test("Return pressed while the last words are owed changes how they are delivered, without a second stop", async () => {
+  const { dictation, state, last } = rig({ engine: "service" });
+  await dictation.start();
+  dictation.stop();
+  let stops = 0;
+  last().stop = () => (stops += 1);
+  dictation.stop("send");
+  last().say(["git status", true]);
+  last().emit("end");
+  expect(stops).toBe(0);
+  expect(state()).toEqual({ kind: "ready", transcript: "git status", deliver: "send" });
+});
+
+test("a recognizer that keeps listening is not asked to end at the first pause", async () => {
+  const { dictation, last } = rig({ engine: "service", keepsListening: true });
+  await dictation.start();
+  expect(last().continuous).toBe(true);
 });

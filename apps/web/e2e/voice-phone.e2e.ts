@@ -62,10 +62,10 @@ test("dictation asks first, listens, transcribes, and types the edited transcrip
   await speech.say(["echo voice", false]);
   await expect(page.getByText("echo voice", { exact: true })).toBeVisible();
 
-  // Transcribing: Done stops the recognizer, which still owes its last words.
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  // Transcribing: the utterance is over on its own, and the recognizer still owes its last words.
+  await speech.speechEnd();
   await expect(announced(page, "Transcribing")).toBeVisible();
-  expect(await speech.stops()).toBe(1);
+  expect(await speech.stops()).toBe(0);
 
   // Transcript ready: editable, and nothing has reached the terminal yet.
   await speech.say(["echo voice-$((40+1))", true]);

@@ -57,6 +57,7 @@ export function createDictation(takeAudio?: () => AudioContext | undefined): Dic
         language,
         engine: () => "service",
         remember: () => undefined,
+        keepsListening: true,
         watch: watchChoice,
       };
     }

@@ -52,8 +52,6 @@ test("Dictate in the tab bar docks under the focused pane and types into it with
   await speech.say(["echo desk-$((6*7))", true]);
   await pane.getByRole("button", { name: "Done" }).click();
   await speech.end();
-  await expect(pane.getByRole("textbox", { name: `Transcript for ${NAME}` })).toHaveValue("echo desk-$((6*7))");
-  await pane.getByRole("button", { name: `Type into ${NAME}` }).click();
 
   await expect.poll(() => hcOn("host", ["read", address])).toContain("$ echo desk-$((6*7))");
   expect(hcOn("host", ["read", address])).not.toContain("desk-42");
@@ -88,7 +86,6 @@ test("a dictation goes on when the tab it started in is saved, and types into th
   await speech.say(["echo saved-$((6*7))", true]);
   await strip.getByRole("button", { name: "Done" }).click();
   await speech.end();
-  await strip.getByRole("button", { name: `Type into ${NAME}` }).click();
   await expect.poll(() => hcOn("host", ["read", address])).toContain("$ echo saved-$((6*7))");
   expect(await speech.aborts()).toBe(0);
 });

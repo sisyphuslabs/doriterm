@@ -8,7 +8,7 @@ import type { Engine } from "./voice-settings.ts";
  * anything (device: on-device recognition can be installed instead). server-consent: the macOS app, before Apple's
  * servers hear a language this Mac has no on-device recognizer for. preparing: the on-device language pack installs.
  * listening, transcribing (the speech ended or Done was pressed; the last words are owed), ready (the transcript to
- * edit), error (with the system's own error domain and code as `detail` where it gave one).
+ * edit; `deliver` when the person ended it themselves, so the surface types it straight away), error (with the system's own error domain and code as `detail` where it gave one).
  */
 export type DictationState =
   | { readonly kind: "idle" }
@@ -18,8 +18,13 @@ export type DictationState =
   | { readonly kind: "preparing" }
   | { readonly kind: "listening"; readonly since: number; readonly heard: boolean; readonly text: string }
   | { readonly kind: "transcribing"; readonly since: number }
-  | { readonly kind: "ready"; readonly transcript: string }
+  | { readonly kind: "ready"; readonly transcript: string; readonly deliver?: Delivery }
   | { readonly kind: "error"; readonly reason: VoiceError; readonly detail?: string };
+
+/**
+ * What becomes of the words once the person ends a dictation: typed at the cursor, or typed and sent with Return.
+ */
+export type Delivery = "type" | "send";
 
 /** The macOS app's question for a language only Apple's servers can recognize here, answered once per language. */
 export interface ServerChoice {
@@ -40,6 +45,8 @@ export interface DictationOptions {
   readonly unavailableReason?: VoiceError;
   /** Where a recognizer can run on Apple's servers (the macOS app), how the person answers for that. */
   readonly server?: ServerChoice;
+  /** The recognizer goes on through pauses until the person ends it, rather than ending at the first one. */
+  readonly keepsListening?: boolean;
   /** Calls the listener whenever the choice of engine may have changed; returns how to stop. */
   readonly watch?: (listener: () => void) => () => void;
   readonly now?: () => number;
@@ -71,6 +78,8 @@ export class Dictation {
   #asked: RecognizerClass | null = null;
   /** Bumped by every new start, cancel and close, so an install or a session that outlived its turn changes nothing. */
   #turn = 0;
+  /** How the person asked the session under way to end; null when the recognizer ends it by itself. */
+  #delivery: Delivery | null = null;
 
   constructor(options: DictationOptions | (() => DictationOptions)) {
     this.#resolve = typeof options === "function" ? options : () => options;
@@ -143,8 +152,13 @@ export class Dictation {
     await this.start();
   }
 
-  /** Done: no more audio; the recognizer still delivers its last words, then the session ends. */
-  stop(): void {
+  /**
+   * Done, or Return: no more audio; the recognizer still delivers its last words, then the session ends and they are
+   * delivered as `deliver` says. Asked again while the last words are owed, the later answer holds.
+   */
+  stop(deliver: Delivery = "type"): void {
+    if (this.#state.kind !== "listening" && this.#state.kind !== "transcribing") return;
+    this.#delivery = deliver;
     if (this.#state.kind !== "listening") return;
     this.#set({ kind: "transcribing", since: this.#state.since });
     this.#live?.session.stop();
@@ -260,8 +274,10 @@ export class Dictation {
     if (!local && !this.#mayHear(Recognizer, lang)) return this.close();
     const session = new Recognizer();
     session.lang = lang;
-    // One utterance: the recognizer ends the session itself when the speech ends (#194 Q5), with no timer of our own.
-    session.continuous = false;
+    // One utterance, ended by the recognizer itself when the speech ends (#194 Q5), unless this one keeps listening
+    // through pauses until the person ends it. Either way there is no timer of our own.
+    session.continuous = this.#options.keepsListening === true;
+    this.#delivery = null;
     session.interimResults = true;
     session.processLocally = local;
     let text = "";
@@ -295,7 +311,9 @@ export class Dictation {
         const reason = failure;
         return this.#set(typeof detail === "string" ? { kind: "error", reason, detail } : { kind: "error", reason });
       }
-      return this.#set(transcript === "" ? { kind: "error", reason: "no-speech" } : { kind: "ready", transcript });
+      if (transcript === "") return this.#set({ kind: "error", reason: "no-speech" });
+      const deliver = this.#delivery;
+      return this.#set(deliver === null ? { kind: "ready", transcript } : { kind: "ready", transcript, deliver });
     });
     const unwatch = this.#options.watch?.(() => this.#withdraw()) ?? (() => undefined);
     this.#live = { session, recognizer: Recognizer, local, words: () => text, unwatch };
