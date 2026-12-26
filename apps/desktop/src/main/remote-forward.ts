@@ -79,11 +79,18 @@ export class RemoteForwardClient {
       socket.once("close", finish);
       socket.once("error", finish);
     });
+    let helloDone = false;
     socket.on("data", (chunk: Buffer) => {
       buffered = concat(buffered, chunk);
-      const newline = buffered.indexOf(10);
-      if (newline < 0) return;
-      buffered = buffered.subarray(newline + 1);
+      if (!helloDone) {
+        const newline = buffered.indexOf(10);
+        if (newline < 0) {
+          if (buffered.length > MAX_FRAME) socket.destroy(new Error("hc hello line is too large"));
+          return;
+        }
+        buffered = buffered.subarray(newline + 1);
+        helloDone = true;
+      }
       while (buffered.length >= HEADER) {
         const view = new DataView(buffered.buffer, buffered.byteOffset, HEADER);
         const length = view.getUint32(5, true);
@@ -103,6 +110,7 @@ export class RemoteForwardClient {
           return;
         }
         if (isRaw(message) && message["id"] === 1) {
+          settled = true;
           const error = message["error"];
           if (isRaw(error)) rejectReply?.(new Error(text(error, "message") ?? "hc rejected net.forward"));
           else if (isRaw(message["result"])) resolveReply?.(message["result"]);

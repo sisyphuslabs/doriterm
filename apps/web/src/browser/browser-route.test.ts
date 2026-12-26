@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserRoute, forwardedUrl, homeOf, paneBody } from "./browser-route.ts";
+import { browserRoute, forwardedUrl, homeOf, paneBody, rewriteOrigin } from "./browser-route.ts";
 
 test("a page from this machine, or a public page, loads straight from this computer", () => {
   expect(browserRoute("http://localhost:5173/", null)).toEqual({ kind: "direct" });
@@ -53,4 +53,17 @@ test("a pane opened with no address loads nothing until one is typed, here or in
 test("a granted forward rewrites only the remote loopback authority", () => {
   expect(forwardedUrl("http://localhost:5173/path?q=1", "build-box", 49152)).toBe("http://127.0.0.1:49152/path?q=1");
   expect(forwardedUrl("https://example.com/", "build-box", 49152)).toBeNull();
+});
+
+test("rewriteOrigin swaps origins in both directions while preserving path, query, and hash", () => {
+  expect(
+    rewriteOrigin("http://127.0.0.1:49152/app/items?a=1#top", "http://127.0.0.1:49152", "http://localhost:5173"),
+  ).toBe("http://localhost:5173/app/items?a=1#top");
+  expect(
+    rewriteOrigin("http://localhost:5173/settings?tab=2#sec", "http://localhost:5173", "http://127.0.0.1:49152"),
+  ).toBe("http://127.0.0.1:49152/settings?tab=2#sec");
+  expect(rewriteOrigin("http://127.0.0.1:49152/home", "http://127.0.0.1:49152", "http://localhost")).toBe(
+    "http://localhost/home",
+  );
+  expect(rewriteOrigin("https://oauth.example/login", "http://127.0.0.1:49152", "http://localhost:5173")).toBeNull();
 });

@@ -78,7 +78,13 @@ function viewMenu({ platform, keys, runAction }: MenuOptions): MenuItemConstruct
     submenu: [
       actionItem(platform, keys, runAction)([PALETTE, "Command Palette…"]),
       { type: "separator" },
-      { role: "reload" },
+      // No key: Cmd+R (Ctrl+R) reloads a focused browser pane, so the menu must not take it and reload the whole app.
+      {
+        label: "Reload",
+        click: (_item, window) => {
+          if (hasPage(window)) window.webContents.reload();
+        },
+      },
       // No key: Cmd+Shift+R (Ctrl+Shift+R) renames the tab in the page (#702), so the menu must not take it first.
       {
         label: "Force Reload",

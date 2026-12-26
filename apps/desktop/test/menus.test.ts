@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildPairingUrl, hostIdOf } from "@doriface/crypto";
 import type { MenuItemConstructorOptions } from "electron";
-import { contextMenuTemplate } from "../src/config/context-menu.ts";
+import { browserContextMenuTemplate, contextMenuTemplate } from "../src/config/context-menu.ts";
 import { APP_ORIGIN } from "../src/config/origin.ts";
 import { routeWindowOpen } from "../src/config/window-open.ts";
 import { menuTemplate, type MenuOptions } from "../src/main/menu.ts";
@@ -34,6 +34,54 @@ describe("menus", () => {
       "copy",
     ]);
     expect(contextMenuTemplate({ isEditable: false, selectionText: " ", editFlags: flags })).toEqual([]);
+  });
+
+  test("browser pane context menu offers editing, copy link, and page navigation actions", () => {
+    const calls: string[] = [];
+    const actions = {
+      canGoBack: true,
+      canGoForward: false,
+      cut: () => void calls.push("cut"),
+      copy: () => void calls.push("copy"),
+      paste: () => void calls.push("paste"),
+      selectAll: () => void calls.push("selectAll"),
+      copyLink: (url: string) => void calls.push(`link:${url}`),
+      back: () => void calls.push("back"),
+      forward: () => void calls.push("forward"),
+      reload: () => void calls.push("reload"),
+    };
+    const editable = browserContextMenuTemplate(
+      { isEditable: true, selectionText: "", linkURL: "https://example.com/a", editFlags: flags },
+      actions,
+    );
+    expect(roles(editable)).toEqual([
+      "Cut",
+      "Copy",
+      "Paste",
+      "Select All",
+      "Copy Link",
+      "separator",
+      "Back",
+      "Forward",
+      "Reload",
+    ]);
+    expect(editable.find((item) => item.label === "Back")?.enabled).toBe(true);
+    expect(editable.find((item) => item.label === "Forward")?.enabled).toBe(false);
+    editable.find((item) => item.label === "Copy Link")?.click?.(Object.create(null), undefined, Object.create(null));
+    editable.find((item) => item.label === "Reload")?.click?.(Object.create(null), undefined, Object.create(null));
+    expect(calls).toEqual(["link:https://example.com/a", "reload"]);
+
+    const plain = browserContextMenuTemplate(
+      { isEditable: false, selectionText: "", linkURL: "", editFlags: flags },
+      actions,
+    );
+    expect(roles(plain)).toEqual(["Back", "Forward", "Reload"]);
+
+    const selected = browserContextMenuTemplate(
+      { isEditable: false, selectionText: "hello", linkURL: "", editFlags: flags },
+      actions,
+    );
+    expect(roles(selected)).toEqual(["Copy", "separator", "Back", "Forward", "Reload"]);
   });
 
   test("the macOS app menu opens Settings, and the page's keymap owns its shortcut", () => {
@@ -155,7 +203,7 @@ describe("menus", () => {
       expect(roles(view)).toEqual([
         "Command Palette…",
         "separator",
-        "reload",
+        "Reload",
         "Force Reload",
         "toggleDevTools",
         "separator",
@@ -165,7 +213,13 @@ describe("menus", () => {
         "separator",
         "togglefullscreen",
       ]);
-      // Cmd+Shift+R (Ctrl+Shift+R) renames the page's tab (#702), so no View item takes it.
+      // Cmd+R (Ctrl+R) reloads a focused browser pane, and Cmd+Shift+R renames the page's tab (#702), so neither takes an accelerator.
+      const reloadItem = view.find((item) => item.label === "Reload");
+      expect(reloadItem?.accelerator).toBeUndefined();
+      let reloaded = 0;
+      const reloadWin = { webContents: { reload: () => void (reloaded += 1) } };
+      reloadItem?.click?.(Object.create(null), Object.assign(Object.create(null), reloadWin), Object.create(null));
+      expect(reloaded).toBe(1);
       expect(view.find((item) => item.label === "Force Reload")?.accelerator).toBeUndefined();
       const zoomItems = view.filter((item) => item.id?.startsWith("font-size-"));
       expect(zoomItems.map((item) => [item.id, item.accelerator, item.registerAccelerator])).toEqual([

@@ -42,34 +42,43 @@ export function usePageKeys(
   }, [overrides]);
   useEffect(() => void browser?.setKeys?.(chords), [browser, chords]);
   const latest = useCommittedRef({ focus, runKey });
-  useEffect(
-    () =>
-      browser?.onKey?.((from, chord) => {
-        if (from !== id) return;
-        latest.current.focus();
-        const event = {
-          code: chord.code,
-          ctrlKey: chord.control,
-          altKey: chord.alt,
-          shiftKey: chord.shift,
-          metaKey: chord.meta,
-        };
-        const key = browserKeyOf(event, currentPlatform(), false);
-        if (key !== null) return latest.current.runKey(key);
-        requestAnimationFrame(() =>
-          window.dispatchEvent(
-            new KeyboardEvent("keydown", {
-              code: chord.code,
-              ctrlKey: chord.control,
-              altKey: chord.alt,
-              shiftKey: chord.shift,
-              metaKey: chord.meta,
-              bubbles: true,
-              cancelable: true,
-            }),
-          ),
+  useEffect(() => {
+    if (browser === null) return undefined;
+    let live = true;
+    const stop = browser.onKey?.((from, chord) => {
+      if (from !== id) return;
+      latest.current.focus();
+      const event = {
+        code: chord.code,
+        ctrlKey: chord.control,
+        altKey: chord.alt,
+        shiftKey: chord.shift,
+        metaKey: chord.meta,
+      };
+      const key = browserKeyOf(event, currentPlatform(), false);
+      if (key !== null) return latest.current.runKey(key);
+      const dispatch = (): void => {
+        if (!live) return;
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            code: chord.code,
+            ctrlKey: chord.control,
+            altKey: chord.alt,
+            shiftKey: chord.shift,
+            metaKey: chord.meta,
+            bubbles: true,
+            cancelable: true,
+          }),
         );
-      }),
-    [browser, id, latest],
-  );
+      };
+      void browser.command(id, { kind: "focus", on: "app" }).then(
+        () => requestAnimationFrame(dispatch),
+        () => requestAnimationFrame(dispatch),
+      );
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [browser, id, latest]);
 }

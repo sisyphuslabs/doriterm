@@ -3,17 +3,25 @@ import { Button, EmptyState, useCommittedRef } from "@doriface/ui";
 import { Globe, Unplug } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { type ForwardSupport, openTerminalLink, remoteForwardBridge } from "../desktop/bridge.ts";
-import { BrowserBar } from "./browser-bar.tsx";
-import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
-import { browserRoute, forwardedUrl, paneBody, type PaneBody } from "./browser-route.ts";
-import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
+import { LAYOUT_MOVE } from "../layout/layout-move.ts";
 import { isPaneResizing, onPaneResizing, usePaneResizing } from "../layout/pane-resizing.ts";
-import { placementOf, ViewPlacer } from "./view-placement.ts";
-import { usePageKeys } from "./use-page-keys.ts";
-import { useBrowserKeys } from "./use-browser-keys.ts";
-import { PageFindBar } from "./page-find-bar.tsx";
 import { useMachinesContext } from "../roster/use-machines.ts";
 import { trackBrowserLoad } from "../telemetry/track.ts";
+import { BrowserBar } from "./browser-bar.tsx";
+import {
+  addressToUrl,
+  browsablePageUrl,
+  desktopBrowser,
+  shownAddress,
+  type PageState,
+  type PaneBox,
+} from "./browser-bridge.ts";
+import { browserRoute, forwardedUrl, paneBody, rewriteOrigin, type PaneBody } from "./browser-route.ts";
+import { PageFindBar } from "./page-find-bar.tsx";
+import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
+import { useBrowserKeys } from "./use-browser-keys.ts";
+import { usePageKeys } from "./use-page-keys.ts";
+import { placementOf, ViewPlacer } from "./view-placement.ts";
 
 /** The page as it looked when a drag began, at the box width it was captured at. */
 interface Still {
@@ -21,14 +29,37 @@ interface Still {
   readonly width: number;
 }
 
+interface Forwarded {
+  readonly machine: string;
+  readonly remoteOrigin: string;
+  readonly localOrigin: string;
+}
+
+const MODAL_OVERLAY =
+  'dialog[open][aria-modal="true"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-pane-dragging]';
+
+const FLOATING_OVERLAY =
+  '[role="dialog"]:not([aria-modal="true"]), [role="menu"], [role="listbox"], [data-slot="popover"]';
+
+function rectsOverlap(box: PaneBox, other: DOMRect): boolean {
+  if (other.width <= 0 || other.height <= 0) return false;
+  return (
+    box.x < other.right && box.x + box.width > other.left && box.y < other.bottom && box.y + box.height > other.top
+  );
+}
+
 /**
- * A dialog, menu or popover open over the page, or a pane, tab or agent dragged over the panes with its drop preview: a
- * native view would draw over it, so the view steps aside.
+ * A modal dialog or pane drag always steps the native view aside. Non-modal floating overlays (toasts, menus,
+ * listboxes, popovers) only hide the view when their box actually intersects this pane's box.
  */
-const overlayOpen = (): boolean =>
-  document.querySelector(
-    'dialog[open][aria-modal="true"],[role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"], [data-pane-dragging]',
-  ) !== null;
+export function overlayCovers(box: PaneBox): boolean {
+  if (document.querySelector(MODAL_OVERLAY) !== null) return true;
+  for (const node of document.querySelectorAll(FLOATING_OVERLAY)) {
+    if (node.closest("[hidden]") !== null) continue;
+    if (rectsOverlap(box, node.getBoundingClientRect())) return true;
+  }
+  return false;
+}
 
 /**
  * Keeps the native view on the pane's box while the pane is shown and nothing overlays it; hides it otherwise. `placed`
@@ -43,9 +74,11 @@ function useViewOverBox(
 ): {
   readonly box: RefObject<HTMLDivElement | null>;
   readonly placed: boolean;
+  readonly shownOnce: RefObject<boolean>;
   readonly still: Still | null;
 } {
   const box = useRef<HTMLDivElement>(null);
+  const shownOnce = useRef(false);
   const [placed, setPlaced] = useState(false);
   const [still, setStill] = useState<Still | null>(null);
   const resizing = usePaneResizing();
@@ -55,8 +88,17 @@ function useViewOverBox(
   const address = useCommittedRef(url);
   const browser = useMemo(() => desktopBrowser(), []);
   useEffect(() => {
+    shownOnce.current = false;
+    setPlaced(false);
+  }, [id]);
+  useEffect(() => {
     const element = box.current;
     if (browser === null || element === null) return undefined;
+    if (!shown) {
+      setStill(null);
+      void browser.hide(id);
+      return undefined;
+    }
     let live = true;
     // True once a drag's still image is up: until then the view keeps following the box rather than leave a blank card.
     let holding = false;
@@ -64,17 +106,21 @@ function useViewOverBox(
       () => {
         const rect = element.getBoundingClientRect();
         const at = { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
-        return placementOf({ shown, covered: overlayOpen(), held: holding, box: at });
+        return placementOf({ shown, covered: overlayCovers(at), held: holding, box: at });
       },
       (placement) => {
         if (placement.kind === "hide") void browser.hide(id);
-        else void browser.show(id, address.current, placement.box).then(() => live && setPlaced(true));
+        else {
+          shownOnce.current = true;
+          void browser.show(id, address.current, placement.box).then(() => live && setPlaced(true));
+        }
       },
     );
     const place = (): void => placer.schedule();
     const drag = onPaneResizing(() => {
       if (!isPaneResizing()) {
         holding = false;
+        setStill(null);
         return place();
       }
       const width = element.getBoundingClientRect().width;
@@ -90,28 +136,45 @@ function useViewOverBox(
         () => place(),
       );
     });
+    const move = LAYOUT_MOVE.subscribe(() => {
+      if (!LAYOUT_MOVE.active()) place();
+    });
     const resized = new ResizeObserver(place);
     resized.observe(element);
-    const overlays = new MutationObserver(place);
+    const overlays = new MutationObserver(() => {
+      if (!shown) return;
+      place();
+    });
     overlays.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["role", "hidden", "open", "aria-modal"],
+      attributeFilter: ["role", "hidden", "open", "aria-modal", "data-slot", "data-pane-dragging"],
     });
+    const pane = element.closest("[data-pane]");
+    let paneMoved: MutationObserver | null = null;
+    if (pane !== null) {
+      paneMoved = new MutationObserver(() => {
+        if (!shown) return;
+        place();
+      });
+      paneMoved.observe(pane, { attributes: true, attributeFilter: ["style", "hidden"] });
+    }
     window.addEventListener("resize", place);
     place();
     return () => {
       live = false;
       placer.dispose();
       drag();
+      move();
       resized.disconnect();
       overlays.disconnect();
+      paneMoved?.disconnect();
       window.removeEventListener("resize", place);
       void browser.hide(id);
     };
-  }, [browser, id, shown]);
-  return { box, placed, still: resizing ? still : null };
+  }, [address, browser, id, shown]);
+  return { box, placed, shownOnce, still: resizing ? still : null };
 }
 
 /**
@@ -156,45 +219,109 @@ export function BrowserPane({
   const browser = useMemo(() => desktopBrowser(), []);
   const [page, setPage] = useState<PageState | null>(null);
   const [typed, setTyped] = useState(() => shownAddress(url));
-  const [forwarded, setForwarded] = useState<{ readonly remote: string; readonly local: string } | null>(null);
+  const [forwarded, setForwarded] = useState<Forwarded | null>(null);
+  const [forwardError, setForwardError] = useState<string | null>(null);
   const current = page?.url ?? url;
   const owner = useOwner(home);
   const via = added ?? (owner?.kind === "other" ? owner.name : null);
   const route = browserRoute(current, via);
-  const loadUrl = forwarded?.remote === current ? forwarded.local : null;
+  const loadUrl =
+    forwarded !== null && forwarded.machine === via
+      ? rewriteOrigin(current, forwarded.remoteOrigin, forwarded.localOrigin)
+      : null;
   const body = loadUrl === null ? paneBody(current, via, browser !== null) : { kind: "page" as const };
   // Until it is known whose computer this is, a localhost page is neither loaded nor said to be out of reach.
   const waits = owner === null && browserRoute(current, "").kind === "remote-loopback";
   const loads = browser !== null && body.kind === "page" && !waits;
-  const { box, placed, still } = useViewOverBox(id, loadUrl ?? current, shown && loads);
+  const { box, placed, shownOnce, still } = useViewOverBox(id, loadUrl ?? current, shown && loads);
   useAgentGrant(browser, id, grant, placed, onGranted);
+  const keys = useBrowserKeys(browser, id, loads, zoom, onZoom);
+  const pageRef = useCommittedRef(page);
+  const forwardedRef = useCommittedRef(forwarded);
+  const viaRef = useCommittedRef(via);
+  const placedRef = useCommittedRef(placed);
+  const lastUrlRef = useRef(url);
+  const mountedRef = useRef(true);
+  const forwardSeqRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (url === lastUrlRef.current) return;
+    lastUrlRef.current = url;
+    if (url === pageRef.current?.url) return;
+    setForwardError(null);
+    const activeForward = forwardedRef.current;
+    const parsed = URL.parse(url);
+    const keepsForward =
+      activeForward !== null &&
+      activeForward.machine === viaRef.current &&
+      parsed !== null &&
+      parsed.origin === activeForward.remoteOrigin;
+    const nextForward = keepsForward ? activeForward : null;
+    if (activeForward !== null && !keepsForward) setForwarded(null);
+    const rewritten =
+      nextForward === null ? null : rewriteOrigin(url, nextForward.remoteOrigin, nextForward.localOrigin);
+    const nextBody = rewritten === null ? paneBody(url, viaRef.current, browser !== null) : { kind: "page" as const };
+    setTyped(shownAddress(url));
+    if (nextBody.kind !== "page") {
+      setPage(null);
+      return;
+    }
+    setPage((prev) => (prev === null ? null : { ...prev, url }));
+    if (browser !== null && (placedRef.current || shownOnce.current)) {
+      void browser.command(id, { kind: "navigate", url: rewritten ?? url });
+    }
+  }, [browser, id, url, pageRef, forwardedRef, viaRef, placedRef, shownOnce]);
   useEffect(() => {
     if (loads) void browser.command(id, { kind: "zoom", factor: zoom ?? 1 });
   }, [browser, id, loads, zoom]);
+  const navigated = useEffectEvent(onNavigated);
   useEffect(() => {
     if (browser === null) return undefined;
     // A load counts as it finishes (a count for the day, never its address).
     let loading = false;
     return browser.onState((state) => {
       if (state.id !== id) return;
-      const remote = forwarded?.local === state.url ? forwarded.remote : state.url;
-      setPage({ ...state, url: remote });
-      setTyped(shownAddress(remote));
-      if (!state.loading) onNavigated(remote);
+      const valid = browsablePageUrl(state.url);
+      const activeForward = forwardedRef.current;
+      const remote =
+        valid === null
+          ? null
+          : activeForward === null
+            ? valid
+            : (rewriteOrigin(valid, activeForward.localOrigin, activeForward.remoteOrigin) ?? valid);
+      setPage((prev) => {
+        const nextUrl = remote ?? prev?.url ?? lastUrlRef.current;
+        if (nextUrl === "") return prev;
+        return { ...state, url: nextUrl };
+      });
+      if (remote !== null) {
+        if (document.activeElement !== keys.address.current) setTyped(shownAddress(remote));
+        if (!state.loading) navigated(remote);
+      }
       if (loading && !state.loading) trackBrowserLoad();
       loading = state.loading;
     });
-  }, [browser, forwarded, id, onNavigated]);
+  }, [browser, id, forwardedRef, keys.address]);
   const focus = useEffectEvent(onFocus);
   useEffect(() => browser?.onFocus?.((focused) => (focused === id ? focus() : undefined)), [browser, id]);
-  const keys = useBrowserKeys(browser, id, loads, zoom, onZoom);
   usePageKeys(loads ? browser : null, id, onFocus, keys.run);
   useEffect(() => () => void browser?.close(id), [browser, id]);
   const go = (event: FormEvent): void => {
     event.preventDefault();
     const next = addressToUrl(typed);
     if (next === null) return;
-    if (loads && browserRoute(next, via).kind === "direct") void browser.command(id, { kind: "navigate", url: next });
+    const forwardedTarget =
+      forwarded !== null && forwarded.machine === via
+        ? rewriteOrigin(next, forwarded.remoteOrigin, forwarded.localOrigin)
+        : null;
+    if (loads && forwardedTarget !== null) void browser.command(id, { kind: "navigate", url: forwardedTarget });
+    else if (loads && browserRoute(next, via).kind === "direct")
+      void browser.command(id, { kind: "navigate", url: next });
     else onNavigated(next);
   };
   const forwards = useForwards(body.kind === "needs-forward", core);
@@ -202,23 +329,55 @@ export function BrowserPane({
     if (body.kind !== "needs-forward") return;
     const bridge = remoteForwardBridge();
     if (bridge === null) return;
-    const answer = await bridge.forward(body.machine, body.port);
-    if ("refused" in answer) return;
-    const target = forwardedUrl(current, body.machine, answer.localPort);
-    if (target === null) return;
-    setForwarded({ remote: current, local: target });
-    await browser?.command(id, { kind: "navigate", url: target });
+    const { machine, port } = body;
+    const targetRemote = current;
+    const remoteParsed = URL.parse(targetRemote);
+    if (remoteParsed === null) return;
+    const seq = ++forwardSeqRef.current;
+    setForwardError(null);
+    let answer: Awaited<ReturnType<typeof bridge.forward>>;
+    try {
+      answer = await bridge.forward(machine, port);
+    } catch (error) {
+      if (mountedRef.current && forwardSeqRef.current === seq) {
+        setForwardError(error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
+    if ("refused" in answer) {
+      if (mountedRef.current && forwardSeqRef.current === seq) {
+        setForwardError(answer.refused || "Could not open mesh forward.");
+      }
+      return;
+    }
+    const target = forwardedUrl(targetRemote, machine, answer.localPort);
+    const localParsed = target === null ? null : URL.parse(target);
+    if (
+      !mountedRef.current ||
+      forwardSeqRef.current !== seq ||
+      viaRef.current !== machine ||
+      target === null ||
+      localParsed === null
+    ) {
+      void bridge.close(machine, answer.localPort);
+      return;
+    }
+    setForwarded({
+      machine,
+      remoteOrigin: remoteParsed.origin,
+      localOrigin: localParsed.origin,
+    });
+    if (placedRef.current) await browser?.command(id, { kind: "navigate", url: target });
   };
   useEffect(() => {
     if (forwarded === null) return undefined;
     const bridge = remoteForwardBridge();
     if (bridge === null) return undefined;
-    const remote = browserRoute(forwarded.remote, via);
-    if (remote.kind !== "remote-loopback") return undefined;
+    const localPort = Number(new URL(forwarded.localOrigin).port);
     return () => {
-      void bridge.close(remote.machine, Number(new URL(forwarded.local).port));
+      void bridge.close(forwarded.machine, localPort);
     };
-  }, [forwarded, via]);
+  }, [forwarded]);
   const loading = page?.loading === true;
   return (
     <section
@@ -258,6 +417,7 @@ export function BrowserPane({
           current={current}
           desktop={browser !== null}
           forwards={forwards}
+          forwardError={forwardError}
           onForward={() => void openForward()}
         />
       ) : (
@@ -335,6 +495,7 @@ function BrowserPlaceholder({
   current,
   desktop,
   forwards,
+  forwardError,
   onForward,
 }: {
   readonly body: Exclude<PaneBody, { kind: "page" }>;
@@ -342,6 +503,7 @@ function BrowserPlaceholder({
   readonly desktop: boolean;
   /** Whether another machine's port can be opened here; null until that is known. */
   readonly forwards: ForwardSupport | null;
+  readonly forwardError: string | null;
   readonly onForward: () => void;
 }) {
   if (body.kind === "needs-forward")
@@ -370,7 +532,13 @@ function BrowserPlaceholder({
             </Button>
           </>
         }
-      />
+      >
+        {forwardError === null ? null : (
+          <p role="alert" className="max-w-measure text-sm text-destructive">
+            {forwardError}
+          </p>
+        )}
+      </EmptyState>
     );
   if (body.kind === "blank")
     return (

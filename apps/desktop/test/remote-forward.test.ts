@@ -55,6 +55,58 @@ test("opens net.forward on hc and closes the held framed call", async () => {
   await forward.closed;
 });
 
+test("handles hello and framed net.forward reply split across multiple chunks including 0x0a bytes in header", async () => {
+  const root = await mkdtemp("/tmp/doriterm-forward-");
+  roots.push(root);
+  const path = join(root, "hc.sock");
+  const server = createServer((socket) => {
+    let buffered = Buffer.alloc(0);
+    let helloDone = false;
+    let replied = false;
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      if (replied) return;
+      buffered = Buffer.concat([buffered, chunk]);
+      if (!helloDone) {
+        const line = buffered.indexOf(10);
+        if (line < 0) return;
+        buffered = buffered.subarray(line + 1);
+        helloDone = true;
+      }
+      if (buffered.length < HEADER) return;
+      const len = buffered.readUInt32LE(5);
+      if (buffered.length < HEADER + len) return;
+      replied = true;
+      buffered = buffered.subarray(HEADER + len);
+      // Pad JSON payload so its byte length has low byte 0x0a (266 = 0x10a) to verify binary headers are never split on 0x0a.
+      const base = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { id: 11, url: "http://127.0.0.1:44123", port: 44123 },
+      });
+      const padded = `${base}${" ".repeat(Math.max(0, 266 - Buffer.byteLength(base)))}`;
+      const replyFrame = frame(0, DATA, padded);
+      expect(replyFrame[5]).toBe(0x0a);
+      // Send hello line alone first, then split the binary frame across three separate writes.
+      socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: 0, result: {} })}\n`, () => {
+        socket.write(replyFrame.subarray(0, 6), () => {
+          socket.write(replyFrame.subarray(6, 40), () => {
+            socket.write(replyFrame.subarray(40));
+          });
+        });
+      });
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(path, resolve));
+  const client = new RemoteForwardClient(path);
+  const forward = await client.forward("build-box", 5173);
+  expect(forward.localPort).toBe(44123);
+  expect(forward.url).toBe("http://127.0.0.1:44123");
+  forward.close();
+  await forward.closed;
+});
+
 test("a real core's own answer to net.forward agrees with what it is said to support (#5048)", async () => {
   const session = createHcSession("doriterm-loopback");
   try {

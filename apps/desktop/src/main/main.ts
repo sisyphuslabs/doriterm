@@ -315,6 +315,7 @@ function createWindow(path: string): BrowserWindow {
   });
   // A page reload or crash drops the panes it drew; their views go with them.
   window.webContents.on("did-start-loading", () => browserViews.closeAll());
+  window.webContents.on("render-process-gone", () => browserViews.closeAll());
   window.on("closed", () => {
     browserViews.closeAll();
     dropForwards();

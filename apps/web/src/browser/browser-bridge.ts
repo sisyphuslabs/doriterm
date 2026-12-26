@@ -119,22 +119,33 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
   };
 }
 
-/** What a typed address opens: a URL as given when it is http(s), else https:// in front of it. */
+const isLoopbackHost = (hostname: string): boolean =>
+  hostname === "localhost" || hostname === "[::1]" || hostname === "0.0.0.0" || hostname.startsWith("127.");
+
+/** Only web pages load in a browser pane: http(s) without embedded credentials, matching desktop's `browsableUrl`. */
+export function browsablePageUrl(candidate: string): string | null {
+  const url = URL.parse(candidate.trim());
+  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) return null;
+  if (url.username !== "" || url.password !== "") return null;
+  return url.href;
+}
+
+/** What a typed address opens: a URL as given when it is http(s) without credentials, else https:// (http:// for loopback). */
 export function addressToUrl(typed: string): string | null {
   const text = typed.trim();
   if (text === "") return null;
   // `host:port` is not a scheme: a scheme is letters then `:` and no digit after it.
   const withScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text)
     ? text
-    : `${/^(localhost|127\.|\[::1\])/.test(text) ? "http" : "https"}://${text}`;
-  const url = URL.parse(withScheme);
-  return url !== null && (url.protocol === "http:" || url.protocol === "https:") ? url.href : null;
+    : `${/^(?:localhost(?=$|[:/])|127\.|\[::1\]|0\.0\.0\.0(?=$|[:/]))/i.test(text) ? "http" : "https"}://${text}`;
+  return browsablePageUrl(withScheme);
 }
 
-/** A page as the address bar shows it: no scheme, and no trailing slash when the path is only that slash. */
+/** A page as the address bar shows it: keeps http:// for non-localhost http pages, drops https:// and a bare trailing slash. */
 export function shownAddress(url: string): string {
   const page = URL.parse(url);
   if (page === null) return url;
   const path = page.pathname === "/" && page.search === "" && page.hash === "" ? "" : page.pathname;
-  return `${page.host}${path}${page.search}${page.hash}`;
+  const scheme = page.protocol === "http:" && !isLoopbackHost(page.hostname) ? "http://" : "";
+  return `${scheme}${page.host}${path}${page.search}${page.hash}`;
 }

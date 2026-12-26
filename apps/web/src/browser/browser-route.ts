@@ -50,6 +50,17 @@ export function forwardedUrl(url: string, via: string | null, localPort: number)
   return page.href;
 }
 
+/** Rewrites `url` from `fromOrigin` to `toOrigin`, preserving pathname, search and hash; null when origins differ. */
+export function rewriteOrigin(url: string, fromOrigin: string, toOrigin: string): string | null {
+  const page = URL.parse(url);
+  const target = URL.parse(toOrigin);
+  if (page === null || target === null || page.origin !== fromOrigin) return null;
+  page.protocol = target.protocol;
+  page.hostname = target.hostname;
+  page.port = target.port;
+  return page.href;
+}
+
 /**
  * What the pane's body shows: the page itself (desktop app), an offer to open it in a new tab (a browser tab, which
  * cannot show another site), or, for another machine's localhost, the state that names what would reach it. A new tab
