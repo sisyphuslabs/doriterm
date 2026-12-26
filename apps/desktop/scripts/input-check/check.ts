@@ -15,6 +15,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writ
 import { join } from "node:path";
 import { type Outcome, pasted, type Place } from "./cases.ts";
 import { Budget } from "./line.ts";
+import { printsAway } from "./prints-away.ts";
 import { commandAway, pasteAndLeave, programRestarted } from "./rows.ts";
 import { record, shell } from "./own-terminal.ts";
 import { open, type Way } from "./places.ts";
@@ -27,6 +28,9 @@ const CASES: Readonly<Record<string, (place: Place) => Promise<Outcome>>> = {
   ),
   "program restarted in a break of 6 s": programRestarted,
   "paste and leave and come back": pasteAndLeave,
+  "prints 1,100 lines, in view": printsAway({ hidden: false, count: 1_100, fast: false }),
+  "prints 1,100 lines, hidden tab": printsAway({ hidden: true, count: 1_100, fast: false }),
+  "prints 12,000 lines, in view": printsAway({ hidden: false, count: 12_000, fast: true }),
   grid: pasted({
     bytes: Number(process.env["SIZE"] ?? "60000"),
     rate: 50_000,
@@ -46,7 +50,7 @@ const programs = { host: process.env["HOST"] ?? "", app: process.env["APP"] ?? "
 const LIMIT = Number(process.env["LIMIT"] ?? "40");
 const budget = new Budget(new URL(DEFAULT_RELAY_URL).hostname, LIMIT);
 /** `cut in a slow:10,silent`: the cases whose names hold these words, with how many runs when not `runs`. */
-const chosen = only.split(",").map((part) => {
+const chosen = (process.env["BUILD"] === undefined ? only.split(",") : [only]).map((part) => {
   const [words = "", count = runs] = part.split(":");
   return { words, count: Number(count) };
 });
@@ -83,7 +87,9 @@ async function one({ way, name, run }: (typeof jobs)[number], at: number): Promi
   try {
     const opened = await open(way, budget, programs, `${process.pid}-${at}`);
     try {
-      const file = await (name === "program restarted in a break of 6 s" ? shell(opened) : record(opened));
+      const file = await (name === "program restarted in a break of 6 s" || name.startsWith("prints ")
+        ? shell(opened)
+        : record(opened));
       say("the terminal records");
       const test = CASES[name];
       if (test === undefined) throw new Error("no such case");

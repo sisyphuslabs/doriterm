@@ -226,6 +226,11 @@ const COMMANDS = ["closed", "standing still"].flatMap((gone) =>
 );
 const PARTS: Readonly<Record<string, readonly Step[]>> = {
   gate: [{ name: "grid", way: "app", rounds: 10 }],
+  prints: [
+    { name: "prints 1,100 lines, in view", way: "app", rounds: 3 },
+    { name: "prints 1,100 lines, hidden tab", way: "app", rounds: 3 },
+    { name: "prints 12,000 lines, in view", way: "app", rounds: 1 },
+  ],
   commands: COMMANDS.map((name) => ({ name, way: "app", rounds: 5 })),
   page: COMMANDS.map((name) => ({ name, way: "chromium", rounds: 5 })),
   rest: [
@@ -243,7 +248,7 @@ try {
   mkdirSync("shots", { recursive: true });
   rmSync(RESULTS, { force: true });
   const edge = await startRelay();
-  const apps = [["old", part === "gate" ? oldApp : ""] as const, ["new", newApp] as const].filter(
+  const apps = [["old", part === "gate" || part === "prints" ? oldApp : ""] as const, ["new", newApp] as const].filter(
     ([, app]) => app !== "",
   );
   const all: { readonly build: string; readonly title: string; readonly verdict: Verdict }[] = [];
