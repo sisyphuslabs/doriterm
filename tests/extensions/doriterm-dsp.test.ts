@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -564,6 +564,172 @@ describe("doriterm-dsp live TUI<->Native toggle handshake", () => {
     await onShutdown({}, ctx);
     jest.advanceTimersByTime(10_000);
     expect(helloWrites()).toBe(1);
+  });
+});
+
+interface Link {
+  readonly fire: (event: string, payload?: Record<string, unknown>) => Promise<void>;
+  readonly session: DspSession;
+  /** The terminal's answers the extension has not been given yet, oldest first. */
+  readonly answers: string[];
+  readonly deliver: (count?: number) => void;
+  readonly textOps: () => unknown[];
+  readonly closed: () => boolean;
+}
+
+/** The extension joined to a real terminal session whose answers wait until the test delivers them. */
+async function openLink(): Promise<Link> {
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => Promise<void>>();
+  const writes: string[] = [];
+  const answers: string[] = [];
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let inputListener: ((data: string) => unknown) | null = null;
+  const session = new DspSession(
+    {
+      reply: (bytes) => answers.push(decoder.decode(bytes)),
+      size: () => ({ cols: 80, cellWidth: 8, cellHeight: 17 }),
+      dark: () => true,
+      line: () => 0,
+    },
+    SUPPORTED_KINDS,
+  );
+  registerDoritermDsp({
+    on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<void>) => handlers.set(event, handler),
+    events: { on: () => () => undefined },
+    exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+    setModel: async () => true,
+    setThinkingLevel: () => undefined,
+    getCommands: () => [],
+  });
+  const ctx = {
+    mode: "tui",
+    cwd: "/tmp",
+    scopedModels: [],
+    modelRegistry: { getAvailable: () => [], find: () => undefined },
+    getContextUsage: () => undefined,
+    sessionManager: { getEntries: () => [] },
+    ui: {
+      getEditorText: () => "",
+      setEditorText: () => undefined,
+      onTerminalInput: (handler: (data: string) => unknown) => {
+        inputListener = handler;
+        return () => undefined;
+      },
+      setWidget: (_name: string, factory: (tui: unknown) => unknown) => {
+        factory({
+          terminal: {
+            write: (data: string) => {
+              writes.push(data);
+              session.read(encoder.encode(data));
+            },
+          },
+        });
+      },
+    },
+  };
+  const deliver = (count = answers.length): void => {
+    for (const answer of answers.splice(0, count)) inputListener?.(answer);
+  };
+  const fire = async (event: string, payload: Record<string, unknown> = {}): Promise<void> => {
+    await handlers.get(event)?.(payload, ctx);
+  };
+  await fire("session_start");
+  const opened = new Promise<void>((resolve) => {
+    const unsubscribe = session.subscribe(() => {
+      if (session.getSnapshot().surface === null) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+  deliver();
+  await opened;
+  return {
+    fire,
+    session,
+    answers,
+    deliver,
+    textOps: () =>
+      writes
+        .filter((write) => write.startsWith("\u001b_dsp;f;"))
+        .flatMap((write) => (JSON.parse(write.slice("\u001b_dsp;f;".length, -2)) as { ops: unknown[][] }).ops)
+        .filter((op) => op[0] === "text"),
+    closed: () => writes.some((write) => write.startsWith("\u001b_dsp;x;")),
+  };
+}
+
+const drawn = (link: Link): string => JSON.stringify(link.session.getSnapshot().surface?.root);
+const say = (link: Link, content: string): Promise<void> =>
+  link.fire("message_update", { message: { role: "assistant", content } });
+
+describe("doriterm-dsp frame flow", () => {
+  const FRAME_MS = 24;
+  const ACK_TIMEOUT_MS = 1500;
+  const answerFrames = (link: Link): void => {
+    jest.advanceTimersByTime(FRAME_MS);
+    link.deliver();
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test("an answer to a frame that timed out does not end the wait for the frame after it", async () => {
+    const link = await openLink();
+    jest.advanceTimersByTime(FRAME_MS);
+    expect(link.answers).toHaveLength(1);
+    await link.fire("message_start", { message: { role: "user", content: "go" } });
+    jest.advanceTimersByTime(ACK_TIMEOUT_MS + FRAME_MS);
+    expect(link.answers).toHaveLength(2);
+
+    jest.useRealTimers();
+    const shutdown = link.fire("session_shutdown");
+    link.deliver(1);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(link.closed()).toBe(false);
+    link.deliver();
+    await shutdown;
+    expect(link.closed()).toBe(true);
+  });
+
+  test("streamed text sends only what was added, and rewritten text is sent whole", async () => {
+    const link = await openLink();
+    await link.fire("message_start", { message: { role: "assistant", content: "" } });
+    answerFrames(link);
+    await say(link, "Hello");
+    answerFrames(link);
+    await say(link, "Hello, wo");
+    await say(link, "Hello, world");
+    answerFrames(link);
+    await say(link, "Hello, world");
+    answerFrames(link);
+    await say(link, "Bye");
+    await say(link, "Bye now");
+    answerFrames(link);
+
+    const id = expect.any(String);
+    expect(link.textOps()).toEqual([
+      ["text", id, "append", "Hello"],
+      ["text", id, "append", ", world"],
+      ["text", id, "replace", "Bye now"],
+    ]);
+    expect(drawn(link)).toContain('"text":"Bye now"');
+    await link.fire("session_shutdown");
+  });
+
+  test("a terminal that lost the surface gets the whole text again before anything is appended to it", async () => {
+    const link = await openLink();
+    await link.fire("message_start", { message: { role: "assistant", content: "" } });
+    await say(link, "one");
+    answerFrames(link);
+    link.session.reset();
+    await say(link, "one two");
+    jest.advanceTimersByTime(ACK_TIMEOUT_MS + FRAME_MS);
+    link.deliver();
+    await say(link, "one two three");
+    answerFrames(link);
+    answerFrames(link);
+    expect(drawn(link)).toContain('"text":"one two three"');
+    await link.fire("session_shutdown");
   });
 });
 

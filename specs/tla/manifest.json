@@ -135,6 +135,12 @@
       "description": "Ordinary PTY output stays ordered across frames, visibility changes and drains, with credit only for written bytes"
     },
     {
+      "id": "dsp-frame-flow",
+      "spec": "specs/tla/dsp-frame-flow.tla.ts",
+      "watch": ["extensions/doriterm-dsp/index.ts", "apps/web/src/dsp/session.ts"],
+      "description": "Appended text matches across time-outs and lost links, and a late answer never ends the wait for a newer frame"
+    },
+    {
       "id": "fold-font-grid",
       "spec": "specs/tla/fold-font-grid.tla.ts",
       "watch": [
