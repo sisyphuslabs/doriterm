@@ -9,6 +9,10 @@ import {
   type EditorUiSurface,
   type FocusedTuiSurface,
 } from "./editor-cursor.ts";
+import { createAuthSlash } from "./slash-auth.ts";
+import { createCoreSlash } from "./slash-core.ts";
+import { createSessionSlash } from "./slash-session.ts";
+import { fmtTokens, type NoticeTone, type SlashHost, type SlashModule } from "./slash.ts";
 
 const ESC = "\u001b";
 const ST = `${ESC}\\`;
@@ -27,7 +31,7 @@ const ACK_TIMEOUT_MS = 1500;
 const HELLO_RETRY_MS = 2000;
 
 type Op = unknown[];
-interface Node {
+export interface Node {
   readonly id: string;
   readonly k: string;
   readonly p?: Record<string, unknown>;
@@ -93,6 +97,7 @@ const MODEL_ID = "dock/bar/model";
 const THINK_ID = "dock/bar/think";
 const ATTACHMENTS_ID = "dock/attachments";
 const SLASH_MENU_ID = "dock/slashmenu";
+const ACTION_COMMAND = "doriterm-dsp";
 /**
  * omo's own built-in slash commands - `pi.getCommands()` covers only extension-registered commands, prompt
  * templates and skills, not these, and there is no extension-facing accessor for them either. Hand-copied from
@@ -220,15 +225,6 @@ const shortModelName = (name: string): string => name.replace(/^Claude /, "").re
 const GOAL_TEXT_CHARS = 120;
 
 const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-
-const fmtTokens = (count: number): string =>
-  count >= 1_000_000
-    ? `${(count / 1_000_000).toFixed(1)}M`
-    : count >= 10_000
-      ? `${Math.round(count / 1000)}K`
-      : count >= 1000
-        ? `${(count / 1000).toFixed(1)}K`
-        : String(Math.round(count));
 
 const fmtMoney = (dollars: number): string => `$${dollars.toFixed(dollars < 1 ? 3 : 2)}`;
 
@@ -560,7 +556,10 @@ export default function (pi: ExtensionAPI) {
     const seen = new Set<string>();
     const candidates = [
       ...BUILTIN_SLASH_COMMANDS,
-      ...pi.getCommands().map((command) => ({ name: command.name, description: command.description ?? "" })),
+      ...pi
+        .getCommands()
+        .filter((command) => command.name !== ACTION_COMMAND)
+        .map((command) => ({ name: command.name, description: command.description ?? "" })),
     ].filter((command) => (seen.has(command.name) ? false : (seen.add(command.name), true)));
     return candidates
       .filter((command) => command.name.toLowerCase().includes(needle))
@@ -827,13 +826,44 @@ export default function (pi: ExtensionAPI) {
     refreshChrome();
   };
 
+  const addNotice = (text: string, tone: NoticeTone = "muted"): string => {
+    const id = `main/${nextId("nt")}`;
+    add("main", { id, k: "text", p: { text, tone } });
+    return id;
+  };
+
+  const slashHost: SlashHost = {
+    pi,
+    session: () => sessionCtx,
+    notice: addNotice,
+    addCard: (node) => add("main", node),
+    setText,
+    setProps,
+    remove,
+    exists: (id) => find(id) !== undefined,
+    nextId,
+    setEditorText: (text) => uiContext?.ui.setEditorText?.(text),
+    runCommand: (verb, arg = "") => {
+      pi.sendUserMessage(`/${ACTION_COMMAND} ${verb} ${arg}`.trimEnd(), { expandPromptTemplates: true });
+    },
+  };
+  const slashModules: readonly SlashModule[] = [
+    createCoreSlash(slashHost),
+    createSessionSlash(slashHost),
+    createAuthSlash(slashHost),
+  ];
+  const slashActions = new Map(slashModules.flatMap((module) => [...(module.actions ?? [])]));
+
   // /settings has no DSP-native equivalent yet (no extension->client navigation op exists), so it keeps today's
-  // raw-ANSI-overlay behavior; only these two, already-wired dock pickers are redirected.
+  // raw-ANSI-overlay behavior; a command only gets a native surface once a module redirects it.
   // A Map, not a plain object: an object literal lookup also resolves an inherited Object.prototype property (a
   // composer message of literally "constructor" or "__proto__" would otherwise match and get swallowed).
   const SLASH_REDIRECTS = new Map<string, () => void>([
     ["/model", openModelPicker],
     ["/thinking", openThinkPicker],
+    ["/reasoning", openThinkPicker],
+    ["/efforts", openThinkPicker],
+    ...slashModules.flatMap((module) => [...(module.redirects ?? [])]),
   ]);
 
   const refreshBranch = async (): Promise<void> => {
@@ -865,6 +895,16 @@ export default function (pi: ExtensionAPI) {
     for (const id of blobs.keys()) writeBlob(id);
     for (const section of surface.c) structural.push(["add", section.id, SURFACE, null, structuredClone(section)]);
     schedule();
+  };
+
+  const replay = (entries: readonly any[], bill: boolean): void => {
+    for (const entry of entries) {
+      if (entry?.type !== "message") continue;
+      const text = textOf(entry.message?.content);
+      if (entry.message?.role === "user" && text !== "") addUser(text, imagesOf(entry.message?.content));
+      else if (entry.message?.role === "assistant" && text !== "") addAssistant(text);
+      if (bill && entry.message?.role === "assistant") account(entry.message?.usage);
+    }
   };
 
   const open = async (): Promise<void> => {
@@ -945,14 +985,7 @@ export default function (pi: ExtensionAPI) {
         ],
       },
     ];
-    const entries = (await uiContextEntries()) ?? [];
-    for (const entry of entries) {
-      if (entry?.type !== "message") continue;
-      const text = textOf(entry.message?.content);
-      if (entry.message?.role === "user" && text !== "") addUser(text, imagesOf(entry.message?.content));
-      else if (entry.message?.role === "assistant" && text !== "") addAssistant(text);
-      if (entry.message?.role === "assistant") account(entry.message?.usage);
-    }
+    replay((await uiContextEntries()) ?? [], true);
     opened = true;
     publish();
     syncEditor();
@@ -1130,7 +1163,14 @@ export default function (pi: ExtensionAPI) {
       void open();
     } else if (verb === "e" && json["ev"] === "ack") acked();
     else if (verb === "e" && json["ev"] === "gone" && opened) publish();
-    else if (verb === "e" && json["ev"] === "change" && json["id"] === MODEL_ID && typeof json["value"] === "string") {
+    else if (verb === "e" && slashModules.some((module) => module.event?.(json) === true)) {
+      // A module drew the node this event came from, and handled it.
+    } else if (
+      verb === "e" &&
+      json["ev"] === "change" &&
+      json["id"] === MODEL_ID &&
+      typeof json["value"] === "string"
+    ) {
       const [provider, ...rest] = json["value"].split("/");
       const model = sessionCtx?.modelRegistry.find(provider ?? "", rest.join("/"));
       void (model === undefined ? Promise.resolve(false) : pi.setModel(model)).then(refreshChrome);
@@ -1230,6 +1270,14 @@ export default function (pi: ExtensionAPI) {
     remove(id);
   });
 
+  pi.registerCommand(ACTION_COMMAND, {
+    description: "Runs a Doriterm surface action that needs a command context",
+    handler: async (args, ctx) => {
+      const [verb = "", ...rest] = args.trim().split(" ");
+      await slashActions.get(verb)?.(ctx, rest.join(" "));
+    },
+  });
+
   pi.on("session_start", async (_event, ctx) => {
     if (ctx.mode !== "tui" || process.env["DORITERM_DSP"] === "0") return;
     if (SWALLOWS_APC.some((name) => process.env[name])) return;
@@ -1259,6 +1307,17 @@ export default function (pi: ExtensionAPI) {
         return { render: () => [], invalidate: () => {} };
       },
     );
+  });
+
+  pi.on("session_tree", async (_event, ctx) => {
+    if (!opened) return;
+    sessionCtx = ctx;
+    for (const child of [...(find("main")?.c ?? [])]) remove(child.id);
+    currentTurn = null;
+    currentAssistant = null;
+    toolIds.clear();
+    thoughts.clear();
+    replay(await ctx.sessionManager.getFullBranch(), false);
   });
 
   pi.on("message_start", async (event) => {
