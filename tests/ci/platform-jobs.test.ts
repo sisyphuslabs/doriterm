@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluate, type Value } from "./gh-expression.ts";
 import { executableName } from "./support/electron-builder.ts";
@@ -7,7 +7,7 @@ import { executableName } from "./support/electron-builder.ts";
 type Job = {
   if?: string;
   needs?: string | string[];
-  steps?: Array<{ run?: string; env?: Record<string, string> }>;
+  steps?: Array<{ run?: string; uses?: string; env?: Record<string, string> }>;
   "runs-on"?: string;
   strategy?: { matrix?: { include?: Array<{ runner?: string }> } };
 };
@@ -167,5 +167,24 @@ test("Check, Relay e2e and Web e2e still run on every pull request that is ready
       part,
       onlyOnPush: false,
     });
+  }
+});
+
+// A phone app leaves this repository only through a store upload somebody decided on (#708), never as a job's leftover.
+test("no job that builds the iOS or Android app uploads anything", () => {
+  const dir = join(ROOT, ".github", "workflows");
+  const files = readdirSync(dir).filter((name) => name.endsWith(".yml"));
+  const building = files.flatMap((name) => {
+    const { jobs } = Bun.YAML.parse(readFileSync(join(dir, name), "utf8")) as Workflow;
+    return Object.entries(jobs).flatMap(([id, { steps = [] }]) =>
+      steps.some(({ run }) => /apps\/mobile|gradlew|iphone(os|simulator)/.test(run ?? "")) ? [{ id, steps }] : [],
+    );
+  });
+  expect(building.map(({ id }) => id)).toEqual(expect.arrayContaining(["android", "ios"]));
+  for (const { id, steps } of building) {
+    const uploads = steps.filter(({ run, uses }) =>
+      /upload|gh release|altool|notarytool|fastlane|wrangler|curl .*(-T|-F|--data)/.test(`${uses ?? ""} ${run ?? ""}`),
+    );
+    expect({ id, uploads }).toEqual({ id, uploads: [] });
   }
 });

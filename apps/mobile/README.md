@@ -16,6 +16,15 @@ Push (#705): the app registers with FCM, makes its own P-256 key and auth secret
 
 A build without a Firebase project (`android/app/google-services.json`, an owner step) runs everything except push registration: Settings > Notifications says so. Debug builds carry `DebugNoticeReceiver`, which feeds a bridge payload to the same open-and-show path, so an emulator can show a real notice without FCM.
 
+## Release builds
+
+```sh
+bun apps/mobile/scripts/release-build.ts android          # unsigned, version 0.0.0
+bun apps/mobile/scripts/release-build.ts ios v0.1.154     # version 0.1.154, build 1154
+```
+
+CI builds both, unsigned, after each merge that reaches the apps, and uploads neither. `--signed` stops before building and names what is missing: for Android an upload key (`DORITERM_ANDROID_KEYSTORE`, `_KEYSTORE_PASSWORD`, `_KEY_ALIAS`, `_KEY_PASSWORD`) and `google-services.json`; for iOS the Apple Developer team, which is not set up yet (#708).
+
 ## iOS
 
 ```sh

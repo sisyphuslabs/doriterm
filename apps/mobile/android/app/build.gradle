@@ -7,16 +7,29 @@ android {
         applicationId "dev.omo.doriface"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // scripts/release-build.ts passes both, from the release tag.
+        versionCode((findProperty("appVersionCode") ?: "1") as Integer)
+        versionName findProperty("appVersionName") ?: "0.0.0"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // scripts/release-build.ts checks that all four are there before it asks for a signed build.
+        if (project.hasProperty("signed")) {
+            upload {
+                storeFile file(System.getenv("DORITERM_ANDROID_KEYSTORE"))
+                storePassword System.getenv("DORITERM_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("DORITERM_ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("DORITERM_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.findByName("upload")
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
