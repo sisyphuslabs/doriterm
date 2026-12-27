@@ -73,7 +73,7 @@ function prefetchFence(core: ApprovalCore, address: string) {
  */
 async function entryOpen(
   core: ApprovalCore,
-  address: string,
+  mark: ApprovalMark,
   option: string,
   pause: (ms: number) => Promise<void>,
   waits: readonly number[] = ENTRY_WAITS_MS,
@@ -81,12 +81,16 @@ async function entryOpen(
   const [ms, ...later] = waits;
   if (ms === undefined) return undefined;
   await pause(ms);
+  const address = mark.terminal;
   const checking = Promise.all([core.terminal(address), core.screen(address)]);
   const fence = prefetchFence(core, address);
   const [terminal, screen] = await checking;
-  if (!waitsOnApproval(terminal)) return undefined;
-  const now = readScreenPrompt(terminal.status?.app ?? "", screen);
-  if (now?.typing !== true || now.cursor !== option) return entryOpen(core, address, option, pause, later);
+  if (!waitsOnApproval(terminal) || terminal.status?.app !== mark.app || (terminal.turn ?? 0) !== mark.turn)
+    return undefined;
+  const now = readScreenPrompt(mark.app, screen);
+  if (now?.typing !== true || now.cursor !== option) return entryOpen(core, mark, option, pause, later);
+  // A later question can have a write-in row at the very same number.
+  if (now.question !== mark.prompt.question || now.step?.index !== mark.prompt.step?.index) return undefined;
   return fence();
 }
 
@@ -200,9 +204,9 @@ export async function answerApproval(
     };
   }
   try {
-    await core.keys(mark.terminal, keys);
+    if (keys.length > 0) await core.keys(mark.terminal, keys);
     if (reply.kind === "text" && text !== undefined) {
-      const open = await entryOpen(core, mark.terminal, reply.option, options.pause ?? wait);
+      const open = await entryOpen(core, mark, reply.option, options.pause ?? wait);
       if (open === undefined)
         throw new Error("the row for a typed answer did not open; its keys were pressed, the text was not sent");
       // The row took time to open: the claim is checked again, as before the keys, right before the text goes in.

@@ -267,6 +267,7 @@ describe("reading an agent's prompt off the live screen", () => {
       const other = own === "codex" ? "claude-code" : "codex";
       expect(readScreenPrompt(own, screen)).toBeDefined();
       expect(readScreenPrompt(other, screen)).toBeUndefined();
+      expect(readScreenPrompt("antigravity", screen)).toBeUndefined();
       expect(readScreenPrompt("aider", screen)).toBeUndefined();
     }
   });
