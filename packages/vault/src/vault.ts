@@ -19,7 +19,7 @@ import {
   type ResolvedTier,
   type ResolvedVault,
   resolveVault,
-  TIER_MARK,
+  tierMark,
   unlockTier,
 } from "./resolve.ts";
 
@@ -33,12 +33,12 @@ export type EntryRead =
   /** The copy handed over is older than one this device has already seen. */
   | { readonly kind: "rolled-back" };
 
-const entryMark = (id: string): string => `entry:${id}`;
+export const entryMark = (id: string): string => `entry:${id}`;
 
 type Opened = { readonly envelope: Envelope; readonly payload: EntryPayload };
 
 /** Every entry the current tier key signed that opens, with its payload. */
-async function openAll(doc: VaultDoc, tier: ResolvedTier, handle: TierHandle): Promise<readonly Opened[]> {
+export async function openAll(doc: VaultDoc, tier: ResolvedTier, handle: TierHandle): Promise<readonly Opened[]> {
   const state = stateFor(tier.gen, tier.publicKey);
   const current = Object.values(doc.entries).flatMap((byTier) => {
     const envelope = byTier[tier.id];
@@ -67,7 +67,7 @@ const earlier = (a: Opened, b: Opened): Opened =>
       : b;
 
 /** The entry every device reads for `name` (first created, then lowest id), and the same-name twins it supersedes. */
-function named(items: readonly Opened[], name: string): { winner?: Opened; twins: readonly Opened[] } {
+export function named(items: readonly Opened[], name: string): { winner?: Opened; twins: readonly Opened[] } {
   const same = items.filter((item) => item.payload.name === name);
   if (same.length === 0) return { twins: [] };
   const winner = same.reduce(earlier);
@@ -88,7 +88,7 @@ export async function readEntry(doc: VaultDoc, ctx: VaultContext, name: string):
 
 const newEntryId = (): string => `${TIER}.${bytesToHex(crypto.getRandomValues(new Uint8Array(16)))}`;
 
-const withEntry = (doc: VaultDoc, tierId: string, envelope: Envelope): VaultDoc => ({
+export const withEntry = (doc: VaultDoc, tierId: string, envelope: Envelope): VaultDoc => ({
   ...doc,
   entries: { ...doc.entries, [envelope.id]: { ...doc.entries[envelope.id], [tierId]: envelope } },
 });
@@ -202,7 +202,7 @@ async function newGeneration(doc: VaultDoc, ctx: VaultContext, resolved: Resolve
     next = withEntry(next, tierId, await handle.seal(draft));
     ctx.ledger.accept(entryMark(envelope.id), draft.rev);
   }
-  ctx.ledger.accept(TIER_MARK, gen);
+  ctx.ledger.accept(tierMark(ctx.mesh), gen);
   ctx.memory.remember(tierId, resolved.devices.keys());
   return { ...next, wraps: { ...next.wraps, [tierId]: await signedWraps(ctx, tierId, handle, resolved.devices) } };
 }
