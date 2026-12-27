@@ -111,6 +111,7 @@ allow("core-mirror", "ubuntu-latest", "mirror");
 allow("release", "ubuntu-latest", "sentry sign homebrew");
 allow("deploy-get", "ubuntu-latest", "staging production");
 allow("deploy-landing", "ubuntu-latest", "staging production");
+allow("deploy-mcp", "ubuntu-latest", "staging");
 // A Linux signer cannot build the dmg, which is made from the stapled app on macOS; Apple silicon signs both faster.
 allow("release", "macos-15", "sign-mac-arm64 sign-mac-x64");
 

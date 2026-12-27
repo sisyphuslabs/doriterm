@@ -1,0 +1,136 @@
+name: Deploy MCP
+
+# Serves the staging Worker of apps/mcp, MCP by URL (#2780), on its workers.dev address: no grant exists there, so it
+# refuses every call and reaches no machine. A push on dev that touches it deploys and probes it (.github/scripts/
+# probe-mcp.ts); a failed probe rolls back to the version recorded before. There is no production job: mcp.doriterm.com
+# opens only with its owners' approval. The token never reaches the job that installs and tests (#3832).
+#
+# The mcp-staging environment, open to dev only, holds a token with the Workers Editor role for this one Worker, which can
+# neither create a Worker nor reach another. So the Worker and its workers.dev address are set up once by hand, and the job
+# uploads a version and makes it live. The secrets have names of their own: with one missing the job stops, and no other
+# token can take its place.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - apps/mcp/**
+      - package.json
+      - bun.lock
+      - .github/scripts/deploy-target.ts
+      - .github/scripts/deploy-wrangler.ts
+      - .github/scripts/get-deploy.ts
+      - .github/scripts/probe-mcp.ts
+      - .github/workflows/deploy-mcp.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every run deploys the one staging Worker, so all take turns, and each waiting run is kept (#2361, #868).
+concurrency:
+  group: deploy-mcp
+  cancel-in-progress: false
+  queue: max
+
+env:
+  BUN_VERSION: 1.5.0
+  WRANGLER: wrangler@4.158.0
+
+jobs:
+  test:
+    name: MCP unit tests
+    if: github.ref == 'refs/heads/dev'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Unit tests
+        run: bun test apps/mcp
+
+  staging:
+    name: MCP staging
+    needs: test
+    environment: mcp-staging
+    if: github.ref == 'refs/heads/dev'
+    # A GitHub-hosted runner that holds the Cloudflare token and installs nothing: these steps run only scripts that import
+    # nothing but node: modules, and wrangler (#3832).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # This job's allow-list: deploy-wrangler.ts refuses a configuration that would reach any other worker, a host or a
+    # production resource (#816, #1918). "workers.dev" is the Worker's own address there, and no route.
+    env:
+      DEPLOY_CONFIG: apps/mcp/wrangler.jsonc
+      DEPLOY_ENV: staging
+      DEPLOY_WORKER: doriterm-mcp-staging
+      DEPLOY_HOSTS: workers.dev
+      PRODUCTION_WORKER: doriterm-mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: The job's own secrets are there
+        env:
+          MCP_STAGING_ACCOUNT: ${{ secrets.MCP_STAGING_ACCOUNT }}
+          MCP_STAGING_ORIGIN: ${{ secrets.MCP_STAGING_ORIGIN }}
+          MCP_STAGING_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
+        run: |
+          for name in MCP_STAGING_ACCOUNT MCP_STAGING_ORIGIN MCP_STAGING_TOKEN; do
+            [ -n "${!name}" ] || { echo "::error title=Deploy MCP::$name is not set in the mcp-staging environment"; exit 1; }
+          done
+      - name: Record the live version
+        id: live
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}
+        # The Worker exists before this job may touch it, so no version means that it could not be read.
+        run: |
+          version=$(bun .github/scripts/get-deploy.ts live doriterm-mcp-staging)
+          [ "$version" != none ] || { echo "::error title=Deploy MCP::no live version to go back to; nothing is deployed"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Upload the version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler.ndjson
+        run: bun .github/scripts/deploy-wrangler.ts versions upload
+      - name: Read its id
+        id: upload
+        env:
+          OUTPUT: ${{ runner.temp }}/wrangler.ndjson
+        run: echo "version=$(jq -re 'select(.type == "version-upload").version_id' "$OUTPUT")" >> "$GITHUB_OUTPUT"
+      - name: Make it live
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}
+          VERSION: ${{ steps.upload.outputs.version }}
+        run: bun .github/scripts/deploy-wrangler.ts versions deploy "$VERSION@100" --yes
+      - name: It is the live version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}
+          VERSION: ${{ steps.upload.outputs.version }}
+        run: |
+          live=$(bun .github/scripts/get-deploy.ts live doriterm-mcp-staging)
+          [ "$live" = "$VERSION" ] || { echo "::error title=Deploy MCP::the version just uploaded is not the live one"; exit 1; }
+      - name: Probe staging
+        env:
+          MCP_STAGING_ORIGIN: ${{ secrets.MCP_STAGING_ORIGIN }}
+        run: bun .github/scripts/probe-mcp.ts
+      # A version that does not answer as it must goes back to the one recorded before it, and so does one Cloudflare made
+      # live although the step above failed or was stopped.
+      - name: Roll back to the recorded version
+        if: (failure() || cancelled()) && steps.upload.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MCP_STAGING_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.MCP_STAGING_ACCOUNT }}
+          VERSION: ${{ steps.live.outputs.version }}
+        run: bun .github/scripts/deploy-wrangler.ts rollback "$VERSION" --message "deploy-mcp probe failed" --yes

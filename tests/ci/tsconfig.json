@@ -28,6 +28,7 @@
     "../../.github/scripts/homebrew-cask.ts",
     "../../.github/scripts/release-gate.ts",
     "../../.github/scripts/probe-get.ts",
+    "../../.github/scripts/probe-mcp.ts",
     "../../.github/scripts/probe-web.ts",
     "../../.github/scripts/pre-push.ts",
     "../../.github/scripts/release-notes.ts",

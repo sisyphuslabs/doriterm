@@ -5,12 +5,15 @@
  * gate. deploy-wrangler.ts, the only way the deploy jobs run wrangler, refuses any command whose configuration this
  * finds a problem with (#1918). It compares the section that `wrangler deploy --env <env>`
  * reads (the top level for "") with the worker name and the exact route patterns given, with workers.dev and preview
- * URLs off. For a non-production env it also compares the bindings listed in SCRIPT_BINDINGS and RESOURCE_BINDINGS:
+ * URLs off; a non-production job whose only host is "workers.dev" wants that address and no route instead (#2780). For a non-production env it also compares the bindings listed in SCRIPT_BINDINGS and RESOURCE_BINDINGS:
  * none may name the production worker, which the job passes as PRODUCTION_WORKER so a renamed top level cannot move
  * it, and none may name a resource the same file's top level (production) binds. A pull request that drops a binding
  * from the top level in the same edit is not caught by the resource comparison: the job holds no other copy of
  * production's bindings. Binding kinds outside those two lists are not compared.
  */
+
+/** The one host of a job whose Worker has no name of its own yet. */
+const WORKERS_DEV = "workers.dev";
 
 /** What a job expects its configuration to deploy: `env` "" is the top level, which is production. */
 export interface Target {
@@ -69,6 +72,8 @@ export const sectionOf = (config: Record<string, unknown>, env: string): Record<
 export function targetProblems(config: Record<string, unknown>, target: Target): string[] {
   const { env, worker, hosts, productionWorker } = target;
   const section = sectionOf(config, env);
+  /** The Worker's own address under the account's name, which no file here holds. Production never answers there. */
+  const onWorkersDev = env !== "" && hosts.length === 1 && hosts[0] === WORKERS_DEV;
   const routes: unknown = section["routes"] ?? [];
   const patterns = Array.isArray(routes) ? routes.map((route) => record(route)["pattern"]) : [];
 
@@ -100,13 +105,15 @@ export function targetProblems(config: Record<string, unknown>, target: Target):
   return [
     ...(section["name"] === worker ? [] : [`the worker is ${JSON.stringify(section["name"])}, not ${worker}`]),
     ...(section["route"] === undefined ? [] : ['a "route" field is set; only "routes" is expected']),
-    ...(section["workers_dev"] === false ? [] : ["workers_dev is not false"]),
+    ...(section["workers_dev"] === onWorkersDev ? [] : [`workers_dev is not ${onWorkersDev}`]),
+    // Wrangler gives a section without a list of its own the top level's routes, which are production's.
+    ...(onWorkersDev && section["routes"] === undefined ? ['"routes" is not set; an empty list is expected'] : []),
     ...(section["preview_urls"] === false ? [] : ["preview_urls is not false"]),
     ...(Array.isArray(routes) ? [] : ['"routes" is not a list']),
     ...patterns
       .filter((pattern) => typeof pattern !== "string" || !hosts.includes(pattern))
       .map((pattern) => `route ${JSON.stringify(pattern)} is not one of ${hosts.join(", ")}`),
-    ...hosts.filter((host) => !patterns.includes(host)).map((host) => `no route for ${host}`),
+    ...(onWorkersDev ? [] : hosts.filter((host) => !patterns.includes(host))).map((host) => `no route for ${host}`),
     ...productionProblems,
   ];
 }
