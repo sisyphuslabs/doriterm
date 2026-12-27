@@ -2,6 +2,113 @@
 
 ## Unreleased
 
+## v0.1.159 - 2026-12-28
+
+Pairing something new takes one more step: the new phone, browser, computer or AI assistant shows six digits, and you type them on your computer. Then it connects.
+Everything that is paired or joined already stays connected, and you are asked nothing about it.
+For seven days, your devices show what was paired and which computers joined.
+Update a phone or a computer before you add it.
+
+### Before you update
+
+- **To pair a phone or browser from the app:** open **Settings**, **Machines**, **Pair a device** and scan the QR code with the
+  phone. Check on the phone that the host's key is the one the app shows, and tap **They match**. The phone then shows six
+  digits. Type them in the same window on your computer and choose **Let it in**. The QR code, the link and the code last two
+  minutes.
+- **Who shows digits:** a phone, browser, computer or AI assistant that you add. You can also type them on another device that is
+  connected already: the question stands over the workspace and in **Settings**, **Machines**.
+- **Who does not:** whatever is paired or joined already, the desktop app on its own computer, and what a script connects with
+  `--auto`. Anything that connected without digits is marked in the apps, with a button that disconnects it or a word on where
+  to do that.
+- **If the digits are wrong** you have three tries. After that nothing connects, and you make a new invite.
+- **An older Doriterm on the phone** cannot show the digits. It says "Update Doriterm on this device, then use this invite
+  again." Update the app there, or reload the page, and use the same link. If its time is over, make a new one.
+- **In a terminal,** `doriface-host pair` now stays open and asks there for the digits. Its link lasts ten minutes. It needs a
+  terminal: started without one, it opens no invite and says so.
+- **Scripts:** `doriface-host pair --auto` connects one device without digits, for the setup of a new host. It works only while no
+  device and no other computer is connected, and for two minutes. It prints the path of a private file; read the link from
+  there. The host deletes the file once the link is used or has run out. With anything connected it is refused: run `pair` in a
+  terminal.
+- **Scripts that join computers:** `doriface-host mesh pair --auto` still lets each computer in without digits. It too prints the
+  path of a file in place of the link; `doriface-host mesh join --from-file <path>` takes such a file.
+- A host updated from an earlier version asks even for its first device, and refuses `pair --auto`. Pair that one with `pair`
+  in a terminal, or from the app.
+- **To add a computer** with the one-line command or **Add this computer,** update Doriterm on it first.
+  Under **Connect a device** > Computer, run the line in a terminal on the new computer itself. It shows the digits there, or in
+  its app; type them where you made the invite. A computer on an older version is
+  refused, and the invite stays good until its time is over.
+- **`mesh pair` and a browser that joins your computers** work the same way: type the digits that the joining side shows, then
+  confirm there once this side says approved.
+- If your `doriface-host` runs by itself, update it together with the app. If the app says "This computer's host did not start"
+  right after an update, update the app. An older `doriface-host pair` command beside an updated host prints its link without
+  saying that the digits are needed; update the command, or type the digits in the app.
+- The host does not start when a folder above its state folder may be written by everyone, or by a group with other people in
+  it, and is not sticky (as `/tmp` is). The message names the folder and the `chmod` that closes it.
+
+### What was paired and who joined
+
+- When a computer, phone, browser or assistant joins your connected computers, every one of them shows for seven days who
+  joined, who let it in and the fingerprint of its key. (#5353)
+- A phone, browser or assistant that you pair with one computer is shown for seven days in Devices on every device that is
+  connected to that computer or to another one of its mesh. What a script connected with `--auto` is shown for as long as it
+  stays connected. Each device puts a notice away for itself. (#5353)
+- The notice of a computer that joined offers to disconnect it, where the app can do that. (#5353)
+- `doriface-host mesh joins` lists every join of the last seven days; `mesh status` and the apps show the newest 32. (#5353)
+- When a computer's record of joins is damaged or missing, `mesh status`, `devices list` and the apps say so until you have seen
+  it: "I have seen this" puts it away on that device, `doriface-host devices seen` in a terminal for all of them. (#5353)
+- `doriface-host` also writes who came in to the log of your system: the time, the name and the key's fingerprint.
+  `doriface-host mesh joins` compares it with the host's own record and names what is missing there. The system keeps its log
+  only as long as its own settings say, and on macOS only an administrator can read it.
+
+### AI assistants
+
+- A new assistant shows six digits too. The question names what it asks for, and says that `act` runs commands as you: with it,
+  an assistant can do whatever you can do on this computer, and from there on your connected ones.
+- What an assistant may do over MCP holds for the computer it is paired with, reading included.
+  Until v0.1.158, reading also covered the computers connected to that one. To let it work on them too, pair it again with `machines`: run `doriface-host pair --mcp machines` (or `act,machines` and so on)
+  on your computer, then `doriface-host connect --mcp <link>` where the assistant runs. An assistant that asks about a connected
+  computer is told the same. Assistants added with `doriface-host mcp join` keep working as they do.
+- Without `act`, an assistant sees which program runs in a terminal, not its whole command line.
+- You let a computer or a browser in from the app or a terminal, not over MCP. An assistant with `mesh` can invite a computer and
+  turn a join down.
+- The agent skill's `mesh.invite()` and `mesh_invite`, and the setup tool's `invite`, return the path of the private file that
+  holds the link. `invite` takes no `--out` any more.
+
+### Known issues
+
+- After a dropped connection, and now and then on an uneven one, a command typed right after Ctrl+C or Ctrl+Z may not be sent. The line before it can still be there, so check it before you type again. On Windows this can also stop a command that would have run correctly. (#5328)
+- In fish, the button Send Ctrl+C, then type on does not always clear the old line. Check the line before you type. (#5328)
+- On Windows, after the notice, the next command you type can still be cut off. Check the line before you press Enter. (#5328)
+- On Windows over the relay, and on a real Windows 10 or 11 PC, this was not checked in the app: after a break, the new command can still join the old line. Check the line before you type on. (#5328)
+- After such a break, "Type on" (F8) sends nothing: if the old line is still there, your next command goes on with it. "Send Ctrl+C, then type on" clears it first. (#5328)
+- An assistant or a script that sends Ctrl+C and a command itself is not covered, and neither is a command typed while a paste of more than 16 KB or a file is still on its way: it can run joined to an older line. (#5328)
+- In PowerShell on Windows, the start of a command typed right behind Ctrl+C can get lost while a program prints. (#5328)
+- If you paste several lines while the connection is away, they can still run by themselves when it comes back, even much later (and without a notice on an older Doriterm host). After a break, check the terminal before you type on. (#5183)
+- If the connection breaks in the middle of a large paste, its beginning can stand at the prompt, and the next Enter runs it. Doriterm tells you. Press "Send Ctrl+C, then type on", then check that the line is empty before you type the next command. If that computer still runs an older Doriterm, the whole paste can arrive late without a notice. (#5183)
+- On a machine you added by hand, what you typed, Enter included, can still run later after the connection to it stalls. That holds for a machine added over SSH on this computer, over SSH on another of your computers, and with a command. Doriterm tells you, but cannot stop it there. Check the terminal before you type it again. (#5322)
+- On a computer added by hand, a large paste may arrive only in part or not at all if the connection stalls for 45 seconds or more. Doriterm tells you. Commands that did arrive have run. The last one may be cut and wait at the prompt: clear it before you press Enter. (#5286)
+- On another computer, Doriterm may say input may not have arrived although it ran late. Check the terminal before you type it again. (#5286)
+- After a large paste, Doriterm can say it may not have arrived although all of it did. Check the terminal before you paste again. (#5286)
+- If the connection stalls for about 9 to 11 seconds just after you typed, Doriterm can say "Typed input may have arrived late" although it arrived in time. (#5286)
+- After a long break the notice can say that input may have arrived late although it was not sent. Look at the terminal. (#5286)
+- After a break of about 7 seconds or more, what you typed at its start may not be sent. Doriterm tells you. (#5286)
+- After a long stall, the notice can say that the start of your line arrived when nothing did. Look at the terminal. (#5286)
+- If another of your computers is a virtual machine that gets paused, or runs its host in WSL on a laptop that sleeps, what you typed just before, Enter included, can still run late. Doriterm then says so. Check the terminal before you type on. (#5371)
+- If the computer goes to sleep within about a second of Enter, the notice that typed input may have arrived late can appear although the command ran in time. (#5375)
+- On your own computer, if the network stalls without breaking, Doriterm can keep showing Connected for up to about 45 seconds. It can take longer, sometimes over a minute, to tell you that your last input was not sent. (#5149)
+- In Firefox, the status bar can show nothing during an outage. Settings, Machines shows Reconnecting. (#5402)
+- If you have six or more computers and reload the page twice in a few seconds, the others can take up to about a minute to connect again. The one you look at is back at once. (#5414)
+- If the connection between your computers drops right after you have joined several of them, it can take up to a minute before they reach each other again. (#5404)
+- Joining a computer can fail with "handshake failed" when Doriterm was opened on the inviting computer after the link was made. Create a new link with the app already open there, and use that one. (#5398)
+- A computer whose name is longer than 64 characters can't be connected as an AI assistant. The message speaks of a wrong key. Give the computer a shorter name first. (#5344)
+- The very first terminal after "Use this computer" can stay empty or close by itself. This is rare and older than this version. Quit Doriterm and open it again. (#5210)
+- On a computer without a graphics card, such as most virtual machines, dragging over text while the terminal is printing or updating usually copies nothing, and can copy more than you dragged over. Hold Shift while you drag. (#5153)
+- On a computer without a graphics card, scrolling is slower while text is selected: about 400 ms between two frames instead of 200. (#5483)
+- If an update is interrupted, the app can be missing afterwards. Download it again from this page and install it. Your settings and open terminals are kept when you install it again. (#5077)
+- With Draw omo natively on, when omo asks one question, pressing Enter after picking a choice (on the keyboard or on the "Waiting for input" card) can send the first choice instead. Use the Submit button in the card. (#5503)
+
+Update all your computers; a host before v0.1.157 does not refuse late input and may not show a notice for late pasted lines.
+
 ## v0.1.158 - 2026-12-28
 
 When the connection stalled or broke, a command you type right behind Ctrl+C is now kept apart from the half line before it, or is not sent and a notice says so. Known issues lists what this does not cover yet.
