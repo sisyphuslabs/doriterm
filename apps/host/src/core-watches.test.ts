@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { coreWatches } from "./core-watches.ts";
@@ -17,6 +17,20 @@ async function open(options: { readonly stateDir?: string; readonly resume?: boo
   await watches.stop();
   return { names, tokens: watches.runTokens };
 }
+
+test.skipIf(process.platform === "win32")("stop ends children that ignore a closed stdin", async () => {
+  const hc = join(scratch, "deaf-hc");
+  writeFileSync(hc, "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+  const stateDir = join(scratch, "deaf");
+  mkdirSync(stateDir, { mode: 0o700 });
+  const kills: (() => readonly string[])[] = [];
+  const watches = coreWatches({ hc }, { stateDir, log: () => undefined }, (_name, _stop, kill) =>
+    kills.push(kill ?? (() => [])),
+  );
+  watches.ensure();
+  await watches.stop();
+  expect(kills.map((kill) => kill())).toEqual([[], []]);
+});
 
 describe.skipIf(process.platform === "win32")("coreWatches: program resume", () => {
   test("is on for a host with a state dir: runs get tokens and its records live there", async () => {

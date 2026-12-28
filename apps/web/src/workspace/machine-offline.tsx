@@ -7,7 +7,7 @@ import { machineCause } from "../roster/machine-cause.ts";
 import { lastContact, stillRunning, stillRunningDetail } from "./machine-offline-copy.ts";
 import { unreachableTitle } from "../roster/machine-state.ts";
 import { RetryButton } from "./retry-button.tsx";
-import { LiveTerminalsContext } from "./use-shown.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { useMachinesContext } from "../roster/use-machines.ts";
 
 export interface MachineOfflineProps {

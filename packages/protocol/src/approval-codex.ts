@@ -20,6 +20,8 @@ const ASKED = /^› /;
 
 const PERMISSION_FOOTER = /\besc to cancel\b/;
 const KEYED = /^(.*\S)\s+\((\S+)\)$/;
+/** What Codex draws in place of the rest of a header too tall for the screen: `[… 34 lines] ctrl + a view all`. */
+const CUT_HEADER = /^\s*\[(?:…|\.{3})\s*\d+ lines\]/;
 const DESTINATION = /^Destination:\s+(.+)$/;
 
 const QUESTION_COUNTER = /^\s*Question (\d+)\/(\d+)\b/;
@@ -103,6 +105,7 @@ function readPermission(lines: readonly string[]): Found | undefined {
   const heading = titles.filter((index) => index < (commandAt === -1 ? first : commandAt)).length;
   const title = titleOf(lines[question] ?? "");
   const fits =
+    !lines.slice(question + 1, first).some((line) => CUT_HEADER.test(line)) &&
     title !== undefined &&
     headerFits(lines.slice(question + 1, first), title, ownCell) &&
     rowsFit(

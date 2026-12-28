@@ -8,6 +8,7 @@ import {
   MAX_NOTICE_OPTIONS,
   coreOfMachine,
   machineMuted,
+  noticeShowsAsk,
   type NoticeKind,
   type NoticePrompt,
   type PromptReply,
@@ -150,14 +151,15 @@ export class PushService {
 
   /**
    * A notice's prompt rows for a notification to offer: only a prompt answered by one row's own key (no steps, no boxes,
-   * no typed text; a typed row is left out of the rest), as it stood when the notice was made. Anything else opens the
-   * card.
+   * no typed text; a typed row is left out of the rest), as it stood when the notice was made. Beside a command the
+   * notice cuts short, only the row that declines. Anything else opens the card.
    */
   prompt(entry: NoticeEntry | undefined): NoticePrompt | undefined {
     const prompt = entry?.mark?.prompt;
-    if (prompt === undefined || prompt.multi || prompt.step !== undefined) return undefined;
+    if (entry === undefined || prompt === undefined || prompt.multi || prompt.step !== undefined) return undefined;
+    const whole = noticeShowsAsk(entry.kind, entry.context);
     const options = prompt.options
-      .filter((option) => !option.typed && option.keys.length > 0)
+      .filter((option) => !option.typed && option.keys.length > 0 && (whole || option.declines))
       .slice(0, MAX_NOTICE_OPTIONS)
       .map((option) => ({ id: option.id, label: option.label.slice(0, MAX_NOTICE_LABEL), declines: option.declines }));
     return options.length === 0 ? undefined : { options };
@@ -165,12 +167,13 @@ export class PushService {
 
   /**
    * Answers a permission notice's Allow (the plain "Yes" row) or Deny (the dialog's cancel) through the rule #192's
-   * banner uses (`answerApproval`); a prompt with no such row is `stale` and nothing is pressed.
+   * banner uses (`answerApproval`); a prompt with no such row is `stale` and nothing is pressed, and so is an Allow of a
+   * command the notice cut short.
    */
   async answer(id: string, answer: PromptAnswer, owner: string): Promise<PushHostLine> {
     const entry = this.resolve(id);
-    const reply =
-      entry?.kind === "permission" && entry.mark !== undefined ? binaryReply(entry.mark.prompt, answer) : undefined;
+    const allowed = entry?.kind === "permission" && (answer === "deny" || noticeShowsAsk(entry.kind, entry.context));
+    const reply = allowed && entry.mark !== undefined ? binaryReply(entry.mark.prompt, answer) : undefined;
     return this.#press(entry, reply, owner);
   }
 

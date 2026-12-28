@@ -12,8 +12,11 @@
 // `MEMBERS {"meshId": ..., "a": [...], "b": [...]}`, the members each machine's `mesh status --json` lists. `STOP`
 // stops b's host process and answers `STOPPED` once a's core lists b as not connected; `START` starts it again on the
 // same state (its shell lives on in b's core), dials it from a at once instead of at hc's next redial, and answers
-// `STARTED` once a lists it connected. `JOIN`, under MESH_JOIN=skip, joins b to a's mesh then and answers `JOINED <machine>`
-// once a lists it connected (relay-two-devices.e2e.ts adds a machine while two devices are open). It stops every process it started on SIGTERM or SIGINT.
+// `STARTED` once a lists it connected; `BOOT` before it does the first half alone, holding a's dials to b, and answers
+// `BOOTED`, so that `START` takes no longer than the line. `JOIN`, under MESH_JOIN=skip, joins b to a's mesh then and
+// answers `JOINED <machine>` once a lists it connected (relay-two-devices.e2e.ts adds a machine while two devices are
+// open). `PAUSE` makes the line from a to b go silent and answers `PAUSED`; `GOON` ends that and answers `GOING`
+// (mesh-late-input.e2e.ts). It stops every process it started on SIGTERM or SIGINT.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,8 +24,12 @@ import { FakeRelay } from "../../../apps/host/src/testing/fake-relay.ts";
 import { approveOnInviter, browserInviteUrl } from "./compared-browser.ts";
 import { startMesh } from "./mesh/mesh.ts";
 import { type Member, meshIdOf, statusOf } from "./mesh/status.ts";
+import { appOffer } from "../../../apps/host/src/testing/app-offer.ts";
 
-const OFFER = /^https:\/\/web\.example\/pair#\S+$/m;
+// Each device on a `PAIR` link is let in by an owner who types its digits: a is in a mesh, so it asks about every one.
+const OWNER = join(import.meta.dir, "../../../apps/host/src/testing/typing-owner-preload.ts");
+process.env["BUN_OPTIONS"] = `--preload=${OWNER}`;
+
 const home = mkdtempSync(join(tmpdir(), "on-b-"));
 const fake = process.env["DORIFACE_RELAY_DIR"] === undefined ? new FakeRelay() : undefined;
 const mesh = await startMesh({
@@ -96,15 +103,7 @@ const own = token === undefined ? {} : await loopback(token);
 const relayUrl = a.tap?.url ?? fake?.url ?? "";
 process.stdout.write(`READY ${JSON.stringify({ relayUrl, machine, bHostId: b.hostId, ...own })}\n`);
 
-/** A fresh offer's `#` fragment, from the line the CLI printed for it. */
-const fragmentOf = (run: { readonly exit: number; readonly stdout: string; readonly stderr: string }, what: string) => {
-  const url = OFFER.exec(run.stdout)?.[0];
-  if (run.exit !== 0 || url === undefined) throw new Error(`${what} on a failed: ${run.stderr}${run.stdout}`);
-  return new URL(url).hash;
-};
-
-const pairingFragment = async (): Promise<string> =>
-  fragmentOf(await a.cli("pair", "--no-qr", "--web-origin", "https://web.example", "--relay", relayUrl), "pair");
+const pairingFragment = async (): Promise<string> => new URL((await appOffer(a.stateDir, { relayUrl })).url).hash;
 
 /** A mesh invite that asks for a code: a browser may join only on one (an --auto invite is for machines). */
 const meshFragment = async (): Promise<string> => new URL(await browserInviteUrl(a, relayUrl)).hash;
@@ -131,8 +130,17 @@ const stopB = async (): Promise<string> => {
   await mesh.until("b not connected on a's core", async () => (await stateOfB()) !== "connected", 60_000);
   return "STOPPED";
 };
-const startB = async (): Promise<string> => {
+/** Lets a's dials through again that BOOT holds. */
+let release: (() => void) | undefined;
+const bootB = async (): Promise<string> => {
+  release = a.tap?.hold(b.hostId);
   await b.start();
+  return "BOOTED";
+};
+const startB = async (): Promise<string> => {
+  if (release === undefined) await b.start();
+  release?.();
+  release = undefined;
   const aCore = await mesh.core("a");
   await mesh.until(
     "b connected again on a's core",
@@ -154,6 +162,9 @@ const joinB = async (): Promise<string> => {
   return `JOINED ${(await machineOfB()) ?? "b"}`;
 };
 
+/** Ends the silence PAUSE began on the line between a and b; what was sent meanwhile then arrives. */
+let goOn: (() => void) | undefined;
+
 /** Each ask's one answer line, given what follows the ask's first word. */
 const answers: Readonly<Record<string, (arg: string) => Promise<string>>> = {
   PAIR: async () => `LINK ${await pairingFragment()}`,
@@ -161,8 +172,17 @@ const answers: Readonly<Record<string, (arg: string) => Promise<string>>> = {
   APPROVE: approve,
   STATUS: async () => `MEMBERS ${JSON.stringify(await membersOfBoth())}`,
   STOP: stopB,
+  BOOT: bootB,
   START: startB,
   JOIN: joinB,
+  PAUSE: () => {
+    goOn = a.tap?.pause(b.hostId);
+    return Promise.resolve("PAUSED");
+  },
+  GOON: () => {
+    goOn?.();
+    return Promise.resolve("GOING");
+  },
   STOP_INVITER: async () => {
     await a.stop();
     return "STOPPED inviter";

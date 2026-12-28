@@ -10,6 +10,13 @@ export async function routeOnlyRelay(page: Page, host: FakeRelayHost): Promise<v
   await host.route(page);
 }
 
+/** The six digits the joining page shows: only this side has them, and the owner types them on the inviting one. */
+export async function shownDigits(page: Page): Promise<string> {
+  const shown = page.getByLabel("Join code");
+  await expect(shown).toHaveText(/^\d{3} \d{3}$/);
+  return shown.innerText();
+}
+
 /** The default identity's membership: the one a first join stores (#2861 keeps every mesh in one record). */
 export async function savedMembership(page: Page): Promise<unknown> {
   return page.evaluate(async () => {

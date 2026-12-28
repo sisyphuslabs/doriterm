@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
+import { controlSocketPathLimit, controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHcSession, type HcSession } from "../../host/src/testing/hc-session.ts";
 import { loadHostIdentity } from "../../host/src/state/host-keys.ts";
+import { stateDirWithSocketLength } from "../../host/src/testing/socket-path.ts";
 import { LocalHost, LocalHostStartError } from "../src/main/local-host.ts";
 import type { LocalHostFailure } from "../src/shared/bridge.ts";
 
@@ -288,6 +290,41 @@ describe("a host already running as a service (#2805, LEAD ruling C)", () => {
       await service.exited;
       await own.dispose();
       rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a state folder whose control socket path is too long (#5390)", () => {
+  test("fails before starting a host and names the same limit and remedy as the host", async () => {
+    const limit = controlSocketPathLimit();
+    if (limit === undefined) return;
+    const long = stateDirWithSocketLength(limit + 1);
+    const started: string[] = [];
+    const blocked = new LocalHost({
+      command: { file: process.execPath, args: ["-e", "process.exit(0)"] },
+      hc: () => undefined,
+      cwd: tmpdir(),
+      env: process.env,
+      log: (line) => started.push(line),
+      stateDir: () => long.dir,
+    });
+    try {
+      const problem = controlSocketPathProblem(long.dir);
+      if (problem === undefined) throw new Error("expected a socket path problem");
+      const failure = await blocked.start().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(LocalHostStartError);
+      if (failure instanceof LocalHostStartError) {
+        expect(failure.failure.code).toBe("state-path-too-long");
+        expect(failure.failure.message).toBe(problem.cause);
+        expect(failure.failure.details).toBe(problem.message);
+        expect(failure.failure.path).toBe(problem.path);
+      }
+      expect(started).toEqual([]);
+    } finally {
+      rmSync(long.base, { recursive: true, force: true });
     }
   });
 });

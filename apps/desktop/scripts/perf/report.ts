@@ -112,8 +112,12 @@ for (const runner of readdirSync(root).toSorted()) {
   const runnerSummary: Json = { info };
   summary[runner] = runnerSummary;
   lines.push(`## ${runner}`, "", "```", JSON.stringify(info, null, 1).slice(0, 1500), "```", "");
-  const pty = join(dir, "pty-probe.json");
-  if (existsSync(pty)) {
+  for (const file of readdirSync(dir)
+    .filter((name) => /^pty-(probe|write-\d+)\.json$/.test(name))
+    .toSorted()) {
+    const pty = join(dir, file);
+    const key = file === "pty-probe.json" ? "pty" : file.slice(0, -5);
+    const producer = key === "pty" ? "shell" : `${key.slice("pty-write-".length)} B writes`;
     const data = read(pty);
     const samples = (data["samples"] as Json[] | undefined) ?? [];
     const labels = [...new Set(samples.map((s) => String(s["label"])))];
@@ -125,9 +129,9 @@ for (const runner of readdirSync(root).toSorted()) {
     for (const s of samples) (echoAll[String(s["label"])] ??= []).push(...((s["echo"] as number[] | undefined) ?? []));
     const echo50 = cell(Object.fromEntries(Object.entries(echoAll).map(([k, v]) => [k, [pct(v, 50) ?? 0]])), labels);
     const echo95 = cell(Object.fromEntries(Object.entries(echoAll).map(([k, v]) => [k, [pct(v, 95) ?? 0]])), labels);
-    runnerSummary["pty"] = { flood, echo50, echo95, hc: data["hc"], payloadBytes: data["payloadBytes"] };
+    runnerSummary[key] = { flood, echo50, echo95, hc: data["hc"], payloadBytes: data["payloadBytes"] };
     lines.push(
-      `### PTY alone (hc ${String(data["hc"])}, no page)`,
+      `### PTY alone (hc ${String(data["hc"])}, no page, ${producer})`,
       "",
       `| Metric | ${labels.join(" | ")} | spread | A/A gap |`,
     );

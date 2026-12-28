@@ -3,10 +3,14 @@
 // `doriterm.changes` pane, `{ folder, path, mode, on? }` (dt.panes with kind diff). A diff pane
 // already in the window shows the new file instead of a second one opening.
 import type { Change, Deps } from "./commit.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { idOf, readDoc, viewOf } from "./doc.ts";
+import { fail } from "./errors.ts";
 import { rawOf, type Raw } from "./json.ts";
+import { asNode, blocksOf } from "./pane-tree.ts";
 import { LOCAL } from "./rpc.ts";
 import { editUiDoc } from "./ui-doc.ts";
-import type { PanelPlace } from "./panel-open.ts";
+import { PLACE, windowOf, type PanelPlace } from "./panel-open.ts";
 import { CHANGES_MOD, diffModeOf, specOf, type DiffMode } from "./pane-kinds.ts";
 import { openPane } from "./panes-api.ts";
 import { relativePath, type inspectorApi } from "./inspector.ts";
@@ -39,13 +43,29 @@ const withChanges = (ui: Raw, space: string, changes: JsonObject): Raw => {
   return { ...ui, inspector: { ...all, [space]: next } };
 };
 
+/** What the diff pane at `address` shows now: its folder, path and mode. */
+const diffIn = async (deps: Deps, address: string): Promise<JsonObject | undefined> => {
+  const [machine = LOCAL, tabId, paneId] = address.split("/");
+  const { value } = await readDoc(deps.rpc, machine);
+  const tab = viewOf(value)
+    .flatMap((space) => space.tabs)
+    .find((each) => each.id === tabId);
+  const root = asNode(tab?.raw["root"]);
+  const block = root && blocksOf(root).find((each) => idOf(each) === paneId);
+  const { folder, path, mode } = rawOf(rawOf(block?.["content"])["props"]);
+  if (typeof folder !== "string" || typeof path !== "string" || typeof mode !== "string")
+    return undefined;
+  return { folder, path, mode };
+};
+
 /** Shows `path`'s diff (relative to the work tree, or absolute inside it) in Changes and in a diff pane. */
 export const gitShow =
   (deps: Deps, inspector: InspectorApi) =>
   async (path: string, given: GitShow = {}): Promise<GitShown> => {
+    checkOptions(fail, "git.show", given, [...PLACE, "on", "folder", "mode", "dryRun"]);
     const mode = diffModeOf(given.mode);
     const at = {
-      ...(given.on === undefined ? {} : { on: given.on }),
+      on: windowOf(given),
       ...(given.space === undefined ? {} : { space: given.space }),
       ...(given.folder === undefined ? {} : { folder: given.folder }),
     };
@@ -61,9 +81,13 @@ export const gitShow =
       dryRun: given.dryRun,
     });
     if (given.dryRun !== true) {
-      await editUiDoc(deps.rpc, machine, (ui) =>
-        withChanges(ui, spaceId, { folder, path: relative, mode }),
-      );
+      // Another show may have taken the pane since. Read after the document it writes, the pane's file
+      // is the last one shown when this write lands, and the write is made anew when another came first.
+      await editUiDoc(deps.rpc, machine, async (ui) => {
+        const now = await diffIn(deps, shown.pane);
+        const mine = { folder, path: relative, mode };
+        return withChanges(ui, spaceId, now?.["folder"] === folder ? now : mine);
+      });
     }
     return { ...shown, path: relative };
   };

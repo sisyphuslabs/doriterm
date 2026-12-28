@@ -30,6 +30,7 @@ const FILES = [
   { path: "SKILL.md", text: "---\nname: doriterm\n---\nuse hc\n" },
   { path: "references/hc.md", text: "hc run\n" },
 ];
+const OLDER_FILES = [{ path: "SKILL.md", text: "old\n" }];
 const bundle = (version: string, files = FILES): SkillBundle => ({ name: "doriterm", version, files });
 const clock = () => new Date("2026-11-19T00:00:00.000Z");
 
@@ -75,7 +76,7 @@ describe("skill status", () => {
   });
 
   test("a copy an older host wrote reads outdated, and a newer host's copy stays installed", async () => {
-    await installSkill(bundle("0.1.21"), [agents], clock);
+    await installSkill(bundle("0.1.21", OLDER_FILES), [agents], clock);
     await installSkill(bundle("0.1.23"), [claude], clock);
     expect((await skillStatus(bundle("0.1.22"), [agents, claude])).dirs).toEqual([
       { dir: "~/.agents/skills", state: "outdated", version: "0.1.21" },
@@ -133,7 +134,7 @@ describe("skill install", () => {
   });
 
   test("outdatedOnly updates what an older host wrote and writes nothing where the skill is missing", async () => {
-    await installSkill(bundle("0.1.21"), [agents], clock);
+    await installSkill(bundle("0.1.21", OLDER_FILES), [agents], clock);
     expect(await installSkill(bundle("0.1.22"), [agents, claude], clock, true)).toEqual([
       { dir: "~/.agents/skills", action: "updated" },
       { dir: "~/.claude/skills", action: "unchanged" },

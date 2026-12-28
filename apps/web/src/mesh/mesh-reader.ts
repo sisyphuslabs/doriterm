@@ -23,7 +23,7 @@ export type HostOutcome =
   | { readonly kind: "sent" }
   | { readonly kind: "taken" }
   | { readonly kind: "gone" }
-  | { readonly kind: "refused"; readonly reason: string };
+  | { readonly kind: "refused"; readonly reason: string; readonly triesLeft?: number };
 
 export interface Answered {
   readonly nonce: string;
@@ -69,7 +69,9 @@ export interface MeshCalls {
 
 function outcomeIn(value: { readonly [key: string]: JsonValue }): HostOutcome {
   const error = value["error"];
-  if (typeof error === "string") return { kind: "refused", reason: error };
+  const triesLeft = value["triesLeft"];
+  if (typeof error === "string")
+    return { kind: "refused", reason: error, ...(typeof triesLeft === "number" ? { triesLeft } : {}) };
   const decided = value["decided"];
   if (decided === true) return { kind: "taken" };
   if (decided === false) return { kind: "gone" };
@@ -90,15 +92,47 @@ const failedRead = (error: unknown): MeshRead => ({
   message: error instanceof Error ? error.message : String(error),
 });
 
+/** Whether this answer ended a waiting device's request for good: it was denied, or its last try was wrong. */
+const ended = ({ verdict, outcome }: Answered): boolean =>
+  (verdict === "deny" && outcome.kind === "taken") || (outcome.kind === "refused" && outcome.triesLeft === 0);
+
+/**
+ * An answer the host took holds until the request leaves its document: for a machine or a browser that is once the other
+ * side has confirmed as well, and by then the document may name the answer to another request.
+ */
+const takenBefore = (
+  asked: readonly JoinRequest[],
+  nonce: string,
+  machine: MachineView | null,
+): Answered | undefined => {
+  const answered = asked.find(({ join, machine: on }) => join.nonce === nonce && on?.name === machine?.name)?.answered;
+  return answered?.outcome.kind === "taken" ? answered : undefined;
+};
+
+/**
+ * `asked` are the requests this app answered by their digits: the host drops an ended request from its document at once, and the person
+ * who ended it still has to read that it is over.
+ */
 const requestsIn = (
   pending: readonly MeshPendingJoin[],
   machine: MachineView | null,
   answer: JsonValue,
+  asked: readonly JoinRequest[],
 ): JoinRequest[] => {
   const answered = answeredIn(answer);
-  return pending
+  const held = pending
     .filter((join) => !isOwnJoin(join))
-    .map((join) => ({ join, machine, answered: answered?.nonce === join.nonce ? answered : undefined }));
+    .map((join) => ({
+      join,
+      machine,
+      answered: answered?.nonce === join.nonce ? answered : takenBefore(asked, join.nonce, machine),
+    }));
+  if (answered === undefined || !ended(answered)) return held;
+  const over = asked.find(
+    ({ join, machine: on }) =>
+      join.nonce === answered.nonce && on?.name === machine?.name && !pending.some((each) => each.nonce === join.nonce),
+  );
+  return over === undefined ? held : [...held, { ...over, answered }];
 };
 
 /** How long another machine's mesh documents may take before the read goes on without them (and names it unread). */
@@ -130,6 +164,7 @@ async function machineRequests(
   machine: MachineView,
   ours: MeshStatus,
   bound: ReadBound,
+  asked: readonly JoinRequest[],
 ): Promise<JoinRequest[] | undefined> {
   let read: readonly [{ readonly value: JsonValue }, { readonly value: JsonValue }] | undefined;
   try {
@@ -144,7 +179,7 @@ async function machineRequests(
   if (doc.value === null) return [];
   const theirs = parseMeshStatus(doc.value);
   if (theirs === undefined) return undefined;
-  return sameMesh(ours, theirs) ? requestsIn(theirs.pending, machine, answer.value) : [];
+  return sameMesh(ours, theirs) ? requestsIn(theirs.pending, machine, answer.value, asked) : [];
 }
 
 /** The name a join's holder goes by: the machine as machine.list names it, or this host by its mesh name. */
@@ -153,7 +188,7 @@ export function holderOf(request: JoinRequest, status: MeshStatus): string {
   return status.members.find((member) => member.hostId === status.self)?.name ?? status.self;
 }
 
-async function readMesh(calls: MeshCalls, bound: ReadBound): Promise<MeshRead> {
+async function readMesh(calls: MeshCalls, bound: ReadBound, asked: readonly JoinRequest[]): Promise<MeshRead> {
   const [doc, machines, answer, solo] = await Promise.all([
     calls.doc(MESH_STATUS_DOC),
     calls.machines(),
@@ -162,13 +197,15 @@ async function readMesh(calls: MeshCalls, bound: ReadBound): Promise<MeshRead> {
   ]);
   if (doc.value === null) {
     const joins = parseSoloJoins(solo.value);
-    return { phase: "none", requests: joins === undefined ? [] : requestsIn(joins.pending, null, answer.value) };
+    return { phase: "none", requests: requestsIn(joins?.pending ?? [], null, answer.value, asked) };
   }
   const status = parseMeshStatus(doc.value);
   if (status === undefined) return { phase: "unreadable" };
   const connected = machines.filter((machine) => machine.state === "connected");
-  const elsewhere = await Promise.all(connected.map((machine) => machineRequests(calls, machine, status, bound)));
-  const requests = requestsIn(status.pending, null, answer.value);
+  const elsewhere = await Promise.all(
+    connected.map((machine) => machineRequests(calls, machine, status, bound, asked)),
+  );
+  const requests = requestsIn(status.pending, null, answer.value, asked);
   const held = new Set(requests.map((request) => request.join.nonce));
   for (const found of elsewhere) {
     for (const request of found ?? []) {
@@ -190,6 +227,7 @@ export class MeshReader {
   readonly #calls: MeshCalls;
   readonly #bound: ReadBound;
   #onRead: ((read: MeshRead) => void) | undefined;
+  #asked: readonly JoinRequest[] = [];
   #started = 0;
   #shown = 0;
 
@@ -208,15 +246,21 @@ export class MeshReader {
 
   async refresh(): Promise<void> {
     const read = ++this.#started;
-    const next = await readMesh(this.#calls, this.#bound).catch(failedRead);
+    const next = await readMesh(this.#calls, this.#bound, this.#asked).catch(failedRead);
     if (read <= this.#shown) return;
     this.#shown = read;
+    if (next.phase === "ready" || next.phase === "none")
+      this.#asked = this.#asked.map(
+        (asked) => next.requests.find(({ join }) => join.nonce === asked.join.nonce) ?? asked,
+      );
     this.#onRead?.(next);
   }
 
   /** Answers a join on the machine that holds it, through that machine's approval document. */
-  async answer(request: JoinRequest, verdict: Verdict): Promise<void> {
-    const { nonce, code } = request.join;
+  async answer(request: JoinRequest, verdict: Verdict, digits?: string): Promise<void> {
+    const { nonce, kind, code = digits } = request.join;
+    if (kind === "device" || request.join.code === undefined)
+      this.#asked = [...this.#asked.filter(({ join }) => join.nonce !== nonce), request];
     if (verdict === "approve" && (code === undefined || !/^\d{3} \d{3}$/.test(code))) {
       throw new Error("Update this client to approve with the join code.");
     }

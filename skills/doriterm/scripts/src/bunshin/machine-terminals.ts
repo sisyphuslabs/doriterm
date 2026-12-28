@@ -24,10 +24,13 @@ type ToolName = keyof TerminalOps;
 export const handleAddress = (on: string | undefined) => {
   const prefix = on === undefined ? undefined : `${on}/`;
   return {
+    /** The terminal tools name the field `handle_id`, process.info `handleId`. */
     toWire: (args: unknown): unknown => {
-      const id = rawOf(args)["handle_id"];
-      return prefix !== undefined && typeof id === "string" && id.startsWith(prefix)
-        ? { ...rawOf(args), handle_id: id.slice(prefix.length) }
+      const raw = rawOf(args);
+      const key = ["handle_id", "handleId"].find((each) => typeof raw[each] === "string");
+      const id = key === undefined ? "" : String(raw[key]);
+      return key !== undefined && prefix !== undefined && id.startsWith(prefix)
+        ? { ...raw, [key]: id.slice(prefix.length) }
         : args;
     },
     fromWire: (result: unknown): unknown => {

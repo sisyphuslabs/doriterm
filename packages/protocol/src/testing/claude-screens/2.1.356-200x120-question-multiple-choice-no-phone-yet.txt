@@ -1,0 +1,120 @@
+
+ ▐▛███▛█   Claude Code v2.1.356
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /home/someone/projects/approval-work/work
+
+
+❯ ASK 109 q5a8700e
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Checks
+
+  Which checks should run?
+  ❯ 1. [ ] Lint
+           Runs the Lint check on every push, before anything is merged, and says what failed
+    2. [ ] Types
+           Runs the Types check on every push, before anything is merged, and says what failed
+    3. [ ] Unit
+           Runs the Unit check on every push, before anything is merged, and says what failed
+    4. [ ] Browser
+           Runs the Browser check on every push, before anything is merged, and says what failed
+    5. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel

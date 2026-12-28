@@ -2,7 +2,7 @@ import type { KeyValueStore } from "../storage/idb.ts";
 import { governKeys } from "../storage/key-authority.ts";
 import { vaultOf } from "../storage/key-vault.ts";
 import { DELETED_KEY } from "../storage/stored-key.ts";
-import { DEFAULT_SLOT, legacyMembership, storedRecord } from "./membership-list.ts";
+import { DEFAULT_SLOT, deletesKeys, legacyMembership, storedRecord } from "./membership-list.ts";
 import { SlotNotEnrolled, slotAuthority } from "./slot-authority.ts";
 
 export { DEFAULT_SLOT } from "./membership-list.ts";
@@ -23,7 +23,8 @@ async function standingOf(storage: KeyValueStore, slot: string): Promise<Standin
   const record = await storedRecord(storage);
   if (record.memberships.some((held) => held.keySlot === slot)) return "member";
   if (slot === DEFAULT_SLOT && (await legacyMembership(storage)) !== undefined) return "member";
-  return record.slots.find((claim) => claim.slot === slot)?.phase ?? "none";
+  const claim = record.slots.find((held) => held.slot === slot);
+  return claim === undefined || (claim.phase === "retiring" && !deletesKeys(claim)) ? "none" : claim.phase;
 }
 
 /**

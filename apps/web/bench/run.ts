@@ -95,7 +95,7 @@ await inOrder(
       };
       if (build.dist === "") delete env["BENCH_WEB_DIST"];
       else env["BENCH_WEB_DIST"] = build.dist;
-      const code = await Bun.spawn(["bunx", "playwright", "test", "-c", "bench/playwright.config.ts"], {
+      const code = await Bun.spawn(["bunx", "playwright", "test", "-c", "bench/playwright.config.ts", "render.bench"], {
         cwd: WEB,
         env,
         stdio: ["inherit", "inherit", "inherit"],

@@ -203,3 +203,35 @@ test("refresh while a switch suspends reads only the folders open in the visible
     .map((call) => call.path);
   expect(folders).toEqual(["/first", "/first/open"]);
 });
+
+test("a refresh that answers after a later one changes neither the folder nor the marks", async () => {
+  const { connection, pending } = fakeConnection();
+  const shown = createRef<FileTree>();
+
+  function Tree() {
+    const tree = useFileTree(connection, "/work", null);
+    useImperativeHandle(shown, () => tree, [tree]);
+    return null;
+  }
+  const answer = (from: number, name: string, code = 0) =>
+    act(async () => {
+      for (const { kind, done } of pending.slice(from, from + 2)) {
+        const stdout = kind === "dir" ? `f\t${name}\0` : `/work\0 M ${name}\0`;
+        done.resolve({ code, stdout: encode(stdout), stderr: "" });
+      }
+    });
+
+  await act(async () => root.render(<Tree />));
+  await answer(0, "first.txt");
+  // The window is focused twice while the machine is slow to answer.
+  shown.current?.refresh();
+  shown.current?.refresh();
+  expect(pending).toHaveLength(6);
+  await answer(4, "newest.txt");
+  const newest = shown.current;
+  expect(newest?.state.folders.get("")).toMatchObject({ phase: "read", entries: [{ name: "newest.txt" }] });
+  await answer(2, "older.txt", 1);
+  expect(shown.current?.state.folders.get("")).toEqual(newest?.state.folders.get(""));
+  expect(shown.current?.marks).toEqual(newest?.marks ?? null);
+  expect(shown.current?.marks?.top).toBe("/work");
+});

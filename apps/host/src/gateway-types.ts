@@ -6,11 +6,12 @@ import type { AuditSink } from "./audit/audit-tap.ts";
 import type { DeviceSurface } from "./device-surface.ts";
 import type { E2eeDeps, E2eeTransport } from "./e2ee/accept.ts";
 import type { E2eeWire } from "./e2ee/links.ts";
+import type { PreparedHello } from "./e2ee/prepared-hello.ts";
 import type { LiveSessions } from "./e2ee/sessions.ts";
-import type { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { McpSurface } from "./mcp-surface.ts";
 import type { IdleOutputWindow } from "./output-coalescer.ts";
+import type { OwnState } from "./own-state-link.ts";
 import type { MeshJoinRoute, MeshRevokeRoute, PairRoute } from "./owner-routes.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { RunTokens } from "./resume/run-tokens.ts";
@@ -30,7 +31,7 @@ export interface GatewayOptions {
   readonly hcVersion: string;
   /** Names besides IP literals and localhost that a token-free HTTP read may carry in Host: this machine's own names. */
   readonly hostNames: ReadonlySet<string>;
-  readonly openPipe: (options?: OpenPipeOptions) => ChildLink;
+  readonly openPipe: (options?: OpenPipeOptions) => ChildLink | undefined;
   /** The OSC 7577 token hook each client connection's runs go through; unset while program resume is off. */
   readonly runTokens?: (() => RunTokens) | undefined;
   /** Where a new terminal that names no folder starts (#3040): the user's home on this machine. */
@@ -38,6 +39,8 @@ export interface GatewayOptions {
   readonly log: (line: string) => void;
   /** Where each remote session's exec, file and terminal-input calls are recorded (#2509); without it, nowhere. */
   readonly audit?: AuditSink | undefined;
+  /** What a file command from another machine never reaches: this host's own state. */
+  readonly ownState?: OwnState | undefined;
   /** Enables `/v1/e2ee`: the Noise record layer in front of the same `hc connect` pipe. */
   readonly e2ee?:
     | (E2eeDeps & {
@@ -54,8 +57,8 @@ export interface GatewayOptions {
         readonly meshRound?: { readonly running: boolean; readonly over: () => Promise<void> };
       })
     | undefined;
-  /** Answers an early hello before key confirmation, within its own budget (#1271); absent, every hello waits. */
-  readonly speculative?: Pick<SpeculativeHello, "answer" | "settle"> | undefined;
+  /** Answers an early hello before key confirmation (#1271); absent, every hello waits. */
+  readonly preparedHello?: Omit<PreparedHello, "watch"> | undefined;
   /** For tests: the direct-path idle close (default {@link DIRECT_IDLE_MS}). */
   readonly directIdleMs?: number | undefined;
   /** For tests: how long a detached hc session waits for its client's resume (default RESUME_GRACE_MS). */

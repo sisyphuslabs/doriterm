@@ -1,6 +1,6 @@
 // Every path this recorder writes or removes comes from here. A removal re-derives its path from
 // the roots and the session name on every call and refuses anything it cannot prove is that
-// session's own socket or temp snapshot: an empty variable once turned an rm into a home-folder
+// session's own socket or snapshot: an empty variable once turned an rm into a home-folder
 // wipe, so nothing here trusts a path handed to it.
 import { unlinkSync } from "node:fs";
 import { homedir } from "node:os";
@@ -76,7 +76,7 @@ export const ptyPaths = (roots: Roots, session: string): PtyPaths => {
   };
 };
 
-export type OwnedFile = "socket" | "socketTemp" | "snapshotTemp";
+export type OwnedFile = "socket" | "socketTemp" | "snapshot" | "snapshotTemp";
 
 export const removeOwned = (
   roots: Roots,

@@ -127,15 +127,19 @@ test("what onData throws ends the stream and rejects closed", async () => {
   expect(hasCode(await settled(stream.write(new Uint8Array(1))), "hc_stream_lost")).toBe(true);
 });
 
-test("a core that takes the call and never answers is hc_timeout, with the socket closed", async () => {
+test("a core that never answers, nor closes, is hc_timeout, with the socket closed whole", async () => {
+  let peer: Socket | undefined;
   const called = Promise.withResolvers<void>();
   const ended = Promise.withResolvers<void>();
   const path = await framedPeer({
-    onCall: () => called.resolve(),
-    onEnd: (socket) => {
-      socket.end();
-      ended.resolve();
+    onCall: (socket) => {
+      socket.on("close", () => ended.resolve());
+      // Writing to a socket that was only half-closed goes on for ever; a closed one fails.
+      socket.on("error", () => {});
+      called.resolve();
+      peer = socket;
     },
+    onEnd: () => peer?.write("still here"),
   });
   jest.useFakeTimers();
   try {

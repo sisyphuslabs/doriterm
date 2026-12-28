@@ -9,6 +9,8 @@ export type Probe = {
   readonly host: string;
   readonly stateDir: string;
   readonly statusAnswered: boolean;
+  /** Why the host there cannot read its mesh state, in its own words; empty when it can. */
+  readonly unreadable: string;
   readonly meshId: string;
   readonly self: string;
   /** A second state dir on the machine that holds a mesh, and that mesh's id when readable. */
@@ -19,12 +21,17 @@ export type Probe = {
 
 export const quote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
-// Exit codes: 0 answered, 3 the host refused, 4 nothing answered (no socket, refused, no reply).
+// What the host CLI prints for a host in no mesh; it exits 1 for that and for an unreadable mesh.
+const NO_MESH = "this host is in no mesh";
+
+// Arguments: the state dir and how many seconds the host gets. Exit codes: 0 answered, 1 its mesh
+// state is unreadable (the reason is printed), 3 the host refused, 4 nothing answered (no socket,
+// refused, no reply).
 const PY_CONTROL = [
   "import json,os,socket,sys",
   "try:",
   " os.chdir(sys.argv[1])",
-  " s=socket.socket(socket.AF_UNIX);s.settimeout(130);s.connect('host.sock')",
+  " s=socket.socket(socket.AF_UNIX);s.settimeout(float(sys.argv[2]));s.connect('host.sock')",
   " s.sendall((sys.stdin.read().strip()+'\\n').encode())",
   " b=b''",
   " while not b.endswith(b'\\n'):",
@@ -35,11 +42,17 @@ const PY_CONTROL = [
   "except Exception as e:",
   " print(e,file=sys.stderr);sys.exit(4)",
   "if not r.get('ok'): print(r.get('error'),file=sys.stderr);sys.exit(3)",
-  "print(json.dumps(r.get('result')))",
+  "v=r.get('result')",
+  "if isinstance(v,dict) and v.get('unreadable'): print(v['unreadable']);sys.exit(1)",
+  "print(json.dumps(v))",
 ].join("\n");
 
-const control = `py() { [ "\${DORIFACE_REMOTE_PY:-python3}" != none ] && command -v "\${DORIFACE_REMOTE_PY:-python3}" >/dev/null 2>&1; }
-ask() { if py; then "\${DORIFACE_REMOTE_PY:-python3}" -c ${quote(PY_CONTROL)} "$1"; else return 9; fi; }`;
+const control = `py() { [ "\${DORIFACE_REMOTE_PY:-python3}" != none ] && "\${DORIFACE_REMOTE_PY:-python3}" -c '' >/dev/null 2>&1; }
+ask() { if py; then "\${DORIFACE_REMOTE_PY:-python3}" -c ${quote(PY_CONTROL)} "$1" "$2"; else return 9; fi; }`;
+
+// Both state dirs are asked within the 60 s the probe gets (PROBE_SECONDS in enroll.ts).
+const STATUS_SECONDS = 15;
+const JOIN_SECONDS = 130;
 
 const field = (name: string): string => `sed -n 's/.*"${name}":"\\([^"]*\\)".*/\\1/p' | head -n 1`;
 
@@ -55,13 +68,16 @@ const locate = (stateDir: string | undefined): string =>
     control,
     "h=$(command -v doriface-host 2>/dev/null || true)",
     'if [ -z "$h" ] && [ -x "$HOME/.local/bin/doriface-host" ]; then h="$HOME/.local/bin/doriface-host"; fi',
-    'sd=""; keyed=""; status=""; answered=no',
+    'sd=""; keyed=""; status=""; unreadable=""; answered=no',
     `for d in ${dirsOf(stateDir)}; do`,
     '  [ -f "$d/host-keys.json" ] || continue',
     '  [ -n "$keyed" ] || keyed="$d"',
-    `  via=py; rc=0; out=$(echo '{"op":"mesh-status"}' | ask "$d" 2>/dev/null) || rc=$?`,
-    '  if [ "$rc" = 9 ] && [ -n "$h" ]; then via=cli; rc=0; out=$("$h" mesh status --json --state-dir "$d" 2>/dev/null) || rc=$?; fi',
-    '  if [ "$rc" = 0 ] || { [ "$rc" = 1 ] && [ "$via" = cli ]; }; then sd="$d"; status="$out"; answered=yes; break; fi',
+    `  rc=0; out=$(echo '{"op":"mesh-status"}' | ask "$d" ${STATUS_SECONDS} 2>/dev/null) || rc=$?`,
+    '  if [ "$rc" = 9 ] && [ -n "$h" ]; then rc=0; out=$("$h" mesh status --json --state-dir "$d" 2>/dev/null) || rc=$?; fi',
+    '  if [ "$rc" = 0 ]; then sd="$d"; status="$out"; answered=yes; break; fi',
+    '  if [ "$rc" = 1 ] && [ -n "$out" ]; then',
+    `    sd="$d"; answered=yes; [ "$out" = ${quote(NO_MESH)} ] || unreadable="$out"; break`,
+    "  fi",
     "done",
     '[ -n "$sd" ] || sd="$keyed"',
     'stray=""; straymesh=""',
@@ -77,6 +93,7 @@ export const probeScript = (stateDir?: string): string =>
     'status=$(printf %s "$status" | tr -d " \\n")',
     'echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "hostname=$(hostname)"',
     'echo "user=$(id -un)"; echo "uid=$(id -u)"; echo "host=$h"; echo "state=$sd"; echo "answered=$answered"',
+    `printf 'unreadable=%s\\n' "$(printf %s "$unreadable" | tr "\\n" " ")"`,
     'echo "stray=$stray"; echo "straymesh=$straymesh"',
     `echo "mesh=$(printf %s "$status" | ${field("meshId")})"`,
     `echo "self=$(printf %s "$status" | ${field("self")})"`,
@@ -130,7 +147,7 @@ export const joinScript = (stateDir?: string): string =>
     'if [ -z "$sd" ]; then echo "no doriface-host state dir on this machine" >&2; exit 3; fi',
     `request=$(printf '{"op":"mesh-join","target":"%s","yes":true}' "$link")`,
     // The reply names the inviting host, not this one, so it is not read (see reportJoined).
-    'rc=0; printf %s "$request" | ask "$sd" >/dev/null || rc=$?',
+    `rc=0; printf %s "$request" | ask "$sd" ${JOIN_SECONDS} >/dev/null || rc=$?`,
     'if [ "$rc" = 9 ]; then',
     step(
       'printf "%s\\n" "$link" | "$h" mesh join --wait-host 60 --yes --state-dir "$sd" --from-file /dev/stdin',
@@ -173,6 +190,7 @@ export const parseProbe = (output: string): Probe => {
     host: get("host"),
     stateDir: get("state"),
     statusAnswered: get("answered") === "yes",
+    unreadable: get("unreadable"),
     meshId: get("mesh"),
     self: get("self"),
     strayStateDir: get("stray"),

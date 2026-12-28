@@ -26,7 +26,7 @@ export type Checkout =
 
 const CHECKOUT_SCRIPT = `command -v git >/dev/null 2>&1 || { echo "git is missing" >&2; exit 3; }
 case $REPO in "~") REPO=$HOME ;; "~/"*) REPO="$HOME/\${REPO#"~/"}" ;; esac
-[ -d "$REPO" ] || { echo repo=false; echo exists=false; exit 0; }
+[ -e "$REPO" ] || { echo repo=false; echo exists=false; exit 0; }
 root=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null) || { echo repo=false; exit 0; }
 echo repo=true
 echo "root=$root"

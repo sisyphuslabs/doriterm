@@ -150,16 +150,18 @@ for (const type of ["foreground", "title"] as const) {
     const channels = new Set<number>();
     const socket = await routeHcSocket(page, {
       received(frame) {
-        const payload = frame.slice(9).split("\n")[0]?.trim() ?? "";
-        if (!payload.startsWith("{")) return;
-        const reply: unknown = JSON.parse(payload);
-        const result = isJsonObject(reply) ? reply["result"] : undefined;
-        if (isJsonObject(result) && typeof result["channel"] === "number" && "seq" in result)
-          channels.add(result["channel"]);
-        const params: unknown = isJsonObject(reply) ? reply["params"] : undefined;
-        if (!isHcEvent(params) || params.type !== "foreground" || params.data === null) return;
-        const terminal = eventAddress(params);
-        if (terminal !== undefined) foregroundOf(terminal).resolve(params.data.cwd);
+        // hc writes events that come together as lines of one frame.
+        for (const line of frame.slice(9).split("\n")) {
+          if (!line.startsWith("{")) continue;
+          const reply: unknown = JSON.parse(line);
+          const result = isJsonObject(reply) ? reply["result"] : undefined;
+          if (isJsonObject(result) && typeof result["channel"] === "number" && "seq" in result)
+            channels.add(result["channel"]);
+          const params: unknown = isJsonObject(reply) ? reply["params"] : undefined;
+          if (!isHcEvent(params) || params.type !== "foreground" || params.data === null) continue;
+          const terminal = eventAddress(params);
+          if (terminal !== undefined) foregroundOf(terminal).resolve(params.data.cwd);
+        }
       },
     });
     // The page reads git facts again every five seconds, and a read that finds them changed draws the whole workspace

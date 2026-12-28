@@ -20,6 +20,9 @@ const STARTS_OR_LOADS: Readonly<Record<string, string>> = {
   "require.ts": 'export const a = () => require("child_process").execSync("true");',
   "require-alias.ts": 'const load = require;\nexport const a = () => load("child_process");',
   "meta.ts": 'export const a = () => import.meta.require("child_process");',
+  "meta-alias.ts":
+    'const load = import.meta.require;\nexport const a = () => load("child_process");',
+  "meta-outside.ts": 'export const a = () => import.meta.require("../tools/run.ts");',
   "import.ts":
     'import { execSync } from "node:child_process";\nexport const a = () => execSync("true");',
   "dynamic.ts":
@@ -59,6 +62,7 @@ const ORDINARY = `import { join } from "node:path";
 import { rawOf } from "./json.ts";
 import schema from "../schema/hc.openrpc.json" with { type: "json" };
 export { HC_METHODS } from "./hc/client.ts";
+export const later = (): unknown => import.meta.require("./json.ts");
 export type Shape = { readonly require: string; readonly Bun: number };
 export const ok = async (dir: string) => {
   const hc = { require: (name: string) => name, process: 1 };

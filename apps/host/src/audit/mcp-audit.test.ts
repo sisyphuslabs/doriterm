@@ -4,6 +4,7 @@ import { serveMcpLines } from "../mcp/serve.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import type { AuditRecord } from "./audit-tap.ts";
 import { mcpAudit } from "./mcp-audit.ts";
+import { SCOPES } from "../state/scopes.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 const SECRET = "mcp-canary-41c2";
@@ -36,7 +37,7 @@ test("an MCP tool call leaves one record with its first words, never its stdin, 
       },
     },
   });
-  serveMcpLines(link, { hostVersion: "1", runHc, audit });
+  serveMcpLines(link, { hostVersion: "1", scopes: () => SCOPES, runHc, audit });
   const args = ["exec", `curl -H 'Authorization: Bearer ${SECRET}' https://example.invalid`];
   const line = {
     jsonrpc: "2.0",

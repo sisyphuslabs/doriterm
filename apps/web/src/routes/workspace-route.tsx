@@ -31,8 +31,8 @@ const Workspace = workspace.Component;
 const RemovedMembership = lazy(() =>
   import("../settings/membership-device.tsx").then((module) => ({ default: module.RemovedMembership })),
 );
-const JoinRequestCard = lazy(() =>
-  import("../mesh/join-request-card.tsx").then((module) => ({ default: module.JoinRequestCard })),
+const WaitingRequest = lazy(() =>
+  import("../workspace/waiting-request.tsx").then((module) => ({ default: module.WaitingRequest })),
 );
 const RestoreMemberNotices = lazy(() =>
   import("../restore/member-notices.tsx").then((module) => ({ default: module.RestoreMemberNotices })),
@@ -126,7 +126,7 @@ export function WorkspaceRoute() {
         <Workspace connection={shown} />
         {state.phase === "open" ? (
           <Suspense fallback={null}>
-            <JoinRequestCard connection={state.connection} />
+            <WaitingRequest connection={state.connection} />
           </Suspense>
         ) : null}
         {notices}

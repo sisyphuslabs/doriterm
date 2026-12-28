@@ -6,8 +6,9 @@ import type { Terminal } from "./__generated__/hc-api.ts";
  */
 export const SPACE_LABEL = "space";
 
-/** A path's parts on either separator, so a Windows path splits as a POSIX one does. */
-export const pathParts = (path: string): readonly string[] => path.split(/[\\/]/).filter((part) => part !== "");
+/** Absolute POSIX paths can contain literal backslashes. */
+export const pathParts = (path: string): readonly string[] =>
+  path.split(path.startsWith("/") ? "/" : /[\\/]/).filter((part) => part !== "");
 
 const DRIVE = /^[A-Za-z]:$/;
 const LETTER = /^[A-Za-z]$/;
@@ -48,8 +49,6 @@ const POSIX_SYSTEM: ReadonlySet<string> = new Set([
   "private",
   "private/var",
   "private/etc",
-  "root",
-  "var/root",
   "usr/libexec",
   "opt/homebrew",
 ]);
@@ -78,7 +77,7 @@ function windowsRest(dir: string): readonly string[] | undefined {
   if (DRIVE.test(parts[0] ?? "")) return below(1);
   if (verbatim !== null && parts[0]?.toLowerCase() === "unc") return below(3);
   if (bare.startsWith("\\\\")) return below(2);
-  if (bare.includes("\\")) return below(0);
+  if (!bare.startsWith("/") && bare.includes("\\")) return below(0);
   return undefined;
 }
 
@@ -104,7 +103,8 @@ const MOUNTED_SYSTEM: ReadonlySet<string> = new Set([
 export function isSystemDirectory(dir: string): boolean {
   const windows = windowsRest(dir);
   if (windows !== undefined) return windows[0] === WINDOWS_SYSTEM_TREE || WINDOWS_SYSTEM.has(windows.join("/"));
-  const parts = pathParts(dir);
+  const path = pathParts(dir);
+  const parts = path.slice(0, 3).join("/") === "System/Volumes/Data" ? path.slice(3) : path;
   const mounted = mountedTop(parts);
   if (mounted !== undefined && MOUNTED_SYSTEM.has(mounted)) return true;
   return parts[0] === MAC_SYSTEM_TREE || POSIX_SYSTEM.has(parts.join("/"));

@@ -42,9 +42,10 @@ export const hcClient = (transport: Rpc) => {
   const typed = async <M extends Known>(
     method: M,
     params: HcMethods[M]["params"],
+    signal?: AbortSignal,
   ): Promise<HcMethods[M]["result"]> => {
     checkOptions(fail, `hc.${method}`, params, HC_PARAM_NAMES[method]);
-    return checked(method, await rpc(method, params));
+    return checked(method, await rpc(method, params, signal));
   };
   const live = async (): Promise<{
     readonly version: string;
@@ -62,7 +63,8 @@ export const hcClient = (transport: Rpc) => {
   return {
     ...bindHc(typed),
     call: typed,
-    callAny: (method: string, params: Raw = {}): Promise<unknown> => rpc(method, params),
+    callAny: (method: string, params: Raw = {}, signal?: AbortSignal): Promise<unknown> =>
+      rpc(method, params, signal),
     methods: async (): Promise<readonly string[]> => (await live()).methods,
     supports: async (method: string): Promise<boolean> => (await live()).methods.includes(method),
     coverage: async (): Promise<Coverage> => {

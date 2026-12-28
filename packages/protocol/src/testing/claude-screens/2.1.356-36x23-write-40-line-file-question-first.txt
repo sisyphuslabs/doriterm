@@ -1,0 +1,23 @@
+  31 long line 31
+  32 long line 32
+  33 long line 33
+  34 long line 34
+  35 long line 35
+  36 long line 36
+  37 long line 37
+  38 long line 38
+  39 long line 39
+  40 long line 40
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create
+ new-q6a6382f.md?
+ ❯ 1. Yes
+   2. Yes, and switch to accept
+      edits (auto-approve file
+      edits and common file
+      commands) for this session
+      (shift+tab)
+   3. No
+ ↑ 36 more lines
+ tab to amend · esc to cancel

@@ -14,7 +14,16 @@ type Job = {
 type Workflow = { on: { push?: { branches?: string[] }; pull_request?: unknown }; jobs: Record<string, Job> };
 
 const ROOT = join(import.meta.dir, "..", "..");
-const ci = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8")) as Workflow;
+const workflow = (file: string): Workflow =>
+  Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", file), "utf8")) as Workflow;
+const ci = workflow("ci.yml");
+// ci.yml says when the Windows job runs; its own workflow says where (#1886).
+Object.assign(ci.jobs, {
+  "windows-private-state": {
+    ...workflow("windows-private-state.yml").jobs["windows-private-state"],
+    ...ci.jobs["windows-private-state"],
+  },
+});
 const builder = JSON.parse(readFileSync(join(ROOT, "apps", "desktop", "electron-builder.json"), "utf8")) as {
   productName: string;
   executableName?: string;
@@ -40,7 +49,7 @@ const runsOn = (job: Job, contexts: Record<string, Value>): Value =>
 // The macOS jobs also run on the nightly schedule, every one of them, whatever the paths (#3166).
 const scoped = (contexts: Record<string, Value>, desktop: string): Record<string, Value> => ({
   ...contexts,
-  needs: { "macos-scope": { outputs: { desktop, current: "true" } } },
+  needs: { "macos-scope": { outputs: { desktop, ios: "true", install: "true", current: "true" } } },
 });
 const pullRequest = (draft: boolean): Record<string, Value> => ({
   github: { event_name: "pull_request", ref: "refs/pull/7/merge", event: { pull_request: { draft } } },
@@ -69,15 +78,15 @@ test("the platform jobs run on a push to dev, never on a merge group; only the d
       otherBranch: false,
     });
   }
-  // A ready pull request that does not reach the desktop app runs no Linux Desktop job; Desktop (macOS) runs on Linux
-  // there, skips its steps and passes, like a dev push it does not reach (runs-on below).
-  const linux = ci.jobs["desktop"];
-  if (linux === undefined) throw new Error("missing desktop");
-  expect(Boolean(runsOn(linux, scoped(pullRequest(false), "false")))).toBe(false);
+  // A ready pull request that does not reach the desktop app runs neither Desktop job.
+  for (const id of desktop) {
+    const runs = Boolean(runsOn(ci.jobs[id] ?? {}, scoped(pullRequest(false), "false")));
+    expect({ id, runs }).toEqual({ id, runs: false });
+  }
 });
 
-// A macOS job whose inputs did not change must not wait for a macOS runner: it runs on Linux and reports success (#3166).
-test("each macOS job takes a Mac only when macos-scope says its inputs changed, and runs nightly", () => {
+// A macOS job whose inputs did not change must not wait for a macOS runner: it is skipped (#3166).
+test("each macOS job runs, always on a Mac, only when macos-scope says its inputs changed, and runs nightly", () => {
   for (const [id, flag, mac] of [
     ["desktop-macos", "desktop", "instabox-macos"],
     ["install-macos", "install", "macos-latest"],
@@ -85,28 +94,27 @@ test("each macOS job takes a Mac only when macos-scope says its inputs changed, 
   ] as const) {
     const job = ci.jobs[id];
     if (job === undefined) throw new Error(`missing ${id}`);
-    const runner = (value: string): Value =>
-      evaluate(job["runs-on"] ?? "", {
-        contexts: { ...event("push", "refs/heads/dev"), needs: { "macos-scope": { outputs: { [flag]: value } } } },
-      });
-    expect({ id, needs: job.needs, changed: runner("true"), unchanged: runner("false") }).toEqual({
+    const runs = (name: string, value: string): boolean =>
+      Boolean(
+        runsOn(job, { ...event(name, "refs/heads/dev"), needs: { "macos-scope": { outputs: { [flag]: value } } } }),
+      );
+    expect({ id, needs: job.needs, changed: runs("push", "true"), unchanged: runs("push", "false") }).toEqual({
       id,
       needs: "macos-scope",
-      changed: mac,
-      unchanged: "ubuntu-latest",
+      changed: true,
+      unchanged: false,
     });
-    expect({ id, nightly: Boolean(runsOn(job, event("schedule", "refs/heads/dev"))) }).toEqual({ id, nightly: true });
-    expect({ id, manual: Boolean(runsOn(job, event("workflow_dispatch", "refs/heads/dev"))) }).toEqual({
-      id,
-      manual: true,
-    });
+    const runner = job["runs-on"] ?? "";
+    expect(runner.includes("${{") ? evaluate(runner, { contexts: event("push", "refs/heads/dev") }) : runner).toBe(mac);
+    expect({ id, nightly: runs("schedule", "true") }).toEqual({ id, nightly: true });
+    expect({ id, manual: runs("workflow_dispatch", "true") }).toEqual({ id, manual: true });
   }
 });
 
 test("only internal events and same-repository team PRs can select the InstaBox Mac", () => {
   const expression = ci.jobs["desktop-macos"]?.["runs-on"] ?? "";
   const repository = "org/project";
-  const select = (github: Value, desktop = "true") => evaluate(expression, { contexts: scoped({ github }, desktop) });
+  const select = (github: Value) => evaluate(expression, { contexts: { github } });
   for (const event_name of ["push", "schedule", "workflow_dispatch"]) {
     expect(select({ event_name })).toBe("instabox-macos");
   }
@@ -125,7 +133,6 @@ test("only internal events and same-repository team PRs can select the InstaBox 
   }
   expect(select({ event_name: "pull_request" })).toBe("macos-latest");
   expect(select({})).toBe("macos-latest");
-  expect(select(pr("fork/project", "NONE"), "false")).toBe("ubuntu-latest");
 });
 
 // electron-builder names the Linux binary executableName, and the macOS bundle and its binary executableName ?? productName.

@@ -1,12 +1,12 @@
 import { base64urlEncode } from "@doriface/crypto";
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 import type { KeyValueStore } from "../storage/idb.ts";
-import type { KeyGrant, KeyName, PublicHalves } from "../storage/key-authority.ts";
+import { type KeyGrant, type KeyName, OwnKeyError, type PublicHalves } from "../storage/key-authority.ts";
 import { readStoredKey } from "../storage/stored-key.ts";
 import { changeRecord } from "./mesh-record.ts";
-import { DEFAULT_SLOT, type EnrollingClaim, type MeshRecord, storedRecord } from "./membership-list.ts";
+import { DEFAULT_SLOT, deletesKeys, type EnrollingClaim, type MeshRecord, storedRecord } from "./membership-list.ts";
 
-export class SlotNotEnrolled extends Error {
+export class SlotNotEnrolled extends OwnKeyError {
   override readonly name = "SlotNotEnrolled";
 }
 
@@ -15,7 +15,7 @@ const refuse = (why: string): never => {
 };
 
 const retiring = (record: MeshRecord, slot: string): boolean =>
-  record.slots.some((claim) => claim.slot === slot && claim.phase === "retiring");
+  record.slots.some((claim) => claim.slot === slot && claim.phase === "retiring" && deletesKeys(claim));
 
 const RECORDED: Readonly<Record<KeyName, "signPub" | "devicePub">> = {
   "mesh-sign-key": "signPub",
@@ -58,14 +58,20 @@ function publicOf(name: KeyName, stored: unknown): string | undefined {
  * default slot's pairing identity. Every use then checks that the slot is still at that generation and not being
  * retired, and that the key in hand is the very key stored there and recorded for that generation: a key held from
  * before, in any cache of any context, is refused once its mesh is left, its join retired, or its slot given new keys.
+ *
+ * The default slot's Noise key is also the one this browser pairs with. A join that ends there before it held a mesh leaves
+ * that key where it is, so a pairing that loaded it meanwhile goes on (#5529); the join's signing key ends with the join.
  */
 export async function slotAuthority(storage: KeyValueStore, keys: KeyValueStore, slot: string): Promise<KeyGrant> {
   const record = await storedRecord(storage);
+  const member = record.memberships.find((held) => held.keySlot === slot);
   const generation =
-    record.memberships.find((held) => held.keySlot === slot)?.generation ??
+    member?.generation ??
     record.slots.flatMap((claim) => (claim.slot === slot && claim.phase === "enrolling" ? [claim.generation] : []))[0];
   if (retiring(record, slot)) refuse("This mesh identity is being removed from this browser.");
   if (generation === undefined && slot !== DEFAULT_SLOT) refuse("This mesh identity is not enrolled on this browser.");
+  const outlivesJoin = (name: KeyName): boolean =>
+    slot === DEFAULT_SLOT && member === undefined && name === "device-key";
   const stored = async (name: KeyName) => publicOf(name, await readStoredKey(keys, name));
   const current = async (loaded: PublicHalves): Promise<boolean> => {
     const names = KEY_NAMES.filter((name) => loaded[name] !== undefined);
@@ -78,7 +84,7 @@ export async function slotAuthority(storage: KeyValueStore, keys: KeyValueStore,
       const now = await storedRecord(storage);
       if (retiring(now, slot)) refuse("This mesh identity is being removed from this browser.");
       const entry = generation === undefined ? undefined : entryAt(now, slot, generation);
-      if (generation !== undefined && entry === undefined)
+      if (generation !== undefined && entry === undefined && !outlivesJoin(name))
         refuse("This mesh identity was left or replaced on this browser.");
       const recorded = entry?.[RECORDED[name]];
       const mine = base64urlEncode(publicKey);
@@ -102,8 +108,12 @@ export async function slotAuthority(storage: KeyValueStore, keys: KeyValueStore,
       const seen = entryAt(await storedRecord(storage), slot, generation);
       if (seen !== undefined && settled(seen)) return;
       await changeRecord(storage, (now) => {
-        const entry =
-          entryAt(now, slot, generation) ?? refuse("This mesh identity was left or replaced on this browser.");
+        const entry = entryAt(now, slot, generation);
+        if (entry === undefined) {
+          if (KEY_NAMES.every((name) => loaded[name] === undefined || outlivesJoin(name)))
+            return { next: now, answer: undefined };
+          return refuse("This mesh identity was left or replaced on this browser.");
+        }
         settled(entry);
         const next = Object.fromEntries(pubs);
         const memberships = now.memberships.map((held) => (held === entry ? { ...held, ...next } : held));

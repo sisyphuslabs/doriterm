@@ -1,4 +1,5 @@
 import { coreError, DoritermError, REPORT_HC } from "./errors.ts";
+import { lostReplyHint, repeatOf, throughRestart, wrote, type Restart } from "./hc-retry.ts";
 import {
   hcConfig,
   hcSocketPath,
@@ -7,11 +8,12 @@ import {
   type HcOptions,
   type HcWhere,
 } from "./hc-socket.ts";
-import { isRaw, rawOf, text, type Raw } from "./json.ts";
+import { compact, count, isRaw, parseJson, rawOf, text, type Raw } from "./json.ts";
 import { exchange } from "./lines.ts";
 
 export type { HcOptions, HcWhere } from "./hc-socket.ts";
-export type Rpc = (method: string, params?: Raw) => Promise<unknown>;
+/** Aborting `signal` hangs up on hc, which ends an exec whose caller has gone. */
+export type Rpc = (method: string, params?: Raw, signal?: AbortSignal) => Promise<unknown>;
 
 export const LOCAL = "local";
 
@@ -111,6 +113,10 @@ export const replyError = (method: string, error: Raw): DoritermError => {
         "term.wait({ output }), then send again, with the same key if it had one",
     );
   }
+  // hc's own hint is a command line, which a script has no use for.
+  if (kind === "not_text") {
+    return coreError(kind, `hc ${method}: ${message}`, "files.readBytes(path) reads its bytes");
+  }
   return coreError(
     kind,
     `hc ${method}: ${message}`,
@@ -120,36 +126,81 @@ export const replyError = (method: string, error: Raw): DoritermError => {
   );
 };
 
+/** The core's name on a `socketError` (lines.ts). */
 export const hcUnreachable = (error: DoritermError): DoritermError =>
-  new DoritermError(
-    "hc_unreachable",
-    `hc core unreachable: ${error.message}`,
-    "start it with: hc server start",
-  );
+  error.code === "socket_denied"
+    ? new DoritermError(
+        "hc_denied",
+        `hc core not reached: ${error.message}`,
+        "nothing was sent, and the core may well be running: allow this process to open that " +
+          "socket (its owner and mode, or the sandbox's rules), then call again",
+      )
+    : new DoritermError(
+        "hc_unreachable",
+        `hc core unreachable: ${error.message}`,
+        "nothing was sent: dt.hc.server.status() waits for a core that restarts, then call again; " +
+          "start a stopped one with: hc server start",
+      );
 
-export const hcRpc = (options: HcOptions = {}, where: HcWhere = processWhere()): Rpc => {
-  return async (method, params = {}) => {
+// What is left of the caller's wait when it is sent again.
+const waitLeft = (params: Raw, elapsedMs: number): Raw => {
+  const timeout = count(params, "timeout");
+  return timeout === undefined
+    ? params
+    : { ...params, timeout: Math.max(timeout - elapsedMs / 1000, 0) };
+};
+
+/** With `restart`, a call that is safe to repeat outlives a restart of the core (hc-retry.ts). */
+export const hcRpc =
+  (options: HcOptions = {}, where: HcWhere = processWhere(), restart?: Restart): Rpc =>
+  async (method, params = {}, signal) => {
     let read: HcConfig | undefined;
     const config = (): HcConfig => (read ??= hcConfig(where));
-    const seconds = replySeconds(method, params, () => config().waitTimeout);
-    return exchange({
-      unix: hcSocketPath(options, where, config),
-      request: { jsonrpc: "2.0", id: 1, method, params: sendable(params) },
-      budgetMs: (seconds + MARGIN_SECONDS) * 1000,
-      settle: (reply) => answerOf(method, reply),
-      unreachable: hcUnreachable,
-      closed: (detail) =>
-        new DoritermError(
-          "hc_failed",
-          `hc ${method}: the connection closed before a reply${detail}`,
-          "the call may have taken effect: read the state (terminals, files) before you repeat it",
-        ),
-      timedOut: (ms) =>
-        new DoritermError(
-          "hc_timeout",
-          `hc ${method} gave no reply in ${ms} ms`,
-          "check the core is not stuck (hc server status); the call may still finish",
-        ),
-    });
+    // One address for every try: a restart must not lead the call to another core.
+    const unix = hcSocketPath(options, where, config);
+    const once = (name: string, given: Raw): Promise<unknown> =>
+      exchange({
+        unix,
+        request: { jsonrpc: "2.0", id: 1, method: name, params: sendable(given) },
+        budgetMs: (replySeconds(name, given, () => config().waitTimeout) + MARGIN_SECONDS) * 1000,
+        signal,
+        settle: (reply) => answerOf(name, reply),
+        unreachable: hcUnreachable,
+        closed: (detail) =>
+          new DoritermError(
+            "hc_failed",
+            `hc ${name}: the connection closed before a reply${detail}`,
+            lostReplyHint(name, given),
+          ),
+        timedOut: (ms) =>
+          new DoritermError(
+            "hc_timeout",
+            `hc ${name} gave no reply in ${ms} ms`,
+            "check the core is not stuck (hc server status); the call may still finish",
+          ),
+      });
+    if (restart === undefined) return once(method, params);
+    const repeat = repeatOf(method, params);
+    if (repeat === "single") return once(method, params);
+    // The caller still holds `params`: what is sent again is what was sent first.
+    const own = rawOf(parseJson(JSON.stringify(sendable(params))));
+    const lookAgain = (): Promise<unknown> =>
+      throughRestart(
+        {
+          repeat: "read",
+          signal,
+          send: () => once("doc.get", compact({ name: own["name"], on: own["on"] })),
+        },
+        restart,
+      );
+    return throughRestart(
+      {
+        repeat,
+        signal,
+        send: (elapsedMs) => once(method, elapsedMs === 0 ? own : waitLeft(own, elapsedMs)),
+        settle: (refusal) =>
+          method === "doc.set" ? wrote(own, refusal, lookAgain) : Promise.resolve(undefined),
+      },
+      restart,
+    );
   };
-};

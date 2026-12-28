@@ -187,4 +187,19 @@ describe("the shared machine order, read from every core as one (#2531)", () => 
     expect(held.order("box")).toEqual(["routing", "box", "lab"]);
     expect(held.order("routing")).toEqual(["routing", "box", "lab"]);
   });
+
+  test("a read that fails after its machine was let go books no further read (#2446)", async () => {
+    const pending = Promise.withResolvers<{ readonly value: JsonValue; readonly version: number }>();
+    const calls: DocCalls = { get: () => pending.promise, set: async () => ({ version: 1 }) };
+    const booked: number[] = [];
+    const shared = new SharedOrder(calls, () => undefined, {
+      device: "d1",
+      schedule: (_run, inMs) => (booked.push(inMs), () => undefined),
+    });
+    shared.sync(new Set<string | null>(["studio"]), false);
+    shared.sync(new Set<string | null>(), false);
+    pending.reject(new Error("doc.get failed"));
+    await settled();
+    expect(booked).toEqual([]);
+  });
 });

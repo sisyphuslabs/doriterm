@@ -68,6 +68,13 @@ const refuseAll =
   (reason: string): PeerCheck =>
   () => ({ allowed: false, reason });
 
+/**
+ * The check a caller applies to the host it reached, on the connection it goes on to use: the socket's file was judged by its
+ * path. Windows tells this only to the end that listens, and keeps the state folder private by its ACL.
+ */
+export const listenerCheck = (): PeerCheck =>
+  process.platform === "win32" ? () => ({ allowed: true }) : hostPeerCheck();
+
 /** The check the running host applies on this platform; one that cannot be set up refuses every caller. */
 export function hostPeerCheck(): PeerCheck {
   try {

@@ -9,8 +9,9 @@ import {
   type Unsubscribe,
 } from "./link.ts";
 import { MAX_SESSION_SEND_BYTES } from "./limits.ts";
-import { SendWindow } from "./send-window.ts";
+import { SendWindow, type SendWindowStalls } from "./send-window.ts";
 import { type WakeClock, watchWake } from "./wake-watch.ts";
+import { FIRST_ANNOUNCED, FIRST_INCLUDED } from "./first-message.ts";
 import { closeSocket, isOpen } from "./socket.ts";
 import {
   CloseCode,
@@ -42,7 +43,12 @@ export class WebSocketLink implements ByteLink {
   constructor(
     ws: WebSocket,
     pingIntervalMs = PING_INTERVAL_MS,
-    options: { readonly credit?: boolean; readonly wakeClock?: WakeClock | undefined } = {},
+    options: {
+      readonly credit?: boolean;
+      readonly wakeClock?: WakeClock | undefined;
+      /** The link asked whether this relay takes a first message with the dial: it says so here, if it does. */
+      readonly announced?: (() => void) | undefined;
+    } = {},
   ) {
     this.#ws = ws;
     this.#credit = options.credit === true;
@@ -52,12 +58,13 @@ export class WebSocketLink implements ByteLink {
       (chunk) => this.#consumed(chunk.byteLength),
     );
     this.#stopPings = keepAlive(ws, pingIntervalMs);
-    const { wakeClock } = options;
+    const { announced, wakeClock } = options;
     this.#stopWake =
       wakeClock === undefined ? () => {} : watchWake(ws, (why) => this.#shut(CloseCode.IdleTimeout, why), wakeClock);
     ws.addEventListener("message", (event: MessageEvent<unknown>) => {
       // The relay answers pings itself, so a pong says nothing about the host.
       if (event.data === PONG) return;
+      if (announced !== undefined && event.data === FIRST_ANNOUNCED) return announced();
       this.#heardAt = performance.now();
       if (this.#credit && typeof event.data === "string" && event.data.startsWith("c:")) {
         return this.#credited(event.data);
@@ -81,6 +88,11 @@ export class WebSocketLink implements ByteLink {
     return this.#closeCode;
   }
 
+  /** Credit stalls of this link's send window: time the page waited for credit. */
+  get stalls(): SendWindowStalls {
+    return this.#window.stalls;
+  }
+
   send(bytes: Uint8Array): void {
     if (this.#closed.fired || !isOpen(this.#ws)) throw new LinkClosedError("relay socket is closed");
     if (bytes.byteLength > MAX_SESSION_SEND_BYTES) {
@@ -93,6 +105,22 @@ export class WebSocketLink implements ByteLink {
       },
       () => {},
     );
+  }
+
+  /**
+   * The message this link's dial carried: the host has it when the relay says so (the result), else it goes out now. Its
+   * bytes count as in flight either way, since the host's credit covers them.
+   */
+  first(bytes: Uint8Array): boolean {
+    const included = this.#ws.protocol === FIRST_INCLUDED;
+    if (included)
+      this.#window.admit(
+        bytes.byteLength,
+        () => {},
+        () => {},
+      );
+    else this.send(bytes);
+    return included;
   }
 
   /** Resolves once every send has gone to the socket, none still waiting for credit. */
@@ -108,8 +136,13 @@ export class WebSocketLink implements ByteLink {
     return this.#closed.add(listener);
   }
 
-  close(): void {
-    this.#shut(CloseCode.Normal, "");
+  /**
+   * A link given up as silent (4408) may be sound: at 1000 the host would end the session that is to go on over the next
+   * one. Here it is a close like any other.
+   */
+  close(code?: number): void {
+    if (isOpen(this.#ws)) closeSocket(this.#ws, code === CloseCode.IdleTimeout ? code : CloseCode.Normal, "");
+    this.#finish(CloseCode.Normal, "");
   }
 
   #credited(text: string): void {

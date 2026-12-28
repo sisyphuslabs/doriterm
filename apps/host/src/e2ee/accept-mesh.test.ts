@@ -8,7 +8,7 @@ import { DEFAULT_PUSH_PREFS } from "@doriface/protocol";
 import { SubscriptionStore } from "../push/subscriptions.ts";
 import { cardBody } from "../state/mesh.ts";
 import { deviceOf, type Machine, machine, MeshFixture, signPubOf } from "../testing/mesh-history.ts";
-import { codeOf, linkOf, pairingHost, type PairingHost, runSession } from "../testing/pairing-harness.ts";
+import { codeOf, letIn, linkOf, pairingHost, type PairingHost, runSession } from "../testing/pairing-harness.ts";
 import { b64url, fromB64url, receiverKeys } from "../testing/push-receiver.ts";
 import { spendMeshOffer } from "./accept.ts";
 
@@ -234,7 +234,9 @@ describe("a client's own push association", () => {
     expect(mesh.store.authorizeIndex()?.client(deviceOf(phone))?.name).toBe("phone");
 
     const host = pairingHost({ dir, meshOffer: false, mesh: () => mesh.store });
-    const run = runSession(host, { kind: "lan" }, linkOf(host), { staticKey: rawStaticKey(phone.device) });
+    const known = { staticKey: rawStaticKey(phone.device) };
+    const run = runSession(host, { kind: "lan" }, { ...linkOf(host), wait: true }, known);
+    await letIn(host);
     expect(await run.host).toBeDefined();
     await run.client;
     expect(host.deps.devices.list().map((device) => device.clientStaticPub)).toContain(deviceOf(phone));

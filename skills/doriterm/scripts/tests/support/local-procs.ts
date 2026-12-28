@@ -19,13 +19,18 @@ const spawned = new Set<Proc>();
 
 export const ended = (proc: Proc): boolean => proc.exitCode !== null || proc.signalCode !== null;
 
-export const endGroup = (proc: Proc): void => {
-  if (ended(proc)) return;
+const killGroup = (proc: Proc): void => {
   try {
     process.kill(-proc.pid, "SIGKILL");
   } catch (error) {
-    if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") throw error;
+    if (!(error instanceof Error) || !("code" in error)) throw error;
+    // ESRCH: nobody is left in it. macOS says EPERM of a group whose last process just ended.
+    if (error.code !== "ESRCH" && error.code !== "EPERM") throw error;
   }
+};
+
+export const endGroup = (proc: Proc): void => {
+  if (!ended(proc)) killGroup(proc);
 };
 onCleanUp(() => {
   for (const proc of spawned) endGroup(proc);
@@ -96,6 +101,29 @@ export const deadlineBoard = () => {
   };
 };
 
+/** What the terminals of a fake core print, for a test that has to wait for it. */
+export const printBoard = () => {
+  const outputs = new Map<Proc, string>();
+  const watchers = new Set<() => void>();
+  return {
+    print: (proc: Proc, output: string): void => {
+      outputs.set(proc, output);
+      for (const look of watchers) look();
+    },
+    /** Resolves once a terminal has really printed `text`. */
+    printed: (text: string): Promise<void> =>
+      new Promise((seen) => {
+        const look = (): void => {
+          if (![...outputs.values()].some((output) => output.includes(text))) return;
+          watchers.delete(look);
+          seen();
+        };
+        watchers.add(look);
+        look();
+      }),
+  };
+};
+
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
 /** hc's machine.exec on a started process: stdin, its caps, and a deadline a test fires. */
@@ -130,6 +158,8 @@ export const execOnce = async (
     proc.exited,
   ]);
   disarm();
+  // As hc: what the command left in the background ends with it.
+  killGroup(proc);
   const stdout = capped(out, caps.out);
   const stderr = capped(err, caps.err);
   return execReply({

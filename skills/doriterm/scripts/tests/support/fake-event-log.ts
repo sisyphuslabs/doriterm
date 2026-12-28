@@ -51,6 +51,11 @@ export const fakeEventLog = (now: () => number) => {
       wake();
       return head;
     },
+    /** Loses the log, as a machine whose state folder was removed does: it counts from 1 again. */
+    restart: (): void => {
+      events = [];
+      head = 0;
+    },
     /** Drops every event at or below `seq`, as retention does. */
     forget: (seq: number): void => {
       events = events.filter((event) => event.seq > seq);

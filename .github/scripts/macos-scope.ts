@@ -2,10 +2,9 @@
 /**
  * Decides which macOS jobs a dev CI run needs (ci.yml's macos-scope job, #3166). GitHub's hosted macOS arm64 capacity
  * is scarce, and a job that never gets a runner fails the run that Deploy web needs green (#3103), so a macOS job runs
- * on a Mac only when the commit can reach what it builds. Otherwise it runs on Linux, skips its steps and reports
- * success with "skipped: no desktop/iOS change". Shared inputs (the workspaces, patches, the lockfile, root configs and
- * CI itself) run every target, and so does any commit whose changes cannot be read. Nightly and manual runs compare
- * the last day for Desktop and always run the other targets.
+ * only when the commit can reach what it builds. Otherwise it is skipped. Shared inputs (the workspaces, patches, the
+ * lockfile, root configs and CI itself) run every target, and so does any commit whose changes cannot be read. Nightly and
+ * manual runs compare the last day for Desktop and always run the other targets.
  *
  * A pull request is decided the same way from what it changes against its base, so a pull request that reaches the
  * desktop app runs Desktop and Desktop (macOS) before it can merge (#3330: a desktop change once merged with neither).

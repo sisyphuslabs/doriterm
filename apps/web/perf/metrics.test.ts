@@ -103,6 +103,7 @@ const run = (build: string, cpuMs: number, round = 0): ScenarioRun => ({
   keyP95Ms: null,
   echoP50Ms: null,
   echoP95Ms: null,
+  readyMs: null,
   attribution: { inp: null, top: [] },
 });
 

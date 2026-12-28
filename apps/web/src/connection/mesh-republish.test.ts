@@ -3,6 +3,7 @@ import type { HcConnection } from "@doriface/client";
 import type { OpenConnection } from "./connect.ts";
 import { MeshConnections } from "./mesh-connections.ts";
 import { type ConnectionSettings, DEFAULT_SETTINGS, type MemberTarget } from "./settings.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -25,6 +26,7 @@ const SAVED: ConnectionSettings = {
 
 function session(coreName: string, closed: () => void): HcConnection {
   return {
+    ...silentFrames,
     hello: { core: { name: coreName } },
     onClose: () => () => undefined,
     close: closed,

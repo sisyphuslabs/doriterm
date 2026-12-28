@@ -9,5 +9,5 @@ export const outlivesParent = (params: Raw): Raw =>
 
 export const outliveByDefault =
   (rpc: Rpc): Rpc =>
-  (method, params = {}) =>
-    rpc(method, method === "terminal.run" ? outlivesParent(params) : params);
+  (method, params = {}, signal) =>
+    rpc(method, method === "terminal.run" ? outlivesParent(params) : params, signal);

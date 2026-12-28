@@ -2,7 +2,7 @@
 // packages/machine-sdk/src/handlers-terminal-store.ts waits, lifecycle and stdinEffect as
 // crates/bunshin-transport/src/loopback_terminal/lifecycle.rs reports them.
 import type { CommandState } from "../../src/bunshin/command-types.ts";
-import { type RetainedView, TerminalHeadTailBuffer } from "./buffer.ts";
+import { type RetainedView, TerminalHeadTailBuffer, wholeCharacters } from "./buffer.ts";
 import type { Clock } from "./clock.ts";
 import {
   clampYield,
@@ -115,8 +115,16 @@ export const startSession = (options: SessionOptions): Session => {
 
   const lifecycle = (): TerminalLifecycle => lifecycleOf(facts, clock.now());
   const timing = (): Timing => ({ startedAtMs, elapsedMs: Math.round(clock.now() - startedAt) });
-  const current = (lastSeq?: number): TerminalFrame =>
-    frameOf(handleId, buffer.view(), lifecycle(), timing(), lastSeq);
+  // A character cut by the PTY's block size is shown once its rest is here; one still unfinished
+  // when the program goes quiet or its output closes will not be finished, and is shown as it is.
+  const shown = (seen: TerminalLifecycle, cursor?: number): RetainedView =>
+    seen.state === "running" && !seen.outputClosed
+      ? wholeCharacters(buffer.view(), cursor)
+      : buffer.view();
+  const current = (lastSeq?: number): TerminalFrame => {
+    const seen = lifecycle();
+    return frameOf(handleId, shown(seen, lastSeq), seen, timing(), lastSeq);
+  };
 
   // A wait wakes on every change and at the instant the quiet window would turn waiting_input.
   const observeUntil = async (
@@ -161,12 +169,12 @@ export const startSession = (options: SessionOptions): Session => {
       const deadline = clock.now() + clampYield(yieldMs, DEFAULT_WAIT_YIELD_MS);
       // New output is output past the caller's cursor: bytes that arrived before this request
       // but after the caller's last look answer at once instead of waiting out the yield.
-      const total = buffer.view().totalBytes;
-      const cursor = lastSeq === undefined ? total : Math.min(lastSeq, total);
+      const total = shown(lifecycle()).totalBytes;
+      const cursor = lastSeq ?? total;
       await observeUntil(
         (seen) =>
           until === undefined
-            ? buffer.view().totalBytes > cursor || facts.outputClosed
+            ? shown(seen).totalBytes > cursor || facts.outputClosed
             : until.includes(seen.state),
         deadline,
       );

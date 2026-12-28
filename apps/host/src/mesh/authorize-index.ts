@@ -292,6 +292,11 @@ export class AuthorizeIndex {
     return this.#signPubs.has(signPub);
   }
 
+  /** Whether this machine is a member now; `#hostIds` also names the removed ones. */
+  isMemberHost(hostId: string): boolean {
+    return [...this.#byNoise.values()].some((entry) => entry.hostId === hostId);
+  }
+
   isMemberHcId(hcId: string): boolean {
     return this.#hcIds.has(hcId);
   }

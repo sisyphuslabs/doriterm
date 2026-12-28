@@ -19,15 +19,22 @@ test("each earlier commit whose platform job was replaced is covered by the run 
   ]);
 });
 
-test("the walk stops at the first earlier run whose job was not replaced: ran, skipped, or cancelled mid-run", () => {
+test("the walk stops at the first earlier run whose job was not replaced: ran, or cancelled mid-run", () => {
   const head = run(9, [ran("Windows private state (x64)")]);
   for (const stop of [
     ran("Windows private state (x64)"),
-    { ...ran("Windows private state (x64)"), conclusion: "skipped" },
     { ...waitedOut("Windows private state (x64)"), stepsRan: true },
   ]) {
     expect(coverage(head, [run(8, [stop]), run(7, [waitedOut("Windows private state (x64)")])])).toEqual([]);
   }
+});
+
+test("a run that skipped the job is stepped over: it is not marked, and a replaced one before it is covered", () => {
+  const skipped: RunJob = { name: "iOS", conclusion: "skipped", stepsRan: false };
+  const earlier = [run(3, [skipped]), run(2, [waitedOut("iOS")]), run(1, [ran("iOS")]), run(0, [waitedOut("iOS")])];
+  expect(coverage(run(4, [ran("iOS")]), earlier)).toEqual([
+    { sha: "sha2", job: "iOS", coveredBy: 4, url: "https://run/4", conclusion: "success" },
+  ]);
 });
 
 test("only a completed platform job covers anything: not Check, not one still cancelled itself", () => {

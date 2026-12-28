@@ -26,15 +26,3 @@ export function stampVersion(text: string, version: string): string {
 
 export const stampSkill = (files: readonly SkillFile[], version: string): SkillFile[] =>
   files.map((file) => (file.path === "SKILL.md" ? { path: file.path, text: stampVersion(file.text, version) } : file));
-
-/** `metadata.version` from a SKILL.md, or undefined when it has none. */
-export function frontmatterVersion(text: string): string | undefined {
-  const match = FRONTMATTER.exec(text);
-  if (match === null) return undefined;
-  const parsed: unknown = Bun.YAML.parse(match[1] ?? "");
-  if (typeof parsed !== "object" || parsed === null) return undefined;
-  const metadata: unknown = Reflect.get(parsed, "metadata");
-  if (typeof metadata !== "object" || metadata === null) return undefined;
-  const version: unknown = Reflect.get(metadata, "version");
-  return typeof version === "string" ? version : undefined;
-}

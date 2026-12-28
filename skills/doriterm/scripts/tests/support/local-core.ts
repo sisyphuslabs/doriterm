@@ -9,6 +9,7 @@ import {
   deadlineBoard,
   execOnce,
   drain,
+  printBoard,
   endGroup,
   ended,
   screenText,
@@ -69,6 +70,7 @@ export const localCore = (
   }[] = [];
   const execLines: string[] = [];
   const { armed, nextRunning, expireDeadlines } = deadlineBoard();
+  const { print, printed } = printBoard();
   const homeOf = (on: string | undefined): string => {
     const seat: Seat | undefined =
       on === undefined ? { name: "self" } : seats.find((each) => each.name === on);
@@ -113,6 +115,7 @@ export const localCore = (
       const entry: Term = { proc, named, output: "", killed: false, drained: Promise.resolve() };
       const sink = (chunk: string): void => {
         entry.output += chunk;
+        print(proc, entry.output);
       };
       entry.drained = Promise.all([drain(proc.stdout, sink), drain(proc.stderr, sink)]).then(
         () => undefined,
@@ -216,6 +219,7 @@ export const localCore = (
     liveTerminals: (): number => terminals.size,
     runningTerminals: (): number => [...terminals.values()].filter((t) => !ended(t.proc)).length,
     nextRunning,
+    printed,
     expireDeadlines,
     failExecWhen: (
       match: (line: string) => boolean,

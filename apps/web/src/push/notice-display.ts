@@ -1,4 +1,4 @@
-import { type NoticeContext, type NoticePrompt, noticeText, type PushNotice } from "@doriface/protocol";
+import { type NoticeContext, type NoticePrompt, noticeShowsAsk, noticeText, type PushNotice } from "@doriface/protocol";
 
 /** The two answers a permission notice offers where the platform shows notification actions and the host names no rows. */
 export const ANSWER_ACTIONS = [
@@ -48,7 +48,8 @@ function rowActions(prompt: NoticePrompt, max: number) {
  * machine, space, terminal, what it asks) is what the host named over the E2EE push stream (#1908), and a host that
  * named nothing, or could not be reached, leaves the fixed text per kind. A permission or a question whose prompt the
  * host named offers its own rows; a permission from a host that names none offers Allow and Deny; anything else
- * (several steps, boxes, typed text) offers none and a tap opens the card.
+ * (several steps, boxes, typed text) offers none and a tap opens the card. Where the notice does not show the whole of
+ * what is asked, whatever the host says, only declining stays: the yes is given where the question stands.
  */
 export function noticeDisplay(
   notice: PushNotice,
@@ -57,8 +58,14 @@ export function noticeDisplay(
   context?: NoticeContext,
 ): NoticeDisplay {
   const asks = notice.k === "permission" || notice.k === "input";
+  const whole = noticeShowsAsk(notice.k, context);
+  const rows = prompt === undefined || whole ? prompt : { options: prompt.options.filter((option) => option.declines) };
   const actions =
-    asks && prompt !== undefined ? rowActions(prompt, max) : notice.k === "permission" ? ANSWER_ACTIONS : [];
+    asks && rows !== undefined
+      ? rowActions(rows, max)
+      : notice.k === "permission"
+        ? ANSWER_ACTIONS.filter(({ action }) => whole || action === "deny")
+        : [];
   return {
     ...noticeText(notice.k, context),
     tag: notice.n,

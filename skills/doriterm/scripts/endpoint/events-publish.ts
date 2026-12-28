@@ -1,19 +1,24 @@
 import { count, rawOf, text } from "../src/json.ts";
-import type { EventLog } from "./events-log.ts";
+import type { LoggedTopic } from "../src/bunshin/wire.ts";
 import type { Handlers } from "./handlers.ts";
 import type { Store } from "./store.ts";
+
+/** Where events go; what it does with one it cannot take is its own matter. */
+export type Announced = {
+  readonly append: (topic: LoggedTopic, payload: unknown) => unknown;
+};
 
 /**
  * bunshin publishes one job event when a durable request settles, `{ opId, machineId, outcome }`
  * with the journal's terminal state (hub-core mesh/durable-invoke-settlement.ts:32-37,
- * durable-invoke-lifecycle.ts:180: `completed` without an error, else `failed`).
+ * durable-invoke-lifecycle.ts:180: `completed` without an error, else `failed`, which a cut op is too:
+ * its result carries `indeterminate`).
  */
 export const jobPublisher =
-  (store: Store, log: EventLog, machineId: string) =>
+  (store: Store, log: Announced, machineId: string) =>
   (rowId: string): void => {
     const row = store.op(rowId);
-    if (row === undefined) return;
-    if (row.state !== "done" && row.state !== "failed") return;
+    if (row === undefined || row.state === "running") return;
     const outcome = row.state === "done" ? "completed" : "failed";
     log.append("job", { opId: row.opId, machineId, outcome });
   };
@@ -25,7 +30,7 @@ export const jobPublisher =
  */
 export const withMessageEvents = (
   handlers: Handlers,
-  log: EventLog,
+  log: Announced,
   machineId: string,
 ): Handlers => {
   const deliver = handlers.get("mesh.message");

@@ -172,7 +172,18 @@ export function MachinesSection() {
   return (
     <>
       {mesh.phase !== "empty" ? (
-        <MembershipMachines />
+        <>
+          <MembershipMachines />
+          {/* The desktop app adds this computer there, also when it reaches the mesh through another one (#5262). */}
+          {connection === null || desktopBridge() === null ? null : (
+            <div>
+              <Button onClick={() => setInviter(connection)}>
+                <Plus aria-hidden />
+                Connect a device
+              </Button>
+            </div>
+          )}
+        </>
       ) : connection === null ? (
         <Notice tone="info" title="Not connected">
           Connect to your host to see its machines.
@@ -182,7 +193,11 @@ export function MachinesSection() {
       )}
       {/* Accepting the invite can replace the machine list before the dialog reads the join receipt. */}
       {offerConnection !== null && mesh.phase !== "removed" ? (
-        <ConnectDeviceSheet connection={offerConnection} onClose={() => setInviter(null)} />
+        <ConnectDeviceSheet
+          tab={mesh.phase === "empty" ? "phone" : "computer"}
+          connection={offerConnection}
+          onClose={() => setInviter(null)}
+        />
       ) : null}
     </>
   );

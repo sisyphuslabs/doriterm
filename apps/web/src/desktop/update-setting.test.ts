@@ -14,5 +14,7 @@ test("a refused notice reaches the page only with its version and reason as text
   const refused = { kind: "refused", version: "0.2.0", message: "permission denied" } as const;
   for (const notice of [{ ...refused, message: 5 }, { ...refused, version: null }, { kind: "refused" }, refused])
     for (const send of listeners) send(notice);
-  expect(heard).toEqual([refused]);
+  const quit = { kind: "not-installed", version: "0.2.0", asked: true } as const;
+  for (const why of ["Windows said no", 5]) for (const send of listeners) send({ ...quit, why });
+  expect(heard).toEqual([refused, { ...quit, why: "Windows said no" }, quit]);
 });

@@ -5,6 +5,7 @@ import type { OpenConnection, OpenOptions } from "./connect.ts";
 import { SERVING_PROOF_MS } from "./redial-streak.ts";
 import { turns } from "./session-resume.test-support.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -30,6 +31,7 @@ const hostSilent = (): RelayCloseError => new RelayCloseError(4408, "no host dat
 function openSession(): { readonly connection: HcConnection; readonly close: (error?: Error) => void } {
   const closes: ((error?: Error) => void)[] = [];
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "studio" } },
     onClose: (listener: (error?: Error) => void) => (closes.push(listener), () => undefined),
     close: () => undefined,

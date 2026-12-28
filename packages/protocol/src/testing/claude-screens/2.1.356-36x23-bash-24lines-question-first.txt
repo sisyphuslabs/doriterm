@@ -1,0 +1,23 @@
+ │ touch probe-q42ff446-21.txt
+ │ touch probe-q42ff446-22.txt
+ │ touch probe-q42ff446-23.txt
+ │ touch probe-q42ff446-24.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-q42ff446-1.txt,
+      touch probe-q42ff446-2.txt,
+      touch probe-q42ff446-3.txt,
+      touch probe-q42ff446-4.txt,
+      and touch
+      probe-q42ff446-5.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+ ↑ 26 more lines
+ tab to amend · esc to cancel

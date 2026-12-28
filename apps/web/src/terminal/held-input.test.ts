@@ -3,7 +3,9 @@ import { type HcConnection, HcTimeoutError } from "@doriface/client";
 import { DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "../connection/settings.ts";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { HeldInput, type InputSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
+import { silentFrames } from "../connection/silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -25,7 +27,7 @@ function stream(refuseAfter = Infinity): InputSink & { readonly took: TerminalIn
   };
 }
 
-const link = {} as HcConnection;
+const link = sessionLink();
 
 function input(sink: InputSink | null, links = new UnprovenLinks()) {
   const held = new HeldInput(
@@ -114,7 +116,7 @@ test("a stream that refuses a write while what waited is flushed keeps the rest,
 test("another connection's answer releases nothing here", () => {
   const sink = stream();
   const { held, links } = input(sink);
-  const other = {} as HcConnection;
+  const other = sessionLink();
   links.start(link);
   links.start(other);
   held.send("a");
@@ -132,12 +134,13 @@ test("a view that stopped watching is not written to by a later answer", () => {
   expect(sink.took).toEqual([]);
 });
 
-/** An open connection whose one call is answered when the spec says, or ends as the client ends it at its deadline. */
+/** An open connection whose calls are answered when the spec says, or ends as the client ends it at its deadline. */
 function answeringCore() {
   const answers: (() => void)[] = [];
   const listeners: ((error?: Error) => void)[] = [];
   let closed = false;
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "" } },
     get closed() {
       return closed;
@@ -155,7 +158,10 @@ function answeringCore() {
         setTimeout(() => reject(new HcTimeoutError(method, after)), after);
       }),
   };
-  return { connection: connection as unknown as HcConnection, answer: () => answers.shift()?.() };
+  return {
+    connection: connection as unknown as HcConnection,
+    answer: () => answers.splice(0).forEach((each) => each()),
+  };
 }
 
 const RELAY = { ...DEFAULT_SETTINGS, mode: "relay" as const, relayUrl: DEFAULT_RELAY_URL, hostId: "h", hostKey: "k" };

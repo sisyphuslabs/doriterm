@@ -11,7 +11,15 @@ import {
   onDesktopNavigate,
   setDesktopBackground,
 } from "./bridge.ts";
-import { bootConnection, type PairRunningHost, startFailure, startThisComputer } from "./local-host.ts";
+import { hostIdOf } from "../pair/fragment.ts";
+import {
+  bootConnection,
+  type PairRunningHost,
+  pairRunningHost,
+  startFailure,
+  answerForThisApp,
+  startThisComputer,
+} from "./local-host.ts";
 
 const noop = (): void => undefined;
 
@@ -104,6 +112,29 @@ describe("desktop local host", () => {
       );
       expect(calls).toEqual(["restoring", "start"]);
       expect(state.settings).toBe(paired);
+    });
+
+    test("paired with another machine, this computer's host starts beside that connection when the mesh holds it (#5262)", async () => {
+      const other = { ...own, hostId: "other" };
+      const elsewhere = { ...DEFAULT_SETTINGS, ...other, members: [other, own] };
+      const asked: (readonly string[])[] = [];
+      const started = Promise.withResolvers<void>();
+      const { state, calls } = target(elsewhere);
+      await bootConnection(
+        pairedShell(async (hostIds) => {
+          asked.push(hostIds);
+          if (!hostIds.includes("own")) return null;
+          started.resolve();
+          return { url: "ws://127.0.0.1:52017/v1/hc", token: "t0k", hostId: "own" };
+        }),
+        state,
+        undefined,
+        async () => ["other", "own"],
+      );
+      await started.promise;
+      expect(asked).toEqual([["other"], ["own"]]);
+      expect(calls).toEqual(["restoring", "start"]);
+      expect(state.settings).toBe(elsewhere);
     });
 
     test("with another machine paired as well, the started host is reached over the relay and no pairing is lost", async () => {
@@ -361,6 +392,15 @@ describe("desktop local host", () => {
 });
 
 const LINK = "doriface://pair#h=host&k=k&s=s&p=p&r=wss%3A%2F%2Frelay";
+/** A link that parses, so that pairing goes as far as loading its part. */
+const key = (fill: number): string => Buffer.from(new Uint8Array(32).fill(fill)).toString("base64url");
+const DEVICE_OFFER = `doriface://pair#${new URLSearchParams({
+  h: hostIdOf(new Uint8Array(32).fill(7)),
+  k: key(9),
+  s: key(7),
+  p: key(3),
+  r: "wss://relay.example",
+}).toString()}`;
 const running = { code: "already-running", message: "another doriface-host is already running", details: "" };
 
 const pairs = () => {
@@ -437,4 +477,35 @@ describe("a host already running as a service on this computer (#2805, LEAD ruli
       ["pairing refused"],
     ]);
   });
+
+  test.each([
+    ["is refused", () => Promise.reject(new TypeError("Failed to fetch dynamically imported module"))],
+    ["comes back empty, as when the page is about to reload", () => Promise.resolve(undefined as never)],
+  ])("a pairing part whose load %s is told on screen, and nothing is paired", async (_, load) => {
+    const { state, calls, failures } = target({ ...DEFAULT_SETTINGS, mode: "loopback", token: "old" });
+    await bootConnection(shell(DEVICE_OFFER), state, (link, to, admit) => pairRunningHost(link, to, admit, load));
+    expect(calls).toEqual(["restoring", "hostStartFailed"]);
+    expect(failures.map(({ code, message }) => ({ code, message }))).toEqual([
+      { code: "unknown", message: "A part of Doriterm did not load. Quit and reopen Doriterm, then try again." },
+    ]);
+  });
+});
+
+test("the app answers for itself with its own digits, and stops waiting when the host does not take them", async () => {
+  const sent: string[] = [];
+  const answers = (admitted: () => Promise<boolean>) => {
+    const wait = answerForThisApp((digits) => {
+      sent.push(digits);
+      return admitted();
+    });
+    wait.onWaiting({ digits: "482 913", forMs: 30_000 });
+    return wait.signal;
+  };
+  const taken = answers(() => Promise.resolve(true));
+  const refused = answers(() => Promise.resolve(false));
+  const failed = answers(() => Promise.reject(new Error("no shell")));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect([taken.aborted, refused.aborted, failed.aborted]).toEqual([false, true, true]);
+  expect(sent).toEqual(["482 913", "482 913", "482 913"]);
 });

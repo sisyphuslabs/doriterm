@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Terminal } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import type { ConnectionState } from "../connection/store.ts";
-import { latestPress, linkUp, promptLine, promptStore, waitsOnKeys } from "./waiting-keys.ts";
+import { latestPress, linkUp, promptLine, promptStore, WAITING_KEYS, waitsOnKeys } from "./waiting-keys.ts";
 
 type Status = NonNullable<Terminal["status"]>;
 
@@ -200,4 +200,8 @@ test("a streaming prompt samples at most three rows per window and cancels pendi
   stop();
   expect(scheduled.size).toBe(0);
   expect(writes.size).toBe(0);
+});
+
+test("the card's keys back out or move the cursor: none of them accepts", () => {
+  expect(WAITING_KEYS.map(({ key }) => key)).toEqual(["esc", "up", "down"]);
 });

@@ -110,10 +110,3 @@ export async function leaveMesh(context: ChangeContext, yes = false): Promise<nu
   line(context, "remove them with: hc machine list, then hc machine rm <name>");
   return 1;
 }
-
-export async function confirmOnTerminal(question: string): Promise<boolean> {
-  if (process.stdin.isTTY !== true) return false;
-  process.stdout.write(question);
-  for await (const answer of console) return /^y(es)?$/i.test(answer.trim());
-  return false;
-}

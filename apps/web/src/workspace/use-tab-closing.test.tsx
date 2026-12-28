@@ -85,6 +85,7 @@ interface Seen {
   readonly asks: (SessionAsk | null)[];
   readonly closedTabs: string[];
   readonly droppedPanes: string[];
+  readonly told: string[];
   got: TabClosing | undefined;
 }
 
@@ -101,11 +102,18 @@ function Probe({ seen, tabs, terminals, opening }: ProbeProps): null {
     {
       tabs,
       closeTab: (key: string) => seen.closedTabs.push(key),
+      closeTabSet: (closing: readonly LayoutTab[]) => {
+        for (const tab of closing)
+          seen.closedTabs.push(
+            tab.spot !== undefined && tab.spot.of > 1 ? `${tab.key}#${tab.spot.of}.${tab.spot.at}` : tab.key,
+          );
+      },
       dropPane: (address: string) => seen.droppedPanes.push(address),
     },
     terminals,
     (ask) => seen.asks.push(typeof ask === "function" ? ask(null) : ask),
     () => opening,
+    (message) => seen.told.push(message),
   );
   return null;
 }
@@ -122,7 +130,13 @@ async function render(
   return seen.got;
 }
 
-const fresh = (): Seen => ({ asks: [], closedTabs: [], droppedPanes: [], got: undefined });
+const fresh = (): Seen => ({
+  asks: [],
+  closedTabs: [],
+  droppedPanes: [],
+  told: [],
+  got: undefined,
+});
 
 const box: MachineLayout = { ...here, machine: "box", machineId: "id-box", coreId: "id-box" };
 const layoutOf = (machine: string | null): MachineLayout | undefined =>
@@ -139,6 +153,26 @@ const row = (id: string, ...addresses: string[]) => ({
 });
 
 describe("useTabClosing (#2913 review)", () => {
+  test("two tabs sharing an id: closing the picked instance acts on that tab (#5388)", async () => {
+    const doc = {
+      spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("dup", "t1"), row("dup", "t2")] }],
+    };
+    const terminals = [terminal, { ...terminal, address: "t2" }];
+    const tabs = buildTabs([{ ...here, doc }], terminals);
+    const key = tabs[0]?.key ?? "";
+    const second = tabs[1];
+    const picked =
+      second?.spot !== undefined && second.spot.of > 1
+        ? `${second.key}#${second.spot.of}.${second.spot.at}`
+        : (second?.key ?? "");
+    expect(tabs.map((tab) => tab.key)).toEqual([key, key]);
+    const seen = fresh();
+    const closing = await render(seen, tabs, terminals, false);
+
+    await act(async () => closing.closeTab(picked));
+
+    expect([seen.asks, seen.closedTabs, seen.told]).toEqual([[{ kind: "close", address: "t2" }], [], []]);
+  });
   test("a close of the terminal shown alone is held, shown as taken, then asks Close space? once its tab is placed", async () => {
     const seen = fresh();
     const first = await render(seen, alone, [terminal], true);
@@ -166,7 +200,14 @@ describe("useTabClosing (#2913 review)", () => {
 
   test("closing a pane borrowed from another machine only takes it out of the tab; a tab of only such panes closes unasked", async () => {
     const doc = {
-      spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("mixed", "t1", "box/t3"), row("away", "box/t4")] }],
+      spaces: [
+        {
+          id: "spc",
+          name: "",
+          folder: "/w",
+          tabs: [row("mixed", "t1", "box/t3"), row("away", "box/t4")],
+        },
+      ],
     };
     const tabs = buildTabs([{ ...here, doc }, box], [terminal]);
     const seen = fresh();
@@ -181,7 +222,14 @@ describe("useTabClosing (#2913 review)", () => {
 
   test("a tab of one terminal of its own beside a borrowed pane closes as a whole tab, not as that one session (#3695)", async () => {
     const doc = {
-      spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("mixed", "t1", "box/t3"), row("other", "t2")] }],
+      spaces: [
+        {
+          id: "spc",
+          name: "",
+          folder: "/w",
+          tabs: [row("mixed", "t1", "box/t3"), row("other", "t2")],
+        },
+      ],
     };
     const tabs = buildTabs([{ ...here, doc }, box], [terminal]);
     const mixed = tabs[0]?.key ?? "";
@@ -197,7 +245,9 @@ describe("useTabClosing (#2913 review)", () => {
   });
 
   test("a close set whose tabs were all pinned elsewhere is forgotten, so unpinning one later asks nothing (#1916)", async () => {
-    const doc = { spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("one", "t1"), row("two", "t2")] }] };
+    const doc = {
+      spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("one", "t1"), row("two", "t2")] }],
+    };
     const live = [terminal, { ...terminal, address: "t2" }];
     const tabsWith = (...pins: string[]) => buildTabs([{ ...here, doc, pins: new Set(pins) }], live);
     const two = tabsWith()[1]?.key ?? "";

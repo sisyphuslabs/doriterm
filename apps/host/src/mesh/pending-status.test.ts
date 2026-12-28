@@ -35,7 +35,7 @@ describe("the running host's pending joins in mesh status (section 4.3)", () => 
     const run = runJoin(inviteDeps(a, deps.hostMesh.pending), joinerContext(b, a), b.m.identity.noise.publicKey);
     try {
       const asked = await deps.hostMesh.pending.next();
-      expect(deps.meshStatus()?.pending).toMatchObject([{ nonce: asked.nonce, code: asked.code }]);
+      expect(deps.meshStatus()?.pending).toMatchObject([{ nonce: asked.nonce, name: "beta" }]);
       expect(mesh.read()).toBeUndefined();
       expect(mesh.authorizeIndex()).toBeUndefined();
       deps.hostMesh.pending.decide(asked.nonce, false);
@@ -88,7 +88,6 @@ describe("the running host's pending joins in mesh status (section 4.3)", () => 
         noisePub: "noise-beta",
         expiresAt: new Date(expiresAt),
         kind: "machine" as const,
-        code: "123 456",
         joinerConfirmed: false,
       },
     ]);

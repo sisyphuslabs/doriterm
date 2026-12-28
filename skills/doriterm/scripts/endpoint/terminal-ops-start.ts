@@ -1,5 +1,7 @@
 // exec_command: the recorder runs as the program of a new hc terminal, so the person can open it
-// in Doriterm, and its session name is the terminal's id, so a handle needs no table.
+// in Doriterm, and its session name is the terminal's id, so a handle needs no table. hc numbers
+// terminals per core, so another core's recorder may have left a socket or snapshot under that id:
+// each start has a name of its own, and its first look takes only what carries it.
 import { hasCode } from "../src/errors.ts";
 import type { Hc } from "../src/hc/client.ts";
 import { quote } from "../src/bunshin/remote.ts";
@@ -33,8 +35,8 @@ export type StartRequest = {
 };
 
 // hc runs a line through `sh -c`, which expands the terminal's own id there.
-export const recorderLine = (bun: string, main: string, command: string): string =>
-  `exec ${quote(bun)} ${quote(main)} pty "$HC_TERMINAL_ID" -- sh -c ${quote(command)}`;
+export const recorderLine = (bun: string, main: string, start: string, command: string): string =>
+  `exec ${quote(bun)} ${quote(main)} pty "$HC_TERMINAL_ID" --start ${start} -- sh -c ${quote(command)}`;
 
 const gone = (error: unknown): boolean => hasCode(error, "not_found");
 
@@ -57,16 +59,16 @@ const printed = async (hc: Hc, terminal: string): Promise<string> => {
 };
 
 // The first look answers at once: an `until` every state matches never waits.
-const firstLook = async (deps: StartDeps, session: string): Promise<unknown> => {
+const firstLook = async (deps: StartDeps, session: string, start: string): Promise<unknown> => {
   const { hc, roots, clock, dial } = deps;
   const deadline = clock.now() + START_BOUND_MS;
   for (;;) {
     const reply = await dial(session, { kind: "frame", until: COMMAND_STATES });
-    if (reply !== undefined) return settleReply(session, reply);
-    const final = finalFrame(roots, session, {});
+    if (reply?.["start"] === start) return settleReply(session, reply);
+    const final = finalFrame(roots, session, {}, start);
     if (final !== undefined) return final;
     if (await ended(hc, session)) {
-      const late = finalFrame(roots, session, {});
+      const late = finalFrame(roots, session, {}, start);
       if (late !== undefined) return late;
       const output = await printed(hc, session);
       throw new TerminalInvokeError(
@@ -89,8 +91,9 @@ const firstLook = async (deps: StartDeps, session: string): Promise<unknown> => 
 
 /** handlers-terminal-store.ts start: wait for a change up to the yield, then the whole output. */
 export const startRecorded = async (deps: StartDeps, request: StartRequest): Promise<unknown> => {
+  const start = crypto.randomUUID();
   const started = await deps.hc.terminal.run({
-    line: recorderLine(deps.bun, deps.main, request.command),
+    line: recorderLine(deps.bun, deps.main, start, request.command),
     ...(request.cwd === undefined ? {} : { cwd: request.cwd }),
     no_parent: true,
     no_notify: true,
@@ -98,7 +101,7 @@ export const startRecorded = async (deps: StartDeps, request: StartRequest): Pro
     labels: { [WORKER_LABEL]: RECORDER_LABEL },
   });
   const session = checkSession(started.address);
-  const first = rawOf(await firstLook(deps, session));
+  const first = rawOf(await firstLook(deps, session, start));
   if ((count(first, "totalBytes") ?? 0) > 0 || text(first, "state") !== "running") return first;
   // The cursor of the first look: output that lands before the recorder reads this request
   // still counts as new, so the start answers at once instead of waiting out the yield.

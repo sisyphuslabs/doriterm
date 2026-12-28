@@ -27,6 +27,15 @@ export {
   type HcCoreMismatch,
 } from "./errors.ts";
 export { HELLO_REQUEST_LINE } from "./hello.ts";
+export {
+  openPairing,
+  PAIRING_OUTDATED_LINE,
+  type PairingOpenOptions,
+  type PairingRefusal,
+  PairingRefusedError,
+  pairingRefusedLine,
+  pairingWaitLine,
+} from "./pairing-wait.ts";
 export { RttEstimator, type RttEstimate } from "./rtt.ts";
 export { createMemoryLinkPair, LinkClosedError, type ByteLink } from "./link.ts";
 export type { Unsubscribe } from "./listeners.ts";

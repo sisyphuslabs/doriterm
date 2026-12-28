@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { teardown } from "../examples/teardown.ts";
 import { connect } from "../sdk.ts";
@@ -35,6 +35,20 @@ describe("a teardown receipt", () => {
     await term.kill();
 
     expect(receipt.fulfilled[0]?.value.processes).toBeGreaterThanOrEqual(1);
+  });
+
+  test("the machine refuses its own home and a parent of it, however the path is written", async () => {
+    const { core, dt, marker, dir } = rig();
+    const home = core.home("box");
+    symlinkSync(home, join(dir, "link"));
+    const paths = [home, join(home, ".."), `${dir}/sub/../..`, `${dir}/link/`];
+
+    const receipts = await Promise.all(paths.map((path) => teardown(dt, { box: path }, marker)));
+
+    expect(receipts.map((each) => String(each.rejected[0]?.error))).toEqual(
+      paths.map(() => expect.stringContaining("refusing to remove")),
+    );
+    expect(existsSync(join(dir, "sub", "f"))).toBe(true);
   });
 
   test("a folder that is not absolute and two levels deep is refused before anything runs", async () => {

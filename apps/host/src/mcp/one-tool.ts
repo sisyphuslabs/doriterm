@@ -1,10 +1,11 @@
 import type { JsonObject } from "@doriface/protocol";
-import { realpathSync } from "node:fs";
-import { basename, isAbsolute, normalize, posix, resolve } from "node:path";
+import { basename } from "node:path";
 import { FILE_TOOLS, type FileTool } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS, type MeshTool } from "./mesh-tools.ts";
-
-export type Scope = "read" | "act" | "mesh";
+import { isWithin, leadsTo, namesRemoteState, type Place } from "./private-paths.ts";
+import type { Scope } from "../state/scopes.ts";
+import { aboutElsewhere, head } from "./this-machine.ts";
+import { startsTyping } from "./typing-program.ts";
 
 export const SKILL_URI = "doriterm://skill/SKILL.md";
 
@@ -16,7 +17,9 @@ export const ONE_TOOL = {
     "Runs one Doriterm command on the machine this session is paired with, exactly as the hc CLI takes it: " +
     'args ["ls"], ["run","--bg","claude"], ["read","t3"], ["send","t3","hello"], ["exec","uname -a"], ' +
     '["file","read","/etc/hostname"], ["machine","ls"]; plus ["file","list"|"stat"|"glob"|"grep"|"bytes",...], ' +
-    '["doc","get"|"set",...], ["mesh",...], ["devices",...] and ["host","status"]. Answers exitCode, stdout and stderr.',
+    '["doc","get"|"set",...], ["mesh",...], ["devices",...] and ["host","status"]. Answers exitCode, stdout and stderr. ' +
+    "While a permission question, a plan or a sign-in stands in a terminal, send and keys answer person_only: a person " +
+    "answers it in the app or its terminal, so do not try it with exec, run, a script or hc either.",
   inputSchema: {
     type: "object",
     properties: {
@@ -44,17 +47,28 @@ export type Plan =
     };
 
 const READ_VERBS: ReadonlySet<string> = new Set(["ls", "get", "read", "wait", "templates", "schema"]);
-const ACT_VERBS: ReadonlySet<string> = new Set([
-  "run",
-  "exec",
-  "send",
-  "keys",
-  "interrupt",
-  "put",
-  "kill",
-  "rm",
-  "label",
-  "keep",
+/** The verbs of hc this tool knows, in any way: one hc gains later is refused until it is judged here. */
+export const knownVerbs = (): readonly string[] => [
+  ...READ_VERBS,
+  ...ACT_VERBS.keys(),
+  ...Object.keys(REFUSED),
+  "server",
+  "machine",
+  "file",
+];
+/** The verbs that change something, each with whether it types into a terminal that is there: tried on hc 0.1.23. */
+const ACT_VERBS: ReadonlyMap<string, boolean> = new Map([
+  ["run", false],
+  ["exec", false],
+  ["send", true],
+  ["keys", true],
+  // Its key is the program's stop key, no other.
+  ["interrupt", false],
+  ["put", false],
+  ["kill", false],
+  ["rm", false],
+  ["label", false],
+  ["keep", false],
 ]);
 const REFUSED: Readonly<Record<string, string>> = {
   attach: "attach takes over a terminal interactively; use read, send and wait",
@@ -74,6 +88,45 @@ const fileTool = (name: string): FileTool => {
   return tool;
 };
 const refused = (message: string): Plan => ({ kind: "refused", message });
+
+/** The options `send` and `keys` take, each with whether a value follows it. */
+export const TYPING_OPTIONS: ReadonlyMap<string, boolean> = new Map([
+  ["--json", false],
+  ["--force", false],
+  ["--wait", false],
+  ["--if", true],
+  ["--timeout", true],
+]);
+
+/**
+ * The one terminal a command types into: the first word that is no option, which is how hc reads it. `unclear` when a
+ * word is an option hc does not have here, or no terminal is named; undefined for a command that types nothing.
+ */
+export function typesInto([verb = "", ...words]: readonly string[]):
+  { readonly terminal: string } | "unclear" | undefined {
+  if (ACT_VERBS.get(verb) !== true || (words.length === 1 && words[0] === "--help")) return undefined;
+  let terminal: string | undefined;
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at] ?? "";
+    if (word === "--") {
+      terminal ??= words[at + 1];
+      break;
+    }
+    if (word === "-" || !word.startsWith("-")) {
+      terminal ??= word;
+      continue;
+    }
+    const [name = "", ...given] = word.split("=");
+    const takesValue = TYPING_OPTIONS.get(name);
+    if (takesValue === undefined || (given.length > 0 && !takesValue)) return "unclear";
+    if (takesValue && given.length === 0) at += 1;
+  }
+  return terminal === undefined || terminal === "" ? "unclear" : { terminal };
+}
+
+/** The terminal a command ends, when it names one: the notes about it go out then. */
+export const endedBy = ([verb, ...words]: readonly string[]): string | undefined =>
+  verb === "kill" ? words.find((word) => word !== "" && !word.startsWith("-")) : undefined;
 
 /** `--key value` and `--flag` pairs after the positional words, as the host's own CLI reads them. */
 function flags(words: readonly string[]): {
@@ -97,39 +150,21 @@ function flags(words: readonly string[]): {
   return { positional, named };
 }
 
-/**
- * A path a file verb names must not reach the host's private state (keys, paired devices, the mesh): those would let an
- * agent take the host's identity. `~` and relative paths are resolved the way hc resolves them on this machine.
- */
-/** Compatibility-folded lower case, so ſ, fullwidth and other look-alike spellings compare as plain letters. */
-const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
-
-export function touchesState(path: string, stateDirs: readonly string[], home: string, cwd: string): boolean {
-  const expanded = path === "~" || path.startsWith("~/") ? `${home}${path.slice(1)}` : path;
-  const full = normalize(isAbsolute(expanded) ? expanded : resolve(cwd, expanded));
-  // Compared without case: macOS file systems ignore it, so STATE/ opens state/.
-  const inside = (candidate: string): boolean => {
-    const lower = fold(candidate);
-    return stateDirs.some((dir) => {
-      const base = fold(normalize(dir));
-      return lower === base || lower.startsWith(`${base}/`);
-    });
-  };
-  if (inside(full)) return true;
-  try {
-    return inside(realpathSync.native(full));
-  } catch {
-    return false;
-  }
-}
-
 export interface PlanContext {
   /** This host's state dir and the default doriface-host state dir on this machine; a path given with --on is checked
    * against them too, as a local path (the remote machine's own host guards its own state). */
   readonly stateDirs: readonly string[];
+  /** Where herdr-core keeps its state: it saves every document there, the owner's included. */
+  readonly coreStateDir?: string | undefined;
   readonly home: string;
   readonly cwd: string;
+  /** This machine's system; the running one by default. */
+  readonly platform?: NodeJS.Platform | undefined;
 }
+
+/** The scopes a planned command needs: its own, and `machines` when it is about another machine. */
+export const scopesFor = (args: readonly string[], plan: { readonly scope: Scope }): readonly Scope[] =>
+  aboutElsewhere(args) ? [plan.scope, "machines"] : [plan.scope];
 
 /** Decides what `args` runs and which scope it needs, refusing what an MCP session must never do. */
 export function planCall(args: readonly string[], context: PlanContext): Plan {
@@ -158,8 +193,10 @@ export function planCall(args: readonly string[], context: PlanContext): Plan {
 
   if (verb === "doc") {
     const { positional, named } = flags(rest);
-    if (sub === "get")
-      return { kind: "rpc", method: "doc.get", args: { name: positional[0] ?? named["name"] ?? "" }, scope: "read" };
+    if (sub === "get") {
+      const name = positional[0] ?? named["name"] ?? "";
+      return { kind: "rpc", method: "doc.get", args: { name }, scope: "files" };
+    }
     if (sub === "set")
       return {
         kind: "rpc",
@@ -170,51 +207,62 @@ export function planCall(args: readonly string[], context: PlanContext): Plan {
     return refused("doc takes get or set");
   }
   if (verb === "mesh" || verb === "devices" || verb === "host") return planMesh(verb, sub, rest);
-  // A terminal an agent starts outlives the agent's own terminal, as every terminal.run Doriterm sends does (#2990).
+  if ((verb === "exec" || verb === "run") && startsTyping(args.slice(1)))
+    return refused('send and keys are commands of this tool: call it with args ["send", ...] or ["keys", ...]');
+  // A terminal an agent starts outlives the agent's own terminal, as every terminal.run Doriterm sends does (#2990), and
+  // types no notes into one.
   if (verb === "run") {
-    const argv = args.includes("--outlive-parent") ? args : ["run", "--outlive-parent", ...args.slice(1)];
-    return { kind: "hc", argv, scope: "act" };
+    // Counted among hc's own options only: the started program may have a word like it.
+    const words = head(args.slice(1));
+    const own = new Set(words.slice(0, words.includes("--") ? words.indexOf("--") : undefined));
+    const missing = ["--no-notify", "--outlive-parent"].filter((option) => !own.has(option));
+    return { kind: "hc", argv: ["run", ...missing, ...args.slice(1)], scope: "act" };
   }
   if (READ_VERBS.has(verb)) return { kind: "hc", argv: args, scope: "read" };
   if (ACT_VERBS.has(verb)) return { kind: "hc", argv: args, scope: "act" };
   return refused(`unknown command ${verb}; read ${SKILL_URI}`);
 }
 
+const privateDirs = ({ stateDirs, coreStateDir }: PlanContext): readonly string[] =>
+  coreStateDir === undefined ? stateDirs : [...stateDirs, coreStateDir];
+
+const placeOf = ({ platform = process.platform, home, cwd }: PlanContext): Place => ({ platform, home, cwd });
+
 /** Whether any word of a command names a path in the host's state: positional, after --, or a flag's value. */
 const anyTouchesState = (words: readonly string[], context: PlanContext): boolean =>
-  words.some(
-    (word) => word !== "" && word !== "--" && touchesState(word, context.stateDirs, context.home, context.cwd),
-  );
-
-/** On another machine (--on) this host cannot resolve ~ or relative paths, so a path naming a doriface-host state dir is refused by its name. */
-const STATE_NAME = /(^|\/)\.local\/state\/doriface-host(-[^/]*)?(\/|$)/i;
+  words.some((word) => word !== "" && word !== "--" && isWithin(word, privateDirs(context), placeOf(context)));
 
 function planFile(sub: string, rest: readonly string[], args: readonly string[], context: PlanContext): Plan {
-  if (anyTouchesState(rest, context) || rest.some((word) => STATE_NAME.test(posix.normalize(fold(word))))) {
+  if (anyTouchesState(rest, context) || rest.some(namesRemoteState)) {
     return refused("that path is the host's private state");
   }
   const { positional, named } = flags(rest);
   const path = positional[0] ?? "";
-  if (path !== "" && touchesState(path, context.stateDirs, context.home, context.cwd)) {
-    return refused("that path is the host's private state");
-  }
   const where = typeof named["on"] === "string" ? { on: named["on"] } : {};
-  if (sub === "read") return { kind: "hc", argv: args, scope: "read" };
+  if (sub === "read") return { kind: "hc", argv: args, scope: "files" };
   if (sub === "write" || sub === "edit") return { kind: "hc", argv: args, scope: "act" };
-  if (sub === "list") return { kind: "file", tool: fileTool("file_list"), args: { path, ...where }, scope: "read" };
-  if (sub === "stat") return { kind: "file", tool: fileTool("file_stat"), args: { path, ...where }, scope: "read" };
+  if (sub === "list") return { kind: "file", tool: fileTool("file_list"), args: { path, ...where }, scope: "files" };
+  if (sub === "stat") return { kind: "file", tool: fileTool("file_stat"), args: { path, ...where }, scope: "files" };
   if (sub === "glob")
     return {
       kind: "file",
       tool: fileTool("file_glob"),
       args: { path, pattern: positional[1] ?? "", ...where },
-      scope: "read",
+      scope: "files",
     };
   if (sub === "grep") {
     // Every state dir is left out of the walk by its own name, a custom --state-dir name included.
-    const exclude = context.stateDirs.map((dir) => basename(dir));
+    const own = context.stateDirs.map((dir) => basename(dir)).filter((name) => name !== "doriface-host");
+    // herdr-core's is left out only of a walk that may reach it: a checkout may well be called herdr-core.
+    const core = context.coreStateDir;
+    const end = leadsTo(path, placeOf(context));
+    // The name after --on may be this machine's own.
+    const above =
+      ("on" in where && basename(path) !== "herdr-core") ||
+      (core !== undefined && (end === undefined || isWithin(core, [end], placeOf(context))));
+    const exclude = [...own, ...(above ? ["herdr-core"] : [])];
     const grep = { path, pattern: positional[1] ?? "", ignoreCase: named["ignore-case"] === true, exclude, ...where };
-    return { kind: "file", tool: fileTool("file_grep"), args: grep, scope: "read" };
+    return { kind: "file", tool: fileTool("file_grep"), args: grep, scope: "files" };
   }
   if (sub === "bytes") {
     const bytes = {
@@ -223,7 +271,7 @@ function planFile(sub: string, rest: readonly string[], args: readonly string[],
       ...(typeof named["offset"] === "string" ? { offset: Number(named["offset"]) } : {}),
       ...(typeof named["length"] === "string" ? { length: Number(named["length"]) } : {}),
     };
-    return { kind: "file", tool: fileTool("file_read_bytes"), args: bytes, scope: "read" };
+    return { kind: "file", tool: fileTool("file_read_bytes"), args: bytes, scope: "files" };
   }
   return refused("file takes read, write, edit, list, stat, glob, grep or bytes");
 }
@@ -247,8 +295,7 @@ function planMesh(verb: string, sub: string, rest: readonly string[]): Plan {
   if (sub === "invite")
     return { kind: "mesh", tool: meshTool("mesh_invite"), args: { kind: positional[0] ?? "" }, scope: "mesh" };
   if (sub === "join") {
-    const approve = positional[1] === "approve";
-    const answer = { join: positional[0] ?? "", approve, ...(approve ? { code: positional[2] ?? "" } : {}) };
+    const answer = { join: positional[0] ?? "", approve: positional[1] === "approve" };
     return { kind: "mesh", tool: meshTool("mesh_join_answer"), args: answer, scope: "mesh" };
   }
   if (sub === "revoke") {

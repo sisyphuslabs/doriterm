@@ -95,6 +95,16 @@ export function replyShown(shown: ScreenPrompt, now: ScreenPrompt, reply: Prompt
   }
 }
 
+/** Whether the live screen shows the boxes of the card that was answered, checked as the answer has them. */
+export const replyMarked = (
+  shown: ScreenPrompt,
+  now: ScreenPrompt,
+  reply: PromptReply & { kind: "checked" },
+): boolean =>
+  now.question === shown.question &&
+  replyShown(shown, now, reply) &&
+  now.options.every((option) => option.checked === reply.options.includes(option.id));
+
 /** ↓ or ↑ from the cursor's row to `target`, in the order the rows are drawn; undefined without a cursor on screen. */
 function reach(prompt: ScreenPrompt, target: string): string[] | undefined {
   const ids = prompt.options.map((option) => option.id);

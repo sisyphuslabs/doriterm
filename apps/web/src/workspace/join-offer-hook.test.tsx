@@ -109,10 +109,23 @@ const connectionTo = (): Fake => {
 };
 
 let shown: JoinOffer = { phase: "asking" };
-function Dialog({ connection }: { readonly connection: Fake }) {
-  shown = useJoinOffer(connection, true);
+function Dialog({ connection, client }: { readonly connection: Fake; readonly client?: boolean }) {
+  shown = useJoinOffer(connection, true, client);
   return null;
 }
+
+test.each([
+  ["a computer's invite is shown once its host says that it asks", false, { asks: true }, "ready"],
+  ["a computer's invite of a host too old to say so is not shown", false, {}, "failed"],
+  ["a browser's invite is shown from an older host too, which always asks about one", true, {}, "ready"],
+] as const)("%s", async (_, client, says, phase) => {
+  const connection = connectionTo();
+  await act(async () => root.render(<Dialog connection={connection} client={client} />));
+  host.value = { request: host.requests[0] ?? "", link: "doriface://pair#a", expiresAt: 5, ...says };
+  host.version += 1;
+  await act(async () => connection.end("closed_by_core"));
+  expect(shown.phase).toBe(phase);
+});
 
 test("a join the host accepted on a dropped connection shows as joined on the next one, with no new request (#1780)", async () => {
   const first = connectionTo();

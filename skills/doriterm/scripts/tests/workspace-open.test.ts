@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { DoritermError } from "../src/errors.ts";
+import { coreError, DoritermError } from "../src/errors.ts";
 import { workspaceApi } from "../src/workspace.ts";
 import { depsFor, fakeCore, shape, space, tab } from "./support/fake-core.ts";
 import { scratchDir } from "./support/scratch.ts";
@@ -44,6 +44,35 @@ test("a new folder starts one shell there and adds its space and tab as one chan
   expect((await workspace.open("/w/site-fix")).written).toBe(false);
   await workspace.undo();
   expect(shape(core.value())).toEqual({ site: ["shell"], feat: ["shell"] });
+});
+
+test("two calls that open one folder at once leave one space and one shell", async () => {
+  const core = fakeCore({ spaces: [] });
+  const workspace = api(core);
+  const both = await Promise.all([workspace.open("/w/new"), workspace.open("/w/new")]);
+  expect(runs(core)).toHaveLength(2);
+  expect(both.filter((each) => each.written)).toHaveLength(1);
+  expect(shape(core.value())).toEqual({ "": ["new"] });
+  expect(core.addresses()).toHaveLength(1);
+});
+
+test("a shell whose tab was written though the reply was lost is kept", async () => {
+  const core = fakeCore({ spaces: [] });
+  const deps = depsFor(core);
+  const lossy = workspaceApi(
+    {
+      ...deps,
+      rpc: async (method, params) => {
+        const reply = await core.rpc(method, params);
+        if (method === "doc.set") throw coreError("hc_failed", "the connection closed");
+        return reply;
+      },
+    },
+    join(scratchDir(), "absent.json"),
+  );
+  await expect(lossy.open("/w/new")).rejects.toMatchObject({ code: "hc_failed" });
+  expect(shape(core.value())).toEqual({ "": ["new"] });
+  expect(core.addresses()).toHaveLength(1);
 });
 
 test("a dry run plans the space and starts nothing; a relative folder is refused", async () => {

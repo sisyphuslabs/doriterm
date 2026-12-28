@@ -7,9 +7,10 @@ import {
 } from "@doriface/crypto";
 import { join } from "node:path";
 import { refuseIfShared } from "./private-state-refused.ts";
-import { createPrivateJson, ensureStateDir, isRecord, readJson, stringField } from "./files.ts";
+import { APP_FILE, DEVICES_FILE } from "./devices.ts";
+import { createPrivateJson, ensureStateDir, HOST_KEYS_FILE, isRecord, readJson, stringField } from "./files.ts";
 
-const FILE = "host-keys.json";
+const FILE = HOST_KEYS_FILE;
 
 /**
  * Loads the host's Ed25519 signing key and X25519 Noise key, generating and saving them (0600) on first use. A file
@@ -23,6 +24,9 @@ export function loadHostIdentity(stateDir: string): HostIdentity {
     refuseIfShared(path, "delete it for new host keys (every device then pairs again)");
     return parse(existing);
   }
+  // First, so that a host with keys and no list of devices, or no note about the app, is one whose file went missing.
+  createPrivateJson(join(stateDir, APP_FILE), { version: 1, used: false });
+  createPrivateJson(join(stateDir, DEVICES_FILE), { version: 1, devices: [] });
   const identity = generateHostIdentity();
   const created = createPrivateJson(path, {
     version: 1,

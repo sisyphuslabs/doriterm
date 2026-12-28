@@ -1,12 +1,19 @@
-import type { Clock, Random } from "./clock.ts";
+import type { Clock } from "./clock.ts";
 
 /** How long a round may take: sessions that wait for it go on then, whoever has not answered. */
 export const ROUND_MS = 5_000;
 
-/** One question each this long, so that machines returning together do not all reach one of them at the same moment. */
+/** From 5 machines on, the questions start this long after a return, behind the machines' own lines and people's devices. */
+const LINES_FIRST_MS = 1_000;
+const ROOM_FOR_ALL = 4;
+/** One question each this long. */
 const ASK_GAP_MS = 100;
+/** This many questions are out at a time. */
+const ASKED_AT_ONCE = 2;
+/** A member silent for this long holds back no other question. */
+const HOLDS_BACK_MS = 1_000;
 /** The number of machines a round is made for, this host included. */
-export const ROUND_MACHINES = 4;
+export const ROUND_MACHINES = 8;
 
 /**
  * After a start or a return of its uplink, this host refreshes its membership records from the other machines before it
@@ -14,16 +21,14 @@ export const ROUND_MACHINES = 4;
  */
 export class Round {
   readonly #clock: Clock;
-  readonly #random: Random;
   /** Members that said nothing in a round others answered: asked again each time, but no session waits for them. */
   readonly #silent = new Set<string>();
   #running: PromiseWithResolvers<void> | undefined;
   #cancel: () => void = () => undefined;
-  #cancelNext: () => void = () => undefined;
+  #asking = new AbortController();
 
-  constructor(clock: Clock, random: Random) {
+  constructor(clock: Clock) {
     this.#clock = clock;
-    this.#random = random;
   }
 
   /** Whether a round runs now. */
@@ -47,15 +52,15 @@ export class Round {
   /** The host stops or leaves its mesh: nothing waits any longer. */
   stop(): void {
     this.#cancel();
-    this.#cancelNext();
+    this.#asking.abort();
     this.#running?.resolve();
     this.#running = undefined;
   }
 
   /**
-   * Runs `ask` for each of `members` in random order, {@link ASK_GAP_MS} apart, never waiting for an answer; it
-   * resolves to whether the member answered, or to false once it could not be reached. Sessions waiting for a round
-   * before wait for this one.
+   * Runs `ask` for each of `members` in the order given, {@link ASK_GAP_MS} apart and at most {@link ASKED_AT_ONCE} at
+   * a time; it resolves to whether the member answered, or to false once it could not be reached. Sessions waiting for a
+   * round before wait for this one.
    */
   run<M extends { readonly signPub: string }>(members: readonly M[], ask: (member: M) => Promise<boolean>): void {
     const pending = new Set(members.map((member) => member.signPub));
@@ -74,18 +79,29 @@ export class Round {
     void this.#until(over.promise, () => {
       if (answers > 0) for (const signPub of pending) this.#silent.add(signPub);
     });
-    const order = members.map((member) => ({ member, at: this.#random() })).toSorted((a, b) => a.at - b.at);
-    const askFrom = (index: number): void => {
-      const member = order[index]?.member;
-      if (member === undefined) return;
-      void ask(member).then(
+    const out = new Set<Promise<void>>();
+    const askFrom = async (index: number, stopped: AbortSignal): Promise<void> => {
+      const member = members[index];
+      if (member === undefined || stopped.aborted) return;
+      const answer = ask(member).then(
         (answered) => settled(member.signPub, answered),
         () => settled(member.signPub, false),
       );
-      this.#cancelNext = this.#clock.after(ASK_GAP_MS, () => askFrom(index + 1));
+      const holdsBack = Promise.race([answer, this.#after(HOLDS_BACK_MS)]).then(() => void out.delete(holdsBack));
+      out.add(holdsBack);
+      await this.#after(ASK_GAP_MS);
+      if (out.size >= ASKED_AT_ONCE) await Promise.race(out);
+      return askFrom(index + 1, stopped);
     };
-    this.#cancelNext();
-    askFrom(0);
+    this.#asking.abort();
+    this.#asking = new AbortController();
+    const { signal } = this.#asking;
+    if (members.length < ROOM_FOR_ALL) void askFrom(0, signal);
+    else void this.#after(LINES_FIRST_MS).then(() => askFrom(0, signal));
+  }
+
+  #after(ms: number): Promise<void> {
+    return new Promise((resolve) => this.#clock.after(ms, resolve));
   }
 
   /** Before the uplink's first answer there is nobody to ask: sessions wait for the round that follows it. */

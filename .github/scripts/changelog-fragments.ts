@@ -23,6 +23,7 @@ export const FRAGMENT_DIR = "changes/unreleased";
  * version, /healthz) is not about installing it (#1326), so a `### Host` heading is kept as written.
  */
 export const CANONICAL_HEADINGS: readonly { readonly heading: string; readonly aliases?: readonly string[] }[] = [
+  { heading: "Before you update" },
   { heading: "Terminal", aliases: ["Terminals", "The terminal"] },
   { heading: "Fonts, Korean text and the terminal" },
   { heading: "Workspace", aliases: ["First run"] },

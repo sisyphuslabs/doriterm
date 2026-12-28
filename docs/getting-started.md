@@ -37,7 +37,8 @@ herdr-core is missing, it installs it first, for your user only, and shows the s
    No camera at hand: open https://app.doriterm.com/pair on the phone and type the code.
 3. On a first visit the phone first asks what Doriterm may share (**Diagnostics and usage analytics**); nothing is sent
    until you choose, and **Decline all** shares nothing. Then the phone shows the host's key. Compare its groups with the ones under **This computer's key** in the app and choose
-   **They match**. The app's dialog then says **Paired with** your phone.
+   **They match**. The phone then shows six digits: type them in the app's dialog and choose **Let it in**. The dialog then
+   says **Paired with** your phone.
 
 Traffic between the phone and this computer is end-to-end encrypted; the relay only carries ciphertext. On the phone,
 add the page to the home screen to use it as an app.
@@ -51,7 +52,9 @@ the way you would at the computer, for example `claude` or `codex`. Agents runni
 ## When something does not work
 
 - **Pair a device** says the host did not answer: choose **Try again**. The app restarts its host when it stops.
-- The phone says the offer expired: an offer lasts 10 minutes. Choose **Try again** in the app's dialog (or **New code**
+- The phone shows six digits and waits: type them in the app's dialog and choose **Let it in**. With the dialog closed, the
+  question stands over the workspace and in **Settings > Machines**.
+- The phone says the offer expired: the app's offer lasts 2 minutes. Choose **Try again** in the app's dialog (or **New code**
   while the old one is still showing) and scan the new QR code.
 - Another computer, rather than a phone: open the `doriface://pair#…` link from **Pairing link** on that computer, where
   the desktop app takes it.

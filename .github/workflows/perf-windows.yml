@@ -16,6 +16,7 @@ on:
       - .github/workflows/perf-windows.yml
       - apps/desktop/scripts/perf/**
       - apps/host/scripts/pty-probe.ts
+      - apps/host/scripts/pty-writer.ts
   workflow_dispatch:
     inputs:
       ref_a:
@@ -146,6 +147,11 @@ jobs:
           cat "$OUT/runner.json"
       - name: PTY alone
         run: bun apps/host/scripts/pty-probe.ts --hc "$HC_BIN" --rounds "$ROUNDS" --out "$OUT/pty-probe.json"
+      - name: Matched PTY writers on every platform
+        run: |
+          for size in 79 65536; do
+            bun apps/host/scripts/pty-probe.ts --hc "$HC_BIN" --rounds "$ROUNDS" --write-bytes "$size" --out "$OUT/pty-write-$size.json"
+          done
       - name: The app at each scale
         working-directory: apps/desktop
         run: |

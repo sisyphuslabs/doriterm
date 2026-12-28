@@ -1,6 +1,8 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Notice, SegmentedControl, Spinner } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
+import { WaitingAnswer } from "./waiting-answer.tsx";
+import { AddThisComputer } from "./add-this-computer.tsx";
 import { joinShown, type JoinOffer, type JoinSystem, useJoinOffer } from "./join-command.ts";
 import type { MachineEntry } from "../roster/machine-entries.ts";
 
@@ -72,6 +74,11 @@ export function JoinCommandBlock({
   const shown = offer.phase === "ready" ? joinShown(system, offer) : null;
   return (
     <div className="flex flex-col gap-4">
+      <AddThisComputer link={offer.phase === "ready" ? offer.link : null} machines={machines} />
+      <p className="max-w-measure text-prose text-muted-foreground">
+        One command installs doriface-host and herdr-core if they are missing, runs the host as a service, and joins
+        this mesh through the relay, end to end encrypted, with no ssh or open port.
+      </p>
       {shown !== null ? (
         <div className="flex flex-col gap-2">
           <SegmentedControl
@@ -93,9 +100,13 @@ export function JoinCommandBlock({
             </Button>
             <span className="text-prose text-muted-foreground">It works once, for 10 minutes.</span>
           </div>
+          <p className="max-w-measure text-prose text-muted-foreground">
+            Once anything is connected to this computer, the new one shows six digits, which you type here.
+          </p>
           <p role="status" className="flex items-center gap-2 text-prose text-muted-foreground">
             <Spinner /> Waiting for the machine to join…
           </p>
+          <WaitingAnswer connection={connection} kind="machine" />
         </div>
       ) : (
         <JoinStatus offer={offer} added={added} />

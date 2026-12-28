@@ -3,9 +3,16 @@ import { memberCards } from "./bundle-view.ts";
 import { resetBrowserIdentity } from "./identity.ts";
 import { DEFAULT_SLOT, slotKeys } from "./identity-slots.ts";
 import { changeRecord, readRecord } from "./mesh-record.ts";
-import { type Enrollment, type MeshRecord, type SlotClaim, withMeshLock, writeRecord } from "./membership-list.ts";
+import {
+  deletesKeys,
+  type Enrollment,
+  type MeshRecord,
+  type RetiringClaim,
+  withMeshLock,
+  writeRecord,
+} from "./membership-list.ts";
 
-export type RetiringClaim = Extract<SlotClaim, { readonly phase: "retiring" }>;
+export type { RetiringClaim } from "./membership-list.ts";
 
 const taken = (record: MeshRecord, slot: string): boolean =>
   record.memberships.some((held) => held.keySlot === slot) || record.slots.some((claim) => claim.slot === slot);
@@ -125,7 +132,7 @@ export async function finishRetire(
 ): Promise<void> {
   const current = await withMeshLock(async () => {
     if (!stillRetiring(await readRecord(storage), claim)) return false;
-    if (claim.joined || claim.slot !== DEFAULT_SLOT) await resetBrowserIdentity(slotKeys(storage, claim.slot));
+    if (deletesKeys(claim)) await resetBrowserIdentity(slotKeys(storage, claim.slot));
     return true;
   });
   if (!current) return;

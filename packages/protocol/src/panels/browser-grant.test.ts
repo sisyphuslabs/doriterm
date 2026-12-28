@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { grantOf, withEndpoint } from "./browser-grant.ts";
+import { grantOf, withEndpoint, withWaits } from "./browser-grant.ts";
 import { readUiDoc, withHold } from "./ui-doc.ts";
 
 const KEY = "a".repeat(64);
@@ -33,6 +33,17 @@ describe("an agent's grant on a browser pane", () => {
     });
     expect(grantOf(readUiDoc(next), "local/tb1/p1")?.endpoint).toEqual({ port: 4100, app: "a1" });
     expect(withEndpoint(readUiDoc(next), "local/tb1/p1", KEY, { port: 4100, app: "a1" })).toBeNull();
+  });
+
+  test("an agent that asks while the person has a page is told once, and the endpoint takes that place", () => {
+    const told = withWaits(readUiDoc(written), "local/tb1/p1", KEY);
+    expect(told).toMatchObject({ holds: { "local/tb1/p1": { key: KEY, waits: "person" } } });
+    expect(withWaits(readUiDoc(told), "local/tb1/p1", KEY)).toBeNull();
+    expect(withWaits(readUiDoc(written), "local/tb1/p1", "b".repeat(64))).toBeNull();
+    const endpoint = { port: 4100, app: "a1" };
+    expect(withEndpoint(readUiDoc(told), "local/tb1/p1", KEY, endpoint)).toEqual(
+      withEndpoint(readUiDoc(written), "local/tb1/p1", KEY, endpoint),
+    );
   });
 
   test("a grant replaced or taken back in between is never answered", () => {

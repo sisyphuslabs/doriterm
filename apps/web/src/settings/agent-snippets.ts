@@ -28,7 +28,7 @@ export function mcpConfig(hostId: string): string {
 }
 
 /** What pairs the assistant's computer: the same command that later carries MCP, run once with the link. */
-export const connectCommand = (link: string): string => `doriface-host connect '${link}'`;
+export const connectCommand = (link: string): string => `doriface-host connect --mcp '${link}'`;
 
 /** The manual MCP config or CLI command for one agent targeting `hostId`. */
 export function agentSnippet(agent: AgentId, hostId: string): AgentSnippet {

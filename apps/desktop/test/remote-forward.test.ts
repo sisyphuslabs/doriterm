@@ -46,7 +46,7 @@ test("opens net.forward on hc and closes the held framed call", async () => {
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(path, resolve));
-  const client = new RemoteForwardClient(path);
+  const client = new RemoteForwardClient(() => path);
   const forward = await client.forward("build-box", 3000);
   expect(forward.localPort).toBe(43123);
   expect(forward.url).toBe("http://127.0.0.1:43123");
@@ -65,7 +65,7 @@ test("a real core's own answer to net.forward agrees with what it is said to sup
     };
     const hello = await ask(0, "hello", {});
     const called = JSON.stringify(await ask(1, "net.forward", { port: 3000, on: "no-such-machine" }));
-    const client = new RemoteForwardClient(hcSocketPath({ ...session.env, HC_SESSION: session.name }));
+    const client = new RemoteForwardClient(() => hcSocketPath({ ...session.env, HC_SESSION: session.name }));
     const support = await client.support();
     expect(hello).toMatchObject({ result: { core: { id: support?.core } } });
     expect(support?.net).toBe(!called.includes('"unknown_method"'));
@@ -79,7 +79,7 @@ test("support is read from the methods of each hello; no core, a stuck one or an
   const root = await mkdtemp("/tmp/doriterm-forward-");
   roots.push(root);
   const path = join(root, "hc.sock");
-  const client = new RemoteForwardClient(path);
+  const client = new RemoteForwardClient(() => path);
   expect(await client.support()).toBeNull();
   const answers = [hello(["hello"]), hello(["hello", "net.forward"]), "not json\n", '{"result":{"methods":[]}}\n'];
   const server = createServer((socket) => {
@@ -115,3 +115,26 @@ const frame = (channel: number, kind: number, payload: string): Buffer => {
   bytes.copy(out, HEADER);
   return out;
 };
+
+const none = (): boolean => false;
+const inState = (session: string): string => join("/s", "herdr-core", session, `${session}.sock`);
+
+test("the app asks the core its host serves: a named socket, the profile's, a named session, the default (#5366)", () => {
+  const profile = { XDG_STATE_HOME: "/s", DORITERM_PROFILE: "work" };
+  expect(hcSocketPath(profile, none)).toBe(inState("doriterm-work"));
+  expect(hcSocketPath({ ...profile, DORITERM_PROFILE: "" }, none)).toBe(inState("default"));
+  expect(hcSocketPath({ ...profile, HC_SESSION: "named" }, none)).toBe(inState("doriterm-work"));
+  expect(hcSocketPath({ XDG_STATE_HOME: "/s", HC_SESSION: "named" }, none)).toBe(inState("named"));
+  expect(hcSocketPath({ ...profile, HC_SOCKET: "/tmp/custom.sock" }, none)).toBe("/tmp/custom.sock");
+});
+
+test("a core that listens in the runtime dir is found there, a profile's too (#5366)", () => {
+  const listening = join("/r", "herdr-core", "doriterm-work.sock");
+  const env = { XDG_RUNTIME_DIR: "/r", XDG_STATE_HOME: "/s", DORITERM_PROFILE: "work" };
+  expect(hcSocketPath(env, (path) => path === listening)).toBe(listening);
+});
+
+test("a misspelt profile leaves the app running and is said to have no core", async () => {
+  const client = new RemoteForwardClient(() => hcSocketPath({ XDG_STATE_HOME: "/s", DORITERM_PROFILE: "../x" }));
+  expect(await client.support()).toBeNull();
+});

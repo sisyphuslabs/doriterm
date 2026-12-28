@@ -41,13 +41,21 @@ const sameKey = (a: Buffer, b: Buffer): boolean => a.length === b.length && timi
 export class PaneCdpGateway {
   readonly #contents: (id: string) => PaneContents | undefined;
   readonly #grants = new Map<string, Grant>();
+  /**
+   * Whether the person has a page (#5510). Every pane shares one browser session, so meanwhile no pane is open to an
+   * agent; nothing written into a document changes that (handed-turns.ts).
+   */
+  readonly #closed: () => boolean;
+  /** The grants asked for meanwhile, the latest of each pane: they go on once the person has given everything back. */
+  readonly #waiting = new Map<string, PromiseWithResolvers<void>>();
   #server: Server | undefined;
   #listenGen = 0;
   #listening: Promise<number> | undefined;
   #port = 0;
 
-  constructor(contents: (id: string) => PaneContents | undefined) {
+  constructor(contents: (id: string) => PaneContents | undefined, closed: () => boolean = () => false) {
     this.#contents = contents;
+    this.#closed = closed;
   }
 
   /** Grants pane `id` to whoever holds the secret whose SHA-256 is `key` (hex); a new grant replaces the old one. */
@@ -55,6 +63,11 @@ export class PaneCdpGateway {
     if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("a grant key is a SHA-256 in hex");
     if (this.#contents(id) === undefined) throw new Error("no browser pane with that id");
     this.#end(id);
+    if (this.#closed()) {
+      const turn = Promise.withResolvers<void>();
+      this.#waiting.set(id, turn);
+      await turn.promise;
+    }
     const grant: Grant = { key: Buffer.from(key, "hex"), sockets: new Set(), attached: false };
     this.#grants.set(id, grant);
     const port = await this.#listen();
@@ -69,7 +82,23 @@ export class PaneCdpGateway {
     if (this.#grants.size === 0) void this.stop();
   }
 
+  /** The person has a page: every agent's connection to any pane is closed, and none opens until they gave it back. */
+  close(): void {
+    for (const each of this.#grants.keys()) this.#end(each);
+    void this.stop();
+  }
+
+  /** The person gave a page back: once they have none left, the grants asked for meanwhile go on. */
+  reopen(): void {
+    if (this.#closed()) return;
+    const waiting = [...this.#waiting.values()];
+    this.#waiting.clear();
+    for (const turn of waiting) turn.resolve();
+  }
+
   #end(id: string): void {
+    this.#waiting.get(id)?.reject(new Error("the pane's grant ended while the person had a page"));
+    this.#waiting.delete(id);
     const grant = this.#grants.get(id);
     if (grant === undefined) return;
     this.#grants.delete(id);

@@ -125,3 +125,79 @@ describe("a member's changed vault key on a web-only device (#2828)", () => {
     expect(laptop.vault.snapshot.keyChangesWaiting).toBe(1);
   });
 });
+
+/** A machine whose next read waits until `release`. */
+function heldMachine() {
+  const shared = machine();
+  const asked = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  let hold = true;
+  const get: VaultReplica["get"] = async () => {
+    const copy = await shared.get();
+    if (hold) {
+      hold = false;
+      asked.resolve();
+      await gate.promise;
+    }
+    return copy;
+  };
+  return { replica: { ...shared, get }, asked: asked.promise, release: gate.resolve };
+}
+
+/** One device in the mesh `selected()` names, whose copy is on that mesh's machine. */
+async function selecting(selected: () => { readonly mesh: string; readonly replica: VaultReplica }) {
+  const me = await testDevice();
+  const base = contextOf(me, [me]);
+  return new MeshVault({
+    scope: async () => {
+      const { mesh, replica } = selected();
+      return {
+        member: { mesh, members: new Set([me.signPub]), removed: new Set(), records: [], self: base.self },
+        replicas: async () => [replica],
+      };
+    },
+    key: async () => base.key,
+    storage: memoryStore(),
+    now: base.now,
+  });
+}
+
+describe("rounds that overlap", () => {
+  const KEY = { apiKey: "sk-live", model: "stt-rt-v6", baseUrl: "https://api.soniox.com" };
+
+  test("a sync that ends after the connection dropped leaves the vault offline", async () => {
+    const { replica, asked, release } = heldMachine();
+    const vault = await selecting(() => ({ mesh: "mesh-a", replica }));
+    const syncing = vault.sync();
+    await asked;
+    vault.offline();
+    release();
+    await syncing;
+    expect(vault.snapshot.phase).toBe("offline");
+  });
+
+  test("a sync of the mesh selected before ends without replacing the one selected now", async () => {
+    const before = heldMachine();
+    let selected = { mesh: "mesh-a", replica: before.replica };
+    const vault = await selecting(() => selected);
+    const syncing = vault.sync();
+    await before.asked;
+    selected = { mesh: "mesh-b", replica: machine() };
+    await vault.saveSoniox(KEY);
+    expect(vault.snapshot.soniox.kind).toBe("saved");
+    before.release();
+    await syncing;
+    expect(vault.snapshot.soniox.kind).toBe("saved");
+  });
+
+  test("a saved key shows although a sync of the same mesh started and ended during the save", async () => {
+    const { replica, asked, release } = heldMachine();
+    const vault = await selecting(() => ({ mesh: "mesh-a", replica }));
+    const saving = vault.saveSoniox(KEY);
+    await asked;
+    await vault.sync();
+    release();
+    await saving;
+    expect(vault.snapshot.soniox.kind).toBe("saved");
+  });
+});

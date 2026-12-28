@@ -20,18 +20,27 @@ export type Annotations = {
   readonly openWorld?: boolean;
 };
 
+/** What an operation runs with beside its input. */
+export type OpContext = {
+  /** Aborts when the caller cancels an MCP call. An operation that ignores it runs to its end. */
+  readonly signal: AbortSignal;
+};
+
 type OpDefinition<I, O> = {
   readonly description: string;
   readonly title?: string;
   readonly input: Schema<I>;
   readonly output?: Schema<O>;
   readonly annotations?: Annotations;
-  readonly run: (input: I) => O | Promise<O>;
+  readonly run: (input: I, context: OpContext) => O | Promise<O>;
+  /** The CLI's exit code for a result this op returned (default 0), e.g. 1 for a failed verdict. */
+  readonly exitStatus?: (result: O) => number;
 };
 
 /** An operation: its documentation, its schemas and `invoke`, which validates and then runs. */
 export type Op<I, O> = OpDefinition<I, O> & {
-  readonly invoke: (input: unknown) => Promise<O>;
+  readonly run: (input: I, context?: OpContext) => O | Promise<O>;
+  readonly invoke: (input: unknown, context?: OpContext) => Promise<O>;
 };
 
 export type AnyOp = {
@@ -40,7 +49,8 @@ export type AnyOp = {
   readonly input: { readonly json: JsonSchema };
   readonly output?: { readonly json: JsonSchema };
   readonly annotations?: Annotations;
-  readonly invoke: (input: unknown) => Promise<unknown>;
+  readonly invoke: (input: unknown, context?: OpContext) => Promise<unknown>;
+  exitStatus?(result: unknown): number;
 };
 
 export type Ops = { readonly [name: string]: AnyOp | Ops };
@@ -68,20 +78,27 @@ export class SurfaceError extends Error {
   }
 }
 
-export const op = <I, O>(definition: OpDefinition<I, O>): Op<I, O> => ({
-  ...definition,
-  invoke: async (input: unknown) => {
-    const given = input ?? {};
-    if (!conforms(definition.input, given)) {
-      throw new SurfaceError(
-        "usage",
-        problems(definition.input.json, given).join("; "),
-        "see the operation's input schema (--help on the CLI, inputSchema over MCP)",
-      );
-    }
-    return definition.run(given);
-  },
-});
+export const op = <I, O>(definition: OpDefinition<I, O>): Op<I, O> => {
+  const run = (
+    input: I,
+    context: OpContext = { signal: new AbortController().signal },
+  ) => definition.run(input, context);
+  return {
+    ...definition,
+    run,
+    invoke: async (input, context) => {
+      const given = input ?? {};
+      if (!conforms(definition.input, given)) {
+        throw new SurfaceError(
+          "usage",
+          problems(definition.input.json, given).join("; "),
+          "see the operation's input schema (--help on the CLI, inputSchema over MCP)",
+        );
+      }
+      return run(given, context);
+    },
+  };
+};
 
 export const defineSurface = <const O extends Ops>(
   definition: SurfaceDefinition<O>,

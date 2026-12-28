@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import type { ExtraKey } from "./extra-keys-bar.tsx";
-import { idleKey, keepFocus, keyTarget, latchedKey } from "./extra-key.ts";
+import { idleKey, keyTarget, latchedKey } from "./extra-key.ts";
+import { keepFocus } from "../lib/keep-focus.ts";
 
 /** How long a key is held before the hold counts; a shorter press is the tap it always was. */
 const HOLD_MS = 400;

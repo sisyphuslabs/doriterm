@@ -6,6 +6,8 @@ import {
   type DesktopPairOffer,
   type PairOfferRequest,
 } from "../desktop/pair-bridge.ts";
+import { useConnection } from "../connection/store.ts";
+import { WaitingAnswer } from "../workspace/waiting-answer.tsx";
 import { qrModules } from "../pair/qr.ts";
 import { usePairOffer } from "./use-pair-offer.ts";
 import { expiryLine, linkOpens, offerCode, qrLink, slotNote, type PairDeviceView } from "./pair-device.ts";
@@ -41,6 +43,8 @@ export function PairDeviceDialog({ open, onClose, pair }: PairDeviceDialogProps)
 }
 
 function DeviceAnswer({ view, now }: { readonly view: PairDeviceView; readonly now: number }) {
+  const state = useConnection();
+  const connection = state.phase === "open" ? state.connection : null;
   switch (view.kind) {
     case "asking":
       return <p className="text-prose text-muted-foreground">Asking this computer's host for a code…</p>;
@@ -58,9 +62,12 @@ function DeviceAnswer({ view, now }: { readonly view: PairDeviceView; readonly n
       );
     case "approval":
       return (
-        <Notice tone="info" title="Waiting for your approval">
-          The device that used this offer asks to pair. Approve it in Settings, under Machines.
-        </Notice>
+        <div className="flex flex-col gap-4">
+          <Notice tone="info" title="Waiting for your approval">
+            The device that used this offer asks to pair. Approve it here or in Settings, under Machines.
+          </Notice>
+          {connection === null ? null : <WaitingAnswer connection={connection} kind="device" />}
+        </div>
       );
     case "expired":
       return (

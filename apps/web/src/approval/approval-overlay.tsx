@@ -66,7 +66,7 @@ export function ApprovalOverlay({
       <>
         {keys ? (
           <div className={BELOW}>
-            <WaitingKeysStrip connection={connection} address={terminal.address} />
+            <WaitingKeysStrip connection={connection} address={terminal.address} part={card === "part"} />
           </div>
         ) : null}
         {approval === undefined ? null : (

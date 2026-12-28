@@ -151,6 +151,8 @@ export function createHcSession(prefix: string, extra: Readonly<Record<string, s
     // Host integration tests own their network fixtures. Keep the signed release mirror out of
     // unrelated tests and prevent background updater requests from crossing test boundaries.
     DORIFACE_HC_AUTO_UPDATE: "0",
+    // A test's host tells the log of the machine it runs on nothing.
+    DORIFACE_SYSTEM_LOG: "off",
     // A deep $TMPDIR (macOS) pushes the default socket path past the 103-byte sun_path limit.
     HC_SOCKET: socket,
     ...extra,

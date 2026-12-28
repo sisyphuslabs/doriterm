@@ -7,6 +7,7 @@ import { parseJson, rawOf, type Raw } from "../../src/json.ts";
 import type { Member, MeshStatus } from "../../src/mesh.ts";
 import { fakeHc, type Exec, type Known } from "./fake-hc.ts";
 import { onCleanUp, scratchDir, socketDir } from "./scratch.ts";
+import { WAITED } from "./waited.ts";
 
 export type { Exec } from "./fake-hc.ts";
 
@@ -43,24 +44,59 @@ export type Setup = {
   readonly remoteMesh?: string;
   readonly curl?: boolean | "fails";
   /**
-   * What this host's mesh-status answers, one per call, the last repeated; undefined is no mesh
-   * and an error is thrown as the answer.
+   * What this host's mesh-status answers: the first until the remote step ran, then one per call,
+   * the last repeated. undefined is no mesh, and an error is thrown as the answer.
    */
   readonly statuses?: readonly (MeshStatus | DoritermError | undefined)[];
   readonly noKeys?: boolean;
   readonly knownAs?: { readonly name: string; readonly target: string };
   readonly rmFails?: boolean;
+  readonly addReply?: "lost" | "late";
   readonly staleMeshDir?: boolean;
   /** The mesh.json content the stale state dir holds, when it holds one. */
   readonly staleMesh?: string;
   readonly rootLogin?: boolean;
   readonly statusBroken?: boolean;
+  /** The remote host cannot read its mesh.json, and answers with this reason. */
+  readonly unreadable?: string;
   readonly remoteEnv?: Readonly<Record<string, string>>;
   readonly alreadyAdded?: string;
   readonly xdgState?: boolean;
-  readonly python?: "stopped" | "answers";
+  /**
+   * The remote has python3, and its host is stopped, answers, or takes a request and never answers.
+   * "silent" notes the wait python would have sat through instead of waiting; "broken" cannot run.
+   */
+  readonly python?: "stopped" | "answers" | "silent" | "broken";
+  /** The host CLI there never ends. */
+  readonly cliHangs?: boolean;
   /** Host keys on disk with no host binary to be found. */
   readonly keysWithoutHost?: boolean;
+};
+
+// python3 -c <script> <args>, with a socket whose recv notes its timeout and gives up at once.
+const SILENT_PYTHON = `
+import os, socket, sys
+class Silent(socket.socket):
+    def settimeout(self, seconds):
+        self.seconds = seconds
+    def recv(self, size):
+        with open(os.path.join(os.environ["HOME"], "${WAITED}"), "a") as waited:
+            waited.write(f"{self.seconds}\\n")
+        raise socket.timeout("timed out")
+socket.socket = Silent
+script = sys.argv[2]
+sys.argv = ["-c", *sys.argv[3:]]
+exec(script)
+`;
+
+const pythonFor = (home: string, python: Setup["python"]): string => {
+  if (python === undefined) return "none";
+  const real = realTool(python === "broken" ? "false" : "python3");
+  if (python !== "silent") return real;
+  const [wrapper, script] = [join(home, "silent-python"), join(home, "silent.py")];
+  writeFileSync(script, SILENT_PYTHON);
+  executable(wrapper, `exec ${real} ${script} "$@"`);
+  return wrapper;
 };
 
 export type Box = {
@@ -132,11 +168,14 @@ export const box = (setup: Setup): Box => {
       if (setup.staleMesh !== undefined)
         writeFileSync(join(stateRoot, "doriface-host-mesh", "mesh.json"), setup.staleMesh);
     }
-    const status = setup.statusBroken
-      ? "exit 2"
-      : setup.remoteMesh === undefined
-        ? "exit 1"
-        : `echo '{ "meshId": "${setup.remoteMesh}", "self": "remote-box" }'`;
+    const status = [
+      ...(setup.cliHangs === true ? [`echo 3600 >> "$HOME/${WAITED}"`] : []),
+      setup.statusBroken === true
+        ? "exit 2"
+        : setup.remoteMesh === undefined
+          ? `echo '${setup.unreadable ?? "this host is in no mesh"}'; exit 1`
+          : `echo '{ "meshId": "${setup.remoteMesh}", "self": "remote-box" }'`,
+    ].join("; ");
     executable(
       join(home, ".local", "bin", "doriface-host"),
       [
@@ -149,14 +188,15 @@ export const box = (setup: Setup): Box => {
     );
   }
   const hostRequests: Raw[] = [];
-  if (setup.python === "answers") {
+  if (setup.python === "answers" || setup.python === "silent") {
     const short = socketDir();
     // As the product answers: a join reply names the inviting host, and only the status read
     // after the join says who this machine is.
     const answerTo = (request: Raw): unknown => {
       if (request["op"] === "mesh-join") return { meshId: "meshaaaa", hostId: "founder" };
       const joined = hostRequests.some((each) => each["op"] === "mesh-join");
-      return joined ? { meshId: "meshaaaa", self: "newbox" } : null;
+      if (joined) return { meshId: "meshaaaa", self: "newbox" };
+      return setup.unreadable === undefined ? null : { unreadable: setup.unreadable };
     };
     const host = Bun.listen({
       unix: join(short, "s.sock"),
@@ -172,7 +212,6 @@ export const box = (setup: Setup): Box => {
     onCleanUp(() => host.stop(true));
     symlinkSync(join(short, "s.sock"), join(stateRoot, "doriface-host", "host.sock"));
   }
-  const python = setup.python === undefined ? "none" : realTool("python3");
   const execs: Exec[] = [];
   const known: Known[] = [
     ...(setup.alreadyAdded === undefined
@@ -187,13 +226,13 @@ export const box = (setup: Setup): Box => {
         HOME: home,
         PATH: bin,
         TMPDIR: tmp,
-        DORIFACE_REMOTE_PY: python,
+        DORIFACE_REMOTE_PY: pythonFor(home, setup.python),
         ...(setup.xdgState === true ? { XDG_STATE_HOME: stateRoot } : {}),
         ...setup.remoteEnv,
       },
       execs,
       known,
-      setup.rmFails === true,
+      { rmFails: setup.rmFails === true, addReply: setup.addReply ?? "kept" },
     ),
   );
   const statuses = [
@@ -203,6 +242,7 @@ export const box = (setup: Setup): Box => {
     ]),
   ];
   let offers = 0;
+  let stepped = false;
   let clock = 0;
   return {
     home,
@@ -214,19 +254,18 @@ export const box = (setup: Setup): Box => {
     deps: {
       hc,
       status: () => {
-        const next = statuses.length > 1 ? statuses.shift() : statuses.at(0);
+        const next = stepped && statuses.length > 1 ? statuses.shift() : statuses[0];
         if (next instanceof DoritermError) return Promise.reject(next);
         return next === undefined
           ? Promise.reject(new DoritermError("no_mesh", "no mesh", "join one"))
           : Promise.resolve(next);
       },
-      offer: () => {
+      offered: async (use) => {
         offers += 1;
-        return Promise.resolve({
-          link: LINK,
-          fingerprint: "AB12",
-          expires: "2026-01-01T00:00:00.000Z",
-        });
+        const done = await use({ link: LINK, fingerprint: "AB12", expires: "2026-01-01" });
+        stepped = true;
+        if (statuses.length > 1) statuses.shift();
+        return done;
       },
       sleep: () => {
         clock += 3000;

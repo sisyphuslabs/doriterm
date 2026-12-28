@@ -204,3 +204,33 @@ the tabs around it, because edits replace only the nodes on their path and `pane
   sandbox and a grant model first; the `doriterm.` namespace leaves room for one (`<vendor>.<name>`).
 - **herdr-app shows Doriterm panels as an error.** Tracked as herdrdev/herdr-app#1639: a "belongs to Doriterm"
   placeholder for `doriterm.*`, keeping the block untouched.
+
+## 7. Questions to the person: `doriterm.asks`
+
+An agent asks the person one question with choices through the skill's `dt.ask` (#5510). The question is a document of
+the asking agent's own core, so it outlives the asking process, and every device that reads that core shows it: a card
+over the workspace (`apps/web/src/ask/`), loaded only once a question is there.
+
+`{ asks: [ask, ...] }`, one entry per key, oldest first:
+
+| Field                                    | Written by | Meaning                                                                            |
+| ---------------------------------------- | ---------- | ---------------------------------------------------------------------------------- |
+| `key`, `question`, `choices`, `at`       | the agent  | the question; a choice is `{ label, description? }`, `at` is in ms                 |
+| `id`                                     | the agent  | one round: asked again under its key after a withdrawal, a question gets a new one |
+| `by: { kind: "agent", terminal }`        | the agent  | the terminal it says it runs in; missing outside one                               |
+| `answer: { choice, device, client, at }` | a window   | the pressed choice's label; an answer that names no offered choice is none         |
+| `withdrawn: { at }`                      | the agent  | no answer counts any more                                                          |
+| `received: { at }`                       | the agent  | the first wait that took the answer                                                |
+
+- A window writes `answer` only on the `id` its card showed, only while that round has neither `answer` nor `withdrawn`,
+  at the version it read (`withAnswer`, `packages/protocol/src/panels/asks-doc.ts`). Of two presses, or of a press and a
+  withdrawal, the first write wins and the other side reads what happened.
+- Its text is untrusted: any program on the machine can write the document. The card names the asking terminal, draws
+  control, format (bidi, zero-width) and separator characters as `U+FFFD`, and scrolls long text so that no choice is
+  out of reach.
+- The answer is not proof of a person, for the same reason: `dt.ask` is not an approval of something dangerous.
+- A press in the first 400 ms after a question comes up answers nothing: it was meant for what was there before.
+- In the desktop app a browser pane's page is drawn above everything, so its view steps aside while the card is open
+  (`overlayOpen`, `apps/web/src/browser/browser-pane.tsx`).
+- An assistant paired for MCP can neither read nor write this document (`OWNER_DOCUMENTS`, `apps/host/src/mcp/`).
+- A closed app gets no push notice of a question: notices come from terminals' status events only.

@@ -26,14 +26,19 @@ export function meshPeer(index: AuthorizeIndex | undefined, key: string): Peer |
 }
 
 /** The device check (step 3), against its own store. */
-export const devicePeer = (devices: DeviceStore, key: Uint8Array): Peer =>
-  devices.has(key) ? { kind: "device" } : { kind: "refused", reason: "unknown device" };
+export function devicePeer(devices: DeviceStore, key: Uint8Array, stream: Stream | undefined): Peer {
+  const paired = devices.pairedKeys();
+  const id = base64urlEncode(key);
+  if (!paired.keys.has(id)) return { kind: "refused", reason: "unknown device" };
+  if (stream !== "mcp" && paired.mcp.has(id)) return { kind: "refused", reason: "this device is paired for MCP only" };
+  return { kind: "device" };
+}
 
 /**
  * A session (`0x01`) by its stream: the mesh stream admits only a machine member; the push stream only a paired device
  * (a machine member has no browser to notify, while a client's notices come through the paired entry it keeps); the hc
  * stream (absent or `"hc"`) admits a machine member, then a client member, then such a device. MCP uses push's rules
- * when its switch is on.
+ * when its switch is on. A device paired for MCP opens no other stream.
  */
 export function sessionPeer(
   stream: Stream | undefined,
@@ -71,10 +76,10 @@ export function sessionPeer(
     if (mesh?.kind === "member") return { kind: "refused", reason: `a mesh member has no ${stream} stream` };
     if (mesh?.kind === "refused") return mesh;
     if (mesh?.kind === "client") return mesh;
-    return devicePeer(devices, key);
+    return devicePeer(devices, key, stream);
   }
   if (mesh !== undefined) return mesh;
-  return devicePeer(devices, key);
+  return devicePeer(devices, key, stream);
 }
 
 /**

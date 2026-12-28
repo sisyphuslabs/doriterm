@@ -1,0 +1,7 @@
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Preparing device code login
+
+  Requesting a one-time code...
+
+  Press esc to cancel

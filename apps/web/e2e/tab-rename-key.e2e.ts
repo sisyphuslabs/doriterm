@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { paneOf, seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
@@ -42,14 +43,17 @@ test("a rename another client makes on a one-pane tab's terminal names that tab 
   page,
 }) => {
   const terminal = oneTab("named-here");
+  const socket = await routeHcSocket(page);
+  const releaseNames = socket.hold("terminal.label");
   await page.goto("/");
   await expect(tabBar(page)).toHaveText([/named-here/], { timeout: 20_000 });
-  // A fresh device first copies the tab's saved name onto its unrenamed terminal (rename-migration.ts); the rename below
-  // is one another client makes after that, not one racing it (#3208).
-  await expect.poll(() => renamedInHc(terminal), { timeout: 20_000 }).toBe("named-here");
   // herdr-app, hc or a phone writes a rename as the terminal's herdr.name label; the layout keeps the old tab name.
   hcOn("host", ["label", terminal, "herdr.name=named-elsewhere"]);
   await expect(tabBar(page)).toHaveText([/named-elsewhere/], { timeout: 20_000 });
+  // A page that only shows a name writes none: one it had on its way would now replace the newer name (#3616).
+  releaseNames();
+  expect(socket.sent().filter((frame) => frame.includes('"method":"terminal.label"'))).toEqual([]);
+  expect(renamedInHc(terminal)).toBe("named-elsewhere");
 });
 
 for (const { platform, chord } of PLATFORMS) {
@@ -64,8 +68,6 @@ for (const { platform, chord } of PLATFORMS) {
     const terminal = oneTab(name);
     await page.goto("/");
     await expect(tabBar(page)).toHaveText([new RegExp(name)], { timeout: 20_000 });
-    // The fresh device's first-load copy of the saved name is done before this rename, so the two do not race (#3208).
-    await expect.poll(() => renamedInHc(terminal), { timeout: 20_000 }).toBe(name);
     await paneOf(page, terminal).getByRole("textbox").focus();
     await page.evaluate(() => Reflect.set(window, "sameDocument", true));
 

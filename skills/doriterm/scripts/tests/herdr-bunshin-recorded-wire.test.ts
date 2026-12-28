@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TerminalFrameError } from "../src/bunshin/command-errors.ts";
-import {
-  parseTerminalKill,
-  parseTerminalLifecycle,
-  parseTerminalResult,
-} from "../src/bunshin/terminal-wire.ts";
+import { parseTerminalLifecycle, parseTerminalResult } from "../src/bunshin/terminal-wire.ts";
 
 const caught = (work: () => unknown): unknown => {
   try {
@@ -109,16 +105,5 @@ describe("the lifecycle parser", () => {
       "running",
     ].map((value) => caught(() => parseTerminalLifecycle(value)));
     expect(refused.every((error) => error instanceof TerminalFrameError)).toBe(true);
-  });
-});
-
-describe("the kill result parser", () => {
-  test("only task-failed / killed is a kill result", () => {
-    expect(
-      parseTerminalKill({ handleId: "h1", state: "task-failed", reason: "killed" }, "kill"),
-    ).toEqual({ handleId: "h1", state: "task-failed", reason: "killed" });
-    expect(
-      caught(() => parseTerminalKill({ handleId: "h1", state: "done", reason: "killed" }, "kill")),
-    ).toEqual(new TerminalFrameError("kill"));
   });
 });

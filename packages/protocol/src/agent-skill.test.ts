@@ -34,6 +34,29 @@ describe("a skill status across host versions", () => {
     expect(status?.update?.kept).toEqual([{ skill: "doriterm", dir: "~/.agents/skills", kept: "edited" }]);
   });
 
+  test("a waiting reason reads with the copy still outdated, and a status from a host without one reads as before", () => {
+    const waiting: SkillDirStatus = {
+      dir: "~/.omo/agent/extensions",
+      state: "outdated",
+      version: "0.1.36",
+      waiting: "open-session",
+    };
+    expect(parseSkillStatus({ bundled: "0.1.37", dirs: [{ ...waiting }] })).toEqual({
+      bundled: "0.1.37",
+      dirs: [waiting],
+    });
+    expect(parseSkillStatus(OLD)).toEqual(OLD);
+    expect(
+      parseSkillStatus({
+        bundled: "0.1.37",
+        dirs: [{ dir: "~/.omo/agent/extensions", state: "outdated", waiting: "some-future-reason" }],
+      }),
+    ).toEqual({
+      bundled: "0.1.37",
+      dirs: [{ dir: "~/.omo/agent/extensions", state: "outdated" }],
+    });
+  });
+
   test("a reason or a skills list this reader cannot read drops only that part, never the status", () => {
     const status = parseSkillStatus({
       ...OLD,

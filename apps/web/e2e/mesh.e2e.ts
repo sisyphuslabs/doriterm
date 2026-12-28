@@ -189,10 +189,11 @@ test("a join waiting on another machine is listed through it and answered there 
     await row.locator('[data-mesh-answer="open"] [data-mesh-verdict="approve"]').click();
     await expect
       .poll(() => getCoreDoc(MESH_APPROVAL_DOC, MACHINE_NAME), { timeout: 15_000 })
-      .toMatchObject({
-        approve: HELD_NONCE,
-        code: "123 456",
-      });
+      .toMatchObject({ approve: HELD_NONCE });
+    // Its host keeps no digits in a document others can read, once it answered.
+    await expect
+      .poll(() => getCoreDoc(MESH_APPROVAL_DOC, MACHINE_NAME), { timeout: 15_000 })
+      .not.toHaveProperty("code");
     expect(getCoreDoc(MESH_APPROVAL_DOC)).not.toMatchObject({ approve: HELD_NONCE });
   } finally {
     setCoreDoc(MESH_STATUS_DOC, null, MACHINE_NAME);

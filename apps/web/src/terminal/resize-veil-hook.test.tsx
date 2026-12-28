@@ -45,9 +45,12 @@ function advance(ms: number): void {
   now = until;
 }
 
-/** Runs every frame asked for, and the frames those ask for in turn: a hold's unpin, then its release. */
+/**
+ * Runs the frames asked for, and those they ask for in turn: a hold's unpin, then its release. Not until none is left: a
+ * clock that another test file left running asks for one in every frame (line-clock.ts).
+ */
 function flushFrames(): void {
-  while (frames.length > 0) for (const run of frames.splice(0)) run();
+  for (let turn = 0; turn < 3; turn += 1) for (const run of frames.splice(0)) run();
 }
 
 beforeEach(() => {
@@ -141,6 +144,16 @@ async function mountTerminal(networked: boolean, live = false) {
   };
   return { veil: state, move, notified: () => notified, pinned: () => (element.style["minWidth"] ?? "") !== "" };
 }
+
+const asksForEveryFrame = (): void => void requestAnimationFrame(asksForEveryFrame);
+
+test("somebody else's frame that asks for the next one does not keep a settled hold from ending", async () => {
+  const { move, pinned } = await mountTerminal(true);
+  await move(true);
+  asksForEveryFrame();
+  await move(false);
+  expect(pinned()).toBe(false);
+});
 
 test("a networked hold shows the veil once it has lasted 120 ms, and the settle takes it away at once", async () => {
   const { veil, move, notified } = await mountTerminal(true);

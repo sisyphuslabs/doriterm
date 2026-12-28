@@ -45,4 +45,36 @@ describe("mesh status text: a filling log", () => {
     expect(text).toContain(`STUCK: mesh log full (${MAX_STORED_RECORDS}): no record fits any more, removals included`);
     expect(text).not.toContain("only removals");
   });
+
+  test("prints a standing new-member notice with the name, admitter and fingerprint it had at the join", () => {
+    const notice = {
+      id: "notice-1",
+      hostId: "h".repeat(26),
+      name: "laptop",
+      admittedBy: "s".repeat(26),
+      fingerprint: "3FA9 4C0E 7B21 D855 9E10 0A2B 44C1 9F3E 5D6A 7788",
+      seenAt: "2026-11-02T12:00:00.000Z",
+      until: "2026-11-09T12:00:00.000Z",
+    };
+    const text = formatMeshStatus({ ...withRecords(undefined), notices: [notice] });
+    expect(text).toContain(
+      `new member: laptop joined via ${notice.admittedBy}, admitted by ${notice.admittedBy}, fingerprint ${notice.fingerprint}, ${notice.seenAt}`,
+    );
+    expect(text).not.toContain("more new members");
+    expect(formatMeshStatus({ ...withRecords(undefined), notices: [notice], noticesMore: 5 })).toContain(
+      `${notice.seenAt}\nand 5 more new members in the last 7 days`,
+    );
+  });
+
+  test.each([
+    [
+      "damaged",
+      "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing",
+    ],
+    ["unreadable", "new-member notices are unavailable: this host cannot read its record of new members"],
+  ] as const)("says in plain words when the join record is %s", (problem, line) => {
+    const text = formatMeshStatus({ ...withRecords(undefined), noticesProblem: problem });
+    expect(text).toContain(line);
+    expect(text).not.toContain("mesh-joins");
+  });
 });

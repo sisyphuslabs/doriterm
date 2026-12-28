@@ -1,0 +1,23 @@
+────────────────────────────────────
+ Bash command
+ Create the probe files
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ touch probe-q41e17d6-1.txt
+ │ touch probe-q41e17d6-2.txt
+ │ touch probe-q41e17d6-3.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-q41e17d6-1.txt,
+      touch probe-q41e17d6-2.txt,
+      and touch
+      probe-q41e17d6-3.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+
+ Tab to amend · Esc to cancel

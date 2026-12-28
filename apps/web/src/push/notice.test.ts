@@ -17,28 +17,55 @@ const said = (line: PushClientLine) =>
   line.t === "answer" ? `${line.id}:${line.answer}` : line.t === "choose" ? `${line.id}:option ${line.option}` : line.t;
 const URL_OF = "/?notice=AAAAAAAAAAAAAAAAAAAAAA&host=abcdefghijklmnopqrstuvwxyz";
 
+/** A notice that shows the whole of what is asked. */
+const asks = (ask: string) => ({ ask });
+
 describe("what a notice shows", () => {
   test("a permission notice offers Allow and Deny; others offer no action", () => {
-    expect(noticeDisplay(notice("permission")).actions.map((action) => action.action)).toEqual(["allow", "deny"]);
+    const shown = noticeDisplay(notice("permission"), undefined, undefined, asks("wants to run: ls"));
+    expect(shown.actions.map((action) => action.action)).toEqual(["allow", "deny"]);
     expect(noticeDisplay(notice("done")).actions).toEqual([]);
   });
 
+  test.each([
+    ["cuts the command short", { ask: `wants to run: ${"echo step; ".repeat(20)}` }],
+    [
+      "has no room for it beside the names",
+      {
+        machine: "m".repeat(64),
+        space: "s".repeat(64),
+        terminal: "t".repeat(64),
+        session: "u".repeat(64),
+        ask: `wants to run: ${"x".repeat(120)}`,
+      },
+    ],
+    ["does not say what is asked", { machine: "build-box" }],
+    ["was not told anything", undefined],
+  ])("a notice that %s offers only the agent's No", (_, context) => {
+    const named = noticeDisplay(notice("permission"), rows("Yes", "Yes, and don't ask again", "No"), 3, context);
+    expect(named.actions).toEqual([{ action: "option:3:declines", title: "No" }]);
+    expect(noticeDisplay(notice("permission"), undefined, 3, context).actions).toEqual([
+      { action: "deny", title: "Deny" },
+    ]);
+  });
+
   test("a prompt whose rows the host named offers them, in the agent's words", () => {
-    expect(noticeDisplay(notice("input"), rows("Postgres", "SQLite")).actions).toEqual([
+    expect(noticeDisplay(notice("input"), rows("Postgres", "SQLite"), undefined, asks("Which one?")).actions).toEqual([
       { action: "option:1", title: "Postgres" },
       { action: "option:2", title: "SQLite" },
     ]);
   });
 
   test("more rows than the platform shows: the first rows that do not decline, and the agent's No row last", () => {
-    expect(noticeDisplay(notice("permission"), rows("Yes", "Yes, and don't ask again", "No"), 2).actions).toEqual([
+    const context = asks("wants to run: ls");
+    const yes = rows("Yes", "Yes, and don't ask again", "No");
+    expect(noticeDisplay(notice("permission"), yes, 2, context).actions).toEqual([
       { action: "option:1", title: "Yes" },
       { action: "option:3:declines", title: "No" },
     ]);
-    expect(noticeDisplay(notice("input"), rows("A", "B", "C"), 2).actions.map((action) => action.title)).toEqual([
-      "A",
-      "B",
-    ]);
+    expect(
+      noticeDisplay(notice("input"), rows("A", "B", "C"), 2, context).actions.map((action) => action.title),
+    ).toEqual(["A", "B"]);
   });
 
   test("a question with no rows to offer (several steps, boxes, typed text) offers none: a tap opens the card", () => {

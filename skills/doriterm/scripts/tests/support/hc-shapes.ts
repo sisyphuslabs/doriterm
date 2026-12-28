@@ -1,5 +1,5 @@
 import { resultMismatch } from "../../src/hc/result-check.ts";
-import type { Raw } from "../../src/json.ts";
+import { isRaw, type Raw } from "../../src/json.ts";
 import type { Rpc } from "../../src/rpc.ts";
 
 // Replies with every field hc's schema requires, for the fakes to build on.
@@ -47,6 +47,17 @@ export const execReply = (more: Raw = {}): Raw => ({
   ms: 1,
   ...more,
 });
+
+/** A document as hc gives it back: the same value, every object's keys sorted. */
+export const asStored = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(asStored);
+  if (!isRaw(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .toSorted()
+      .map((key) => [key, asStored(value[key])]),
+  );
+};
 
 /**
  * Wraps a fake so that an answer hc could not have given fails the test that got it. A fake that

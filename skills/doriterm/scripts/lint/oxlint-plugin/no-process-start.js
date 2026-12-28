@@ -13,13 +13,14 @@ const BUN = new Set([
   "CryptoHasher",
   "Glob",
   "TOML",
+  "Transpiler",
   "connect",
   "file",
   "randomUUIDv7",
   "sleep",
   "write",
 ]);
-const PROCESS = new Set(["env", "getuid", "kill", "pid"]);
+const PROCESS = new Set(["emitWarning", "env", "getuid", "kill", "pid"]);
 const MEMBERS = { Bun: BUN, process: PROCESS };
 const CONSTRUCTOR = "a mention of constructor (it reaches the Function constructor)";
 // Names that reach everything else: the global object, a module loader, or code built at run time.
@@ -133,7 +134,11 @@ export default {
       MetaProperty(node) {
         const parent = node.parent;
         if (parent?.type !== "MemberExpression" || parent.object !== node) return;
-        if (parent.computed || parent.property.name === "require") {
+        const call = parent.parent;
+        // import.meta.require("./x.ts") is an import that answers at once: judged as one.
+        if (!parent.computed && parent.property.name === "require" && call?.callee === parent) {
+          source({ ...call, source: call.arguments[0] });
+        } else if (parent.computed || parent.property.name === "require") {
           report(parent, "import.meta used to load code");
         }
       },

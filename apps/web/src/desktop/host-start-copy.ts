@@ -87,6 +87,11 @@ export function hostStartCopy(failure: HostStartFailure): HostStartCopy {
       };
     case "host-timeout":
       return { cause: "The host took too long to start.", next: `Retry. ${AGAIN}` };
+    case "state-path-too-long":
+      return {
+        cause: failure.message,
+        next: "Set DORIFACE_HOST_STATE_DIR to a shorter one.",
+      };
     default:
       return { cause: "The host stopped while it was starting.", next: `Retry. ${AGAIN}` };
   }

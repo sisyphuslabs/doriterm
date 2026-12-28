@@ -15,12 +15,21 @@ function usePromptLine(address: string): string | undefined {
 }
 
 /**
- * The answer card for a terminal whose agent waits on a person with no dialog to draw (#1527), in the answer card's
- * family (#3269): each tap presses exactly that key in the terminal and nothing else, and shows on the key until the
+ * The card for a terminal whose agent waits on a person with no dialog to draw (#1527), in the answer card's
+ * family (#3269). It sends the person to the terminal for the answer; each tap on it presses exactly that key in the terminal and nothing else, and shows on the key until the
  * agent draws again; the card goes once the agent stops waiting. When the latest press fails the card says so, and it
  * can be tapped again.
  */
-export function WaitingKeysStrip({ connection, address }: { connection: HcConnection; address: string }) {
+export function WaitingKeysStrip({
+  connection,
+  address,
+  part,
+}: {
+  readonly connection: HcConnection;
+  readonly address: string;
+  /** The agent drew only part of its question, for want of rows. */
+  readonly part: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   const [pressed, setPressed] = useState<string | undefined>(undefined);
   const [send] = useState(() => latestPress(setFailed));
@@ -36,7 +45,8 @@ export function WaitingKeysStrip({ connection, address }: { connection: HcConnec
   return (
     <WaitingKeysCard
       data-waiting-keys={address}
-      prompt={prompt}
+      prompt={part ? undefined : prompt}
+      part={part}
       keys={WAITING_KEYS}
       pressed={pressed}
       failed={failed}

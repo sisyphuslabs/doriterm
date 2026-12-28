@@ -2,16 +2,16 @@
 
 Import `connect` from `scripts/herdr-bunshin.ts`. Below: `bunshin` = that client, `m` = `await bunshin.machines.get(name)`. Error kinds and the shared dialect: `sdk.md`.
 
-`herdr-bunshin.ts` is a fleet client over hc: machines with an executor, tasks, durable results, events, policies, capability tokens. `dt.bunshin` is the same client; `connect({ executor, onRequest, eventQueueLimit, reportError })` makes another.
+`herdr-bunshin.ts` is a fleet client over hc: machines with an executor, tasks, durable results, events, policies, capability tokens. `dt.bunshin` is the same client; `connect({ executor, onRequest, eventQueueLimit, reportError })` makes another. A machine `events()` cannot read goes to `reportError`, else to `process.on("warning")`; the stream goes on.
 
 - **Executor.** On first use the client installs a small Bun program on each machine through hc and runs it in a terminal named `herdr-bunshin` (`~/.local/state/herdr-bunshin`). It keeps what a call must leave behind: the op ledger, durable results, artifacts, the device policy, pty recordings, the event log, the machine's token key. A machine without Bun 1.5 runs calls caller-side as plain hc RPC; what needs the executor throws `CapabilityUnavailableError` saying so. `connect({ executor: "off" })` keeps every call caller-side.
 - **Fleet.** `bunshin.machines.list()`, `bunshin.machines.get(idOrAlias)`, `bunshin.machines.find({ os, arch, tag })`, `bunshin.machines.fanout(targets, fn, { concurrency, dedup, timeoutSeconds, cancelOnTimeout, tag })`, `bunshin.events({ topics, machineIds })`.
   - `find` answers exactly ONE machine. Several match: `AmbiguousMachineLookupError` whose `matches` and hint name them; take several with `list().filter(...)` or `fanout`.
   - Fanout returns the shape of `dt.machines.fanout`: `machine` is the alias, `skipped` always present, its `reason` `offline` or, with `dedup: "first"`, `duplicate`.
   - `timeoutSeconds`: a target that runs out is a `FanoutTimeoutError`. `cancelOnTimeout` true (default): its signal is aborted and the fanout goes on at once; false: its lane waits for the callback first.
-  - With `cancelOnTimeout` true, the machine the callback receives is bound to the target's signal. Once it aborts, a new call on that machine, or on a handle it spawned, rejects with the signal's reason (an `AbortError` by default); a call already running finishes.
+  - With `cancelOnTimeout` true, the machine the callback receives is bound to the target's signal. Once it aborts, a new call on that machine, or on a handle it spawned, rejects with the signal's reason (an `AbortError` by default); a call already sent to the machine finishes, one not sent yet never starts.
 - **Events.** `device` (a machine came, went or was removed, as seen by the client), `job` (one per settled executor call, with `opId` and `machineId`), `message` (one per accepted `m.message`). Each stream numbers its events from 1 and marks `gap` when it dropped some.
-- **Tasks and results.** `m.withTask(taskId)`, `step(name, fn)`, `taskJournal()` behave as bunshin's. A repeated call answers its stored outcome; a mutating call cut mid-run is `indeterminate` and NEVER runs again. Every executor call has a request id (`onRequest` hears it). `bunshin.resultOf(requestId)` answers `in-flight` or `terminal` after the caller has gone; `bunshin.resolveDurableResult(result)` reads a result above 64 KiB.
+- **Tasks and results.** `m.withTask(taskId)`, `step(name, fn)`, `taskJournal()` behave as bunshin's. A repeated call answers its stored outcome; a mutating call cut mid-run is `indeterminate` and NEVER runs again. A call whose machine was lost after it was sent is `outcome_unknown`: ask `resultOf` before you repeat it. Every executor call has a request id (`onRequest` hears it). `bunshin.resultOf(requestId)` answers `in-flight` or `terminal` after the caller has gone; `bunshin.resolveDurableResult(result)` reads a result above 64 KiB.
 - **Run.**
   - `m.exec(command, { cwd, env, stdin, timeoutSeconds })`: a command that ends. Any length on the executor; string or argv; result as on a Doriterm machine; past its limit `timedOut: true`; with `stdin` it runs caller-side.
   - `m.spawn(command, { cwd })`: one that keeps running. Handle: `status()`, `wait()`, `wait({ until, timeoutSeconds })`, `output()`, `write(data, { expectActivityMs })`, `kill()`.
@@ -20,7 +20,7 @@ Import `connect` from `scripts/herdr-bunshin.ts`. Below: `bunshin` = that client
 - **Terminal tools** (`m.exec_command`, `m.write_stdin`, `m.wait_for_command` with `last_seq`, `m.kill_terminal`) read any terminal by address, refuse to type into, kill or remove the person's own (`protected`), and never remove a terminal this client did not start.
 - **Files**, all under `m.files`:
   - `read(path, { startLine, endLine })`: UTF-8 text. Binary or invalid UTF-8: `usage` / `not_text`; use `readBytes` for binaries.
-  - `readBytes(path, { limitBytes })`, `readHandle(path)`.
+  - `readBytes(path, { limitBytes })`, `readHandle(path)`: up to 64 MiB unless `limitBytes` says more; larger: `too_large` (code `read_limit`). In a task, never more than 10 MiB: read a larger file on `m` itself.
   - `write(path, content)`: atomic, creates missing parents; large content goes as a checked artifact.
   - `edit(path, { oldText, newText, replaceAll })`: the rules of `box.files.edit`. In a task it is one `fs.edit`, so a token needs that op.
   - `list(path)`, `delete(path, { recursive })`, `glob(pattern)`, `grep(path, pattern)`.

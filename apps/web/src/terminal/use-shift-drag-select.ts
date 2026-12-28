@@ -1,7 +1,7 @@
 import type { WTerm } from "@wterm/react";
 import { useEffect } from "react";
 import { holdSelection, releaseSelection } from "./held-selection.ts";
-import { type Caret, caretAt, rangeBetween } from "./long-press.ts";
+import { type Caret, edgeAt, rangeBetween } from "./long-press.ts";
 
 /**
  * Shift and a drag with the primary button select the view's text whatever the program asked of the mouse, as in
@@ -9,8 +9,9 @@ import { type Caret, caretAt, rangeBetween } from "./long-press.ts";
  * gives Shift+mousedown a meaning of its own: extend the selection that exists. That selection is the caret inside the
  * renderer's focused textarea, and a selection cannot extend from an editable caret into the non-editable rows, so the
  * drag selected nothing. The press is cancelled instead, which keeps the textarea's focus (and a tablet's keyboard),
- * and the drag's range is built from the rows' own geometry and held by the view (held-selection.ts): painted as whole
- * cells (#410), copied by every copy path, and never a document selection, so the input method keeps composing (#592).
+ * and the drag's range is built from the rows' own geometry, between the character edges a plain drag would take
+ * (#5110), and held by the view (held-selection.ts): painted as whole cells (#410), copied by every copy path, and never
+ * a document selection, so the input method keeps composing (#592).
  */
 export function useShiftDragSelect(wt: WTerm | null): void {
   useEffect(() => {
@@ -20,7 +21,7 @@ export function useShiftDragSelect(wt: WTerm | null): void {
     let anchor: Caret | null = null;
     const select = (event: MouseEvent): void => {
       if (anchor === null) return;
-      const caret = caretAt(element, { x: event.clientX, y: event.clientY });
+      const caret = edgeAt(element, { x: event.clientX, y: event.clientY });
       if (caret === null) return;
       const range = rangeBetween(doc, anchor, caret);
       if (range === null || range.collapsed) releaseSelection(element);
@@ -38,7 +39,7 @@ export function useShiftDragSelect(wt: WTerm | null): void {
     const onDown = (event: MouseEvent): void => {
       // Alt is wterm's rectangle drag; Ctrl or Cmd with Shift stay the browser's and the program's.
       if (event.button !== 0 || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
-      const caret = caretAt(element, { x: event.clientX, y: event.clientY });
+      const caret = edgeAt(element, { x: event.clientX, y: event.clientY });
       if (caret === null) return;
       anchor = caret;
       event.preventDefault();

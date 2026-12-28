@@ -5,8 +5,8 @@ import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { expectTouchTargets, fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
 
-// An agent waiting on a person with nothing this client can draw a card for gets Enter, Esc and the arrows over its
-// terminal, one tap each; the strip goes once the agent stops waiting (#1527).
+// An agent waiting on a person with nothing this client can draw a card for gets Esc and the arrows over its
+// terminal, one tap each, and answers in the terminal itself; the strip goes once the agent stops waiting (#1527, #5532).
 test.use({ serviceWorkers: "block" });
 
 /** An OSC 7501 status report, as an agent writes it. */
@@ -29,6 +29,13 @@ function startWaiting(name: string, app: string, generic = false): string {
 }
 
 const strip = (page: Page) => page.getByRole("group", { name: "Answer the waiting agent" });
+
+/** Enter, in the terminal itself: the strip has no key that accepts. */
+async function enterInTerminal(page: Page, address: string): Promise<void> {
+  await expect(strip(page).getByRole("button", { name: "Enter" })).toHaveCount(0);
+  await page.locator(`[data-terminal="${address}"] textarea`).focus();
+  await page.keyboard.press("Enter");
+}
 
 test("desktop: generic blocked output leaves the whole grid visible and accepts hardware input", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -64,7 +71,7 @@ test("desktop: Esc, an arrow and Enter reach the waiting agent, and the strip go
     await expect(page.locator(`[data-approval-live="${address}"]`)).toHaveText(WAITING_ANNOUNCEMENT);
     await strip(page).getByRole("button", { name: "Escape" }).click();
     await strip(page).getByRole("button", { name: "Arrow up" }).click();
-    await strip(page).getByRole("button", { name: "Enter" }).click();
+    await enterInTerminal(page, address);
     await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("got:^[^[[A", { timeout: 10_000 });
     await expect(strip(page)).toHaveCount(0, { timeout: 10_000 });
   } finally {
@@ -81,7 +88,7 @@ test("a Claude Code agent whose screen draws no card gets the strip (#1555)", as
     await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("Continue?", { timeout: 15_000 });
     await expect(strip(page)).toBeVisible({ timeout: 15_000 });
     await expect(page.locator(`[data-approval="${address}"]`)).toHaveCount(0);
-    await strip(page).getByRole("button", { name: "Enter" }).click();
+    await enterInTerminal(page, address);
     await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("got:", { timeout: 10_000 });
     await expect(strip(page)).toHaveCount(0, { timeout: 10_000 });
   } finally {
@@ -92,16 +99,17 @@ test("a Claude Code agent whose screen draws no card gets the strip (#1555)", as
 test.describe("phone", () => {
   test.use(PHONE);
 
-  test("one tap of Enter answers, with the keyboard down and 44 pt keys", async ({ page }) => {
+  test("one tap presses a key, with the keyboard down and 44 pt keys", async ({ page }) => {
     const address = startWaiting("asker-phone", "demo-agent", true);
     try {
       await page.goto("/");
       await agentRow(page, "asker-phone", false).click({ timeout: 20_000 });
       await expect(strip(page)).toBeVisible({ timeout: 15_000 });
       await expectTouchTargets(strip(page));
-      await strip(page).getByRole("button", { name: "Enter" }).tap();
-      await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("got:", { timeout: 10_000 });
+      await strip(page).getByRole("button", { name: "Escape" }).tap();
       await expect(page.locator("[data-terminal] textarea")).not.toBeFocused();
+      await enterInTerminal(page, address);
+      await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("got:^[", { timeout: 10_000 });
       await expect(strip(page)).toHaveCount(0, { timeout: 10_000 });
     } finally {
       endAgent("host", address);
@@ -139,7 +147,7 @@ test.describe("phone", () => {
       await expect(keysBar(page)).toBeVisible();
       await expect(input).toBeFocused();
       await strip(page).getByRole("button", { name: "Escape" }).tap();
-      await strip(page).getByRole("button", { name: "Enter" }).tap();
+      await enterInTerminal(page, address);
       await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("got:^[", { timeout: 10_000 });
       await expect(input).toBeFocused();
       await expect(keysBar(page)).toBeVisible();

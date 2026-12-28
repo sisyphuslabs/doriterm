@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CANVAS_RECLAIM_FEATURE } from "../src/config/canvas-reclaim.ts";
 import type { DesktopPlatform } from "../src/shared/bridge.ts";
 import { launchUntilReady } from "../src/main/startup.ts";
+
+const CANVAS_RECLAIM_FEATURE = "Canvas2DReclaimUnusedResources";
 
 type Switch = { name: string; value: string | undefined };
 

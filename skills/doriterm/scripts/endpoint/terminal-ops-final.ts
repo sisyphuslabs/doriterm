@@ -8,14 +8,15 @@ import type { FrameRequest } from "./pty/session.ts";
 const missing = (error: unknown): boolean =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
 
-/** The frame from a session's final snapshot, or `undefined` when it left none. */
+/** The frame from a session's final snapshot (of the start named, if any), or `undefined` when it left none. */
 export const finalFrame = (
   roots: Roots,
   session: string,
   request: FrameRequest,
+  start?: string,
 ): TerminalFrame | undefined => {
   try {
-    return readFinalFrame(roots, session, request);
+    return readFinalFrame(roots, session, request, start);
   } catch (error) {
     if (missing(error)) return undefined;
     throw error;

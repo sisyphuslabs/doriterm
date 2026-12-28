@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { DIAL_LIMITS } from "../../apps/host/src/mesh/dial-policy.ts";
 import { untilFullMesh } from "./support/mesh/echo.ts";
 import { type Mesh, startMesh, TEARDOWN_MS } from "./support/mesh/mesh.ts";
 import { scenario } from "./support/mesh/present.ts";
@@ -12,12 +13,36 @@ const SIDE_CD = ["c", "d"] as const;
  * 15 minutes), and a found change reaches `machine.list` within 60 s (section 8.2).
  */
 const HEAL_MS = 15 * 60_000 + 60_000;
+/**
+ * A host starts at most 12 relay upgrades in any window of 60 s for its mesh, and adding a machine takes two (docs/transport.md,
+ * "Dialing"). The joins before the heal spend them, and a found change is listed within 60 s only when a host has room
+ * for the lines and adds that the heal asks of it.
+ */
+const { windowMs: WINDOW_MS } = DIAL_LIMITS;
+const SPENT_AT_HEAL = 4;
 let mesh: Mesh | undefined;
 
 const running = (): Mesh => {
   if (mesh === undefined) throw new Error("setup failed");
   return mesh;
 };
+
+/** Resolves once no host has dialed more than SPENT_AT_HEAL times within the last window, refused dials included. */
+async function untilBudgetFree(hosts: Mesh): Promise<void> {
+  const seen = hosts.hosts.map((): number[] => []);
+  await hosts.until(
+    "every host's dial budget has room again",
+    () =>
+      hosts.hosts
+        .map((host, index) => {
+          const at = seen[index] ?? [];
+          for (let dialed = at.length; dialed < (host.tap?.dials().length ?? 0); dialed += 1) at.push(Date.now());
+          return at.filter((time) => Date.now() - time < WINDOW_MS).length;
+        })
+        .every((spent) => spent <= SPENT_AT_HEAL),
+    3 * WINDOW_MS,
+  );
+}
 
 /**
  * The view every host converges on: who is a member, under which mesh name. A member's `witnessPool` is left out: it
@@ -72,6 +97,7 @@ scenario(
       expect(across.slice(0, SIDE_AB.length).some((view) => view.includes('"d2"'))).toBe(false);
       expect(across.slice(SIDE_AB.length).some((view) => view.includes(e))).toBe(false);
 
+      await untilBudgetFree(hosts);
       for (const host of hosts.hosts) host.tap?.heal();
       await hosts.until(
         "one view on all five hosts, with e a member and d named d2",

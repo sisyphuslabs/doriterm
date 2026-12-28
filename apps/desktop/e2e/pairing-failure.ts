@@ -29,7 +29,14 @@ export async function watchPairingFailure(
     first ??= `${new Date().toISOString()} ${pairingDetails(error.stack ?? error.message)}`;
   });
   const crash = page.getByRole("heading", { name: "Doriterm stopped drawing", exact: true });
-  const failure = crash.waitFor({ state: "visible", timeout: 0 }).then(async () => {
+  // Read in the page, not through a locator: a second locator wait beside the test's own steps meets the consent dialog's
+  // handler at the same moment, and the step that lost was not looked at again until its limit (#3603).
+  const crashed = page.waitForFunction(
+    () => [...document.querySelectorAll("h1, h2, h3")].some((it) => it.textContent === "Doriterm stopped drawing"),
+    undefined,
+    { timeout: 0 },
+  );
+  const failure = crashed.then(async () => {
     const at = new Date().toISOString();
     // The details element can be collapsed. Read the same text as Copy details without using the system clipboard.
     const details = await page.getByRole("alert").locator("details pre").allTextContents();

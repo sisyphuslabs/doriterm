@@ -8,7 +8,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { terminal } from "../roster/fake-core.test-support.ts";
 import type { LiveTerminals } from "../roster/live-terminals.ts";
-import { LiveTerminalsContext } from "../workspace/use-shown.ts";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { TerminalLinks } from "./terminal-links.tsx";
 
 let core: GhosttyCore;

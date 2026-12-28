@@ -13,7 +13,7 @@ import {
   type SecureSession,
   SessionKind,
 } from "@doriface/crypto";
-import { HELLO_REQUEST_LINE } from "@doriface/client";
+import { HELLO_REQUEST_LINE, PAIRING_OUTDATED_LINE, pairingRefusedLine, pairingWaitLine } from "@doriface/client";
 import type { SessionClass } from "@doriface/relay-client";
 import { type PlanPolicy, requireFeature, requireWithin } from "@doriface/policy";
 import type { AuthorizeIndex } from "../mesh/authorize-index.ts";
@@ -23,12 +23,13 @@ import type { McpSwitch } from "../state/mcp-switch.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { type ClaimRefusal, JOIN_ON_DEVICE_OFFER, type PairingClaim, type PairingStore } from "../state/pairing.ts";
 import type { HostEvents } from "../telemetry/host-events.ts";
-import { type Admission, type AgentApprovals, admitPairing, approveAgent } from "./admit.ts";
+import { type Admission, admitPairing, approveDevice, keyRefusal, type PairingApprovals } from "./admit.ts";
 import { authorizationOf, handshakeRefusalLine, sessionPeer } from "./authorize.ts";
 import { logRetired, reportPairing } from "./pairing-report.ts";
+import type { PreparedHello } from "./prepared-hello.ts";
 import { rememberClass, sessionClassOf } from "./session-class.ts";
 import { rememberSuite, suiteRefusal, type SuitePolicy } from "./suite-policy.ts";
-import type { SpeculativeHello } from "./speculative-hello.ts";
+import { passFor, type UnaskedPass, type UnaskedWay } from "../state/first-device.ts";
 
 /**
  * Where a session arrived: the direct listener, or a relay session (`openSlot` is the slot a `?pair` session named).
@@ -62,10 +63,10 @@ export interface E2eeDeps {
   /** How many sessions this host serves now, for a plan's concurrent-session limit. */
   /** Sessions served now for a plan's limit; `replacing` is a workspace session's key, whose waiting sessions it may replace. */
   readonly live: { readonly count: (replacing?: string) => number };
-  /** Answers an early hello before key confirmation, within its own budget (#1271); absent, every hello waits. */
-  readonly speculative?: Pick<SpeculativeHello, "answer"> | undefined;
+  /** Answers an early hello before key confirmation (#1271); absent, every hello waits. */
+  readonly preparedHello?: Pick<PreparedHello, "answer"> | undefined;
   /** Where an agent offer's pairing waits for an owner's approval (#2939); absent, such a pairing is refused. */
-  readonly approvals?: AgentApprovals | undefined;
+  readonly approvals?: PairingApprovals | undefined;
   /**
    * The hybrid key exchange (contract v1.14): the host's suite (undefined while its key file is refused) and who may
    * still use X25519; absent, X25519 only.
@@ -94,7 +95,7 @@ const typedJoinVerdict = (verdict: Authorization): Authorization =>
     : verdict;
 const meshClaims = new WeakMap<SecureLink, PairingClaim>();
 
-/** A mesh offer is spent by its first card, leaving a no-terminal refusal before the card unspent. */
+/** A mesh offer is spent by the first card that may go on: a joiner refused before that leaves it good. */
 export function spendMeshOffer(secure: SecureLink): boolean {
   const claim = meshClaims.get(secure);
   meshClaims.delete(secure);
@@ -102,6 +103,22 @@ export function spendMeshOffer(secure: SecureLink): boolean {
 }
 
 const HELLO_LINE = new TextEncoder().encode(HELLO_REQUEST_LINE);
+
+/**
+ * The decision on a device that came on an offer opened without a question; undefined for an offer that asks. A script's is
+ * the one way a device comes in like that: another one in the offer's file is no reason not to ask.
+ */
+const unaskedOf = (
+  { unasked: way }: PairingClaim,
+  { devices, mesh }: Pick<E2eeDeps, "devices" | "mesh">,
+): (() => UnaskedPass | undefined) | undefined =>
+  way === "script-device" ? () => passFor(way, devices, mesh) : undefined;
+
+/** Why no owner was asked, as the log says it beside the device. */
+const UNASKED_WORDS: Readonly<Record<UnaskedWay, string>> = {
+  "script-device": " without asking: its offer was opened with pair --auto",
+  "script-machine": " without asking: its offer was opened with mesh pair --auto",
+};
 
 /**
  * The one early payload this host may answer before the client confirms the keys: the exact framed hello every client
@@ -245,7 +262,7 @@ export async function acceptE2ee(
       recordBatching: true,
       suite: deps.suite?.hostSuite(),
       answerEarly: (early, session) => {
-        if (isHelloLine(early)) deps.speculative?.answer(early, session);
+        if (isHelloLine(early)) deps.preparedHello?.answer(session);
       },
     });
   } catch (error) {
@@ -265,24 +282,38 @@ export async function acceptE2ee(
     deps.log(`mesh join from "${deviceName}"`);
   } else if (secure.kind !== SessionKind.Session) {
     const index = meshIndex(deps);
-    const admitted =
-      claim === undefined || "refused" in index
-        ? REFUSED_CLAIM
-        : claim.agent
-          ? await approveAgent(
-              {
-                claim,
-                approvals: deps.approvals,
-                handshakeHash: secure.handshakeHash,
-                clientStatic: secure.remoteStatic,
-                name: deviceName,
-                closed: closedOf(secure),
-              },
-              deps.devices,
-              index.index,
-              deps.policy,
-            )
-          : admitPairing(claim, deps.devices, secure.remoteStatic, deviceName, index.index, deps.policy);
+    const decide = claim === undefined || claim.agent ? undefined : unaskedOf(claim, deps);
+    // Asked now, as the invite is claimed: what is connected may have changed since it was opened.
+    const passes = decide !== undefined && deps.devices.whileFree(decide) !== undefined;
+    let admitted: Admission | undefined =
+      claim === undefined || "refused" in index ? REFUSED_CLAIM : keyRefusal(index.index, secure.remoteStatic);
+    if (admitted === undefined && claim !== undefined && decide !== undefined && passes && !("refused" in index))
+      admitted = admitPairing(claim, deps.devices, secure.remoteStatic, deviceName, decide, index.index, deps.policy);
+    const unasked = admitted === undefined ? undefined : claim?.unasked;
+    if (admitted === undefined && claim !== undefined && !("refused" in index)) {
+      if (decide !== undefined)
+        deps.log(`asking the owner about "${deviceName}": it is not certain to be the first device`);
+      admitted = await approveDevice(
+        {
+          claim,
+          spent: passes,
+          via: transport.kind,
+          waits: asked?.wait === true,
+          waiting: (waitMs) => secure.send(pairingWaitLine(waitMs)),
+          outdated: () => secure.send(PAIRING_OUTDATED_LINE),
+          refused: (reason) => secure.send(pairingRefusedLine(reason)),
+          approvals: deps.approvals,
+          handshakeHash: secure.handshakeHash,
+          clientStatic: secure.remoteStatic,
+          name: deviceName,
+          closed: closedOf(secure),
+        },
+        deps.devices,
+        index.index,
+        deps.policy,
+      );
+    }
+    admitted ??= REFUSED_CLAIM;
     if (!admitted.ok) {
       reportPairing(deps, secure, { code: admitted.code });
       deps.log(`e2ee: close code=${admitted.code} source=pairing-admission: ${admitted.reason}`);
@@ -290,7 +321,8 @@ export async function acceptE2ee(
       return undefined;
     }
     reportPairing(deps, secure, undefined);
-    deps.log(`paired device "${deviceName}"`);
+    if (unasked !== undefined) deps.log(`nobody was asked about "${deviceName}" (${unasked})`);
+    deps.log(`paired device "${deviceName}"${unasked === undefined ? "" : UNASKED_WORDS[unasked]}`);
   }
   rememberSuite(secure, deps.suite);
   rememberClass(secure, sessionClass);

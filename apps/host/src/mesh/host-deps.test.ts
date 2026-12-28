@@ -17,6 +17,7 @@ import { runJoiner } from "./join.ts";
 import { JOINER_EXPECTS, MeshLines } from "./lines.ts";
 import { settle } from "./testing/fake-clock.ts";
 import { meshOf, peer, storeOf } from "./testing/mesh-peers.ts";
+import { passOf } from "../testing/passes.ts";
 
 const log = (): void => undefined;
 const NO_HC = { hc: { hc: "hc-not-installed" }, relay: { url: undefined }, program: "/opt/doriface-host" };
@@ -83,7 +84,7 @@ describe("a join the running host approves (section 10.1, #154)", () => {
       ...NO_HC,
     });
     try {
-      const offer = await deps.hostMesh.pair(true);
+      const offer = await deps.hostMesh.pair(passOf("script-machine"));
       const joiner = side("gamma");
       const [inviterEnd, joinerEnd] = memoryLinkPair();
       const [served, secure] = await Promise.all([

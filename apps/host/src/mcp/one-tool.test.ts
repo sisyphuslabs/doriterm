@@ -1,12 +1,12 @@
 import { MCP_EXCLUDED_METHODS, MCP_TOOLS } from "@doriface/protocol";
-import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliEnv } from "./hc-cli.ts";
 import { FILE_TOOLS } from "./file-tools.ts";
 import { HOST_TOOLS, MESH_TOOLS } from "./mesh-tools.ts";
-import { type Plan, planCall } from "./one-tool.ts";
+import { type Plan, type PlanContext, planCall, typesInto } from "./one-tool.ts";
 
 const CONTEXT = { stateDirs: ["/home/me/.local/state/doriface-host"], home: "/home/me", cwd: "/home/me/project" };
 const plan = (args: readonly string[]): Plan => planCall(args, CONTEXT);
@@ -89,7 +89,7 @@ test("what an MCP session must never do is refused, the methods left out by ruli
   expect(MCP_EXCLUDED_METHODS).toEqual(expect.arrayContaining(["server.stop", "server.restart", "machine.rm"]));
 });
 
-test("each verb needs its scope: looking is read, changing is act, the mesh is mesh", () => {
+test("each verb needs its scope: looking is read, a file's content is files, changing is act, the mesh is mesh", () => {
   expect(["ls", "read", "wait", "templates"].map((verb) => scope([verb, "t1"]))).toEqual([
     "read",
     "read",
@@ -97,10 +97,16 @@ test("each verb needs its scope: looking is read, changing is act, the mesh is m
     "read",
   ]);
   expect(
-    [["file", "read", "/tmp/a"], ["file", "list", "/tmp"], ["host", "status"], ["mesh", "status"], ["skill"]].map(
-      scope,
-    ),
+    [["host", "status"], ["mesh", "status"], ["devices", "list"], ["server", "status"], ["skill"]].map(scope),
   ).toEqual(["read", "read", "read", "read", "read"]);
+  expect(
+    [
+      ["file", "read", "/tmp/a"],
+      ["file", "list", "/tmp"],
+      ["doc", "get", "layout"],
+    ].map(scope),
+  ).toEqual(["files", "files", "files"]);
+  // The mesh's own documents hold its members and the digits of waiting joins.
   expect(
     [
       ["run", "ls"],
@@ -170,6 +176,40 @@ test("no word of a file or put command reaches the host's state: after --, as a 
   }
 });
 
+test("herdr-core's own state, where it saves every document, is as private, by a link and on another machine too", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dh-core-guard-")));
+  const core = join(root, ".local", "state", "herdr-core");
+  mkdirSync(join(core, "main"), { recursive: true });
+  writeFileSync(join(core, "main", "docs.json"), "{}");
+  mkdirSync(join(root, "work", "herdr-core"), { recursive: true });
+  symlinkSync(core, join(root, "link"));
+  symlinkSync(root, join(root, "work", "up"));
+  mkdirSync(join(root, "links"));
+  symlinkSync(root, join(root, "links", "herdr-core"));
+  const context: PlanContext = { stateDirs: [], coreStateDir: core, home: root, cwd: root };
+  const refused: Plan = { kind: "refused", message: "that path is the host's private state" };
+  for (const args of [
+    ["file", "read", "~/.local/state/herdr-core/main/docs.json"],
+    ["file", "bytes", join(root, "link", "main", "docs.json")],
+    ["file", "grep", core, "pair#"],
+    ["file", "read", "~/.local/state/herdr-core/main/docs.json", "--on", "box"],
+  ])
+    expect([args, planCall(args, context)]).toEqual([args, refused]);
+  const excluded = (...args: readonly string[]) =>
+    Reflect.get(Object(Reflect.get(planCall(["file", "grep", ...args], context), "args")), "exclude") as unknown;
+  // It starts where the path leads: the .. after a link goes up from the folder the link names.
+  mkdirSync(join(root, ".local", "state", "beside"));
+  symlinkSync(join(root, ".local", "state", "beside"), join(root, "work", "side"));
+  const through = process.platform === "win32" ? [] : ["work/side/.."];
+  for (const from of ["~", ".", root, "~/.local/state", "work/up", "links/herdr-core", ...through])
+    expect(excluded(from, "x")).toEqual(["herdr-core"]);
+  expect(excluded("~", "x", "--on", "box")).toEqual(["herdr-core"]);
+  // The name after --on may be this machine's own.
+  expect(excluded("links/herdr-core", "x", "--on", "box")).toEqual(["herdr-core"]);
+  // A checkout of that name is searched as any other folder.
+  expect([excluded("work", "x"), excluded("work/herdr-core", "x")]).toEqual([[], []]);
+});
+
 test("on another machine a path into a doriface-host state dir is refused by its name, ~ and relative forms too", () => {
   for (const path of [
     "~/.local/state/doriface-host/host-key.json",
@@ -219,6 +259,121 @@ const hcArgv = (args: readonly string[]): readonly string[] => {
 };
 
 test("run starts a terminal that outlives the agent's own, unless the args already say so (#2990)", () => {
-  expect(hcArgv(["run", "--bg", "claude"])).toEqual(["run", "--outlive-parent", "--bg", "claude"]);
-  expect(hcArgv(["run", "--outlive-parent", "ls"])).toEqual(["run", "--outlive-parent", "ls"]);
+  expect(hcArgv(["run", "--bg", "claude"])).toEqual(["run", "--no-notify", "--outlive-parent", "--bg", "claude"]);
+  expect(hcArgv(["run", "--outlive-parent", "ls"])).toEqual(["run", "--no-notify", "--outlive-parent", "ls"]);
+  expect(hcArgv(["run", "echo", "--outlive-parent"]).slice(0, 3)).toEqual(["run", "--no-notify", "--outlive-parent"]);
+});
+
+describe("the terminal a command types into", () => {
+  test.each([
+    [["send", "t3", "yes"], "t3"],
+    [["send", "--force", "box/t3", "yes"], "box/t3"],
+    [["send", "worker", "yes", "--force"], "worker"],
+    [["send", "--if", "idle", "t3", "t4"], "t3"],
+    [["send", "--if=idle", "--timeout", "5", "t3", "t4"], "t3"],
+    [["send", "--timeout=5", "--wait", "t3", "t4", "--json"], "t3"],
+    [["send", "--", "t3", "yes"], "t3"],
+    [["send", "t3", "--", "--on"], "t3"],
+    [["keys", "t3", "enter"], "t3"],
+    [["keys", "t3", "-", "t4"], "t3"],
+    [["keys", "--json", "t3", "up", "enter"], "t3"],
+  ])("%j: the first word that is no option", (args, terminal) => {
+    expect(typesInto(args)).toEqual({ terminal });
+  });
+
+  test.each([
+    [["send", "--on", "box", "t7", "yes"]],
+    [["send", "--on=box", "t7", "yes"]],
+    [["send", "--machine", "box", "t7", "yes"]],
+    [["send", "t7", "yes", "--on", "box"]],
+    [["keys", "--session", "other", "t7", "enter"]],
+    [["keys", "t7", "enter", "--parent=t9"]],
+    [["send", "-f", "t7", "yes"]],
+    [["send", "--forc", "t7", "yes"]],
+    [["send", "--force=yes", "t7", "yes"]],
+    [["send", "", "yes"]],
+    [["send"]],
+    [["keys", "--"]],
+    [["keys", "--json"]],
+  ])("%j is not plainly one terminal", (args) => {
+    expect(typesInto(args)).toBe("unclear");
+  });
+
+  test.each([[["send", "--help"]], [["read", "t3"]], [["interrupt", "t3"]], [["run", "--bg", "claude"]]])(
+    "%j types into none that is there",
+    (args) => {
+      expect(typesInto(args)).toBeUndefined();
+    },
+  );
+});
+
+test("a terminal started here types no notes into another, whatever the args say", () => {
+  for (const args of [
+    ["claude"],
+    ["--bg", "--name", "x", "ls"],
+    ["--no-parent", "ls"],
+    ["reviewer", "--notify"],
+    ["--notify", "ls"],
+  ])
+    expect(hcArgv(["run", ...args]).slice(0, 2)).toEqual(["run", "--no-notify"]);
+  expect(hcArgv(["run", "--bg", "--parent", "t3", "ls"])).toEqual([
+    "run",
+    "--no-notify",
+    "--outlive-parent",
+    "--bg",
+    "--parent",
+    "t3",
+    "ls",
+  ]);
+  expect(hcArgv(["run", "--parent=t3", "ls"])).toContain("--no-notify");
+  // Where hc reads its own options it is there already; a word of the started program is none of them.
+  expect(hcArgv(["run", "--no-notify", "--parent", "t3", "ls"])).toEqual([
+    "run",
+    "--outlive-parent",
+    "--no-notify",
+    "--parent",
+    "t3",
+    "ls",
+  ]);
+  expect(hcArgv(["run", "--parent", "t3", "echo", "--no-notify"]).slice(0, 2)).toEqual(["run", "--no-notify"]);
+  expect(hcArgv(["run", "--parent", "t3", "--", "echo", "--no-notify"]).slice(0, 2)).toEqual(["run", "--no-notify"]);
+  expect(hcArgv(["run", "--parent", "t3", "--", "--no-notify"]).slice(0, 2)).toEqual(["run", "--no-notify"]);
+});
+
+describe("send and keys", () => {
+  test.each([
+    [["exec", "hc keys t3 enter"]],
+    [["exec", "hc", "send", "t3", "yes"]],
+    [["exec", "--timeout", "5", "--", "herdr-core", "keys", "t3", "1"]],
+    [["exec", "/home/me/.local/bin/hc keys t3 1"]],
+    [["exec", "cd /w && HC_SOCKET=/x hc send t3 yes --force"]],
+    [["exec", "sleep 1; timeout 5 hc --json keys t3 enter"]],
+    [["exec", "sh", "-c", "if true; then hc keys t3 enter; fi"]],
+    [["exec", "bash -lc 'hc keys t3 enter'"]],
+    [["exec", "echo $(hc send t3 yes)"]],
+    [["exec", "hc exec hc keys t3 enter"]],
+    [["run", "--bg", "--name", "x", "hc", "keys", "t3", "enter"]],
+    [["run", "--", "sh", "-c", "hc send t3 yes"]],
+    [["exec", "C:\\bin\\hc.exe keys t3 enter"]],
+  ])("%j: are commands of this tool", (args) => {
+    expect(plan(args)).toEqual({ kind: "refused", message: expect.stringContaining("commands of this tool") });
+  });
+
+  test.each([
+    [["exec", 'grep -rn "hc send" docs']],
+    [["exec", 'git commit -m "docs: say when; hc keys t3 is used"']],
+    [["exec", "git", "commit", "-m", "fix; hc send t3"]],
+    [["exec", "echo hc send t3"]],
+    [["exec", "hc ls"]],
+    [["exec", "hc read t3 | tail -5"]],
+    [["exec", "cat hc keys"]],
+    [["exec", "hc-send t3"]],
+    [["exec", "uname -a"]],
+    [["run", "--bg", "claude", "explain hc send"]],
+    [["run", "reviewer", "hc keys t3 enter; is this right?"]],
+    [["run", "sh"]],
+    [["exec"]],
+  ])("%j: runs", (args) => {
+    expect(plan(args)).toMatchObject({ kind: "hc", scope: "act" });
+  });
 });

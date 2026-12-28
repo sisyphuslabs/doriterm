@@ -77,7 +77,7 @@ export class HostSync {
     this.#options = options;
     this.#formats = new FormatAnswers({ path: join(options.stateDir, FORMATS_FILE), log: options.log });
     this.#pins = new SuitePins(options.stateDir);
-    this.round = new Round(this.#clock(), options.random ?? Math.random);
+    this.round = new Round(this.#clock());
     if (options.relay.url !== undefined && options.mesh.read() !== undefined) {
       if (machinesOf(new StoredMesh(options.mesh).view()).length <= ROUND_MACHINES) this.round.await();
     }
@@ -224,6 +224,18 @@ export class HostSync {
   presence(secure: SecureLink): void {
     const member = this.#memberOf(secure);
     if (member !== undefined) this.#running?.runtime.presence(member.signPub, secure.stream);
+  }
+
+  /**
+   * This host left its mesh: what ran for it ends, and the next join starts anew (#5263). Stopping for good instead left
+   * a host that joined again without sync, its machine list empty, until it was restarted.
+   */
+  async leave(): Promise<void> {
+    await this.#running?.stop();
+    this.#running = undefined;
+    this.#seen.clear();
+    // A join that came in while the old runtime closed.
+    this.changed();
   }
 
   async stop(): Promise<void> {

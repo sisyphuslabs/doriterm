@@ -13,6 +13,7 @@ on:
     - cron: "0 19 * * *"
   # The nightly run by hand: on dev it takes the nightly's path. GitHub fires a
   # schedule hours late or not at all when Actions is busy, so the nightly must not be the only way to get that run.
+  # On a release branch, release/vX.Y.Z, it runs every job a push to dev runs: the tag's gate asks for it (docs/releasing.md).
   workflow_dispatch:
 
 concurrency:
@@ -227,11 +228,12 @@ jobs:
         run: journalctl --user -u doriface-host --no-pager | tail -100
 
   macos-scope:
-    # Which macOS jobs this dev run needs (.github/scripts/macos-scope.ts, #3166): a job whose inputs did not change runs
-    # on Linux, skips its steps and reports success, so it never waits on GitHub's scarce macOS arm64 runners. A ready
-    # pull request is scoped the same way, for its Desktop jobs.
+    # Which macOS jobs this dev run needs (.github/scripts/macos-scope.ts, #3166): a job whose inputs did not change is
+    # skipped, so it never waits on GitHub's scarce macOS arm64 runners. It is skipped as a whole and never green in its
+    # place: the tag's gate takes every green job for one that ran (docs/releasing.md). A ready pull request is scoped the
+    # same way, for its Desktop jobs.
     name: macOS scope
-    if: (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    if: (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/v')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-macos-scope"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
@@ -250,7 +252,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ "$EVENT" == schedule || "$EVENT" == workflow_dispatch ]]; then
+          # A release branch may be older than a day, so its last day does not say what the release holds: BEFORE stays empty
+          # there, which runs every target.
+          if [[ "$GITHUB_REF" == refs/heads/dev && ( "$EVENT" == schedule || "$EVENT" == workflow_dispatch ) ]]; then
             git fetch --no-tags --unshallow origin "$GITHUB_SHA"
             # dev's own line: a merged branch's commits are older than its merge and never stand in for dev's state.
             BEFORE=$(git rev-list -1 --first-parent --before='24 hours ago' HEAD)
@@ -279,31 +283,23 @@ jobs:
     # The same on a Mac, with a LaunchAgent. Like the other macOS job it runs after the merge, on the push to dev.
     name: Install (macOS)
     needs: macos-scope
-    if: ${{ (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.macos-scope.outputs.current != 'false' }}
+    if: ${{ ((github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/v'))) && needs.macos-scope.outputs.current != 'false' && needs.macos-scope.outputs.install == 'true' }}
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-install-macos' || format('ci-{0}-install-macos', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ needs.macos-scope.outputs.install == 'true' && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.macos-scope.outputs.install == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: needs.macos-scope.outputs.install == 'true'
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
-        if: needs.macos-scope.outputs.install == 'true'
       - name: The installer installs, starts and pairs
-        if: needs.macos-scope.outputs.install == 'true'
         run: bash .github/scripts/install-smoke.sh mac-arm64
       - name: Host log
-        if: needs.macos-scope.outputs.install == 'true' && (failure())
+        if: failure()
         run: tail -100 ~/Library/Logs/doriface-host.log || true
-      - name: Intended skip
-        if: needs.macos-scope.outputs.install != 'true'
-        run: |
-          echo "skipped: no desktop/iOS change (Install (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
   shard-plan:
     # The per-file times both e2e jobs balance their shards by, restored once per run and handed to every shard as an
@@ -494,11 +490,12 @@ jobs:
             ${{ runner.temp }}/relay-timings.json
           if-no-files-found: ignore
           retention-days: 1
-      # mesh-attach.e2e.ts, mesh-input-hold.e2e.ts and mesh-join-browser.e2e.ts are browser specs that need this job's relay
+      # mesh-attach, mesh-input-hold, mesh-late-input and mesh-join-browser (.e2e.ts) are browser specs that need this job's relay
       # checkout: the web app paired with one mesh member attaches to a terminal on another, through the mesh (G009 C004);
-      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489); and a browser joins
+      # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489), mesh-late-input.e2e.ts
+      # while it stands still for up to a minute (#5286); and a browser joins
       # a two-machine mesh as its own member with its own WebCrypto and IndexedDB (#1413). Web e2e has no relay, so it
-      # skips all three. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
+      # skips all four. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
       # those at once do not fit one runner's cores.
       - name: Playwright version
         if: matrix.shard == 3
@@ -553,7 +550,7 @@ jobs:
       # in no such step, or when a step names a file that does not exist (#2376).
       - name: Browser spec through the mesh
         if: matrix.shard == 3
-        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts e2e/silent-line-relay.e2e.ts --workers=1
+        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-late-input.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts e2e/space-rename-relay.e2e.ts e2e/terminal-links-relay.e2e.ts e2e/terminal-images-relay.e2e.ts --workers=1
         working-directory: apps/web
         env:
           CI: "1"
@@ -926,7 +923,7 @@ jobs:
     # After the merge, like the other platform jobs: the Android app (#704) builds from the web build, and its JVM tests
     # open the host's own push bodies (RFC 8291) with the app's decrypting code.
     name: Android
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/v'))
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-android"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
@@ -953,45 +950,35 @@ jobs:
     # the simulator, unsigned.
     name: iOS
     needs: macos-scope
-    if: ${{ (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.macos-scope.outputs.current != 'false' }}
+    if: ${{ ((github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/v'))) && needs.macos-scope.outputs.current != 'false' && needs.macos-scope.outputs.ios == 'true' }}
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-ios' || format('ci-{0}-ios', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ needs.macos-scope.outputs.ios == 'true' && 'macos-15' || 'ubuntu-latest' }}
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.macos-scope.outputs.ios == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: needs.macos-scope.outputs.ios == 'true'
         with:
           bun-version: 1.5.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.macos-scope.outputs.ios == 'true'
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-        if: needs.macos-scope.outputs.ios == 'true'
       - name: Build the web app and copy it into the iOS project
-        if: needs.macos-scope.outputs.ios == 'true'
         run: bun run --cwd apps/mobile sync:ios
       - name: Simulator build of the app and its extension
-        if: needs.macos-scope.outputs.ios == 'true'
         working-directory: apps/mobile/ios/App
         run: >-
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator
           -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-      - name: Intended skip
-        if: needs.macos-scope.outputs.ios != 'true'
-        run: |
-          echo "skipped: no desktop/iOS change (iOS)" >> "$GITHUB_STEP_SUMMARY"
 
   desktop:
     # On the push to dev, and on a ready pull request that reaches the desktop app (macos-scope's desktop target), so a
     # desktop change is launched packaged before it can merge (#3330).
     name: Desktop
     needs: macos-scope
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.macos-scope.outputs.desktop == 'true') }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/v')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.macos-scope.outputs.desktop == 'true') }}
     runs-on: >-
       ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) ||
           (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
@@ -1061,32 +1048,28 @@ jobs:
     # The desktop app ships for macOS first (signed and notarized dmg and zip), and part of its suite only runs there:
     # the hidden-inset titlebar spec and the app-menu spec skip on every other platform, and the shortcut, split-focus
     # and pairing-link specs take their Command branch only on a Mac (#609). It runs on the push to dev and on a ready pull
-    # request; on either a commit that does not reach the desktop app runs it on Linux, where it skips and passes (#3330).
+    # request; on either a commit that does not reach the desktop app skips it (#3330).
     name: Desktop (macOS)
     needs: macos-scope
-    if: ${{ ((github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.macos-scope.outputs.current != 'false') || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+    if: ${{ ((((github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/v'))) && needs.macos-scope.outputs.current != 'false') || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.macos-scope.outputs.desktop == 'true' }}
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop-macos' || format('ci-{0}-desktop-macos', github.run_id) }}
       cancel-in-progress: false
     # External contributors keep hosted Mac coverage. Both repository and membership must be known for a PR.
     runs-on: >-
-      ${{ needs.macos-scope.outputs.desktop == 'true' &&
-          ((contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
-            (github.event_name == 'pull_request' && github.repository &&
-             github.event.pull_request.head.repo.full_name == github.repository &&
-             contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
-           && 'instabox-macos' || 'macos-latest') || 'ubuntu-latest' }}
+      ${{ (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+           (github.event_name == 'pull_request' && github.repository &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+          && 'instabox-macos' || 'macos-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.macos-scope.outputs.desktop == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: needs.macos-scope.outputs.desktop == 'true'
         with:
           bun-version: 1.5.0
       # bun's install cache and Electron's own downloads; the packed app itself is rebuilt every run.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.macos-scope.outputs.desktop == 'true'
         with:
           path: |
             ~/.bun/install/cache
@@ -1095,7 +1078,6 @@ jobs:
           key: macos-${{ runner.arch }}-${{ github.workspace }}-${{ hashFiles('bun.lock') }}
           restore-keys: macos-${{ runner.arch }}-${{ github.workspace }}-
       - name: Install herdr-core
-        if: needs.macos-scope.outputs.desktop == 'true'
         env:
           HC_SHA256_AARCH64: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
           HC_SHA256_X86_64: 35144041969e870ddb4edcd2fd08fd26dfe5cee7d18e6b48adb276f90a48aa19
@@ -1113,35 +1095,34 @@ jobs:
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/hc/hc" --version
       - name: Install dependencies
-        if: needs.macos-scope.outputs.desktop == 'true'
         run: bun install --frozen-lockfile
       - name: Desktop units
-        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: bun test
+      - name: The unified log takes the entry of a join and shows it in clear text
+        shell: bash
+        run: |
+          bun test apps/host/src/system-log/system-log.test.ts 2>&1 | tee "$RUNNER_TEMP/system-log.txt"
+          grep -E "^\(pass\) this system's own log takes an entry .* in clear text" "$RUNNER_TEMP/system-log.txt"
       # As the Linux desktop job: the e2e build trusts the e2e release key, and this packaged app is never shipped.
       - name: Package (electron-builder --dir)
-        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         env:
           DORITERM_E2E_RELEASE_KEYS: "1"
         run: bun run pack:e2e
       - name: The packaged app carries the e2e fuse wire
-        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: bun scripts/check-fuses.ts --profile e2e "$(find dist/release -maxdepth 2 -name Doriterm.app -print -quit)"
       # Fuses are written into each platform's binary on its own: the same build packed with the release wire, unsigned
       # and never shipped, is read back here and kept for a day so a pull request's macOS wire can be checked.
       - name: The release fuse wire on the macOS package
-        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: |
           bun x electron-builder --dir -c.directories.output=dist/release-wire
           app="$(find dist/release-wire -maxdepth 2 -name Doriterm.app -print -quit)"
           bun scripts/check-fuses.ts --profile release "$app"
           tar -czf "$RUNNER_TEMP/doriterm-mac-release-wire.tar.gz" -C "$(dirname "$app")" Doriterm.app
-      - if: needs.macos-scope.outputs.desktop == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-macos-release-wire
           path: ${{ runner.temp }}/doriterm-mac-release-wire.tar.gz
@@ -1150,14 +1131,12 @@ jobs:
       # The dictation addon (apps/desktop/native, #726) was just built by pack: it is universal and loads without a prompt.
       # The slice check is scripts/universal-addon.ts, whose test runs on every pull request (#1116).
       - name: Dictation addon
-        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: |
           bun scripts/universal-addon.ts dist/native/speech.node
           bun scripts/speech-smoke.ts
       # Installing and packing must not rewrite tracked files (the same check the Linux Desktop job makes).
       - name: The tree is clean after install and pack
-        if: needs.macos-scope.outputs.desktop == 'true'
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             git status --porcelain
@@ -1167,20 +1146,18 @@ jobs:
           fi
       # CI points the specs at electron-builder --dir output so the app that launches is the packaged one, as on Linux.
       - name: Find the packaged app
-        if: needs.macos-scope.outputs.desktop == 'true'
         run: |
           app="$(find apps/desktop/dist/release -maxdepth 2 -name Doriterm.app -print -quit)"
           test -n "$app"
           echo "DORIFACE_E2E_EXECUTABLE=$PWD/$app/Contents/MacOS/Doriterm" >> "$GITHUB_ENV"
       - name: Launch the packaged app
-        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         env:
           CI: "1"
           # Electron's own stdout/stderr, so a launch that never connects says why.
           DEBUG: pw:browser
         run: bun run test:e2e
-      - if: needs.macos-scope.outputs.desktop == 'true' && failure()
+      - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-macos-e2e
@@ -1189,58 +1166,10 @@ jobs:
             apps/desktop/playwright-report
           if-no-files-found: ignore
           retention-days: 1
-      - name: Intended skip
-        if: needs.macos-scope.outputs.desktop != 'true'
-        run: |
-          echo "skipped: no desktop/iOS change (Desktop (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
   windows-private-state:
-    # Host key custody on Windows (#406): ACLs, not POSIX mode bits. Both supported Windows architectures run the
-    # real-ACL suite and the compiled host, so bun:ffi is proven in the packaged binary too.
-    name: Windows private state (${{ matrix.arch }})
-    # After the merge, not on the pull request, like the rest of the platform jobs.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: windows-latest, target: win-x64 }
-          - { arch: arm64, runner: windows-11-arm, target: win-arm64 }
-    concurrency:
-      group: ${{ github.event_name == 'push' && format('ci-dev-windows-private-state-{0}', matrix.arch) || format('ci-{0}-windows-private-state-{1}', github.run_id, matrix.arch) }}
-      cancel-in-progress: false
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-          # setup-bun's cache restore on windows-11-arm comes back without bun.exe and the job re-saves the same key, so the arm64 leg opts out
-          no-cache: ${{ matrix.arch == 'arm64' }}
-      - run: bun install --frozen-lockfile
-      - name: Real-ACL suite (every case must run; a skip fails the job)
-        shell: bash
-        run: |
-          bun test apps/host/src/state/win32 2>&1 | tee win32.log
-          grep -E '^ +0 fail' win32.log
-          if grep -qE '^ +[1-9][0-9]* skip' win32.log; then
-            echo "a case was skipped"
-            exit 1
-          fi
-          grep -E '^\(pass\) .*W[0-9]+ ' win32.log
-      - name: The state units on Windows
-        run: bun test apps/host/src/state/host-keys.test.ts apps/host/src/state/known-hosts.test.ts
-      # host.sock reads its caller's user from Winsock and the caller's token on Windows (#4079); the own user must pass.
-      - name: host.sock takes requests from the host's own user on Windows
-        run: bun test apps/host/src/peer-credentials.test.ts
-      - name: Compiled host keeps its keys across two starts
-        shell: bash
-        run: |
-          bun run --cwd apps/desktop build:host ${{ matrix.target }}
-          host="apps/desktop/dist/host/${{ matrix.target }}/doriface-host.exe"
-          state="$USERPROFILE/.doriterm-406-state"  # under the profile: $RUNNER_TEMP sits on runner paths other accounts may re-permission, which the namespace rule refuses
-          first=$("$host" fingerprint --state-dir "$state")
-          second=$("$host" fingerprint --state-dir "$state")
-          echo "$first"
-          test -n "$first" && test "$first" = "$second"
+    name: Windows private state
+    # After the merge, not on the pull request, like the rest of the platform jobs. A maintainer can start the same job
+    # alone for one commit before its merge (#1886).
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/v'))
+    uses: ./.github/workflows/windows-private-state.yml

@@ -31,7 +31,6 @@ const agent: PendingJoinFact = {
   noisePub: "jY0mC6VzcIQz9YY2k1Xn3vqQ6m7lN8QTrN9k0G1tEhA",
   expiresAt: new Date("2026-11-28T10:00:00.000Z"),
   kind: "agent",
-  code: "123 456",
   joinerConfirmed: true,
 };
 const waiting = (pending: readonly PendingJoinFact[]): MeshHooks => ({
@@ -53,7 +52,6 @@ describe("the joins a host in no mesh publishes (#2939)", () => {
           fingerprint: expect.any(String),
           expiresAt: "2026-11-28T10:00:00.000Z",
           kind: "agent",
-          code: "123 456",
           joinerConfirmed: true,
         },
       ],

@@ -1,0 +1,23 @@
+
+           Claude Code v2.1.356
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /scratch/work
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Login
+
+  Browser didn't open? Use the URL
+  below to sign in (c to copy)
+
+https://claude.ai/xxxxx/xxxxxxxxx?x-
+xxxxxxxxxxxxxxxxxxxxxxxxxx_xxxxxxxxx
+xxxxxxx
+
+  Hold Shift while selecting to
+  use your terminal's native copy
+
+  Paste code here if prompted
+  >
+
+  esc to cancel

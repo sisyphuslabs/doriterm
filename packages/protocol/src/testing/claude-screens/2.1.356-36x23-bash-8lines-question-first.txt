@@ -1,0 +1,23 @@
+ │ touch probe-qe7286eb-5.txt
+ │ touch probe-qe7286eb-6.txt
+ │ touch probe-qe7286eb-7.txt
+ │ touch probe-qe7286eb-8.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-qe7286eb-1.txt,
+      touch probe-qe7286eb-2.txt,
+      touch probe-qe7286eb-3.txt,
+      touch probe-qe7286eb-4.txt,
+      and touch
+      probe-qe7286eb-5.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+ ↑ 9 more lines
+ tab to amend · esc to cancel

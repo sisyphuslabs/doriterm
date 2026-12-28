@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parsePlacement, restorePlacement, type Area } from "../src/config/window-state.ts";
 import { DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE } from "../src/config/window.ts";
-import { PLACEMENT_SETTLE_MS, rememberPlacement, savedPlacement } from "../src/main/window-state.ts";
+import {
+  PLACEMENT_SETTLE_MS,
+  readSaved,
+  rememberPlacement,
+  savedPlacement,
+  writeSaved,
+} from "../src/main/window-state.ts";
 
 const laptop = { x: 0, y: 25, width: 1470, height: 931 };
 const external = { x: 1470, y: 0, width: 2560, height: 1415 };
@@ -211,4 +217,27 @@ describe("window placement across launches", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+// Windows has no limit on a file's size to set for one process; the write is the same code there.
+test.skipIf(process.platform === "win32")("a save the disk has no room for leaves what was saved before", () => {
+  const { file, done } = placementFile();
+  try {
+    expect(writeSaved(file, { enabled: true })).toBe(true);
+    // The system itself ends this write half way: no file may grow beyond 1 or 2 KB.
+    const save = `import { writeSaved } from ${JSON.stringify(join(import.meta.dir, "../src/main/window-state.ts"))};
+      process.exit(writeSaved(${JSON.stringify(file)}, { enabled: false, more: "x".repeat(8192) }, () => {}) ? 0 : 7);`;
+    const run = Bun.spawnSync([
+      "/bin/bash",
+      "-c",
+      'trap "" XFSZ; ulimit -f 1; exec "$0" -e "$1"',
+      process.execPath,
+      save,
+    ]);
+    expect(run.exitCode).toBe(7);
+    expect(readSaved(file)).toEqual({ enabled: true });
+    expect(readdirSync(join(file, ".."))).toHaveLength(1);
+  } finally {
+    done();
+  }
 });

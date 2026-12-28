@@ -7,7 +7,7 @@ export const isUpdateChannel = (value: unknown): value is UpdateChannel =>
   UPDATE_CHANNELS.some((channel) => channel === value);
 
 /** Why an update did not arrive, each with its own line in Settings rather than only a log entry. */
-export type UpdateFailure = "check" | "download" | "stalled" | "below-floor";
+export type UpdateFailure = "check" | "download" | "stalled" | "below-floor" | "skipped";
 
 export type UpdateStatus =
   | { readonly state: "idle" }
@@ -20,15 +20,15 @@ export type UpdateStatus =
 /**
  * A step of a staged update the page shows as a toast: it is ready (and installs on its own after time away, or on the
  * next quit), the app restarts into it in `seconds` unless someone comes back, someone came back first, the last
- * launch's automatic install did or did not take, the installer refused it just now, with its reason, or it did not fit on
- * the disk since the last launch.
+ * launch's install did or did not take (`asked`: the one Restart to update or a quit began, `why` when it is known), the installer refused it just now,
+ * with its reason, or it did not fit on the disk since the last launch.
  */
 export type UpdateNotice =
   | { readonly kind: "ready"; readonly version: string; readonly automatic: boolean }
   | { readonly kind: "restarting"; readonly version: string; readonly seconds: number }
   | { readonly kind: "postponed"; readonly version: string }
   | { readonly kind: "installed"; readonly version: string }
-  | { readonly kind: "not-installed"; readonly version: string }
+  | { readonly kind: "not-installed"; readonly version: string; readonly asked?: true; readonly why?: string }
   | { readonly kind: "refused"; readonly version: string; readonly message: string }
   | {
       readonly kind: "no-space";
@@ -66,7 +66,7 @@ export function isUpdateNotice(value: unknown): value is UpdateNotice {
 }
 
 const STATES = new Set(["idle", "checking", "current", "downloading", "ready", "failed"]);
-const REASONS = new Set(["check", "download", "stalled", "below-floor"]);
+const REASONS = new Set(["check", "download", "stalled", "below-floor", "skipped"]);
 
 export function isUpdateStatus(value: unknown): value is UpdateStatus {
   if (typeof value !== "object" || value === null) return false;

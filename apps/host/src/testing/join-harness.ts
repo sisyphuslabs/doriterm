@@ -28,7 +28,13 @@ export function side(name: string): Side {
   const dir = mkdtempSync(join(tmpdir(), `dh-join-${name}-`));
   dirs.push(dir);
   const logs: string[] = [];
-  return { m: machine(name), dir, logs, mesh: new MeshStore(dir, { log: (line) => void logs.push(line) }) };
+  const m = machine(name);
+  return {
+    m,
+    dir,
+    logs,
+    mesh: new MeshStore(dir, { log: (line) => void logs.push(line), self: signPubOf(m) }),
+  };
 }
 
 export function removeSides(): void {

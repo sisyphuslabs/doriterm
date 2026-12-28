@@ -18,8 +18,8 @@ export const notSentNote = (why: string): UnsentNote => ({
   detail: `${why}. Type it again.`,
 });
 
-/** Some of it may have run: typing it again without looking could run it twice. */
-export const MAY_BE_LOST: UnsentNote = {
-  label: "Typed input may not have arrived",
-  detail: "The connection was lost just after you typed. Check this terminal before you type it again.",
+/** The line stalled and went on by itself: nothing could hold back what had already gone out (#5286). */
+export const MAY_BE_LATE: UnsentNote = {
+  label: "Typed input may have arrived late",
+  detail: "The connection stalled just after you typed. Check this terminal: what you typed may have run only now.",
 };

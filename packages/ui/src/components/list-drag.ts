@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { useCommittedRef } from "../lib/use-committed-ref.ts";
-import { cancelTap } from "./tab-drag-helpers.ts";
+import { cancelTap, useClickLatch } from "./tab-drag-helpers.ts";
 import {
   type ListDragState,
   type ListSettle,
@@ -76,7 +76,7 @@ export function useListDrag(
   const [settle, setSettle] = useState<ListSettle | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
   const press = useRef<Press | null>(null);
-  const swallowClick = useRef(false);
+  const { arm: swallowNextClick, onClickCapture } = useClickLatch();
   const stop = useRef<() => void>(() => undefined);
   const latest = useCommittedRef(options);
 
@@ -108,19 +108,18 @@ export function useListDrag(
       if (last === null) return;
       const point = current === null ? null : { clientX: current.clientX, clientY: current.clientY };
       const taken = commit && (point === null || latest.current.canDrop?.(point) !== false);
-      swallowClick.current = true;
+      swallowNextClick();
       const to = taken ? last.to : last.from;
       const landed = taken ? rowLandingTop(last) : (last.slots[last.from]?.top ?? 0);
       const offset = (last.slots[last.from]?.top ?? 0) + last.offset - landed;
       setSettle({ id: last.id, offset, running: false });
       if (to !== last.from) latest.current.onMove?.(last.id, to);
     },
-    [end, latest, update],
+    [end, latest, swallowNextClick, update],
   );
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLElement>, id: string, index: number) => {
-      swallowClick.current = false;
       if (event.button !== 0 || press.current !== null || latest.current.onMove === undefined) return;
       if (event.target instanceof Element && event.target.closest("[data-drag-ignore]") !== null) return;
       const touch = event.pointerType === "touch";
@@ -166,7 +165,7 @@ export function useListDrag(
         if (!current.touch || !current.armed || current.dragging !== null) return finish(true);
         // A lifted row let go where it was: its menu opens instead of a tap opening it. Cancelling the touchend that
         // follows keeps the browser from sending the tap's mouse events, whose mousedown would close the menu at once.
-        swallowClick.current = true;
+        swallowNextClick();
         window.addEventListener("touchend", cancelTap, { once: true, passive: false, capture: true });
         end();
         latest.current.onHoldRelease?.(current.id, up.clientX, up.clientY);
@@ -208,7 +207,7 @@ export function useListDrag(
         setLifted(null);
       };
     },
-    [end, finish, latest, list, update],
+    [end, finish, latest, list, swallowNextClick, update],
   );
 
   // The settle runs in two frames: first at the drop offset with no transition, then to its slot.
@@ -227,13 +226,6 @@ export function useListDrag(
   // A row that comes or goes mid-drag changes every index, so the drag gives up.
   const order = ids.join("\n");
   useEffect(() => end, [order, end]);
-
-  const onClickCapture = useCallback((event: { stopPropagation(): void; preventDefault(): void }) => {
-    if (!swallowClick.current) return;
-    swallowClick.current = false;
-    event.stopPropagation();
-    event.preventDefault();
-  }, []);
 
   const touching = useCallback(() => press.current?.touch === true, []);
 

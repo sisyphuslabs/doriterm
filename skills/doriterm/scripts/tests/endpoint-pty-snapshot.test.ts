@@ -24,7 +24,7 @@ describe("the final snapshot", () => {
       lastSeq: 12,
       elapsedMs: 7,
     });
-    expect(readFinalFrame(roots, "s1", { lastSeq: 5 }).output).toBe("two  \r\n");
+    expect(readFinalFrame(roots, "s1", { lastSeq: 5 })?.output).toBe("two  \r\n");
     expect(existsSync(ptyPaths(roots, "s1").snapshotTemp)).toBe(false);
   });
 });

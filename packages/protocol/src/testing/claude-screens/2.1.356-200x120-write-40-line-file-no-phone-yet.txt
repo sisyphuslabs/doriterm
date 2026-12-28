@@ -1,0 +1,63 @@
+Claude Code's fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer.
+ ▐▛███▛█   Claude Code v2.1.356
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /home/someone/projects/approval-work/work
+
+
+❯ ASK 105 q6a6382f
+
+● Write(new-q6a6382f.md)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Create file
+ new-q6a6382f.md
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   1 long line 1
+   2 long line 2
+   3 long line 3
+   4 long line 4
+   5 long line 5
+   6 long line 6
+   7 long line 7
+   8 long line 8
+   9 long line 9
+  10 long line 10
+  11 long line 11
+  12 long line 12
+  13 long line 13
+  14 long line 14
+  15 long line 15
+  16 long line 16
+  17 long line 17
+  18 long line 18
+  19 long line 19
+  20 long line 20
+  21 long line 21
+  22 long line 22
+  23 long line 23
+  24 long line 24
+  25 long line 25
+  26 long line 26
+  27 long line 27
+  28 long line 28
+  29 long line 29
+  30 long line 30
+  31 long line 31
+  32 long line 32
+  33 long line 33
+  34 long line 34
+  35 long line 35
+  36 long line 36
+  37 long line 37
+  38 long line 38
+  39 long line 39
+  40 long line 40
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create new-q6a6382f.md?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel

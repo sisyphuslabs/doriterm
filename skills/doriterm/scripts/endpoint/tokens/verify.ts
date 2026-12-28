@@ -35,5 +35,3 @@ export const tokenDecider = (options: DeciderOptions) => {
     return options.isRevoked(token.accountId, token.nonce, input.now) ? denials.revoked() : "allow";
   };
 };
-
-export type Decide = ReturnType<typeof tokenDecider>;

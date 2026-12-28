@@ -21,6 +21,7 @@ import {
   liveTerminals,
   readLayout,
   runTerminal,
+  stopCore,
   writeLayout,
 } from "./core-rpc.ts";
 import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
@@ -193,23 +194,26 @@ async function launchAndMeasure(label: Label, round: number): Promise<Record<str
 
 const guard = await startRelayGuard(bun, join(resolve(values.state), "relay-guard"));
 for (const label of labels) label.env["DORIFACE_HOST_BIN"] = guard.hostBin;
-for (const label of labels) {
-  // oxlint-disable-next-line no-await-in-loop -- one app at a time on the runner
-  await seed(label, scale, forceScale);
-}
-for (let round = 0; round < Number(values.rounds); round += 1) {
-  for (const label of round % 2 === 0 ? labels : labels.toReversed()) {
-    console.log(`app-probe ${tag}: round ${round + 1}/${values.rounds}, ${label.label}`);
-    // oxlint-disable-next-line no-await-in-loop -- launches are sequential: two at once would share the machine
-    const record = await launchAndMeasure(label, round);
-    record["census"] = census();
-    record["gui"] = guiObjects();
-    records.push(record);
-    console.log(`app-probe ${JSON.stringify({ ...record, appLog: undefined })}`);
+try {
+  for (const label of labels) {
+    // oxlint-disable-next-line no-await-in-loop -- one app at a time on the runner
+    await seed(label, scale, forceScale);
   }
+  for (let round = 0; round < Number(values.rounds); round += 1) {
+    for (const label of round % 2 === 0 ? labels : labels.toReversed()) {
+      console.log(`app-probe ${tag}: round ${round + 1}/${values.rounds}, ${label.label}`);
+      // oxlint-disable-next-line no-await-in-loop -- launches are sequential: two at once would share the machine
+      const record = await launchAndMeasure(label, round);
+      record["census"] = census();
+      record["gui"] = guiObjects();
+      records.push(record);
+      console.log(`app-probe ${JSON.stringify({ ...record, appLog: undefined })}`);
+    }
+  }
+} finally {
+  guard.stop();
+  for (const label of labels) stopCore(label.core);
 }
-
-guard.stop();
 const file = join(out, `app-probe-${tag}.json`);
 const result = {
   kind: "app-probe",

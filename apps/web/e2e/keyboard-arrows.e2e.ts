@@ -16,6 +16,10 @@ test("the arrow keys, Home and End stay inside the focused list", async ({ page 
   const spaces = rows(sidebar.getByRole("region", { name: "Spaces" }));
   const idle = rows(sidebar.getByRole("region", { name: "Idle" }));
   await expect(idle.nth(1)).toBeVisible({ timeout: 15_000 });
+  // The page is open once its space is in the list and its terminal has the keyboard: before that, the list still grows
+  // and the terminal takes the focus from it (#5474).
+  await expect(spaces.last()).toHaveAttribute("aria-current", "true", { timeout: 15_000 });
+  await expect(page.locator('[data-focused="true"] [data-terminal] textarea').first()).toBeFocused({ timeout: 15_000 });
   await spaces.last().focus();
   await page.keyboard.press("ArrowDown");
   await expect(spaces.last()).toBeFocused();

@@ -2,11 +2,11 @@ import {
   AGENT,
   ASKED,
   CANCEL,
+  CANCELS,
   CHECKBOX,
   cursorOf,
   detailedRows,
   option,
-  PERMISSION_FOOTER,
   rowText,
 } from "./approval-claude-rows.ts";
 import {
@@ -23,7 +23,7 @@ import {
 } from "./approval-rows.ts";
 
 /** AskUserQuestion's footer, and the tab row under its top rule: `←  ☐ Runtime  ☒ Deploy  ✔ Submit  →`. */
-const QUESTION_FOOTER = /^\s*Enter to select\b.*\bEsc to cancel\b/;
+const QUESTION_FOOTER = /^\s*Enter to select\b.*\bEsc to cancel\b/i;
 const TAB_ROW = /^\s*(?:←\s+)?[☐☒✔]\s/;
 const TAB = /([☐☒✔])\s+(.+?)(?=\s{2,}|\s*→|$)/g;
 const REVIEW = /^\s*Review your answers\s*$/;
@@ -130,7 +130,7 @@ export function readQuestion(lines: readonly string[]): Found | undefined {
     multi,
     options,
     ...(multi ? { submit: "right" } : {}),
-    ...(PERMISSION_FOOTER.test(footer) ? { cancel: CANCEL } : {}),
+    ...(CANCELS.test(footer) ? { cancel: CANCEL } : {}),
     ...(step === undefined ? {} : { step }),
     ...(cursor === undefined ? {} : { cursor, typing: options.some((row) => row.id === cursor && row.typed) }),
     block: [(lines[tabAt] ?? "").trim(), question, body, ...options.map(rowText), footer].join("\n"),

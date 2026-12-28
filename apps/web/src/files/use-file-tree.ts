@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { GitMarks } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { emptyTree, followExpanded, toggled, type TreeState, withFolder } from "./file-tree.ts";
+import { emptyTree, type FolderRead, followExpanded, toggled, type TreeState, withFolder } from "./file-tree.ts";
 import { readFolder, readMarks } from "./read-folder.ts";
 
 const EMPTY_PATHS: readonly string[] = [];
@@ -63,47 +63,57 @@ export function useFileTree(
   const marks = matched ? bundle.marks : null;
 
   const live = useRef(0);
+  const asked = useRef(0);
+  /** By folder, and null for the marks: the order of the newest read that has answered. */
+  const answered = useRef(new Map<string | null, number>());
   const current = useCommittedRef(state);
   const initialExpansion = useEffectEvent(() => expanded);
   const followed = useRef(expanded);
   const followedTarget = useRef<TreeTarget>(target);
 
+  /** Whether an answer may still be shown: this folder is on screen, and no read asked for later has answered. */
+  const ask = useCallback((what: string | null): (() => boolean) => {
+    const run = live.current;
+    const order = ++asked.current;
+    return () => {
+      if (run !== live.current || order < (answered.current.get(what) ?? 0)) return false;
+      answered.current.set(what, order);
+      return true;
+    };
+  }, []);
+
   const load = useCallback(
-    (path: string, run: number) => {
+    (path: string) => {
       const requestTarget: TreeTarget = { connection, root, on };
-      void readFolder(connection, join(root, path), on).then(
-        (read) => {
-          if (run === live.current) {
-            setBundle((before) =>
-              sameTarget(before.target, requestTarget)
-                ? { ...before, state: withFolder(before.state, path, read) }
-                : before,
-            );
-          }
-          return undefined;
-        },
-        (error: unknown) => {
-          if (run === live.current) {
-            const failed = {
-              phase: "failed" as const,
-              reason: error instanceof Error ? error.message : String(error),
-            };
-            setBundle((before) =>
-              sameTarget(before.target, requestTarget)
-                ? { ...before, state: withFolder(before.state, path, failed) }
-                : before,
-            );
-          }
-          return undefined;
-        },
+      const newest = ask(path);
+      const show = (read: FolderRead): void => {
+        if (!newest()) return;
+        setBundle((before) =>
+          sameTarget(before.target, requestTarget)
+            ? { ...before, state: withFolder(before.state, path, read) }
+            : before,
+        );
+      };
+      void readFolder(connection, join(root, path), on).then(show, (error: unknown) =>
+        show({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
       );
     },
-    [connection, root, on],
+    [connection, root, on, ask],
   );
+
+  /** Marks that cannot be read are no marks. */
+  const loadMarks = useCallback(() => {
+    const requestTarget: TreeTarget = { connection, root, on };
+    const newest = ask(null);
+    const show = (read: GitMarks | null): void => {
+      if (!newest()) return;
+      setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: read } : before));
+    };
+    void readMarks(connection, root, on).then(show, () => show(null));
+  }, [connection, root, on, ask]);
 
   useEffect(() => {
     live.current += 1;
-    const run = live.current;
     const requestTarget: TreeTarget = { connection, root, on };
     const initial = initialExpansion();
     const seeded = seedTree(initial);
@@ -111,26 +121,13 @@ export function useFileTree(
     followed.current = initial;
     followedTarget.current = requestTarget;
     setBundle({ target: requestTarget, state: seeded, marks: null });
-    load("", run);
-    for (const path of initial) load(path, run);
-    void readMarks(connection, root, on).then(
-      (read) => {
-        if (run === live.current) {
-          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: read } : before));
-        }
-        return undefined;
-      },
-      () => {
-        if (run === live.current) {
-          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: null } : before));
-        }
-        return undefined;
-      },
-    );
+    load("");
+    for (const path of initial) load(path);
+    loadMarks();
     return () => {
       live.current += 1;
     };
-  }, [connection, root, on, current, load]);
+  }, [connection, root, on, current, load, loadMarks]);
 
   // An agent or another device changes `expanded` in the space's inspector state (dt.files.expand / collapse): the tree
   // on screen opens and closes what changed since the last value. Only the change is applied, so the person's own toggle,
@@ -146,57 +143,39 @@ export function useFileTree(
     followed.current = expanded;
     if (change === null) return;
     current.current = change.state;
-    const run = live.current;
     setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, state: change.state } : before));
-    for (const path of change.unread) load(path, run);
+    for (const path of change.unread) load(path);
   }, [connection, root, on, current, expanded, load]);
 
   const toggle = useCallback(
     (path: string) => {
-      const run = live.current;
       const requestTarget: TreeTarget = { connection, root, on };
       const unread = !current.current.folders.has(path);
       setBundle((before) =>
         sameTarget(before.target, requestTarget) ? { ...before, state: toggled(before.state, path) } : before,
       );
-      if (unread) load(path, run);
+      if (unread) load(path);
     },
     [connection, root, on, current, load],
   );
 
   const retry = useCallback(
     (path: string) => {
-      const run = live.current;
       const requestTarget: TreeTarget = { connection, root, on };
       setBundle((before) =>
         sameTarget(before.target, requestTarget)
           ? { ...before, state: withFolder(before.state, path, { phase: "reading" }) }
           : before,
       );
-      load(path, run);
+      load(path);
     },
     [connection, root, on, load],
   );
 
   const refresh = useCallback(() => {
-    const run = live.current;
-    const requestTarget: TreeTarget = { connection, root, on };
-    for (const path of current.current.open) load(path, run);
-    void readMarks(connection, root, on).then(
-      (read) => {
-        if (run === live.current) {
-          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: read } : before));
-        }
-        return undefined;
-      },
-      () => {
-        if (run === live.current) {
-          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: null } : before));
-        }
-        return undefined;
-      },
-    );
-  }, [connection, root, on, current, load]);
+    for (const path of current.current.open) load(path);
+    loadMarks();
+  }, [current, load, loadMarks]);
 
   const base = marks === null ? "" : relativeTo(marks.top, root, homes);
   return { state, marks, base, toggle, retry, refresh };

@@ -7,7 +7,7 @@ test("typing part of a file name finds it in the Files group, folder unopened", 
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   await terminal.click();
-  await page.keyboard.type("mkdir -p src && echo x > src/deploy.ts && echo made\r");
+  await page.keyboard.type("mkdir -p src && echo x > src/deploy.ts && echo ma''de\r");
   await expect(terminal).toContainText("made", { timeout: 15_000 });
   await page.keyboard.press("Control+Shift+P");
   const palette = page.getByRole("dialog", { name: "Command palette" });

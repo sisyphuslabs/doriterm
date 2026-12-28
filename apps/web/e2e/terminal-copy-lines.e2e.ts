@@ -53,6 +53,8 @@ test("a drag over several lines copies each on its own line: the shortcut, the c
   await page.keyboard.press((await commandModifier(page)) === "super" ? "Meta+KeyC" : "Control+KeyC");
   await expect.poll(() => clipboard(page)).not.toBe("before");
   expect.soft(await clipboard(page), "the copy key").toBe(LINES);
+  // Ctrl+C lets the selection go once it is copied (#5109).
+  await select();
   await reset();
   await terminal.locator(".term-row").filter({ hasText: "second two" }).click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Copy" }).first().click();

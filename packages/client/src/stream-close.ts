@@ -1,4 +1,4 @@
-import { isJsonObject, parseJson, type JsonValue } from "@doriface/protocol";
+import { INPUT_REFUSALS, isJsonObject, type JsonValue, parseJson } from "@doriface/protocol";
 
 /** Why a stream ended: the program ended (`core`), this viewer detached, or the connection went away. */
 export interface StreamClose {
@@ -7,6 +7,8 @@ export interface StreamClose {
   readonly exit_code: number | null;
   readonly signal: number | null;
   readonly finished_ms: number | null;
+  /** When a host refused input (INPUT_REFUSALS): the number of the first input the host did not type. */
+  readonly from?: number;
   readonly error?: Error;
 }
 
@@ -24,8 +26,10 @@ export function closeFromPayload(payload: Uint8Array, detaching: boolean): Strea
   }
   const reason = parseReason(payload);
   if (!isJsonObject(reason)) return { by: "core", reason: "unknown", ...NO_EXIT };
+  const from = numberOrNull(reason["from"]);
   return {
     by: "core",
+    ...(INPUT_REFUSALS.has(String(reason["reason"])) && from !== null ? { from } : {}),
     reason: typeof reason["reason"] === "string" ? reason["reason"] : "unknown",
     exit_code: numberOrNull(reason["exit_code"]),
     signal: numberOrNull(reason["signal"]),

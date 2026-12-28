@@ -1,3 +1,4 @@
+import { warn } from "./warn.ts";
 import { servedOps } from "./catalog.ts";
 import type { Hc } from "../hc/client.ts";
 import { mintCapabilityToken } from "./capability-mint.ts";
@@ -16,14 +17,13 @@ import { executorFleet, type ExecutorMode } from "./executor.ts";
 import {
   checkFanoutOptions,
   FANOUT_OPTIONS,
-  realSchedule,
   runFanout,
   type FanoutContext,
   type FanoutOptions,
   type FanoutResult,
   type FanoutTarget,
-  type Schedule,
 } from "./fanout.ts";
+import { realSchedule, type Schedule } from "../schedule.ts";
 import { awaitFirst, CLIENT_GUESSES } from "../dialect/box-names.ts";
 import { checkOptions, defineGuesses } from "../dialect/refusals.ts";
 import { fleetEvents } from "./fleet-events.ts";
@@ -33,13 +33,8 @@ import type { DevicePolicy } from "./policy.ts";
 import { roster, type Seat } from "./roster.ts";
 import { toolDescriptors } from "./tools.ts";
 
-export type {
-  FanoutContext,
-  FanoutOptions,
-  FanoutResult,
-  FanoutTarget,
-  Schedule,
-} from "./fanout.ts";
+export type { FanoutContext, FanoutOptions, FanoutResult, FanoutTarget } from "./fanout.ts";
+export type { Schedule } from "../schedule.ts";
 export type {
   FleetEvent,
   FleetEventOptions,
@@ -74,12 +69,13 @@ export type BunshinOptions = {
   readonly transport?: TransportFactory;
   /** Called as each invoke request is first sent, so a caller can keep its id for resultOf. */
   readonly onRequest?: (sent: SentRequest) => void;
-  /** Where an error thrown by onRequest goes; reportError by default. */
+  /** Where an events() failure goes, a process warning by default, and an error onRequest throws. */
   readonly reportError?: (error: unknown) => void;
 };
 
 export const bunshinClient = (hc: Hc, given: BunshinOptions = {}) => {
   const now = given.now ?? Date.now;
+  const report = given.reportError ?? warn;
   const schedule = given.schedule ?? realSchedule;
   const fleet = roster(hc);
   const { seats, seatFor, remoteOf } = fleet;
@@ -87,8 +83,9 @@ export const bunshinClient = (hc: Hc, given: BunshinOptions = {}) => {
     mode: given.executor ?? "auto",
     factory: given.transport ?? endpointTransport({ schedule }),
     now,
+    schedule,
     onRequest: given.onRequest,
-    report: given.reportError,
+    report,
   });
 
   const machineOf = async (seat: Seat): Promise<StandaloneMachine> => {
@@ -168,7 +165,7 @@ export const bunshinClient = (hc: Hc, given: BunshinOptions = {}) => {
     executor,
     schedule,
     now,
-    report: given.reportError ?? reportError,
+    report,
     ...(given.eventQueueLimit === undefined ? {} : { queueLimit: given.eventQueueLimit }),
   });
 

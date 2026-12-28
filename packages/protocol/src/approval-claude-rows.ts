@@ -5,11 +5,40 @@ export const CANCEL = { key: "esc", label: "Cancel" } as const;
 /** The person's own message in the transcript: where the agent's lines above a dialog start. */
 export const ASKED = /^❯ /;
 export const DIALOG_TOP = /^\s*─{10,}$/;
-export const COMMAND_RULE = /^\s*╌{10,}$/;
 export const CHECKBOX = /^\[(.)\]\s+(.*)$/;
-export const PERMISSION_FOOTER = /\bEsc to cancel\b/;
+export const CANCELS = /\besc to cancel\b/i;
+const PERMISSION_HINTS: ReadonlySet<string> = new Set([
+  "esc to cancel",
+  "tab to amend",
+  "ctrl+e to explain",
+  "enter to confirm",
+]);
+/**
+ * A permission dialog's last line, in every form a version of Claude Code is known to draw: "Esc to cancel · Tab to amend"
+ * up to 2.1.337, "Tab to amend · Esc to cancel" in 2.1.339 and 2.1.340, "tab to amend · esc to cancel" from 2.1.341 on.
+ * A line with any other word on it is not that line, and the dialog is not read: a new form is added here once its
+ * screen is recorded beside the others (testing/claude-screens).
+ */
+export const permissionFooter = (line: string): boolean => knownHints(line, PERMISSION_HINTS);
+
+/** Whether a dialog's last line names its cancel and nothing but `known` keys, whatever their first letter's case. */
+export function knownHints(line: string, known: ReadonlySet<string>): boolean {
+  const hints = line
+    .trim()
+    .split(" · ")
+    .map((hint) => `${hint.charAt(0).toLowerCase()}${hint.slice(1)}`);
+  return hints.includes("esc to cancel") && hints.every((hint) => known.has(hint));
+}
+
+/** What Claude Code draws in a dialog's lower edge when it left out the top for want of rows: "↑ 11 more lines". */
+const CUT_TOP = /^\s*↑ \d+ more lines?$/;
+/** Whether the agent itself left out the top of the dialog at the bottom of the screen: what is drawn is not all of it. */
+export function cutAtTop(lines: readonly string[]): boolean {
+  const bottom = aboveBlank(lines, lines.length);
+  return [bottom, aboveBlank(lines, bottom)].some((at) => CUT_TOP.test(lines[at] ?? ""));
+}
 /** How far below its question line a dialog's footer can be: its option rows, wrapped or not. */
-export const DIALOG_ROWS = 16;
+export const DIALOG_ROWS = 40;
 
 /** The first row above `at` that is not blank, or -1. */
 export const aboveBlank = (lines: readonly string[], at: number) =>

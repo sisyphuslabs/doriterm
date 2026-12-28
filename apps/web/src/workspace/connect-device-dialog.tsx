@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { Button, Dialog, Notice, QrCode, SegmentedControl, Spinner } from "@doriface/ui";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useConnectionSettings } from "../connection/store.ts";
 import { desktopPairOffer } from "../desktop/pair-bridge.ts";
 import { InviteField } from "../pair/invite-field.tsx";
@@ -12,10 +12,9 @@ import { useJoinOffer, webInviteLink } from "./join-command.ts";
 import type { MachineEntry } from "../roster/machine-entries.ts";
 import { useMachines } from "../roster/use-machines.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
+import type { ConnectDeviceTab } from "../roster/use-machines.ts";
 
 const NO_TERMINALS: readonly Terminal[] = [];
-
-export type ConnectDeviceTab = "phone" | "computer" | "agent";
 
 export interface ConnectDeviceDialogProps {
   readonly open: boolean;
@@ -39,6 +38,22 @@ const KINDS = [
   { value: "agent", label: "AI agent" },
 ] as const;
 
+/**
+ * The room an invite takes, from the sheet's first frame on: what is said before there is one (or why there is none) sits
+ * in it. The sheet stands on the screen's bottom edge on a phone, so one that grew as the invite came moved its tabs
+ * away from under a finger, and the tap was lost (#3265).
+ */
+function InviteRoom({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="grid">
+      <div aria-hidden className="invisible col-start-1 row-start-1">
+        <InviteBody link="" modules={NO_MODULES} copied={false} onCopy={() => undefined} />
+      </div>
+      <div className="col-start-1 row-start-1">{children}</div>
+    </div>
+  );
+}
+
 /** A phone or browser joins with a link it opens (or a QR it scans), then waits for the owner's approval. */
 function PhoneInvite({ connection, open }: { readonly connection: HcConnection; readonly open: boolean }) {
   const offer = useJoinOffer(connection, open, true);
@@ -47,24 +62,58 @@ function PhoneInvite({ connection, open }: { readonly connection: HcConnection; 
   const modules = useMemo(() => (link === null ? null : qrModules(link)), [link]);
   if (offer.phase === "asking")
     return (
-      <p role="status" className="flex items-center gap-2 text-prose text-muted-foreground">
-        <Spinner /> Opening an invite…
-      </p>
+      <InviteRoom>
+        <p role="status" className="flex items-center gap-2 text-prose text-muted-foreground">
+          <Spinner /> Opening an invite…
+        </p>
+      </InviteRoom>
     );
   if (offer.phase === "failed")
     return (
-      <Notice tone="warning" title="Could not open an invite">
-        {offer.reason}
-      </Notice>
+      <InviteRoom>
+        <Notice tone="warning" title="Could not open an invite">
+          {offer.reason}
+        </Notice>
+      </InviteRoom>
     );
   if (offer.phase === "expired")
     return (
-      <Notice tone="warning" title="The invite expired">
-        Close this and open it again for a new one.
-      </Notice>
+      <InviteRoom>
+        <Notice tone="warning" title="The invite expired">
+          Close this and open it again for a new one.
+        </Notice>
+      </InviteRoom>
     );
-  if (offer.phase === "joined") return <Notice title={`${offer.name} joined`}>It reaches your terminals now.</Notice>;
+  if (offer.phase === "joined")
+    return (
+      <InviteRoom>
+        <Notice title={`${offer.name} joined`}>It reaches your terminals now.</Notice>
+      </InviteRoom>
+    );
   if (link === null || modules === null) return null;
+  return (
+    <InviteBody
+      link={link}
+      modules={modules}
+      copied={copied}
+      onCopy={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}
+    />
+  );
+}
+
+const NO_MODULES: readonly (readonly boolean[])[] = [];
+
+function InviteBody({
+  link,
+  modules,
+  copied,
+  onCopy,
+}: {
+  readonly link: string;
+  readonly modules: readonly (readonly boolean[])[];
+  readonly copied: boolean;
+  readonly onCopy: () => void;
+}) {
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
       <QrCode
@@ -79,13 +128,10 @@ function PhoneInvite({ connection, open }: { readonly connection: HcConnection; 
           aria-label="Invite link"
           className="block truncate rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-sm"
         >
-          {link}
+          {link || "\u00a0"}
         </code>
         <div className="flex items-center gap-3">
-          <Button
-            variant="secondary"
-            onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}
-          >
+          <Button variant="secondary" onClick={onCopy}>
             {copied ? "Copied" : "Copy link"}
           </Button>
           <span className="text-prose text-muted-foreground">Works once, for 10 minutes.</span>
@@ -130,10 +176,6 @@ export function ConnectDeviceDialog({ open, tab = "phone", onClose, connection, 
           <PhoneInvite connection={connection} open={open} />
         ) : shown === "computer" ? (
           <>
-            <p className="max-w-measure text-prose text-muted-foreground">
-              One command installs doriface-host and herdr-core if they are missing, runs the host as a service, and
-              joins this mesh through the relay, end to end encrypted, with no ssh or open port.
-            </p>
             <JoinCommandBlock connection={connection} open={open} machines={machines} />
             <section aria-labelledby="connect-invite" className="flex flex-col gap-3 border-t border-border pt-4">
               <h3 id="connect-invite" className="font-semibold text-foreground">
@@ -158,10 +200,12 @@ export function ConnectDeviceDialog({ open, tab = "phone", onClose, connection, 
 export function ConnectDeviceSheet({
   connection,
   onClose,
+  tab = "phone",
 }: {
   readonly connection: HcConnection;
+  readonly tab?: ConnectDeviceTab;
   readonly onClose: () => void;
 }) {
   const { entries } = useMachines(connection, NO_TERMINALS);
-  return <ConnectDeviceDialog open onClose={onClose} connection={connection} machines={entries} />;
+  return <ConnectDeviceDialog open tab={tab} onClose={onClose} connection={connection} machines={entries} />;
 }

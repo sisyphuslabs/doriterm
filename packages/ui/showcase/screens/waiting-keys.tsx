@@ -11,13 +11,12 @@ const DEPLOY_LINES: readonly TerminalLine[] = [
 ];
 
 const KEYS: WaitingKeysCardProps["keys"] = [
-  { key: "enter", label: "Enter", name: "Enter" },
   { key: "esc", label: "Esc", name: "Escape" },
   { key: "up", label: "↑", name: "Arrow up" },
   { key: "down", label: "↓", name: "Arrow down" },
 ];
 
-type State = Pick<WaitingKeysCardProps, "prompt" | "pressed" | "failed">;
+type State = Pick<WaitingKeysCardProps, "prompt" | "part" | "pressed" | "failed">;
 
 const STATES: readonly { readonly label: string; readonly state: State }[] = [
   {
@@ -26,8 +25,12 @@ const STATES: readonly { readonly label: string; readonly state: State }[] = [
   },
   { label: "Waiting: no line reads as a prompt", state: { prompt: undefined, pressed: undefined, failed: false } },
   {
-    label: "Enter pressed, until the agent draws again",
-    state: { prompt: "Continue? [Y/n]", pressed: "enter", failed: false },
+    label: "The agent drew only part of its question",
+    state: { prompt: undefined, part: true, pressed: undefined, failed: false },
+  },
+  {
+    label: "Esc pressed, until the agent draws again",
+    state: { prompt: "Continue? [Y/n]", pressed: "esc", failed: false },
   },
   {
     label: "The latest press did not reach the terminal",

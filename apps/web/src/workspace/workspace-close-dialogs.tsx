@@ -2,7 +2,7 @@ import { CloseTabDialog } from "./close-tab-dialog.tsx";
 import { stillClosing } from "./close-set.ts";
 import type { SessionAsk } from "./session-context.ts";
 import { SessionDialogs } from "./session-dialogs.tsx";
-import { endedWith, findTerminal } from "./layout-model.ts";
+import { endedWith, findTabByKeyOrInstance, findTerminal, tabInstance } from "./layout-model.ts";
 import { renameTerminalAndTab, sessionCalls } from "./session-actions.ts";
 import type { WorkspaceState } from "./use-workspace-state.ts";
 import type { TabClosing } from "./use-tab-closing.ts";
@@ -25,7 +25,7 @@ export function WorkspaceCloseDialogs({ workspace, closingActions, ask, done, sp
   } = workspace;
   const { closing: closingSessions, kept, dropClosed } = drops;
   const { closingTab, closingSet, setClosingSet, setClosingTab, closed, lastOfSpace, afterClose } = closingActions;
-  const closing = layout.tabs.find((tab) => tab.key === closingTab);
+  const closing = closingTab === null ? undefined : findTabByKeyOrInstance(layout.tabs, closingTab);
   // The tabs a close-to-the-right or close-others takes, as one tab of all their panes for the one question it asks.
   const closingTabs = stillClosing(layout.tabs, closingSet);
   const [firstClosing] = closingTabs;
@@ -43,7 +43,7 @@ export function WorkspaceCloseDialogs({ workspace, closingActions, ask, done, sp
         onDrop={(address) => {
           // A tab's only pane closes as its tab (closeTab), so its drop is that tab's close going ahead.
           const found = findTerminal(layout.tabs, address);
-          if (found !== null && found.tab.panes.length === 1) closed(found.tab.key);
+          if (found !== null && found.tab.panes.length === 1) closed(tabInstance(found.tab));
           dropClosed(address);
         }}
         onKept={kept}
@@ -56,12 +56,16 @@ export function WorkspaceCloseDialogs({ workspace, closingActions, ask, done, sp
           terminals={terminals}
           tab={closing}
           {...(lastOfSpace(closing)
-            ? { space: { name: spaces.find((space) => space.id === closing.spaceKey)?.name ?? "Space" } }
+            ? {
+                space: {
+                  name: spaces.find((space) => space.id === closing.spaceKey)?.name ?? "Space",
+                },
+              }
             : {})}
           onClosed={() => {
-            closed(closing.key);
+            closed(tabInstance(closing));
             closingSessions(endedWith(closing));
-            layout.closeTab(closing.key);
+            layout.closeTab(tabInstance(closing));
           }}
           onDone={() => {
             afterClose.current = null;
@@ -80,7 +84,7 @@ export function WorkspaceCloseDialogs({ workspace, closingActions, ask, done, sp
           tabs={closingTabs.length}
           onClosed={() => {
             closingSessions(endedWith(closingSetTab));
-            for (const tab of closingTabs) layout.closeTab(tab.key);
+            layout.closeTabSet(closingTabs);
           }}
           onDone={() => setClosingSet([])}
           onKept={kept}

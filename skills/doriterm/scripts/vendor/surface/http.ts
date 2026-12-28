@@ -166,9 +166,12 @@ export const serveHttp = (
             400,
           );
       }
-      const reply = await handler.handle(message, {
-        legacy: modern ? undefined : "stateless",
-      });
+      // 2026-07-28: a client that disconnects cancels its request. The legacy revisions say it does not.
+      const reply = await handler.handle(
+        message,
+        { legacy: modern ? undefined : "stateless" },
+        modern ? request.signal : undefined,
+      );
       if (reply === undefined) return new Response(null, { status: 202 });
       return json(reply, statusOf(reply, modern));
     },

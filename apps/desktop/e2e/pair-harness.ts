@@ -1,5 +1,6 @@
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { appDir } from "./launch.ts";
@@ -100,7 +101,9 @@ export async function freshBrowser(
   url: string,
   env: Record<string, string>,
 ): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ args: [BROWSER_APP, url], env });
+  mkdirSync(RUN_DIR, { recursive: true });
+  const profile = mkdtempSync(join(RUN_DIR, "browser-"));
+  const app = await electron.launch({ args: [`--user-data-dir=${profile}`, BROWSER_APP, url], env });
   const page = await app.firstWindow();
   await routeRelay(page, rig.bridge);
   await page.route("https://relay-doriface.omo.dev/v1/pair/*", async (route) => {

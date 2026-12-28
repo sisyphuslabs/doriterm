@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { UnprovenLinks } from "../connection/wake.ts";
+import { HeldInput, streamSink } from "./held-input.ts";
+import { sessionLink } from "./session-link.test-support.ts";
 import { OutputPacer, REPLAY_CAP_MS } from "./output-pacer.ts";
-import { replayOnAttach, writeQueued } from "./use-terminal-attach.ts";
+import { replayOnAttach } from "./use-terminal-attach.ts";
 
 /** A pacer on frames and timers that move only when the test says so, recording each hold of the paint. */
 function attaching(fresh = false) {
@@ -71,16 +74,20 @@ describe("an attach's replay hold (D5)", () => {
 
   test("what was typed while no stream was open goes to the new one in order, keys as typed and answers as automatic input", () => {
     const { holds } = attaching();
-    const pending = [
-      { data: "\u001b[?62c", person: false },
-      { data: "l", person: true },
-      { data: "s", person: true },
-    ];
+    const link = sessionLink();
+    const held = new HeldInput(
+      new UnprovenLinks(),
+      () => link,
+      () => null,
+    );
+    held.send("\u001b[?62c", "answer");
+    held.send("l");
+    held.send("s");
     const out = stream(holds);
-    writeQueued(pending, out);
+    held.drainTo(streamSink(out));
     expect(out.sent).toEqual(["automatic \u001b[?62c held=true", "typed l held=true", "typed s held=true"]);
     // The replay is not cut short: its paint is held until it settles, and the keys' echo comes behind it anyway.
-    expect([holds, pending]).toEqual([[true], []]);
+    expect([holds, held.pending]).toEqual([[true], []]);
   });
 
   test("a terminal this page just started is not held: it has no history, so its first prompt is drawn as it arrives (#1928)", () => {

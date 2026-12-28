@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HubTransportError } from "../src/bunshin/errors.ts";
-import { POLICY_DOC, POLICY_WRITE_ATTEMPTS, policyStore } from "../src/bunshin/policy-store.ts";
-import { coreError, hasCode } from "../src/errors.ts";
+import { POLICY_DOC, policyStore } from "../src/bunshin/policy-store.ts";
+import { coreError } from "../src/errors.ts";
 import { hcClient } from "../src/hc/client.ts";
 import { rawOf, text, type Raw } from "../src/json.ts";
 import type { Rpc } from "../src/rpc.ts";
@@ -86,20 +86,6 @@ describe("the policy lives on the device, in an hc document", () => {
     expect(saved).toEqual({ alias: "mine" });
     expect(core.stored("box")?.value).toEqual({ alias: "mine" });
     expect(core.sent.filter((each) => each.method === "doc.set")).toHaveLength(3);
-  });
-
-  test("a write that keeps losing gives up after its attempts with the core's conflict", async () => {
-    const core = docCore();
-    core.raceNextWrites(POLICY_WRITE_ATTEMPTS);
-
-    const failed = await policyStore(core.hc, "box")
-      .set({ alias: "mine" })
-      .catch((error: unknown) => error);
-
-    expect(hasCode(failed, "conflict")).toBe(true);
-    expect(core.sent.filter((each) => each.method === "doc.set")).toHaveLength(
-      POLICY_WRITE_ATTEMPTS,
-    );
   });
 
   test("an invalid policy is refused before anything is written", async () => {

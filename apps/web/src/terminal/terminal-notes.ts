@@ -12,6 +12,7 @@ export interface TerminalNotes<T> {
   /** Keeps the notes of the terminals in `live` and drops the rest. */
   readonly keepOf: (live: ReadonlySet<string>) => void;
   readonly of: (address: string | null) => T | null;
+  readonly subscribe: (listener: () => void) => () => void;
   readonly use: (address: string | null) => T | null;
 }
 
@@ -46,6 +47,7 @@ export function terminalNotes<T>(keeps: (now: T, next: T) => boolean = () => fal
       if (dropped) changed();
     },
     of,
+    subscribe,
     use: (address) => useSyncExternalStore(subscribe, () => of(address)),
   };
 }

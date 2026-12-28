@@ -1,4 +1,3 @@
-import { CornerDownLeft } from "lucide-react";
 import { cn } from "../lib/cn.ts";
 import { answerBlock, answerFrame } from "./answer-frame.ts";
 import { Badge } from "./badge.tsx";
@@ -15,6 +14,8 @@ export interface WaitingKey {
 export interface WaitingKeysCardProps {
   /** The line the agent asks on, as its screen shows it; none when nothing there reads as one. */
   readonly prompt: string | undefined;
+  /** The agent drew only part of its question: the screen is too small for the whole of it. */
+  readonly part?: boolean;
   readonly keys: readonly WaitingKey[];
   /** The key last pressed, from the tap until the agent moves on. */
   readonly pressed: string | undefined;
@@ -26,11 +27,12 @@ export interface WaitingKeysCardProps {
 
 /**
  * A waiting agent with no dialog a card can be drawn for (#1527), as mockup P4 draws the answer card (#3269): the Needs
- * you badge, the title, the agent's own prompt line in the command box, and one button per key, the first the default answer. A tap answers at once
- * and says so on the key until the agent moves on; the card then goes.
+ * you badge, the title, the agent's own prompt line in the command box, where the answer is given, and one button per key.
+ * A tap presses that key at once and says so on it until the agent moves on; the card then goes.
  */
 export function WaitingKeysCard({
   prompt,
+  part = false,
   keys,
   pressed,
   failed,
@@ -56,11 +58,16 @@ export function WaitingKeysCard({
           {prompt}
         </pre>
       )}
-      <div className="flex flex-wrap gap-2 coarse:grid coarse:grid-cols-4">
-        {keys.map((each, index) => (
+      <p className="m-0 text-pretty text-muted-foreground">
+        {part
+          ? "The question is longer than this screen. Open the terminal on a bigger screen to read all of it and answer it there."
+          : "Read the question in the terminal above and answer it there."}
+      </p>
+      <div className="flex flex-wrap gap-2 coarse:grid coarse:grid-cols-3">
+        {keys.map((each) => (
           <Button
             key={each.key}
-            variant={index === 0 ? "primary" : "secondary"}
+            variant="secondary"
             aria-label={each.name}
             data-pressed={pressed === each.key ? "" : undefined}
             // The terminal keeps its focus: on a phone a focused button would drop the keyboard, or raise none.
@@ -69,7 +76,6 @@ export function WaitingKeysCard({
             className="h-(--control-sm) min-w-16 gap-1.5 px-3 font-mono data-pressed:ring-2 data-pressed:ring-ring coarse:h-11 coarse:min-w-11"
           >
             {each.label}
-            {index === 0 ? <CornerDownLeft aria-hidden className="size-3.5 opacity-70" /> : null}
           </Button>
         ))}
       </div>

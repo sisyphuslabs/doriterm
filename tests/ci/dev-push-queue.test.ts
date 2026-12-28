@@ -37,6 +37,7 @@ test("the workflows a dev push starts are the ones this policy covers", () => {
     "deploy-get.yml",
     "deploy-landing.yml",
     "deploy-web.yml",
+    "from-zero-superseded.yml",
     "from-zero.yml",
   ]);
 });
@@ -57,10 +58,9 @@ test("every dev deploy waits its turn: none is cancelled, running or waiting", (
 
 // CI on dev never cancels a running job. Each dev push's run has a group of its own commit, so its Check starts at once
 // and production follows it within minutes (#3296): one group for the whole run kept one run going and one waiting, and
-// a newer push replaced the waiting run before any of its jobs ran. A dev push's from-zero.yml run cancels the run of the
-// head it supersedes rather than waiting about 50 minutes behind it, except the run of a release pull request's merge,
-// the commit a release tag goes on: that one has a group of its own, so it always finishes (#4090).
-test("each dev push's CI run starts at once in a group of its own commit; from-zero cancels a superseded run but a release merge's", () => {
+// a newer push replaced the waiting run before any of its jobs ran. From zero does the same: GitHub cancels none of its dev
+// runs, and from-zero-superseded.yml cancels the pointless ones, but never that of a commit that may be released (#4753).
+test("each dev push's CI and From zero run starts at once in a group of its own commit, and no other run cancels it", () => {
   const ci = onDevPush.find((entry) => entry.file === "ci.yml")?.workflow.concurrency;
   const fromZero = onDevPush.find((entry) => entry.file === "from-zero.yml")?.workflow.concurrency;
   if (ci === undefined || fromZero === undefined) throw new Error("ci.yml or from-zero.yml has no concurrency group");
@@ -73,26 +73,25 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
   expect(filled({ github: { ...pullRequest.github, workflow: "CI" } })).toBe("CI-refs/pull/7/merge");
   expect(filled({ github: { event_name: "schedule", ref: "refs/heads/dev", workflow: "CI" } })).toBe("CI-nightly");
   expect(policy(ci, push)).toEqual({ cancels: false, queue: "single" });
-  expect(policy(fromZero, push)).toEqual({ cancels: true, queue: "single" });
+  expect(policy(fromZero, push)).toEqual({ cancels: false, queue: "single" });
+  expect(policy(fromZero, pullRequest).cancels).toBe(true);
   const fromZeroGroup = (event: Event): string =>
     fromZero.group.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => String(evaluate(expression, { contexts: event })));
-  const devPush = (sha: string, message: string): Event => ({
-    github: { ...push.github, workflow: "From zero", sha, event: { head_commit: { message } } },
+  const dev = (event_name: string, sha: string): Event => ({
+    github: { ...push.github, workflow: "From zero", event_name, sha },
   });
-  expect(fromZeroGroup(devPush("aaa", "Merge pull request #4087 from sisyphuslabs/fix/2932-close-window"))).toBe(
-    "From zero-refs/heads/dev",
-  );
-  expect(fromZeroGroup(devPush("bbb", "Merge pull request #4088 from sisyphuslabs/release/v0.1.90"))).toBe(
-    "From zero-refs/heads/dev-bbb",
-  );
-  expect(
-    fromZeroGroup({ github: { event_name: "schedule", ref: "refs/heads/dev", workflow: "From zero", sha: "ccc" } }),
-  ).toBe("From zero-refs/heads/dev");
+  expect(fromZeroGroup(dev("push", "aaa"))).toBe("From zero-aaa");
+  expect(fromZeroGroup(dev("push", "bbb"))).toBe("From zero-bbb");
+  expect(fromZeroGroup(dev("schedule", "ccc"))).toBe("From zero-refs/heads/dev");
+  expect(fromZeroGroup(dev("workflow_dispatch", "ccc"))).toBe("From zero-refs/heads/dev");
   expect(policy(fromZero, { github: { event_name: "schedule", ref: "refs/heads/dev" } }).cancels).toBe(false);
 });
 
 type CiJob = { concurrency?: Concurrency; strategy?: { matrix?: Record<string, unknown> } };
-const ciJobs = (Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+const jobsOf = (file: string): Record<string, CiJob> =>
+  (Bun.YAML.parse(readFileSync(join(DIR, file), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+// ci.yml calls the Windows job's own workflow, which holds the group (#1886).
+const ciJobs = { ...jobsOf("ci.yml"), ...jobsOf("windows-private-state.yml") };
 /** The values of a matrix job's one dimension (shard, or arch from include), or [{}] for a plain job. */
 const cells = (job: CiJob): Record<string, Value>[] => {
   const matrix = job.strategy?.matrix;
@@ -371,11 +370,15 @@ test("a dev push no longer at dev's head skips its late jobs; other events are u
     "desktop-macos": "macos-scope",
   } as const;
   const dev: Event = { github: { ...push.github, repository: "sisyphuslabs/doriterm" } };
+  // A push that changed what every macOS job builds; one that did not skips it whatever dev's head is.
+  const reached = { desktop: "true", ios: "true", install: "true" };
   for (const [id, dep] of Object.entries(late)) {
     const job = ciJobs[id] as CiJob & { if?: string; needs?: string };
     expect({ id, needs: job.needs }).toEqual({ id, needs: dep });
     const runs = (current: string, event: Event = dev): boolean =>
-      Boolean(evaluate(job.if ?? "", { contexts: { ...event, needs: { [dep]: { outputs: { current } } } } }));
+      Boolean(
+        evaluate(job.if ?? "", { contexts: { ...event, needs: { [dep]: { outputs: { ...reached, current } } } } }),
+      );
     expect({ id, current: runs("true"), superseded: runs("false"), unknown: runs("") }).toEqual({
       id,
       current: true,

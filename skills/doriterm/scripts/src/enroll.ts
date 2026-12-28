@@ -1,4 +1,5 @@
-import { DoritermError } from "./errors.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail } from "./errors.ts";
 import type { Hc } from "./hc/client.ts";
 import { lastLine } from "./host.ts";
 import { borrowed, exec } from "./enroll-machine.ts";
@@ -34,7 +35,8 @@ export type Enrolled = {
 export type EnrollDeps = {
   readonly hc: Hc;
   readonly status: () => Promise<MeshStatus>;
-  readonly offer: () => Promise<Offer>;
+  /** Opens an offer for `use` and keeps it valid until that settles. */
+  readonly offered: <T>(use: (offer: Offer) => Promise<T>) => Promise<T>;
   readonly sleep: (ms: number) => Promise<unknown>;
   readonly now: () => number;
 };
@@ -57,6 +59,7 @@ const strayState = (target: string, probe: Probe, here: string | undefined): Dor
   );
 };
 
+const OPTIONS = ["dryRun", "allowRoot", "stateDir", "timeoutSeconds", "remoteEnv"];
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9._@:-]*$/;
 const INSTALL_SECONDS = 600;
 const PROBE_SECONDS = 60;
@@ -67,6 +70,7 @@ export const enroll = async (
   target: string,
   options: EnrollOptions = {},
 ): Promise<Enrolled> => {
+  checkOptions(fail, "mesh.enroll", options, OPTIONS);
   if (!TARGET.test(target)) {
     throw new DoritermError(
       "usage",
@@ -91,6 +95,12 @@ export const enroll = async (
         seconds: PROBE_SECONDS,
         env,
       });
+      if (probed.timedOut)
+        throw new DoritermError(
+          "host_unreadable",
+          `the probe on ${target} did not end in ${PROBE_SECONDS} s`,
+          "a Doriterm host there that is stuck does this: restart it, then enroll again",
+        );
       if (probed.code !== 0)
         throw new DoritermError(
           "unreachable",
@@ -113,6 +123,13 @@ export const enroll = async (
           "other_mesh",
           `${target} already belongs to another mesh (${probe.meshId.slice(0, 8)})`,
           "run 'doriface-host mesh leave' there first if it should move to this mesh",
+        );
+      }
+      if (probe.unreadable !== "") {
+        throw new DoritermError(
+          "host_unreadable",
+          `the host on ${target} cannot tell which mesh it is in: ${probe.unreadable}`,
+          "repair that file on the machine and enroll it again; removing it takes the machine out of its mesh",
         );
       }
       if (probe.stateDir !== "" && !probe.statusAnswered) {
@@ -145,26 +162,35 @@ export const enroll = async (
         );
       if (done.dryRun) return { ...done, action, member: undefined };
 
-      const before = new Set(mesh?.members.map((member) => member.hostId));
-      const { link } = await deps.offer();
       const script =
         action === "join" ? joinScript(options.stateDir) : installScript(options.stateDir);
-      const ran = await exec(deps.hc, on, script, {
-        stdin: `${link}\n`,
-        seconds: INSTALL_SECONDS,
-        env,
-      });
-      if (ran.code !== 0) {
+      const joined = await deps.offered(async ({ link }) => {
+        // Read in this enrollment's turn: a machine the one before it joined is no newcomer.
+        const before = new Set((await meshNow(deps))?.members.map((member) => member.hostId));
+        const ran = await exec(deps.hc, on, script, {
+          stdin: `${link}\n`,
+          seconds: INSTALL_SECONDS,
+          env,
+        });
+        if (ran.code === 0) {
+          const deadline = deps.now() + waitSeconds * 1000;
+          const hostId = await joinedHostId(deps, before, ran.stdout, deadline);
+          return { before, hostId, deadline };
+        }
+        if (ran.timedOut)
+          throw new DoritermError(
+            "enroll_failed",
+            `${action} on ${target} did not end in ${INSTALL_SECONDS} s`,
+            "look at what the installer waits for on that machine, then enroll it again",
+          );
         const said = lastLine(redactor(link)(`${ran.stdout}\n${ran.stderr}`));
         throw new DoritermError(
           "enroll_failed",
           `${action} on ${target} exited ${ran.code ?? "by signal"}: ${said}`,
           "fix what the installer's last line in the message says, then enroll it again",
         );
-      }
-      const deadline = deps.now() + waitSeconds * 1000;
-      const joined = { before, hostId: joinedHostId(ran.stdout) };
-      return { ...done, action, member: await awaitMember(deps, target, joined, deadline) };
+      });
+      return { ...done, action, member: await awaitMember(deps, target, joined) };
     },
   );
   return { ...value, notes };

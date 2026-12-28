@@ -78,15 +78,18 @@ describe("a session whose link drops", () => {
     expect(polite.client.closed).toBe(true);
   });
 
-  test("ends on a close the peer meant, going away (1001), as a host shutting down sends: no detach, no resume", async () => {
+  test.each([
+    [1001, "going away, as a host shutting down sends"],
+    [4415, "the host's prepared answer was out of date"],
+  ])("ends on a close the peer meant (%i, %s): no detach, no resume", async (code, why) => {
     const { client, server, clientEnd } = await resumable();
     const detachedFor: Error[] = [];
     client.onDetached((reason) => detachedFor.push(reason));
     const closed = nextClose(client);
-    clientEnd.end(new CodedCloseError(1001, "host shutting down"));
+    clientEnd.end(new CodedCloseError(code, why));
     const error = await closed;
     expect(error).toBeInstanceOf(Error);
-    expect(closeCodeOf(error)).toBe(1001);
+    expect(closeCodeOf(error)).toBe(code);
     expect(client.closed).toBe(true);
     expect(client.detached).toBe(false);
     expect(detachedFor).toEqual([]);
@@ -355,5 +358,72 @@ describe("a resume the host cannot honour", () => {
     expect(await closed).toMatchObject({ code: CloseCode.IdleTimeout });
     expect(server.closed).toBe(true);
     expect(() => server.send(bytes("more"))).toThrow();
+  });
+});
+
+/** A session whose client wrote on into a silent line; its next link is served. */
+async function silent(endsAt: (received: number) => number | null, setup: Setup = {}) {
+  const session = await resumable(setup);
+  session.client.allowResume({ endsAt });
+  const received = collect(session.server);
+  session.client.send(bytes("arrived "));
+  await flush();
+  // A silent line: the client writes on into it, and the host gets none of it.
+  drop(session.clientEnd, session.hostEnd);
+  await flush();
+  const from = session.client.counters.sent;
+  for (const text of ["paste ", "old key ", "enter"]) session.client.send(bytes(text));
+  // As on a socket, what was sent before a close arrives before it.
+  const [clientEnd, hostEnd] = memoryLinkPair(true);
+  const served = serve(session.server, hostEnd);
+  return { ...session, received, from, clientEnd, served };
+}
+
+describe("a record that must not be sent any more", () => {
+  test.each([{}, { recordBatching: true }])(
+    "the records before it arrive, neither it nor any behind it, and the host's session ends (%o)",
+    async (setup) => {
+      let first = 0;
+      const asked: number[] = [];
+      const { client, server, received, from, clientEnd, served } = await silent((sequence) => {
+        asked.push(sequence);
+        return first;
+      }, setup);
+      first = from + 1;
+      const ended = nextClose(server);
+      const refused = await client.resume(clientEnd).catch((error: unknown) => error);
+      expect(await served).toBe(true);
+      expect(refused).toMatchObject({ code: CloseCode.ResumeRefused });
+      expect(asked).toEqual([from]);
+      expect(await ended).toBeUndefined();
+      expect(texts(received).join("")).toBe("arrived paste ");
+      expect(server.closed).toBe(true);
+      // The caller's to give up, as after a refusal.
+      expect(client.detached).toBe(true);
+    },
+  );
+
+  test("a link that breaks as the records before it go out ends it all the same: a later try must not send the rest", async () => {
+    let first = 0;
+    const { client, from, clientEnd } = await silent(() => first);
+    first = from + 1;
+    const send = clientEnd.send.bind(clientEnd);
+    let sends = 0;
+    clientEnd.send = (message) => {
+      sends += 1;
+      if (sends > 1) throw new Error("the link broke");
+      send(message);
+    };
+    const refused = await client.resume(clientEnd).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ code: CloseCode.ResumeRefused, cause: new Error("the link broke") });
+  });
+
+  test("with none, the session is carried on as before", async () => {
+    const { client, server, received, clientEnd, served } = await silent(() => null);
+    await client.resume(clientEnd);
+    expect(await served).toBe(true);
+    await flush();
+    expect(texts(received).join("")).toBe("arrived paste old key enter");
+    expect([client.detached, server.closed]).toEqual([false, false]);
   });
 });

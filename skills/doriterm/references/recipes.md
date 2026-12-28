@@ -19,8 +19,7 @@ const { fulfilled, rejected, skipped } = await dt.machines.fanout("all", async (
 
 ```ts
 const box = await dt.machines.get("build");
-const started = await box.spawn("bun run build", { name: "build", labels: { job: "build" }, cwd: "/repo" });
-const term = dt.terminal(started.address);
+const term = await box.spawn("bun run build", { name: "build", labels: { job: "build" }, cwd: "/repo" });
 const outcome = await term.wait({ timeoutSeconds: 600 });
 const tail = await term.read(40);
 ```
@@ -41,3 +40,14 @@ const matches = await box.files.grep("/repo", "needle");
 ## Errors and teardown
 
 Catch `DoritermError`; inspect `kind`, `code`, `isKind()`, `hasCode()`. Full receipt: read the terminal and machine state after each operation. Stop ONLY owned jobs; keep cleanup idempotent.
+
+## Shipped examples
+
+Import from `scripts/examples/`:
+
+- `long-job.ts`: `waitForExit(term)` → exit code and last lines; `bun long-job.ts wait <address>` waits as a background program.
+- `run-ledger.ts`: what a run started, and its cleanup.
+- `checkout.ts`: a repository's head, branch, dirty and behind, per machine.
+- `process.ts`: is a pid alive, since when, what is it.
+- `services.ts`: containers, systemd user units, launchd agents.
+- `teardown.ts`: removes a job's folder per machine and reads back that it and its processes are gone.

@@ -27,6 +27,7 @@ type Proved = (connection: HcConnection, proven: boolean) => void;
 export class UnprovenLinks {
   readonly #links = new Set<HcConnection>();
   readonly #listeners = new Set<Proved>();
+  readonly #watchers = new Set<() => void>();
 
   has(connection: HcConnection): boolean {
     return this.#links.has(connection);
@@ -34,17 +35,25 @@ export class UnprovenLinks {
 
   start(connection: HcConnection): void {
     this.#links.add(connection);
+    for (const watcher of this.#watchers) watcher();
   }
 
   settle(connection: HcConnection, proven: boolean): void {
     if (!this.#links.delete(connection)) return;
     for (const listener of this.#listeners) listener(connection, proven);
+    for (const watcher of this.#watchers) watcher();
   }
 
   subscribe(listener: Proved): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
+
+  /** Calls `watcher` whenever `has` may answer something else. */
+  readonly watch = (watcher: () => void): (() => void) => {
+    this.#watchers.add(watcher);
+    return () => this.#watchers.delete(watcher);
+  };
 }
 
 /** The app's one list: its stores prove links into it, and its terminal views hold input by it. */

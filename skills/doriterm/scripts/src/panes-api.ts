@@ -5,13 +5,14 @@ import { commit, type Change, type Deps } from "./commit.ts";
 import { checkOptions } from "./dialect/refusals.ts";
 import { readDoc, viewOf } from "./doc.ts";
 import { fail } from "./errors.ts";
-import type { PanelPlace } from "./panel-open.ts";
+import { PLACE, windowOf, type PanelPlace } from "./panel-open.ts";
 import { specOf, tabNameOf, type PaneSpec, type PaneTarget } from "./pane-kinds.ts";
 import { panesIn, type PaneRow } from "./pane-rows.ts";
 import { planClose, planOpen, type WhenShown } from "./pane-plan.ts";
 import type { FocusRequest } from "./panels.ts";
 import type { Side } from "./panes.ts";
 import { LOCAL } from "./rpc.ts";
+import { wordsOf } from "./targets.ts";
 import { paneOf } from "./viewer-model.ts";
 
 export type PaneOpen = PaneTarget &
@@ -36,7 +37,6 @@ export type PaneClose = {
 export type PaneOpened = Change & { readonly pane: string };
 
 const TARGET = ["kind", "terminal", "path", "from", "folder", "mode", "url"];
-const PLACE = ["beside", "side", "space", "asked"];
 
 /** Opens `spec` in `machine`'s window; the per-kind calls pass the label their journal keeps. */
 export const openPane = async (
@@ -51,11 +51,13 @@ export const openPane = async (
   },
 ): Promise<PaneOpened> => {
   const out = { pane: "" };
+  const asked = wordsOf(request.place.asked);
   const change = await commit(deps, {
     machine: request.machine,
     label: request.label,
     plan: planOpen(request.machine, request.spec, request.place, out, request.whenShown),
     dryRun: request.dryRun === true,
+    ...(asked === undefined ? {} : { asked }),
   });
   return { ...change, pane: out.pane };
 };
@@ -70,7 +72,7 @@ const placeOf = ({ beside, side, space, asked }: PanelPlace): PanelPlace => ({
 export const panesApi = (deps: Deps, focus: (pane: string) => Promise<FocusRequest>) => {
   const open = async (given: PaneOpen): Promise<PaneOpened> => {
     checkOptions(fail, "panes.open", given, [...TARGET, ...PLACE, "on", "dryRun"]);
-    const machine = given.on ?? LOCAL;
+    const machine = windowOf(given);
     const spec = specOf(given, machine);
     return openPane(deps, {
       machine,
@@ -93,11 +95,13 @@ export const panesApi = (deps: Deps, focus: (pane: string) => Promise<FocusReque
     close: async (pane: string, given: PaneClose = {}): Promise<Change> => {
       checkOptions(fail, "panes.close", given, ["on", "asked", "dryRun"]);
       const at = paneOf(pane, given.on ?? LOCAL);
+      const asked = wordsOf(given.asked);
       return commit(deps, {
         machine: at.machine,
         label: `close pane ${at.pane}`,
-        plan: planClose(at.pane, given.asked),
+        plan: planClose(at.pane, asked),
         dryRun: given.dryRun === true,
+        ...(asked === undefined ? {} : { asked }),
       });
     },
     /** Every device showing the window moves to `pane` (`<machine>/<tab>/<pane>`). */

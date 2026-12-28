@@ -4,9 +4,11 @@ import { PrivateStateRefused } from "./state/private-state-refused.ts";
 import { parseArgs } from "node:util";
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 import { assertValidToken, generateToken } from "./auth.ts";
+import { CONTROL_REQUEST } from "./control-socket-path.ts";
 import { HostRefused } from "./control.ts";
 import { auditCommand } from "./commands/audit.ts";
 import { CONNECT_USAGE, connectCommand } from "./commands/connect.ts";
+import { controlRequestCommand } from "./commands/control-request.ts";
 import { DEVICES_USAGE, devicesCommand } from "./commands/devices.ts";
 import { FINGERPRINT_USAGE, fingerprintCommand } from "./commands/fingerprint.ts";
 import { MCP_USAGE, mcpCommand } from "./commands/mcp.ts";
@@ -17,6 +19,7 @@ import { relayCommand } from "./commands/relay.ts";
 import { hostAgentSkill, SKILL_USAGE, skillCommand } from "./commands/skill.ts";
 import { TELEMETRY_USAGE, telemetryCommand } from "./commands/telemetry.ts";
 import { installHerdrCore } from "./commands/install-hc.ts";
+import { waitForTurn } from "./commands/wait-host.ts";
 import { runsFromSource } from "./mesh/program.ts";
 import { HOST_VERSION, startHost } from "./host.ts";
 import {
@@ -34,11 +37,13 @@ import { selfUpdate } from "./self-update/self-update.ts";
 import { assertListenAllowed, parseListen } from "./listen.ts";
 import { startedByService } from "./started-by-service.ts";
 import { asStartupError, STARTUP_EXIT_CODES, StartupError, startupErrorLine } from "./startup-error.ts";
+import { DeviceStore } from "./state/devices.ts";
 import { defaultStateDir } from "./state/files.ts";
 import { resolveRelayTraffic } from "./relay/traffic.ts";
 import { RESUME_EXEC, resumeExecCommand } from "./resume/resume-exec.ts";
 import { TOKEN_VAR } from "./resume/run-tokens.ts";
 import { hostProfile, serveDefaults } from "./state/profile.ts";
+import { systemLogOf } from "./system-log/system-log.ts";
 import { recordUpdate } from "./telemetry/host-events.ts";
 import { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 import { USAGE } from "./cli-usage.ts";
@@ -73,6 +78,7 @@ async function main(args: readonly string[]): Promise<void> {
     telemetry: (given) => telemetryCommand(given, out),
     "verify-release": (given) => verifyReleaseCommand(given, out),
     [RESUME_EXEC]: resumeExecCommand,
+    [CONTROL_REQUEST]: controlRequestCommand,
   };
   const run = command === undefined ? undefined : coded[command];
   if (run !== undefined) {
@@ -116,6 +122,15 @@ async function appIsGone(): Promise<void> {
   // The log went to the same app: a line nobody reads must not cut the stop short.
   process.stderr.on("error", () => undefined);
   setTimeout(() => process.exit(1), APP_GONE_STOP_MS);
+}
+
+/** Whether a service started this host. Asked once the command line was accepted, so a check that fails is a startup error. */
+function byService(): boolean {
+  try {
+    return startedByService();
+  } catch (error) {
+    throw asStartupError(error);
+  }
 }
 
 async function serve(args: readonly string[]): Promise<void> {
@@ -176,11 +191,15 @@ async function serve(args: readonly string[]): Promise<void> {
   assertListenAllowed(listen, values["unsafe-listen"]);
   // A terminal's token is its own (OSC 7577): one this host inherited never reaches the core or what it starts.
   delete process.env[TOKEN_VAR];
-  // The skill copies in a person's home are the installed host's: a built one, or a checkout this machine's service runs
-  // (docs/install.md). A checkout someone tries or tests must not replace them.
-  const installed = !runsFromSource() || startedByService();
   const appGone = values["exit-with-stdin"] ? appIsGone() : undefined;
   // Past this point the command line was accepted: a failure is the host's, never a reason to print the usage.
+  const service = byService();
+  if (service) await waitForTurn(stateDir, log);
+  // The app that starts this host is in no record of it yet, and is not one until its page has joined.
+  if (values["exit-with-stdin"]) new DeviceStore(stateDir).noteApp();
+  // The skill copies in a person's home are the installed host's: a built one, or a checkout this machine's service runs
+  // (docs/install.md). A checkout someone tries or tests must not replace them.
+  const installed = !runsFromSource() || service;
   const host = await startHost({
     listen,
     token,
@@ -196,6 +215,7 @@ async function serve(args: readonly string[]): Promise<void> {
     skillAtStart: installed ? "update" : "leave",
     resume: !values["no-resume"],
     requirePq: values["require-pq"],
+    systemLog: systemLogOf(),
     log,
   }).catch((error: unknown) => {
     throw asStartupError(error);
@@ -255,6 +275,10 @@ async function serve(args: readonly string[]): Promise<void> {
     });
   }
 }
+
+// A log line nobody reads is dropped: with no listener, a failed write (EPIPE once the reader is gone) ends the host and
+// every client's connection with it (#5023).
+process.stderr.on("error", () => undefined);
 
 main(Bun.argv.slice(2)).catch((error: unknown) => {
   if (error instanceof StartupError) {

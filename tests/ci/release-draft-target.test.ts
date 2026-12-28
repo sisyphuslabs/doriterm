@@ -73,6 +73,7 @@ process.exit(0);
     env: {
       PATH: `${binDir}:${process.env["PATH"] ?? ""}`,
       RUNNER_TEMP: runnerTemp,
+      GITHUB_OUTPUT: join(runnerTemp, "output.txt"),
       TAG: "v0.1.122",
       GITHUB_SHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
       GITHUB_EVENT_NAME: options.eventName,

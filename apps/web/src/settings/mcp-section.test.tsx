@@ -94,7 +94,7 @@ test("the config names this host for connect --mcp, and the pairing command quot
   expect(JSON.parse(mcpConfig("5k2nq7ra"))).toEqual({
     mcpServers: { doriterm: { command: "doriface-host", args: ["connect", "--mcp", "5k2nq7ra"] } },
   });
-  expect(connectCommand("doriface://pair#p=abc")).toBe("doriface-host connect 'doriface://pair#p=abc'");
+  expect(connectCommand("doriface://pair#p=abc")).toBe("doriface-host connect --mcp 'doriface://pair#p=abc'");
   expect(turnOffLine(1)).toBe("1 session closes. Paired devices stay paired.");
   expect(turnOffLine(2)).toBe("2 sessions close. Paired devices stay paired.");
 });

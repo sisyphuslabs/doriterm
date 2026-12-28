@@ -10,7 +10,7 @@ const ref = (hostId: string) => ({ hostId, name: hostId });
 const ROSTER = { meshId: "mesh1", self: "h0", members: [ref("m1")], revoked: [], pending: [] };
 
 // A host whose roster changes after the first preview: later previews name one more member.
-const changingHost = (leaveSigned = true) => {
+const changingHost = () => {
   const sent: Raw[] = [];
   let previews = 0;
   const control: Control = (request) => {
@@ -18,7 +18,7 @@ const changingHost = (leaveSigned = true) => {
     sent.push(request);
     if (request["op"] === "mesh-leave") {
       return Promise.resolve(
-        request["preview"] === true ? { clients: [ref("c1")] } : { signed: leaveSigned },
+        request["preview"] === true ? { clients: [ref("c1")] } : { signed: true },
       );
     }
     if (request["preview"] === true) previews += 1;
@@ -37,7 +37,7 @@ const changingHost = (leaveSigned = true) => {
 describe("irreversible mesh writes", () => {
   test("revoke writes with the expect list of the preview the person approved, not a fresh one", async () => {
     const host = changingHost();
-    const mesh = meshApi(host.control, () => "/absent");
+    const mesh = meshApi(host.control);
     const approved = await mesh.previewRevoke("m1");
     await mesh.previewRevoke("m1");
 
@@ -51,18 +51,75 @@ describe("irreversible mesh writes", () => {
     });
   });
 
-  test("leave writes with the approved client list, and a leave nobody signed is an error", async () => {
-    const signed = changingHost();
-    const unsigned = changingHost(false);
-    const approved = await meshApi(signed.control, () => "/absent").previewLeave();
+  test("leave writes with the approved client list", async () => {
+    const host = changingHost();
+    const mesh = meshApi(host.control);
 
-    await meshApi(signed.control, () => "/absent").leave(approved);
-    const failure = await meshApi(unsigned.control, () => "/absent")
-      .leave(approved)
-      .catch((error: unknown) => error);
+    await mesh.leave(await mesh.previewLeave());
 
-    expect(signed.sent.at(-1)).toMatchObject({ op: "mesh-leave", preview: false, expect: ["c1"] });
-    expect(failure instanceof DoritermError ? failure.code : "none").toBe("not_written");
+    expect(host.sent.at(-1)).toMatchObject({ op: "mesh-leave", preview: false, expect: ["c1"] });
+  });
+
+  test("a leave no member heard of waits for the host's answer and carries the revoke to run", async () => {
+    const budgets: (number | undefined)[] = [];
+    const answer = {
+      signed: false,
+      members: [ref("m1")],
+      confirmed: [],
+      revokeCommand: "doriface-host mesh revoke h0",
+      machinesKept: null,
+    };
+    const control: Control = async (_request, timeoutMs) => {
+      budgets.push(timeoutMs);
+      return answer;
+    };
+
+    const left = await meshApi(control).leave({ clients: [], expect: [] });
+
+    expect(left).toEqual({ ...answer, machinesKept: undefined });
+    // The host itself waits 30 s for members before it answers.
+    expect(budgets[0]).toBeGreaterThan(30_000);
+  });
+
+  test("the preview carries what the host warns about", async () => {
+    const warning = "no other member can witness this revoke";
+    const control: Control = async (request) =>
+      request["op"] === "mesh-status"
+        ? ROSTER
+        : {
+            written: false,
+            subjects: [ref("m1")],
+            reason: "revoke",
+            needsYes: true,
+            lines: [warning],
+          };
+
+    const preview = await meshApi(control).previewRevoke("m1");
+
+    expect(preview.lines).toEqual([warning]);
+  });
+
+  test("a misnamed option is refused before the host hears anything", async () => {
+    const host = changingHost();
+    const mesh = meshApi(host.control);
+    const calls: readonly [(...given: never[]) => unknown, readonly unknown[]][] = [
+      [mesh.previewRevoke, ["m1", { compromized: true }]],
+      [mesh.invite, [{ ttlMs: 1000 }]],
+      // The host names the file: a path is no option.
+      [mesh.invite, ["/absent/invite"]],
+    ];
+
+    const codes = await Promise.all(
+      calls.map(([call, given]) =>
+        Promise.resolve(Reflect.apply(call, mesh, given)).then(
+          () => "resolved",
+          (error: unknown) => (error instanceof DoritermError ? error.code : error),
+        ),
+      ),
+    );
+
+    expect(codes).toEqual(["unknown_option", "unknown_option", "bad_options"]);
+    expect(host.sent).toEqual([]);
   });
 
   test("revoke expects the subjects, then the clients, and passes compromised to the host", async () => {
@@ -78,7 +135,7 @@ describe("irreversible mesh writes", () => {
         needsYes: true,
       });
     };
-    const mesh = meshApi(control, () => "/absent");
+    const mesh = meshApi(control);
 
     const approved = await mesh.previewRevoke("m1", { compromised: true });
     await mesh.revoke(approved);
@@ -89,10 +146,7 @@ describe("irreversible mesh writes", () => {
   });
 
   test("on a host in no mesh, every revoke and leave call is no_mesh", async () => {
-    const mesh = meshApi(
-      () => Promise.resolve(null),
-      () => "/absent",
-    );
+    const mesh = meshApi(() => Promise.resolve(null));
     const preview = {
       member: "m1",
       compromised: false,
@@ -102,6 +156,7 @@ describe("irreversible mesh writes", () => {
       clients: [],
       reason: "",
       needsYes: false,
+      lines: [],
     };
     const kinds = await Promise.all(
       [
@@ -132,10 +187,7 @@ describe("finding a member", () => {
     members: names.map((name, index) => ({ hostId: `h${index}`, name, line: "connected" })),
   });
   const kindOf = (names: readonly string[], wanted: string) =>
-    meshApi(
-      () => Promise.resolve(status(...names)),
-      () => "/absent",
-    )
+    meshApi(() => Promise.resolve(status(...names)))
       .member(wanted)
       .then(
         (found) => found.hostId,

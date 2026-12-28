@@ -1,4 +1,4 @@
-import { LONG_SHELL_BUDGET_MS, type DevicePolicy } from "./policy.ts";
+import type { DevicePolicy } from "./policy.ts";
 import { quote, type Remote } from "./remote.ts";
 
 type Listed = { readonly alias: string; readonly tags: readonly string[] };
@@ -46,19 +46,6 @@ export const policyShell = (
     ? request.command
     : `${pathLine(policy.pathAppend ?? [])}\n${request.command}`;
   return { command, env };
-};
-
-export const shellBudgetMs = (
-  policy: DevicePolicy,
-  requestedMs?: number,
-  machineEnv: Readonly<Record<string, string | undefined>> = {},
-): number => {
-  const budget =
-    requestedMs ??
-    policy.longShellBudgetMs ??
-    Number(machineEnv["BUNSHIN_LONG_SHELL_BUDGET_MS"] ?? LONG_SHELL_BUDGET_MS);
-  if (!Number.isSafeInteger(budget) || budget <= 0) throw new Error("invalid long-shell budget");
-  return budget;
 };
 
 export type CommandJob = {

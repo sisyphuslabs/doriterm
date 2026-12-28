@@ -19,8 +19,14 @@ export type ClientSuite =
 
 /** How a device pairs: with the typed code (CPace) or with the link secret from the pairing URL. */
 export type PairingSecret =
-  | { readonly mode: "code"; readonly code: string; readonly name: string }
-  | { readonly mode: "link"; readonly linkSecret: Uint8Array; readonly name: string };
+  | { readonly mode: "code"; readonly code: string; readonly name: string; readonly wait?: boolean | undefined }
+  | {
+      readonly mode: "link";
+      readonly linkSecret: Uint8Array;
+      readonly name: string;
+      /** This device waits for the owner's approval and shows its digits; a host that asks refuses one that cannot. */
+      readonly wait?: boolean | undefined;
+    };
 
 export interface ClientFlightOptions {
   readonly hostId: string;
@@ -93,7 +99,7 @@ export async function clientFlight(
   if (opts.stream !== undefined && opts.stream !== "mesh") {
     throw new PayloadError(`stream "${opts.stream}" is not valid on a pairing`);
   }
-  const hello = encodePairingHello(pairing.name, opts.stream, helloOptions);
+  const hello = encodePairingHello(pairing.name, opts.stream, { ...helloOptions, wait: pairing.wait });
   if (pairing.mode === "link") {
     const wire = hybrid ? HybridKind.PairLinkPq : SessionKind.PairLink;
     const prologue = prologueFor(opts.hostId, wire);

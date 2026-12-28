@@ -21,11 +21,54 @@ export const BrowserChannel = {
   grant: "doriface:browser-grant",
   /** Renderer to main: the person took pane `id` back, or the hold ended; its agent connections close. */
   revoke: "doriface:browser-revoke",
+  /** Renderer to main: the pages the person has not given back yet (`HandedTurn`, #5510). */
+  turns: "doriface:browser-turns",
+  /** Renderer to main: an agent gave a page to the person; keep their turn, cut every agent off and load it anew. */
+  handOver: "doriface:browser-hand-over",
+  /** Renderer to main: how the load for the person went (`HandedPage`), once it is known. */
+  handedPage: "doriface:browser-handed-page",
+  /** Renderer to main: the person gave pane `id`'s page back, also one whose pane is gone. */
+  giveBack: "doriface:browser-give-back",
+  /** Renderer to main: whether the person ended the hand-over `id`, also before the app started again. */
+  wasGivenBack: "doriface:browser-was-given-back",
   /** Renderer to main: pane `id`'s page as a PNG data URL, shown in its place while a divider drag resizes it (#3395). */
   snapshot: "doriface:browser-snapshot",
   /** Main to renderer: pane `id`'s find in page found its `active` match (1-based) of `total` (#3449). */
   found: "doriface:browser-found",
 } as const;
+
+/** A page loaded anew for the person: `ready`, `failed` to load, or `blank` when its address is no web address. */
+export type HandedPage = "ready" | "failed" | "blank";
+
+/** A page an agent gave to the person: the pane it was in, the hand-over's own id, who asks and why. */
+export interface PageGiven {
+  readonly pane: string;
+  readonly id: string;
+  readonly by: string;
+  readonly reason: string;
+}
+
+/** The person's turn on it as the app keeps it: since when, and the page's scheme and host, null without a web address. */
+export interface HandedTurn extends PageGiven {
+  readonly since: number;
+  readonly site: string | null;
+  /** Given back; only the app's own file has these. */
+  readonly over?: true;
+}
+
+export const isHandedTurn = (value: unknown): value is HandedTurn => {
+  if (!isPageGiven(value)) return false;
+  const [since, site]: readonly unknown[] = [Reflect.get(value, "since"), Reflect.get(value, "site")];
+  return typeof since === "number" && (site === null || (typeof site === "string" && site.length <= 300));
+};
+
+export const isPageGiven = (value: unknown): value is PageGiven =>
+  typeof value === "object" &&
+  value !== null &&
+  ["pane", "id", "by", "reason"].every((name) => {
+    const text: unknown = Reflect.get(value, name);
+    return typeof text === "string" && text !== "" && text.length <= 200;
+  });
 
 /** Where an agent granted a pane connects: 127.0.0.1 on this port, on the computer running the app. */
 export interface BrowserGrant {
@@ -208,5 +251,10 @@ export interface BrowserBridge {
   onFound(listener: (id: string, found: BrowserFound) => void): () => void;
   grant(id: string, key: string): Promise<BrowserGrant>;
   revoke(id: string): Promise<void>;
+  turns(): Promise<readonly HandedTurn[]>;
+  handOver(page: PageGiven): Promise<readonly HandedTurn[]>;
+  handedPage(id: string): Promise<HandedPage>;
+  giveBack(id: string): Promise<readonly HandedTurn[]>;
+  wasGivenBack(handover: string): Promise<boolean>;
   snapshot(id: string): Promise<string | null>;
 }

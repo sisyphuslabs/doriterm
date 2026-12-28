@@ -55,7 +55,8 @@ describe("fleet source ownership", () => {
     online = false;
     deviceTick();
     await cancelled.promise;
-    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    // The first read had failed already; the other was parked and is ended.
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, true]);
     online = true;
     deviceTick();
     await new Promise(setImmediate);

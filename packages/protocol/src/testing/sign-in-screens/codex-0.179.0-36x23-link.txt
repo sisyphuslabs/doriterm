@@ -1,0 +1,23 @@
+  Welcome to Codex, OpenAI's
+command-line coding agent
+
+  Finish signing in via your browser
+
+  If the link doesn't open
+automatically, press c to copy it:
+
+  https://auth.openai.com/xxxxx/xxxx
+xxxxx?xxxxxxxx_xxxx=xxxx&xxxxxx_xx=x
+xx_xxxxxxxxxxxxxxxxxxxxxxxx&xxxxxxxx
+_xxx=xxxx%xx%xx%xxxxx.x.x.x%xxxxxx%x
+xxxxx%xxxxxxxxxx&xxxx_xxxxxxxxx=xxxx
+xxxxxxxxxxxxxxxxxxxxxxxxxxx-xxxxxxxx
+xxx&xxxx_xxxxxxxxx_xxxxxx=xxxx&xxxxx
+=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+xxxxxxxx&xxxxx=xxxxxx+xxxxxxx+xxxxx+
+xxxxxxx_xxxxxx+xxx.xxxxxxxxxx.xxxx+x
+xx.xxxxxxxxxx.xxxxxx&xx_xxxxx_xxx_xx
+xxxxxxxxxxx=xxxx&xxxxx_xxx_xxxxxxxxx
+x_xxxx=xxxx&xxxxxxxxxx=xxxxx-xxx
+
+  On a remote or headless machine?

@@ -387,6 +387,45 @@ test("a release section must hold every line Unreleased gave up, not just one of
   expect(result.out).toContain("Also there. (#3)");
 });
 
+const released = (lines: string): string =>
+  BASE_CHANGELOG.replace("- Already there. (#1)\n\n", `\n## v1.1.0\n\n- Already there. (#1)\n${lines}\n\n`);
+
+/** dev with a fragment of its own, and v1.1.0 merged into it from a release branch, as docs/releasing.md step 5 does. */
+async function broughtBack(
+  tag: string | undefined,
+  section = "- Shipped. (#5)",
+): Promise<{ dir: string; base: string }> {
+  const { dir, base: root } = await repo({ "changes/unreleased/9.md": "### Terminals\n\n- Not out yet. (#9)\n" });
+  const base = await git(dir, "rev-parse", "HEAD");
+  await git(dir, "switch", "-q", "-c", "release/v1.1.0", root);
+  write(dir, { "CHANGELOG.md": released("- Shipped. (#5)"), "apps/desktop/package.json": '{ "version": "1.1.0" }\n' });
+  await git(dir, "add", "-A");
+  await git(dir, "commit", "-q", "-m", "release");
+  if (tag !== undefined) await git(dir, "tag", tag);
+  await git(dir, "switch", "-q", "dev");
+  await git(dir, "merge", "-q", "--no-ff", "--no-commit", "release/v1.1.0");
+  write(dir, { "CHANGELOG.md": released(section) });
+  await git(dir, "add", "-A");
+  await git(dir, "commit", "-q", "-m", "back");
+  return { dir, base };
+}
+
+test("a tagged release brought back to dev passes while a fragment of dev still waits", async () => {
+  const { dir, base } = await broughtBack("v1.1.0");
+  expect(await check(dir, base)).toMatchObject({ code: 0 });
+});
+
+test.each([
+  ["has no tag", undefined, "- Shipped. (#5)"],
+  ["is tagged as another version", "v1.0.9", "- Shipped. (#5)"],
+  ["does not hold the lines that were tagged", "v1.1.0", "- Told otherwise. (#5)"],
+])("a release brought back that %s is held to a release's rules", async (_why, tag, section) => {
+  const { dir, base } = await broughtBack(tag, section);
+  const result = await check(dir, base);
+  expect(result.code).toBe(1);
+  expect(result.out).toContain("changes/unreleased/9.md still wait");
+});
+
 test("the Changelog workflow runs the check on every pull request event a label can change", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(join(ROOT, ".github", "workflows", "changelog.yml"), "utf8"),

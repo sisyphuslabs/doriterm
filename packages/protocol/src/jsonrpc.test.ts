@@ -3,6 +3,7 @@ import {
   decodeJsonRpc,
   encodeRequest,
   HcRpcError,
+  isConflict,
   JsonRpcParseError,
   parseJsonRpc,
   type JsonRpcMessage,
@@ -87,4 +88,12 @@ describe("JSON-RPC parsing", () => {
     expect(line).toBe('{"jsonrpc":"2.0","id":0,"method":"hello","params":{"framed":true}}');
     expect(decodeJsonRpc(new TextEncoder().encode(line))).toMatchObject({ kind: "request", method: "hello" });
   });
+});
+
+const reply = (kind: string) => new HcRpcError({ code: -32000, message: "refused", data: { kind } });
+
+test("only herdr-core's own conflict reply is a conflict", () => {
+  expect(isConflict(reply("conflict"))).toBe(true);
+  expect(isConflict(reply("not_found"))).toBe(false);
+  expect(isConflict(Object.assign(new Error("refused"), { kind: "conflict" }))).toBe(false);
 });

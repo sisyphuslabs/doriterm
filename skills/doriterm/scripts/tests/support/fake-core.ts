@@ -3,8 +3,15 @@ import type { Deps } from "../../src/commit.ts";
 import { coreError } from "../../src/errors.ts";
 import { fileJournal } from "../../src/journal.ts";
 import { isRaw, rawOf, text, type Raw } from "../../src/json.ts";
-import type { Rpc } from "../../src/rpc.ts";
-import { asHcAnswers, execReply, machineRow, statusReply, terminalRow } from "./hc-shapes.ts";
+import { addressOn, LOCAL, type Rpc } from "../../src/rpc.ts";
+import {
+  asHcAnswers,
+  execReply,
+  machineRow,
+  statusReply,
+  terminalRow,
+  asStored,
+} from "./hc-shapes.ts";
 import { scratchDir } from "./scratch.ts";
 
 export type FakeTerminal = {
@@ -12,8 +19,12 @@ export type FakeTerminal = {
   readonly name?: string;
   readonly labels?: Readonly<Record<string, string>>;
   readonly state?: string;
+  /** What its program last said of itself; a silent program has none. */
+  readonly status?: "idle" | "working" | "blocked";
   readonly pid?: number;
   readonly cwd?: string;
+  /** hc drops its row when its program ends (`hc run --rm`). */
+  readonly removeOnExit?: boolean;
 };
 
 export type FakeMachine = { readonly name: string; readonly state: string };
@@ -32,6 +43,8 @@ export type FakeCore = {
   readonly labelsOf: (address: string) => Readonly<Record<string, string>>;
   /** The address now holds a terminal a person opened (`opened-*`). */
   readonly claim: (address: string) => void;
+  /** The program in it reports this status. */
+  readonly report: (address: string, status: NonNullable<FakeTerminal["status"]>) => void;
   readonly addresses: () => readonly string[];
   readonly edit: (change: (value: Raw) => Raw) => void;
   readonly raceOnce: (change: (value: Raw) => Raw) => void;
@@ -59,8 +72,6 @@ export const space = (id: string, name: string, tabs: readonly Raw[] = []): Raw 
   folder: "",
   tabs,
 });
-
-const LOCAL = "local";
 
 export const fakeCore = (setup: {
   readonly spaces?: readonly Raw[];
@@ -99,12 +110,16 @@ export const fakeCore = (setup: {
       name: terminal.name ?? null,
       labels: terminal.labels ?? {},
       state: terminal.state ?? "live",
+      status: terminal.status === undefined ? null : { state: terminal.status },
       cwd: terminal.cwd ?? "/home/me",
       pid: terminal.pid ?? null,
     });
   const replace = (next: FakeTerminal): Raw => {
     state.terminals = state.terminals.map((each) => (each.address === next.address ? next : each));
     return wire(next);
+  };
+  const drop = (gone: FakeTerminal): void => {
+    state.terminals = state.terminals.filter((each) => each.address !== gone.address);
   };
   const relabel = (terminal: FakeTerminal, given: Raw): Raw => {
     // As in hc: a key set to "" removes that label.
@@ -116,6 +131,18 @@ export const fakeCore = (setup: {
       { ...terminal.labels },
     );
     return replace({ ...terminal, labels });
+  };
+  // As in hc: these refusals come before anything is typed, and `force` lifts only the first.
+  const send = (terminal: FakeTerminal, params: Raw): Raw => {
+    if (terminal.state === "finished") throw coreError("finished", "it has finished");
+    if (terminal.status === "blocked" && params["force"] !== true) {
+      throw coreError("blocked", "it is blocked");
+    }
+    const wanted = params["if"];
+    if (wanted !== undefined && wanted !== terminal.status) {
+      throw coreError("status_mismatch", `it is ${terminal.status ?? "silent"}`);
+    }
+    return { started: true, turn: 1 };
   };
   const answer = (method: string, params: Raw): unknown => {
     if (method === "doc.get") {
@@ -130,7 +157,7 @@ export const fakeCore = (setup: {
         state.race = undefined;
       }
       if (params["version"] !== doc.version) throw coreError("conflict", "document version moved");
-      doc.value = rawOf(params["value"]);
+      doc.value = rawOf(asStored(params["value"]));
       doc.version += 1;
       return { version: doc.version };
     }
@@ -151,22 +178,26 @@ export const fakeCore = (setup: {
     if (method === "terminal.get") return wire(find(params["terminal"]));
     if (method === "terminal.label")
       return relabel(find(params["terminal"]), rawOf(params["labels"]));
-    if (method === "terminal.kill")
-      return replace({ ...find(params["terminal"]), state: "finished" });
+    if (method === "terminal.kill") {
+      const ended = find(params["terminal"]);
+      if (ended.removeOnExit !== true) return replace({ ...ended, state: "finished" });
+      drop(ended);
+      throw coreError("not_found", `${ended.address} was removed`);
+    }
     if (method === "terminal.rm") {
       const gone = find(params["terminal"]);
-      state.terminals = state.terminals.filter((each) => each.address !== gone.address);
+      drop(gone);
       return { removed: gone.address };
     }
     if (method === "terminal.run") {
       const started: FakeTerminal = {
-        address: `t${state.terminals.length + 100}`,
+        address: addressOn(text(params, "on") ?? LOCAL, `t${state.terminals.length + 100}`),
         cwd: text(params, "cwd") ?? "/home/me",
       };
       state.terminals = [...state.terminals, started];
       return wire(started);
     }
-    if (method === "terminal.send") return { started: true, turn: 1 };
+    if (method === "terminal.send") return send(find(params["terminal"]), params);
     if (method === "terminal.keys") return { turn: 1 };
     if (method === "terminal.interrupt") return { outcome: "interrupted", key: "ctrl+c" };
     if (method === "server.status") return statusReply();
@@ -193,6 +224,9 @@ export const fakeCore = (setup: {
     claim: (address) => {
       const terminal = find(address);
       replace({ ...terminal, name: `opened-${terminal.address}` });
+    },
+    report: (address, status) => {
+      replace({ ...find(address), status });
     },
     addresses: () => state.terminals.map((terminal) => terminal.address),
     edit: (change) => {

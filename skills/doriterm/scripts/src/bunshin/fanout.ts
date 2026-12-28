@@ -1,6 +1,7 @@
 import type { FanoutResult as DialectFanoutResult } from "../dialect/fanout.ts";
 import { FanoutDuplicateTargetError, FanoutOptionsError, FanoutTimeoutError } from "./errors.ts";
 import { bindToSignal, type StandaloneMachine } from "./machine.ts";
+import type { Schedule } from "../schedule.ts";
 
 export type FanoutTarget = StandaloneMachine | string;
 export type FanoutOptions = {
@@ -19,13 +20,6 @@ export const FANOUT_OPTIONS = ["tag", "concurrency", "dedup", "timeoutSeconds", 
 
 export type FanoutContext = { readonly signal: AbortSignal };
 export type FanoutResult<T> = DialectFanoutResult<T, Error>;
-/** Runs `fire` after `ms` unless the returned cancel is called first. */
-export type Schedule = (ms: number, fire: () => void) => () => void;
-
-export const realSchedule: Schedule = (ms, fire) => {
-  const timer = setTimeout(fire, ms);
-  return () => clearTimeout(timer);
-};
 
 type Settled<T> =
   | { readonly kind: "fulfilled"; readonly value: T }

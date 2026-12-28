@@ -1,24 +1,26 @@
 import {
   folderSpaceName,
   type JsonObject,
-  pathParts,
+  machineOf,
   programName,
   programSpaceName,
   type Terminal,
   terminalSpaceName,
 } from "@doriface/protocol";
-import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
+import { panesOf, spaceEntries, tabEntries, type EntrySpot } from "@doriface/protocol/layout";
 import { hasAgentMark, STATUS_ORDER, type Agent, type AgentStatus, type Space } from "@doriface/ui";
 import { spaceKey, tabKey } from "../layout/view.ts";
+import { byName, idOfMachine } from "../roster/machine-entries.ts";
 import { agentKind, commandWords } from "./agent-kind.ts";
 import { agentStatus } from "./attention.ts";
 import type { Session } from "./attention.ts";
 import { type GitFactsOf, shownGit } from "./git-facts.ts";
 import { TITLE_LABEL } from "./session-actions.ts";
+import { tellApart } from "./space-names.ts";
 import { tabShape, type TabShape } from "./tab-shape.ts";
 import { isHandle, tabName, terminalTitle } from "./display-name.ts";
 
-export { isHandle, tabName, terminalTitle };
+export { byName, idOfMachine, isHandle, machineOf, tabName, terminalTitle };
 
 /** The workspace's session is the one `attention.ts` reads, with this client's `offline` and `seen` marks on it. */
 export type { Session };
@@ -129,24 +131,10 @@ function laneName(terminal: Terminal): string | undefined {
  */
 export const phoneTabTitle = (name: string): string | null => (name === "" ? null : name);
 
-export function machineOf(address: string): string | undefined {
-  const slash = address.indexOf("/");
-  return slash === -1 ? undefined : address.slice(0, slash);
-}
-
-/** A machine's id: `local` for this one, `machine:<name>` for an added one, unique even when the names match. */
-export const idOfMachine = (name: string | undefined): string => (name === undefined ? "local" : `machine:${name}`);
-
 /** The id of the machine an address is on: this one for a bare `t7`, the named machine for `machine/t7`. */
 export const machineId = (address: string): string => idOfMachine(machineOf(address));
 
 const spaceDir = (terminal: Terminal): string => terminal.foreground?.cwd ?? terminal.cwd;
-
-/** The parent directory's name, to tell apart two spaces whose directories end the same way; the whole path at the root. */
-function parentName(path: string): string {
-  const parts = pathParts(path);
-  return parts.length >= 2 ? (parts.at(-2) ?? path) : path;
-}
 
 /** "<1m", "6m", "2h", "3d" since a moment, for agent rows. */
 export function formatAge(sinceMs: number, nowMs: number): string {
@@ -181,9 +169,6 @@ const ATTENTION: readonly AgentStatus[] = STATUS_ORDER.filter((status) => status
 
 const remoteRank = (machine: string | undefined): number => (machine === undefined ? 0 : 1);
 
-/** Names in the order a person reads them: numbers by value, so box9 comes before box10. */
-export const byName = new Intl.Collator(undefined, { numeric: true });
-
 /** One machine's layout document as the spaces list reads it. */
 export interface SpacesSource {
   readonly machine: string | null;
@@ -207,6 +192,8 @@ export type ListedSpace = Space & {
   readonly tabShapes?: readonly (TabShape | null)[];
   /** Each tab's key in the layout (`tabKey`), in the order of `tabPanes`: what opens a pane of it that shows no terminal. */
   readonly tabKeys?: readonly string[];
+  /** Its place among the spaces sharing its id in the layout document (#5388). */
+  readonly spot?: EntrySpot;
   readonly dir: string;
 };
 
@@ -214,8 +201,8 @@ export type ListedSpace = Space & {
  * The spaces as herdr-app lists them (#404): every space of every machine's layout document, this machine's first, then
  * each machine's in name order, each machine's in its document's order. A space is keyed by `spaceKey` and counts its
  * tabs; it is named as saved, else after its folder, else after where its first live terminal is, else (that directory
- * being the root or a system one, #2658) after the program that terminal started; two of one machine whose folder
- * names read the same are told apart by the parent directory (#397).
+ * being the root or a system one, #2658) after the program that terminal started; two of one machine that would read the
+ * same are told apart (`tellApart`).
  */
 export function layoutSpaces(
   sources: readonly SpacesSource[],
@@ -231,9 +218,10 @@ export function layoutSpaces(
   const entries = ordered.flatMap((source) => {
     const { doc } = source;
     if (doc === null) return [];
-    const tabs = tabsOf(doc, source.pins);
-    return docSpaces(doc).map((space) => {
-      const own = tabs.filter((tab) => tab.space === space.id);
+    const spaces = spaceEntries(doc);
+    const tabs = tabEntries(doc, source.pins);
+    return spaces.map(({ space, spot }, spaceAt) => {
+      const own = tabs.filter((entry) => entry.space === spaceAt).map((entry) => entry.tab);
       const tabPins = own.map((tab) => tab.pinned);
       const tabPanes = own.map((tab) =>
         panesOf(tab.root).flatMap((pane) =>
@@ -262,7 +250,8 @@ export function layoutSpaces(
         key: spaceKey(source.machineId, space.id),
         machine: source.machine ?? undefined,
         name: space.name !== "" ? space.name : (byFolder ?? programSpaceName(first?.argv[0])),
-        byFolder: space.name === "" && byFolder !== undefined,
+        from:
+          space.name !== "" ? ("saved" as const) : byFolder !== undefined ? ("folder" as const) : ("program" as const),
         dir,
         tabs: space.tabs.length,
         addresses,
@@ -272,17 +261,15 @@ export function layoutSpaces(
         tabShapes,
         tabKeys,
         statuses: new Set(live.map(agentStatus)),
+        spot,
       };
     });
   });
-  return entries.map((entry) => {
-    const twin = entries.some(
-      (other) => other.key !== entry.key && other.machine === entry.machine && other.name === entry.name,
-    );
-    const name = twin && entry.byFolder ? `${entry.name} · ${parentName(entry.dir)}` : entry.name;
+  const names = tellApart(entries);
+  return entries.map((entry, at) => {
     const space: ListedSpace = {
       id: entry.key,
-      name,
+      name: names[at] ?? entry.name,
       tabs: entry.tabs,
       addresses: entry.addresses,
       tabPanes: entry.tabPanes,
@@ -291,6 +278,7 @@ export function layoutSpaces(
       tabShapes: entry.tabShapes,
       tabKeys: entry.tabKeys,
       dir: entry.dir,
+      spot: entry.spot,
     };
     if (entry.machine !== undefined) Object.assign(space, { machine: entry.machine });
     const attention = ATTENTION.find((status) => entry.statuses.has(status));

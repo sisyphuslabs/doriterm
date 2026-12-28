@@ -1,5 +1,5 @@
 import { type ConnectionSettings, isConfigured } from "../connection/settings.ts";
-import { pairAndOpen, type PairedConnections } from "../pair/handshake.ts";
+import { loadPairing, type PairedConnections, type Pairing, type PairingWaitOptions } from "../pair/load-handshake.ts";
 import { deviceName } from "../pair/device-name.ts";
 import { parsePairingFragment } from "../pair/fragment.ts";
 import { type DesktopBridge, HostStartError, type HostStartFailure } from "./bridge.ts";
@@ -12,17 +12,54 @@ interface SettingsTarget extends PairedConnections {
   hostStartFailed(failure: HostStartFailure): void;
 }
 
+/** Answers this computer's host with the digits of this app's own pairing; whether it was let in. */
+type AdmitThisApp = NonNullable<DesktopBridge["admitThisApp"]>;
+
 /** Pairs this app with a host by its device-offer link; the real one runs the relay handshake (`pairAndOpen`). */
-export type PairRunningHost = (link: string, target: PairedConnections) => Promise<void>;
+export type PairRunningHost = (link: string, target: PairedConnections, admit?: AdmitThisApp) => Promise<void>;
+
+const NOT_LET_IN = "This computer's host did not let Doriterm in. Try again, or restart the host.";
+const NOT_LOADED = "A part of Doriterm did not load. Quit and reopen Doriterm, then try again.";
+
+/** Loaded when this app pairs, since no first screen needs it. One that does not load is told like any failed start. */
+async function loaded(load: () => Promise<Pairing>): Promise<Pairing["pairAndOpen"]> {
+  try {
+    return (await load()).pairAndOpen;
+  } catch (cause) {
+    throw new HostStartError({ code: "unknown", message: NOT_LOADED, details: String(cause) });
+  }
+}
+
+/** Answers for this app as soon as the host asks about it; an answer the host does not take ends the wait. */
+export function answerForThisApp(admit: AdmitThisApp): PairingWaitOptions & { readonly signal: AbortSignal } {
+  const given = new AbortController();
+  const refused = (): void => given.abort();
+  return {
+    signal: given.signal,
+    onWaiting: ({ digits }) => void admit(digits).then((admitted) => (admitted ? undefined : refused()), refused),
+  };
+}
 
 /**
  * Pairs this app as a device of the host already running on this computer (#2805, LEAD ruling C): the connection then
  * reaches it over the relay like any paired device, listed on that host and revocable there.
  */
-export const pairRunningHost: PairRunningHost = async (link, target) => {
+export const pairRunningHost = async (
+  link: string,
+  target: PairedConnections,
+  admit?: AdmitThisApp,
+  load: () => Promise<Pairing> = loadPairing,
+): Promise<void> => {
   const parsed = parsePairingFragment(new URL(link).hash);
   if (!parsed.ok) throw new HostStartError({ code: "already-running", message: parsed.reason, details: parsed.reason });
-  await pairAndOpen(parsed.offer, deviceName(), target);
+  const pairAndOpen = await loaded(load);
+  const wait = admit === undefined ? undefined : answerForThisApp(admit);
+  try {
+    await pairAndOpen(parsed.offer, deviceName(), target, undefined, wait);
+  } catch (error) {
+    if (wait?.signal.aborted !== true) throw error;
+    throw new HostStartError({ code: "already-running", message: NOT_LET_IN, details: NOT_LET_IN });
+  }
 };
 
 /** Whether a start with these settings opens on the workspace: they name a machine, or this computer's own host. */
@@ -55,7 +92,7 @@ export async function startThisComputer(
   } catch (cause) {
     const link = runningOffer(cause);
     if (link === undefined) throw cause;
-    return pair(link, target);
+    return pair(link, target, bridge.admitThisApp);
   }
   target.update({ ...target.settings, mode: "loopback", loopbackUrl: endpoint.url, token: endpoint.token });
 }
@@ -74,13 +111,24 @@ async function bootOnRelay(
   const saved = target.settings;
   target.restoring();
   // A membership that cannot be read says so on its own (`restoreMembership`).
-  const known = saved.hostId === "" ? await savedMachines().catch(() => []) : [saved.hostId];
+  const named = saved.hostId !== "";
+  const known = named ? [saved.hostId] : await savedMachines().catch(() => []);
+  // This computer can be a machine of the mesh the app reaches through another one (#5262). Its host starts beside that
+  // connection, which waits for nothing here; the shell logs a start that fails, and the machine then reads offline.
+  const startBeside = async (): Promise<void> => {
+    const others = (await savedMachines()).filter((hostId) => hostId !== saved.hostId);
+    if (others.length > 0) await startOwnHost(others);
+  };
   if (target.settings !== saved) return;
   if (known.length === 0) return target.start();
   try {
     const own = await startOwnHost(known);
     if (target.settings !== saved) return;
-    if (own === null || saved.members.some(({ hostId }) => hostId !== own.hostId)) return target.start();
+    if (own === null || saved.members.some(({ hostId }) => hostId !== own.hostId)) {
+      target.start();
+      if (own === null && named) void startBeside().catch(() => undefined);
+      return;
+    }
     const { hostId, url, token } = own;
     target.update({ ...saved, mode: "loopback", loopbackUrl: url, token, hostId, hostKey: "", directUrl: "" });
   } catch (cause) {

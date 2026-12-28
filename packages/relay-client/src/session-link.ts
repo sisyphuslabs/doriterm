@@ -9,7 +9,7 @@ import {
   type Unsubscribe,
 } from "./link.ts";
 import { MAX_SESSION_SEND_BYTES } from "./limits.ts";
-import { SendWindow } from "./send-window.ts";
+import { SendWindow, type SendWindowStalls } from "./send-window.ts";
 import {
   ACK_INTERVAL_BYTES,
   CloseCode,
@@ -110,6 +110,11 @@ export class SessionLink implements ByteLink {
   /** Bytes that can be admitted immediately without waiting for session credit; undefined when unrestricted. */
   availableWindow(): number | undefined {
     return this.#window.available();
+  }
+
+  /** Credit stalls of this session's window toward the client. */
+  get stalls(): SendWindowStalls {
+    return this.#window.stalls;
   }
 
   /** Called by the uplink with each CREDIT for this session; false when it credits bytes never sent. */

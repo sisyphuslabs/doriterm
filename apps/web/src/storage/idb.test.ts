@@ -28,12 +28,23 @@ const fake: { values: Map<string, unknown>; commit: "complete" | "abort"; abortC
   commit: "complete",
   abortCause: new Error("transaction aborted"),
 };
-const db = {
+const db = Object.assign(new EventTarget(), {
   transaction: () => {
     const tx: Fake = new EventTarget();
+    let settled = false;
     const store = {
-      get: (key: string) => settle({ result: fake.values.get(key) }),
+      get: (key: string) => {
+        const req = settle({ result: fake.values.get(key) });
+        // As in IndexedDB: a transaction with nothing more asked of it commits by itself.
+        req.addEventListener("success", () =>
+          queueMicrotask(() => {
+            if (!settled) tx.dispatchEvent(new Event("complete"));
+          }),
+        );
+        return req;
+      },
       put: (value: unknown, key: string) => {
+        settled = true;
         const req = settle({ result: key });
         req.addEventListener("success", () =>
           queueMicrotask(() => {
@@ -51,9 +62,13 @@ const db = {
         return req;
       },
     };
-    return Object.assign(tx, { objectStore: () => store });
+    const abort = (): void => {
+      settled = true;
+      queueMicrotask(() => tx.dispatchEvent(new Event("abort")));
+    };
+    return Object.assign(tx, { objectStore: () => store, abort });
   },
-};
+});
 
 const realIndexedDB = Reflect.get(globalThis, "indexedDB");
 Reflect.set(globalThis, "indexedDB", { open: () => settle({ result: db }) });
@@ -75,6 +90,22 @@ describe("deviceStore", () => {
     expect(opens).toBe(2);
   });
 
+  test("a connection the browser closed is opened again on the next call", async () => {
+    let opens = 0;
+    fake.values = new Map([["k", "stored"]]);
+    Reflect.set(globalThis, "indexedDB", {
+      open: () => {
+        opens += 1;
+        return settle({ result: db });
+      },
+    });
+    expect(await deviceStore.get("k")).toBe("stored");
+    expect(opens).toBe(0);
+    db.dispatchEvent(new Event("close"));
+    expect(await deviceStore.get("k")).toBe("stored");
+    expect(opens).toBe(1);
+  });
+
   test("a put rejects when its transaction aborts after the request succeeded", async () => {
     fake.commit = "abort";
     const cause = new Error("quota exceeded while committing");
@@ -84,6 +115,40 @@ describe("deviceStore", () => {
       (rejected: unknown) => rejected,
     );
     expect(failure).toBe(cause);
+  });
+
+  test("a change is made on what is stored, and one that changes nothing writes nothing", async () => {
+    fake.values = new Map([["k", 1]]);
+    fake.commit = "complete";
+    await deviceStore.change("k", (stored) => Number(stored) + 1);
+    expect(fake.values.get("k")).toBe(2);
+    fake.commit = "abort";
+    await deviceStore.change("k", (stored) => stored);
+    expect(fake.values.get("k")).toBe(2);
+  });
+
+  test("a change that throws aborts, keeps what is stored and rejects with its own reason", async () => {
+    fake.values = new Map([["k", 1]]);
+    fake.commit = "complete";
+    const cause = new Error("saved by a newer version");
+    const failure = await deviceStore
+      .change("k", () => {
+        throw cause;
+      })
+      .then(
+        () => null,
+        (rejected: unknown) => rejected,
+      );
+    expect(failure).toBe(cause);
+    expect(fake.values.get("k")).toBe(1);
+  });
+
+  test("a change whose transaction does not commit rejects with why", async () => {
+    fake.values = new Map([["k", 1]]);
+    fake.commit = "abort";
+    fake.abortCause = new Error("quota exceeded while committing");
+    await expect(deviceStore.change("k", () => 2)).rejects.toThrow("quota exceeded while committing");
+    expect(fake.values.get("k")).toBe(1);
   });
 
   test("an aborted migration write keeps the legacy font size", async () => {

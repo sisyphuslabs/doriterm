@@ -46,6 +46,27 @@ export function startTelemetry(connections: RuntimeModule.AppConnections): void 
   });
 }
 
+/** Whether usage could be counted when the work under way now was asked for; undefined outside such work. */
+let asked: Promise<boolean> | undefined;
+
+/**
+ * Taken when the person asks for something that is answered later: what the returned function runs counts only if usage
+ * could be counted at the asking. So what was asked for while it was off is not counted once it is on again (#5425).
+ */
+export function countAsAsked(): <T>(run: () => T) => T {
+  loading ??= import("./runtime.ts");
+  const allowed = loading.then((runtime) => runtime.usageAllowed());
+  return (run) => {
+    const outer = asked;
+    asked = allowed;
+    try {
+      return run();
+    } finally {
+      asked = outer;
+    }
+  };
+}
+
 /**
  * A feature put to use: counted at most once per feature per install per UTC day (usage-events.ts). Its entry is the
  * one given, else the way in of the action running now (feature-entry.ts).
@@ -54,7 +75,10 @@ export function trackFeatureUsed(
   feature: TelemetryFeature,
   entry: FeatureEntry | undefined = currentFeatureEntry(),
 ): void {
-  withRuntime((runtime) => runtime.trackFeatureUsed(feature, entry));
+  const allowed = asked ?? Promise.resolve(true);
+  withRuntime((runtime) => {
+    allowed.then((counted) => (counted ? runtime.trackFeatureUsed(feature, entry) : undefined)).catch(reportError);
+  });
 }
 
 /** Crash reporting follows the consent store; Sentry's chunk loads only once crash reports are allowed (crash-loader.ts). */

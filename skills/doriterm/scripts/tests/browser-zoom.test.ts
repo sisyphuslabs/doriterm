@@ -34,6 +34,6 @@ test("a pane that is no browser pane, or a factor out of the app's bounds, is re
   const zoom = browserZoom(deps);
   await expect(zoom("t2", 2)).rejects.toMatchObject({ code: "usage" });
   for (const factor of [0.2, 5.5, Number.NaN])
-    expect(() => zoom(pane, factor)).toThrow("out of range");
+    await expect(zoom(pane, factor)).rejects.toThrow("out of range");
   expect(JSON.stringify(core.value())).toBe(before);
 });

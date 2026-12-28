@@ -7,6 +7,7 @@ import { signPubOf } from "../testing/mesh-history.ts";
 import { runJoiner } from "./join.ts";
 import { INVITER_EXPECTS, JOINER_EXPECTS, MAX_QUEUED_LINES, MeshLines } from "./lines.ts";
 import { PendingJoins } from "./pending-joins.ts";
+import { passOf } from "../testing/passes.ts";
 
 afterEach(removeSides);
 
@@ -108,7 +109,7 @@ describe("a session kept for sync no longer runs the join's parser", () => {
   test("after the welcome, a malformed line on either side closes nothing", async () => {
     const [a, b] = [side("alpha"), side("beta")];
     const pending = new PendingJoins();
-    pending.setAuto(Date.now() + 60_000);
+    pending.setAuto(passOf("script-machine"), Date.now() + 60_000);
     const run = runJoin(inviteDeps(a, pending), joinerContext(b, a), b.m.identity.noise.publicKey);
     await Promise.all([run.invited, run.joined]);
     run.joinerEnd.send(encode("not a mesh line\n"));

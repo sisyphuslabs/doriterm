@@ -3,7 +3,9 @@
 // a pane while it drives it (dt.browser refuses another agent's stream then); a person takes it
 // back by releasing it.
 import { readDoc, viewOf } from "./doc.ts";
-import { DoritermError } from "./errors.ts";
+import { refuseWithPerson } from "./handed-pages.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail } from "./errors.ts";
 import { asNode, blocksOf } from "./pane-tree.ts";
 import { idOf } from "./vendor/doriterm-layout/layout/node.ts";
 import { rawOf, text, type Raw } from "./json.ts";
@@ -69,6 +71,7 @@ export const panelsApi = (
     return request;
   },
   holds: async (at: { readonly on?: string } = {}): Promise<readonly Hold[]> => {
+    checkOptions(fail, "panels.holds", at, ["on"]);
     const on = at.on ?? LOCAL;
     const ui = await readUiDoc(rpc, on);
     return Object.entries(rawOf(ui.value["holds"])).flatMap(([key, value]) => {
@@ -88,6 +91,7 @@ export const panelsApi = (
     const { machine, key } = holdAt(pane);
     const written = await editUiDoc(rpc, machine, (ui) => {
       const holds = rawOf(ui["holds"]);
+      refuseWithPerson(pane, rawOf(holds[key]));
       const now = holderOf(holds[key]);
       if (now?.kind === "agent" && now.terminal === caller) return null;
       if (now?.kind === "agent") {
@@ -108,6 +112,7 @@ export const panelsApi = (
     const written = await editUiDoc(rpc, machine, (ui) => {
       const holds = rawOf(ui["holds"]);
       if (holds[key] === undefined) return null;
+      refuseWithPerson(pane, rawOf(holds[key]));
       return withHolds(
         ui,
         Object.fromEntries(Object.entries(holds).filter(([name]) => name !== key)),

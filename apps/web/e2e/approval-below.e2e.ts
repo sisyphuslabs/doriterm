@@ -69,7 +69,7 @@ for (const fixture of [
   });
 }
 
-test("an omo agent waiting on keys: the strip sits under the output, never resizes the pty, and Enter reaches it", async ({
+test("an omo agent waiting on keys: the strip sits under the output, never resizes the pty, and Esc reaches it", async ({
   page,
 }) => {
   const strip = page.getByRole("group", { name: "Answer the waiting agent" });
@@ -78,8 +78,9 @@ test("an omo agent waiting on keys: the strip sits under the output, never resiz
   await expect(output(page, asking.address)).toContainText("Continue? [Y/n]");
   expect(resizes()).toBe(0);
   const pressed = asking.keys().length;
-  await strip.getByRole("button", { name: "Enter" }).tap();
-  await expect.poll(() => asking.keys().slice(pressed), { timeout: 10_000 }).toEqual(["\r"]);
+  await strip.getByRole("button", { name: "Escape" }).tap();
+  await expect.poll(() => asking.keys().slice(pressed), { timeout: 10_000 }).toEqual(["\u001B"]);
+  asking.typeInTerminal("enter");
   await expect(strip).toHaveCount(0, { timeout: 15_000 });
   await atRest(page);
   expect(resizes()).toBe(0);

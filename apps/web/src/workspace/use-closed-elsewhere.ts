@@ -1,6 +1,7 @@
 import { machineOf, type Terminal } from "@doriface/protocol";
 import { useToastManager } from "@doriface/ui";
 import { useLayoutEffect, useRef } from "react";
+import { endedNotices } from "./ended-notice.ts";
 import { findTerminal, TRANSIENT } from "./layout-model.ts";
 import { stays, whyGoing } from "./session-actions.ts";
 import type { Layout } from "./use-layout.ts";
@@ -52,13 +53,19 @@ export function useClosedElsewhere(
     // place, and it runs on; or the list of terminals says that it is over, before its view hears of it.
     const alone = was.pane === TRANSIENT;
     if (alone && runs && address === null) return;
-    // With its whole machine gone from this workspace, nobody closed the terminal.
-    if (layoutOf(machineOf(was.address) ?? null) === undefined) return;
     if (why === "here" || !typingWas(was.address)) return;
     typeAhead.pause();
     // A terminal that is over may have been closed on another device, or have crashed: "ended" holds for both.
     const over = why === "ended" || (alone && !runs);
-    const title = over ? "The terminal in view ended" : "The terminal in view was closed elsewhere";
+    // With its whole machine gone from this workspace, nobody closed the terminal: it runs on there.
+    const left = layoutOf(machineOf(was.address) ?? null) === undefined;
+    // The workspace line already says which terminal ended and why, until dismissed: no short toast beside it.
+    if (!left && over && endedNotices.saysEnded(was.address)) return;
+    const title = left
+      ? "The device of the terminal in view left this workspace"
+      : over
+        ? "The terminal in view ended"
+        : "The terminal in view was closed elsewhere";
     toasts.add({ type: "warning", title });
   }, [address, layoutOf, linkUp, pane, restored, tabs, terminals, toasts, typeAhead]);
 }

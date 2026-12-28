@@ -39,19 +39,20 @@ export function joinCommand(link: string): string {
 /** The system of the computer to add: the install line runs on macOS and Linux; Windows joins in the app (#3416). */
 export type JoinSystem = "unix" | "windows";
 
+const KEEP = "Anyone who sees it can join your computers, so don't paste it where an assistant can read.";
+
 /** What the computer to add is handed: the install line, or on Windows the invite its Doriterm app opens. */
 export function joinShown(system: JoinSystem, offer: { readonly command: string; readonly link: string }) {
   return system === "windows"
     ? {
         label: "Join invite",
         text: offer.link,
-        where:
-          "On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
+        where: `On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer. ${KEEP}`,
       }
     : {
         label: "Join command",
         text: offer.command,
-        where: "On the machine to add, run this. It joins without asking:",
+        where: `Run this line in a terminal on the new computer itself. ${KEEP}`,
       };
 }
 
@@ -80,10 +81,15 @@ const callsOf = (connection: OfferConnection): OfferCalls => ({
   set: (value, version) => connection.call("doc.set", { name: MESH_OFFER_DOC, value, version }),
 });
 
-/** What the offer document says about this request, or undefined while the host has not answered it. */
-export function offerFor(value: unknown, request: string): JoinOffer | undefined {
+/**
+ * What the offer document says about this request, or undefined while the host has not answered it. An invite for a
+ * computer (`machine`) is not shown unless its host says that it asks for the six digits.
+ */
+export function offerFor(value: unknown, request: string, machine = false): JoinOffer | undefined {
   const doc = parseMeshOfferDoc(value);
   if (doc?.request !== request) return undefined;
+  if (machine && "link" in doc && doc.asks !== true)
+    return { phase: "failed", reason: "This host is too old to ask for the six digits. Update doriface-host first." };
   if ("link" in doc)
     return { phase: "ready", command: joinCommand(doc.link), link: doc.link, expiresAt: doc.expiresAt };
   if ("error" in doc) return { phase: "failed", reason: doc.error };
@@ -173,7 +179,7 @@ function watchOffer(
     setOffer(next);
   };
   const read = async (): Promise<boolean> => {
-    const answer = offerFor((await calls.get()).value, request);
+    const answer = offerFor((await calls.get()).value, request, !client);
     if (answer !== undefined) settle(answer);
     return answer !== undefined;
   };

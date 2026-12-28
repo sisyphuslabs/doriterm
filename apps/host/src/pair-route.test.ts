@@ -78,6 +78,9 @@ describe("this computer's pairing offer on the loopback gateway", () => {
       "pair: opened a single-use device offer for the app that runs this host",
     ]);
     expect(lines.join("\n")).not.toContain(code);
+    const secret = new URLSearchParams(new URL(String(Reflect.get(offer, "link"))).hash.slice(1)).get("p") ?? "";
+    expect(secret).toHaveLength(43);
+    expect(lines.join("\n")).not.toContain(secret);
   });
 
   test("an offer a device used reads as paired, naming the device", async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { phoneContext, routeOnlyRelay, savedMembership, enterInvite } from "./browser-mesh-page.ts";
+import { enterInvite, phoneContext, routeOnlyRelay, savedMembership, shownDigits } from "./browser-mesh-page.ts";
 import { startFakeRelayHost } from "./relay-route.ts";
 import { openSettingsSection } from "./settings-sections.ts";
 
@@ -23,11 +23,10 @@ test("Safari hands an invite to an empty app partition, compares both screens, t
     await tab.goto((await host.meshOffer()).link);
     await tab.getByLabel("This browser's name").fill("safari-tab");
     await tab.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(tab.getByLabel("Join code")).toBeVisible();
+    const digits = await shownDigits(tab);
     const first = await host.pendingJoin();
-    await expect(tab.getByLabel("Join code")).toHaveText(first.code);
     await tab.getByRole("button", { name: "The codes match", exact: true }).click();
-    await host.answerJoin(first.nonce, first.code, true);
+    await host.answerJoin(first.nonce, digits, true);
     await expect(tab).toHaveURL(/\/settings#machines$/);
     // WebKit reports the joined page's new URL before that navigation lands; Settings drawn is the page having arrived.
     await expect(tab.getByRole("list", { name: "Machines", exact: true })).toBeVisible();
@@ -55,14 +54,12 @@ test("Safari hands an invite to an empty app partition, compares both screens, t
     await enterInvite(installed, invite, browserName);
     await installed.getByLabel("This browser's name").fill("safari-app");
     await installed.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(installed.getByLabel("Join code")).toBeVisible();
-    const code = await installed.getByLabel("Join code").textContent();
-    if (code === null) throw new Error("the joining app did not show its code");
+    const code = await shownDigits(installed);
     await installed.close();
     // The host publishes status every 10 s; the reader can be one more 10 s tick behind it.
-    await expect(tab.getByLabel("Join code")).toHaveText(code, { timeout: 25_000 });
-    await tab.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(tab.getByText("Waiting for safari-app to confirm the code", { exact: true })).toBeVisible();
+    await tab.getByRole("textbox", { name: "Six digits shown on your new browser" }).fill(code, { timeout: 25_000 });
+    await tab.getByRole("button", { name: "Let it in", exact: true }).click();
+    await expect(tab.getByText(/^Waiting for safari-app/)).toBeVisible();
     installed = await app.newPage();
     await routeOnlyRelay(installed, host);
     await installed.goto("/join");
@@ -120,10 +117,9 @@ test("an unjoined Safari tab hands the unspent invite to the app and stays a str
     await enterInvite(installed, link, browserName);
     await installed.getByLabel("This browser's name").fill("installed-browser");
     await installed.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(installed.getByLabel("Join code")).toBeVisible();
+    const digits = await shownDigits(installed);
     const pending = await host.pendingJoin();
-    await expect(installed.getByLabel("Join code")).toHaveText(pending.code);
-    await host.answerJoin(pending.nonce, pending.code, true);
+    await host.answerJoin(pending.nonce, digits, true);
     await installed.getByRole("button", { name: "The codes match", exact: true }).click();
     await expect(installed).toHaveURL(/\/settings#machines$/);
     expect(await savedMembership(tab)).toBeNull();

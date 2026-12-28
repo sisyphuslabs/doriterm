@@ -1,3 +1,4 @@
+import { HELLO_REQUEST_LINE } from "@doriface/client";
 import type { Link } from "../link.ts";
 
 const LF = "\n";
@@ -39,6 +40,32 @@ export function helloOnly(link: Link, close: () => void): Link {
       }
     },
     onData: (handler) => link.onData(handler),
+    onClose: (handler) => link.onClose(handler),
+    close: () => link.close(),
+  };
+}
+
+const HELLO = new TextEncoder().encode(HELLO_REQUEST_LINE);
+
+/**
+ * The client's side of a pairing session that opens MCP only: its hello, which it waits on to know that it is paired,
+ * passes, and nothing after it does. Any other first line ends the session.
+ */
+export function helloAlone(link: Link, refuse: () => void): Link {
+  let read = 0;
+  return {
+    send: (bytes) => link.send(bytes),
+    onData: (handler) =>
+      link.onData((bytes) => {
+        if (read === HELLO.length) return undefined;
+        const part = bytes.subarray(0, HELLO.length - read);
+        if (part.some((byte, index) => byte !== HELLO[read + index])) {
+          read = HELLO.length;
+          return refuse();
+        }
+        read += part.length;
+        return read === HELLO.length ? handler(HELLO) : undefined;
+      }),
     onClose: (handler) => link.onClose(handler),
     close: () => link.close(),
   };

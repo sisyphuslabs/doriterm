@@ -1,5 +1,6 @@
 import { DspDocument, type DspNode } from "./document.ts";
 import { encodeMessage, DspReader, type DspMessage } from "./reader.ts";
+import { SLASH_MENU_ID, SlashKeyLog, type SlashKeys } from "./slash-highlight.ts";
 
 export type SurfaceMode = "inline" | "screen" | "flow";
 
@@ -10,6 +11,7 @@ export interface DspSurface {
   readonly role: string;
   readonly root: DspNode;
   readonly focus: string | null;
+  readonly slashKeys: SlashKeys;
 }
 
 export interface DspBlob {
@@ -29,6 +31,12 @@ export interface DspView {
   readonly surface: DspSurface | null;
   readonly flows: readonly DspFlow[];
   readonly blobs: ReadonlyMap<string, DspBlob>;
+}
+
+/** Messages that go out around one input of the person, in order with it. */
+export interface AroundInput {
+  readonly before?: Uint8Array | undefined;
+  readonly behind?: Uint8Array | undefined;
 }
 
 export interface DspHost {
@@ -76,6 +84,8 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+const holds = (node: DspNode, id: string): boolean => node.id === id || node.c.some((child) => holds(child, id));
+
 function containsPrompt(bytes: Uint8Array): boolean {
   for (let at = bytes.indexOf(0x1b); at >= 0; at = bytes.indexOf(0x1b, at + 1)) {
     if (SHELL_PROMPT.every((byte, offset) => bytes[at + offset] === byte)) return true;
@@ -105,6 +115,7 @@ export class DspSession {
   readonly #reader = new DspReader();
   readonly #placed = new DspReader();
   readonly #surfaces = new Map<string, OpenSurface>();
+  readonly #slashKeys = new SlashKeyLog();
   readonly #listeners = new Set<() => void>();
   #view: DspView = NO_SURFACE;
   #changed = false;
@@ -126,6 +137,26 @@ export class DspSession {
   read(bytes: Uint8Array): void {
     for (const message of this.#reader.read(bytes)) this.#handle(message);
     if (this.#surfaces.size > 0 && containsPrompt(bytes)) this.#discard();
+    this.#publish();
+  }
+
+  /** Told of each input before it is sent; the markers the slash menu's highlight needs around it (#4689). */
+  typed(data: string | Uint8Array): AroundInput {
+    const surface = this.#view.surface;
+    if (surface === null || typeof data !== "string" || this.#surfaces.get(surface.id)?.listening !== true) return {};
+    const keys = this.#slashKeys.keys;
+    const { before, behind } = this.#slashKeys.typed(data, holds(surface.root, SLASH_MENU_ID));
+    this.#changed = keys !== this.#slashKeys.keys;
+    this.#publish();
+    const mark = (n: number | undefined): Uint8Array | undefined =>
+      n === undefined ? undefined : encodeMessage("e", { ev: "mark", id: SLASH_MENU_ID, n, sf: surface.id });
+    return { before: mark(before), behind: mark(behind) };
+  }
+
+  /** Input that waited for a lost link was not sent. */
+  dropped(): void {
+    this.#slashKeys.dropped();
+    this.#changed = true;
     this.#publish();
   }
 
@@ -330,6 +361,7 @@ export class DspSession {
                     role: shown.role,
                     root: shown.document.root,
                     focus: shown.document.focus,
+                    slashKeys: this.#slashKeys.keys,
                   },
           };
     for (const listener of this.#listeners) listener();

@@ -1,10 +1,7 @@
 import type { Terminal } from "@doriface/protocol";
-import { createContext, use, useRef, useSyncExternalStore } from "react";
-import type { LiveTerminals } from "../roster/live-terminals.ts";
+import { use, useRef, useSyncExternalStore } from "react";
+import { LiveTerminalsContext } from "../roster/live-terminals.ts";
 import { programKind, terminalTitle } from "./model.ts";
-
-/** The workspace's terminals as they stand now; absent outside a workspace, where a list is shown as given. */
-export const LiveTerminalsContext = createContext<LiveTerminals | null>(null);
 
 /** What a close question reads of a session: its name, and whether a program runs in front of its shell. */
 export const titleAndProgram = (terminal: Terminal): string => `${terminalTitle(terminal)}\n${programKind(terminal)}`;

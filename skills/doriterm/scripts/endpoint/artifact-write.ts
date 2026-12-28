@@ -40,18 +40,18 @@ const rejectFinalSymlink = (path: string): void => {
 
 let staged = 0;
 
-const atomicWrite = (path: string, bytes: Uint8Array, createParentDirs: boolean): void => {
+export const atomicWrite = (path: string, bytes: Uint8Array, createParentDirs: boolean): void => {
   if (createParentDirs) mkdirSync(dirname(path), { recursive: true });
   staged += 1;
   const temp = join(dirname(path), `.${basename(path)}.${process.pid}.${staged}.tmp`);
-  const fd = openSync(temp, "w", 0o600);
   try {
-    writeFileSync(fd, bytes);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
+    const fd = openSync(temp, "w", 0o600);
+    try {
+      writeFileSync(fd, bytes);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(temp, path);
   } catch (error) {
     rmSync(temp, { force: true });

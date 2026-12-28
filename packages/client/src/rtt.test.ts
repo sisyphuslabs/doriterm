@@ -149,6 +149,16 @@ describe("HcConnection.rtt", () => {
     expect(connection.rtt).toBeUndefined();
   });
 
+  test("a call that goes out behind a large input measures that, not the link: it says so and never feeds it", async () => {
+    const core = new FakeCore();
+    const connection = await opened(core);
+    const status = connection.call("server.status", {}, { queued: true });
+    const request = await core.waitRequest("server.status");
+    core.pushFrame(0, 0, withId(STATUS_REPLY, Number(request.id)));
+    await status;
+    expect(connection.rtt).toBeUndefined();
+  });
+
   test("an attach is a sample like any other call", async () => {
     const core = new FakeCore();
     const connection = await opened(core);

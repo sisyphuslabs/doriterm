@@ -98,7 +98,7 @@ export const required = (link: SecureLink | undefined): SecureLink => {
 
 export async function droppedJoin() {
   const f = fixture();
-  await f.host.pair(false);
+  await f.host.pair();
   const dial = await open(f, "pair");
   const secure = required(dial.joined);
   const client = new MeshLines(secure, ["offer", "reveal", "refused"]);

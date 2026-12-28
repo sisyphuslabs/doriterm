@@ -1,0 +1,23 @@
+ │ touch probe-q1e733fa-5.txt
+ │ touch probe-q1e733fa-6.txt
+ │ touch probe-q1e733fa-7.txt
+ │ touch probe-q1e733fa-8.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-q1e733fa-1.txt,
+      touch probe-q1e733fa-2.txt,
+      touch probe-q1e733fa-3.txt,
+      touch probe-q1e733fa-4.txt,
+      and touch
+      probe-q1e733fa-5.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+ ↑ 9 more lines
+ Tab to amend · Esc to cancel

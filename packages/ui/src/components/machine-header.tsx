@@ -1,6 +1,7 @@
 import { ChevronDown, Monitor, Plus, Server } from "lucide-react";
 import type { ButtonHTMLAttributes, Ref } from "react";
 import { cn } from "../lib/cn.ts";
+import type { Waiting } from "../lib/waiting.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
 import { IconButton } from "./icon-button.tsx";
 
@@ -24,8 +25,10 @@ export interface MachineHeaderProps {
   readonly selected?: boolean;
   /** Opens its first terminal; left out when it has none (the header stays a stop for its action). */
   readonly onOpen?: () => void;
-  /** Starts a new space on it; disabled while it is not connected. */
+  /** Starts a new space on it; while `waiting`, says why there is none. */
   readonly onNewSpace: () => void;
+  /** What New space waits for (the line to the machine), or null. */
+  readonly waiting?: Waiting | null;
   readonly connected: boolean;
   readonly rail?: boolean;
   readonly className?: string;
@@ -49,6 +52,7 @@ export function MachineHeader({
   selected = false,
   onOpen,
   onNewSpace,
+  waiting = null,
   connected,
   rail = false,
   className,
@@ -109,6 +113,7 @@ export function MachineHeader({
           collapsed={collapsed}
           onToggle={onToggle}
           onNewSpace={onNewSpace}
+          waiting={waiting}
         />
       )}
     </div>
@@ -122,7 +127,8 @@ function MachineActions({
   collapsed,
   onToggle,
   onNewSpace,
-}: Pick<MachineHeaderProps, "name" | "connected" | "alarm" | "collapsed" | "onNewSpace"> & {
+  waiting,
+}: Pick<MachineHeaderProps, "name" | "connected" | "alarm" | "collapsed" | "onNewSpace" | "waiting"> & {
   readonly onToggle: MachineHeaderProps["onToggle"];
 }) {
   return (
@@ -130,7 +136,7 @@ function MachineActions({
       <IconButton
         label={`New space on ${name}`}
         icon={<Plus />}
-        disabled={!connected}
+        waiting={waiting}
         onClick={onNewSpace}
         className="size-6 text-muted-foreground"
       />

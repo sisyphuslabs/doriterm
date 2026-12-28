@@ -7,7 +7,8 @@ const where = (on: string | undefined) => (on === undefined ? {} : { on });
 export function approvalCore(connection: HcConnection): ApprovalCore {
   return {
     terminal: (address) => connection.call("terminal.get", { terminal: address }),
-    screen: async (address) => (await connection.call("terminal.read", { terminal: address, lines: 0 })).text,
+    screen: async (address, history = 0) =>
+      (await connection.call("terminal.read", { terminal: address, lines: history })).text,
     keys: async (address, keys) => {
       await connection.call("terminal.keys", { terminal: address, keys });
     },

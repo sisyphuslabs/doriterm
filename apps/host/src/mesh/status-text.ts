@@ -1,6 +1,7 @@
 import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS, MAX_STORED_RECORDS } from "@doriface/mesh";
 import {
   type MeshMemberStatus,
+  type MeshNotice,
   type MeshStatus,
   type MeshStuckReason,
   meshRevokeCommand,
@@ -68,6 +69,11 @@ function memberLine(member: MeshMemberStatus, nameOf: (hostId: string) => string
   return lines.join("\n");
 }
 
+/** One join of the record, in the words of `mesh status` and `mesh joins`. */
+export const noticeLine = (notice: MeshNotice, nameOf: (hostId: string) => string): string =>
+  `new member: ${notice.name} joined via ${nameOf(notice.admittedBy)}, admitted by ${nameOf(notice.admittedBy)}, ` +
+  `fingerprint ${notice.fingerprint}, ${notice.seenAt}${notice.unasked === true ? ", and nobody was asked" : ""}`;
+
 export function formatMeshStatus(status: MeshStatus): string {
   const names = new Map(status.members.map((member) => [member.hostId, member.name ?? member.hostId]));
   for (const revoked of status.revoked) names.set(revoked.hostId, revoked.name);
@@ -75,6 +81,15 @@ export function formatMeshStatus(status: MeshStatus): string {
   const out = [`mesh ${status.meshId}, ${status.members.length} members`];
   out.push(status.sync === "ok" ? "sync: ok" : "sync: STUCK");
   for (const reason of status.stuck) out.push(`  STUCK: ${stuckLine(reason, nameOf)}`);
+  if (status.noticesProblem !== undefined) {
+    out.push(
+      status.noticesProblem === "damaged"
+        ? "new-member notices may be missing: this host's record of new members was damaged, so earlier joins may be missing"
+        : "new-member notices are unavailable: this host cannot read its record of new members",
+      "check your currently connected devices: doriface-host devices list",
+    );
+    if (status.noticesLost !== undefined) out.push("to confirm that you have seen this: doriface-host devices seen");
+  }
   const uplink = status.uplink;
   if (uplink !== undefined && uplink.state !== "up") {
     const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
@@ -97,12 +112,12 @@ export function formatMeshStatus(status: MeshStatus): string {
   for (const join of status.pending) {
     out.push(`pending join: "${join.name}" ${join.hostId} fingerprint ${join.fingerprint}, until ${join.expiresAt}`);
   }
-  for (const notice of status.notices) {
+  for (const notice of status.notices) out.push(noticeLine(notice, nameOf));
+  if (status.noticesMore !== undefined)
     out.push(
-      `new member: ${notice.name} joined via ${nameOf(notice.admittedBy)}, admitted by ${nameOf(notice.admittedBy)}, ` +
-        `fingerprint ${notice.fingerprint}, ${notice.seenAt}`,
+      `and ${status.noticesMore} more new members in the last 7 days`,
+      "to see every one: doriface-host mesh joins",
     );
-  }
   for (const revoked of status.revoked) {
     const by = revoked.revokedBy.map(nameOf).join(", ");
     const reason = revoked.reason === "unknown" ? "a reason this doriface-host does not know" : revoked.reason;

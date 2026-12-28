@@ -1,4 +1,5 @@
 import { fingerprintOf } from "@doriface/crypto";
+import { MAX_MESH_NOTICES, parseMeshStatus } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import { meshFixture } from "../testing/mesh-fixture.ts";
 import type { LocalFacts, MeshSources } from "./status-sources.ts";
@@ -9,12 +10,14 @@ const fixture = meshFixture(NOW);
 const { ids } = fixture;
 const status = meshStatus(fixture.sources, NOW);
 
-test("pending status publishes the same code and confirmation state as the host holds", () => {
+test("pending status publishes the confirmation state the host holds, and no digits", () => {
   const sources = {
     ...fixture.sources,
-    pending: fixture.sources.pending.map((join) => ({ ...join, code: "123 456", joinerConfirmed: true })),
+    pending: fixture.sources.pending.map((join) => ({ ...join, joinerConfirmed: true, code: "123 456" })),
   };
-  expect(meshStatus(sources, NOW).pending[0]).toMatchObject({ code: "123 456", joinerConfirmed: true });
+  const [shown] = meshStatus(sources, NOW).pending;
+  expect(shown).toMatchObject({ joinerConfirmed: true });
+  expect(JSON.stringify(shown)).not.toContain("123 456");
 });
 const memberNamed = (name: string) => status.members.find((member) => member.name === name);
 
@@ -171,6 +174,7 @@ describe("mesh status", () => {
   test("a new-member notice lasts 7 days from when this host saw the admission", () => {
     expect(status.notices).toEqual([
       {
+        id: "notice-tablet",
         hostId: ids.tablet.hostId,
         name: "tablet",
         admittedBy: ids["build-box"].hostId,
@@ -182,6 +186,46 @@ describe("mesh status", () => {
     const seen = Date.parse("2026-11-02T12:00:00.000Z");
     expect(meshStatus(fixture.sources, new Date(seen + NOTICE_MS - 1)).notices).toHaveLength(1);
     expect(meshStatus(fixture.sources, new Date(seen + NOTICE_MS)).notices).toEqual([]);
+  });
+
+  test("a join nobody was asked about is listed as such past its 7 days and past 32 newer ones, as clients read it", () => {
+    const [joined] = fixture.sources.notices;
+    if (joined === undefined) throw new Error("the fixture has no notice");
+    const unasked = { ...joined, id: "unasked", unasked: true as const };
+    const newer = Array.from({ length: MAX_MESH_NOTICES + 5 }, (_, index) => ({ ...joined, id: `newer-${index}` }));
+    const { notices: shown, noticesMore } = meshStatus({ ...fixture.sources, notices: [unasked, ...newer] }, NOW);
+    expect([shown[0], shown.length, shown.at(-1)?.id]).toEqual([unasked, MAX_MESH_NOTICES + 1, newer.at(-1)?.id]);
+    // The ones left out are counted, and a reader is told.
+    expect([noticesMore, status.noticesMore]).toEqual([5, undefined]);
+    const read = parseMeshStatus(JSON.parse(JSON.stringify({ ...status, noticesMore })));
+    expect(read?.noticesMore).toBe(5);
+    const later = meshStatus(
+      { ...fixture.sources, notices: [unasked, ...newer] },
+      new Date(NOW.getTime() + 2 * NOTICE_MS),
+    );
+    expect(parseMeshStatus(JSON.parse(JSON.stringify(later)))?.notices).toEqual([unasked]);
+  });
+
+  test("a notice stays listed after the member is renamed, leaves or is removed, with the fields at the join", () => {
+    const stale = {
+      id: "notice-kiosk",
+      hostId: ids.kiosk.hostId,
+      name: "kiosk",
+      admittedBy: ids.studio.hostId,
+      fingerprint: fingerprintOf(ids.kiosk.noise.publicKey),
+      seenAt: "2026-11-02T12:00:00.000Z",
+      until: "2026-11-09T12:00:00.000Z",
+    };
+    const own = { ...stale, id: "notice-self", hostId: ids.studio.hostId, name: "studio" };
+    const renamed = {
+      ...fixture.sources,
+      view: {
+        ...fixture.sources.view,
+        name: new Map(fixture.sources.view.name).set(fixture.keys.tablet, "tablet-renamed"),
+      },
+    };
+    expect(meshStatus({ ...fixture.sources, notices: [own, stale] }, NOW).notices).toEqual([stale]);
+    expect(meshStatus(renamed, NOW).notices[0]?.name).toBe("tablet");
   });
 
   test("lists pending joins with the joiner's fingerprint", () => {

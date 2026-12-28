@@ -3,13 +3,28 @@ import { type EventsSubscribeParams, HcRpcError, type HcMethod } from "@doriface
 import type { McpAudit } from "../audit/mcp-audit.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import { FileToolRefused } from "./file-tools.ts";
-import { fitReply, type RunHcCli } from "./hc-cli.ts";
+import { questionsRefusal } from "./questions-refusal.ts";
+import { type CliResult, fitReply, type RunHcCli } from "./hc-cli.ts";
+import { drawPause, keyByKey, runLooked } from "./key-by-key.ts";
 import { type MeshToolDeps, MeshToolRefused } from "./mesh-tools.ts";
-import { type PlanContext, planCall, type Scope } from "./one-tool.ts";
+import { endedBy, type PlanContext, planCall, scopesFor, typesInto } from "./one-tool.ts";
+import { elsewhere, shownFeed, shownTo } from "./this-machine.ts";
+import { asksPerson, parentAsksPerson } from "../person-only.ts";
+import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
 import { OWNERS_DOCUMENT, ownersDocument } from "./owner-documents.ts";
-import { ended, type HcFeed, realEvery, serveListen, serveStream, terminalUri, type Every } from "./subscriptions.ts";
+import {
+  ended,
+  type Every,
+  type HcFeed,
+  readResourceUri,
+  realEvery,
+  serveListen,
+  serveStream,
+  terminalUri,
+} from "./subscriptions.ts";
 import type { SkillFile } from "../skill/bundle-macro.ts";
 import { type Id, MAX_MCP_LINE, type McpLine, readMcpLine, rpcError, skillResources, toolResult } from "./lines.ts";
+import { needsScope } from "./needs-scope.ts";
 
 const encoder = new TextEncoder();
 
@@ -39,19 +54,25 @@ export interface McpServeDeps {
   readonly mesh?: MeshToolDeps | undefined;
   /** Runs an hc CLI command on this host's core; without it, hc commands are refused. */
   readonly runHc?: RunHcCli | undefined;
+  /** Waits for a program to draw what a key did; a test passes its own. */
+  readonly drawPause?: (() => Promise<void>) | undefined;
   /** Where file paths resolve and which state they must not reach. */
   readonly plan?: PlanContext | undefined;
   /** The Doriterm skill this host carries: served as resources and a prompt, and answered by ["skill"]. */
   readonly skill?: readonly SkillFile[] | undefined;
-  /** The scopes this session holds; a paired device holds all three. */
-  readonly scopes?: readonly Scope[] | undefined;
+  /** The scopes this session holds now, asked on every call; {@link DEFAULT_SCOPES} without it. */
+  readonly scopes?: (() => readonly Scope[]) | undefined;
+  /**
+   * Hears each call that was not allowed: the scope it needs, a person where one is asked, or undefined for one no session
+   * may make.
+   */
+  readonly refused?: ((needs: Scope | "a person" | undefined) => void) | undefined;
   /** Hears each tool call this session is asked to run, before it is planned: counted, never read. */
   readonly called?: (() => void) | undefined;
   /** Records each tool call in the host's audit log (#2509): its first words and how it ended, never its stdin. */
   readonly audit?: McpAudit | undefined;
 }
 
-const ALL_SCOPES: readonly Scope[] = ["read", "act", "mesh"];
 const NO_PLAN: PlanContext = { stateDirs: [], home: "/", cwd: "/" };
 
 /** One LF-delimited JSON-RPC message at a time; tool calls run concurrently and each reply is one whole line. */
@@ -95,6 +116,14 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
     );
     return hc;
   };
+  const holds = (scope: Scope): boolean => (deps.scopes?.() ?? DEFAULT_SCOPES).includes(scope);
+  /** Why this session may not do what needs `scopes`, told to the host's log too; undefined when it may. */
+  const refusalOf = (scopes: readonly Scope[]): string | undefined => {
+    const missing = scopes.filter((scope) => !holds(scope));
+    if (missing.length === 0) return undefined;
+    for (const scope of missing) deps.refused?.(scope);
+    return needsScope(missing, deps.scopes?.() ?? DEFAULT_SCOPES);
+  };
   // The one tool: the plan decides what runs and which scope it needs before anything is opened.
   const runOne = async (line: Extract<McpLine, { kind: "one" }>): Promise<void> => {
     deps.called?.();
@@ -107,12 +136,15 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
     };
     try {
       const plan = planCall(line.args, deps.plan ?? NO_PLAN);
-      if (plan.kind === "refused") return answer({ kind: "refused", message: plan.message }, true);
-      if (!(deps.scopes ?? ALL_SCOPES).includes(plan.scope)) {
-        return answer({ kind: "refused", message: `this needs the ${plan.scope} scope` }, true);
+      if (plan.kind === "refused") {
+        deps.refused?.(undefined);
+        return answer({ kind: "refused", message: plan.message }, true);
       }
+      const refusal = refusalOf(scopesFor(line.args, plan));
+      if (refusal !== undefined) return answer({ kind: "refused", message: refusal }, true);
+      const held = deps.scopes?.() ?? DEFAULT_SCOPES;
       if (plan.kind === "rpc" && ownersDocument(plan.method, plan.args)) {
-        return answer({ kind: "refused", message: OWNERS_DOCUMENT }, true);
+        return answer({ kind: "refused", message: questionsRefusal(plan.args) ?? OWNERS_DOCUMENT }, true);
       }
       if (plan.kind === "skill") {
         const text = deps.skill?.find((file) => file.path === "SKILL.md")?.text ?? "";
@@ -124,8 +156,35 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
       }
       if (plan.kind === "hc") {
         if (deps.runHc === undefined) throw new Error("this host runs no hc commands");
-        const options = { stdin: line.stdin, timeoutMs: line.timeoutMs, signal: abort.signal };
-        const result = fitReply(await deps.runHc(plan.argv, options));
+        const typed = typesInto(plan.argv);
+        if (typed === "unclear") {
+          deps.refused?.(undefined);
+          return answer(
+            { kind: "refused", message: `${plan.argv[0]} takes one terminal first, then what to type` },
+            true,
+          );
+        }
+        const ending = endedBy(plan.argv);
+        const { runHc } = deps;
+        const signal = abort.signal;
+        const options = { stdin: line.stdin, timeoutMs: line.timeoutMs, signal };
+        const run = (argv: readonly string[]) => runHc(argv, options);
+        let ran: CliResult;
+        if (typed === undefined && ending === undefined) ran = await run(plan.argv);
+        else {
+          const connection = await openHc();
+          const call = (method: HcMethod, params: object) => connection.callByName(method, params, { signal });
+          const isAsked = async (): Promise<boolean> =>
+            (typed !== undefined && (await asksPerson(call, typed.terminal))) ||
+            (ending !== undefined && (await parentAsksPerson(call, ending)));
+          const looked = await runLooked(keyByKey(plan.argv), { isAsked, run, pause: deps.drawPause ?? drawPause });
+          if ("refused" in looked) {
+            deps.refused?.("a person");
+            return answer(looked.refused, true);
+          }
+          ({ ran } = looked);
+        }
+        const result = fitReply(shownTo(held, plan.argv, ran));
         if (abort.signal.aborted) return;
         return answer(result, result.exitCode !== 0);
       }
@@ -162,7 +221,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
         const terminals = Reflect.get(Object(listed), "terminals");
         const resources = (Array.isArray(terminals) ? terminals : []).flatMap((terminal: unknown) => {
           const address = Reflect.get(Object(terminal), "address");
-          if (typeof address !== "string") return [];
+          if (typeof address !== "string" || (elsewhere(address) && !holds("machines"))) return [];
           const name = Reflect.get(Object(terminal), "name");
           return [
             {
@@ -184,6 +243,8 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
         });
         return;
       }
+      const refusal = refusalOf(elsewhere(line.address) ? ["read", "machines"] : ["read"]);
+      if (refusal !== undefined) return send(rpcError(line.id, -32602, refusal));
       const read = await connection.callByName("terminal.read", { terminal: line.address }, { signal });
       const text = Reflect.get(Object(read), "text");
       const contents = [{ uri: line.uri, mimeType: "text/plain", text: typeof text === "string" ? text : "" }];
@@ -209,15 +270,22 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
     calls.set(line.id, abort);
     let stopBeat: (() => void) | undefined;
     try {
-      const connection = await openHc();
       const filter = line.kind === "stream" ? line.request.filter : {};
+      const narrowed = [filter.terminal, filter.children_of].some((address) => elsewhere(address ?? ""));
+      const refusal = narrowed ? refusalOf(["machines"]) : undefined;
+      if (refusal !== undefined) return send(rpcError(line.id, -32602, refusal));
+      const connection = await openHc();
       const feed = await connection.subscribe(filter, { signal: abort.signal });
       if (abort.signal.aborted) return feed.close();
       const finished = Promise.withResolvers<string>();
       feed.onClose((info) => finished.resolve(info.reason));
       abort.signal.addEventListener("abort", () => feed.close(), { once: true });
-      if (line.kind === "listen") serveListen(line.id, line.filter, feed, send);
-      else stopBeat = serveStream(line.id, line.request, feed, send, deps.every ?? realEvery);
+      const all = (): boolean => holds("machines");
+      const shown = shownFeed(holds, feed);
+      if (line.kind === "listen") {
+        const uris = line.filter.uris.filter((uri) => all() || !elsewhere(readResourceUri(uri) ?? ""));
+        serveListen(line.id, { ...line.filter, uris }, shown, send);
+      } else stopBeat = serveStream(line.id, line.request, shown, send, deps.every ?? realEvery);
       if ((await finished.promise) !== "detached") send(ended(line.id));
     } catch (error) {
       if (abort.signal.aborted) return;

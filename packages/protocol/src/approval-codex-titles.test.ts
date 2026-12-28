@@ -178,4 +178,20 @@ describe("every approval title Codex draws", () => {
     const title = 'Do you want to approve network access to "edit.example.com"?';
     expect(readScreenPrompt("codex", screen(title, network, network.cell))?.asks).toBe("asks for permission");
   });
+
+  test("a command of which Codex left out the rest is not read", () => {
+    const run = ["  Would you like to run the following command?", "", "  $ echo 1", "  echo 2"];
+    const rows = [
+      "",
+      "› 1. Yes, proceed (y)",
+      "  2. No, and tell Codex what to do differently (esc)",
+      "",
+      "  Press enter to confirm or esc to cancel",
+    ];
+    const drawn = (...more: string[]) =>
+      readScreenPrompt("codex", ["• Running echo 1", "", ...run, ...more, ...rows].join("\n"));
+    expect(drawn()?.command).toBe("echo 1\necho 2");
+    expect(drawn("[… 34 lines] ctrl + a view all")).toBeUndefined();
+    expect(drawn("  [... 34 lines] ctrl + a view all")).toBeUndefined();
+  });
 });

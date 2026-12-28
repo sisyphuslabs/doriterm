@@ -62,7 +62,7 @@ async function dropIfExpired(connection: HcConnection, now: number): Promise<voi
 
 /**
  * Answers a client's one-line join command (Connect a device > Computer, #668, #2949): a `{request}` in the `doriface-mesh-offer` document opens one
- * single-use mesh offer that admits without asking, written back beside the request; the link is dropped from the
+ * single-use mesh offer that asks the owner, written back beside the request; the link is dropped from the
  * document once the offer expires, so it does not outlive its use there. A request already answered is left alone, so
  * the host's own write (a doc event too) opens nothing. Anyone who can write this core's documents already reaches its
  * shells, so the request grants no more than they hold.
@@ -167,7 +167,7 @@ export function serveMeshOffers(
       const offer = await open({ client: current.client === true, own: current.own === true });
       // Followed before the link is out: a machine can join the moment a client reads it.
       const unfollow = follow(request, offer.expiresAt);
-      if (await write(connection, { request, link: offer.link, expiresAt: offer.expiresAt }, doc.version)) {
+      if (await write(connection, { request, link: offer.link, expiresAt: offer.expiresAt, asks: true }, doc.version)) {
         log(`mesh offer: opened a single-use join for request ${request}`);
         expire(offer.expiresAt, unfollow);
       } else {

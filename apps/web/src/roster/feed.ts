@@ -35,7 +35,7 @@ export class RosterFeed {
   readonly #connection: RosterLink;
   readonly #sink: FeedSink;
   readonly #schedule: Schedule;
-  #map: TerminalMap = new Map();
+  #map: TerminalMap;
   #machines = 0;
   #loaded = false;
   #feed: Promise<FeedLink> | undefined;
@@ -43,10 +43,15 @@ export class RosterFeed {
   #reopens = 0;
   #pendingReopen: (() => void) | undefined;
 
-  constructor(connection: RosterLink, sink: FeedSink, schedule: Schedule = timers) {
+  /**
+   * `known` are the terminals the roster holds from the connection before. They stand until the snapshot: `terminal.list`
+   * leaves out those of a machine that is away, and can answer first (#5416).
+   */
+  constructor(connection: RosterLink, sink: FeedSink, schedule: Schedule = timers, known: TerminalMap = new Map()) {
     this.#connection = connection;
     this.#sink = sink;
     this.#schedule = schedule;
+    this.#map = known;
   }
 
   /** Asks the core for the first picture and the stream; a first answer that failed is asked again by `start`. */

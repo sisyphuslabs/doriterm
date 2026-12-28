@@ -29,6 +29,23 @@ export interface PageState {
   readonly loading: boolean;
 }
 
+/** A page loaded anew for the person: `ready`, `failed` to load, or `blank` when its address is no web address. */
+export type HandedPage = "ready" | "failed" | "blank";
+
+/** A page an agent gave to the person: the pane it was in, the hand-over's own id, who asks and why. */
+export interface PageGiven {
+  readonly pane: string;
+  readonly id: string;
+  readonly by: string;
+  readonly reason: string;
+}
+
+/** The person's turn on it as the desktop app keeps it: since when, and the page's scheme and host. */
+export interface HandedTurn extends PageGiven {
+  readonly since: number;
+  readonly site: string | null;
+}
+
 export interface DesktopBrowser {
   show(id: string, url: string, box: PaneBox): Promise<void>;
   hide(id: string): Promise<void>;
@@ -46,6 +63,18 @@ export interface DesktopBrowser {
   /** Lets the agent holding the secret whose SHA-256 is `key` drive pane `id` (#3207); absent in an older desktop app. */
   grant?(id: string, key: string): Promise<{ readonly port: number }>;
   revoke?(id: string): Promise<void>;
+  /** The pages the person has not given back (#5510). These five come together, and an older desktop app has none. */
+  turns?(): Promise<readonly HandedTurn[]>;
+  /**
+   * Gives a page to the person until `giveBack`: the app keeps the turn, cuts every agent off, closes the page and loads
+   * its address in a new one. Asked again it loads anew only a page that did not load. Answers with `turns`.
+   */
+  handOver?(page: PageGiven): Promise<readonly HandedTurn[]>;
+  /** How that load went, once it is known. */
+  handedPage?(id: string): Promise<HandedPage>;
+  giveBack?(id: string): Promise<readonly HandedTurn[]>;
+  /** Whether the person ended the hand-over `handover`, also before the app started again. */
+  wasGivenBack?(handover: string): Promise<boolean>;
   /** Pane `id`'s page as an image URL, shown in its place while a divider drag resizes it (#3395); absent in an older app. */
   snapshot?(id: string): Promise<string | null>;
 }
@@ -106,6 +135,18 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
             return { port };
           },
           revoke: async (id: string) => void (await Reflect.apply(Reflect.get(browser, "revoke"), browser, [id])),
+        }
+      : {}),
+    ...(typeof Reflect.get(browser, "turns") === "function"
+      ? {
+          turns: () => Reflect.apply(Reflect.get(browser, "turns"), browser, []),
+          handOver: (page: PageGiven) => Reflect.apply(Reflect.get(browser, "handOver"), browser, [page]),
+          handedPage: async (id: string) => {
+            const page: unknown = await Reflect.apply(Reflect.get(browser, "handedPage"), browser, [id]);
+            return page === "ready" || page === "blank" ? page : "failed";
+          },
+          giveBack: (id: string) => Reflect.apply(Reflect.get(browser, "giveBack"), browser, [id]),
+          wasGivenBack: (handover: string) => Reflect.apply(Reflect.get(browser, "wasGivenBack"), browser, [handover]),
         }
       : {}),
     ...(typeof Reflect.get(browser, "snapshot") === "function"

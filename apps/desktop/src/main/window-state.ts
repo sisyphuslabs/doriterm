@@ -1,5 +1,5 @@
 import type { BrowserWindow } from "electron";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { parsePlacement, type Area } from "../config/window-state.ts";
 
 export type Log = (line: string) => void;
@@ -20,12 +20,18 @@ export function readSaved(file: string, log: Log = console.error): unknown {
   }
 }
 
-/** Whether `value` was saved in `file`; a failure is reported to `log`. */
+/**
+ * Whether `value` was saved in `file`; a failure is reported to `log` and leaves what was saved before: the new value is
+ * written whole beside it and then takes its place.
+ */
 export function writeSaved(file: string, value: unknown, log: Log = console.error): boolean {
+  const part = `${file}.part`;
   try {
-    writeFileSync(file, JSON.stringify(value));
+    writeFileSync(part, JSON.stringify(value));
+    renameSync(part, file);
     return true;
   } catch (error) {
+    rmSync(part, { force: true });
     log(`could not save ${file}: ${String(error)}`);
     return false;
   }

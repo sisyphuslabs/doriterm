@@ -3,8 +3,8 @@
 import { commit, type Change, type Deps, type Plan, type Snapshot } from "./commit.ts";
 import { spaceFor, tabFor, type SpaceView } from "./doc.ts";
 import { DoritermError } from "./errors.ts";
-import { LOCAL, onOf } from "./rpc.ts";
-import { parseTerminal } from "./terminals.ts";
+import { showNewShell } from "./new-shell.ts";
+import { LOCAL } from "./rpc.ts";
 
 export type OpenAt = {
   readonly machine?: string;
@@ -61,7 +61,8 @@ export const planOpen =
 
 /**
  * Opens `folder` of machine `at.machine` as a space: nothing when a space already shows it (its name is in the notes),
- * else a shell started there and a new space with that shell's tab, written as one journaled change.
+ * else a shell started there and a new space with that shell's tab, written as one journaled change. A call that
+ * loses the race to open it ends its shell again.
  */
 export const openFolder = async (deps: Deps, folder: string, at: OpenAt): Promise<Change> => {
   if (!folder.startsWith("/")) {
@@ -82,9 +83,7 @@ export const openFolder = async (deps: Deps, folder: string, at: OpenAt): Promis
     dryRun: true,
   });
   if (at.dryRun === true || planned.ops.length === 0) return planned;
-  const shell = parseTerminal(
-    await deps.rpc("terminal.run", { cwd: clean, ...onOf(machine), outlive_parent: true }),
+  return showNewShell(deps.rpc, { machine, folder: clean }, (terminal) =>
+    commit(deps, { machine, label, plan: planOpen(clean, terminal, name) }),
   );
-  const local = shell.address.slice(shell.address.lastIndexOf("/") + 1);
-  return commit(deps, { machine, label, plan: planOpen(clean, local, name) });
 };

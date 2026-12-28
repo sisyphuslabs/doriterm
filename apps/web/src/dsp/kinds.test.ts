@@ -5,6 +5,7 @@ import {
   groupTurnChildren,
   isGfmTableHead,
   isTableSeparatorRow,
+  readableArgs,
   tableColumnAlign,
   tableRowCells,
 } from "./kinds.tsx";
@@ -115,5 +116,24 @@ describe("buttonTooltip", () => {
     expect(buttonTooltip({ text: "Save", keys: ["cmd", "enter"] }, ["⌘", "⏎"])).toBe("Save  ⌘+⏎");
     expect(buttonTooltip({ text: "Save", disabled: true }, [])).toBeUndefined();
     expect(buttonTooltip({ text: "Save" }, [])).toBeUndefined();
+  });
+});
+
+describe("readableArgs", () => {
+  test("puts a many-line argument on its own lines and leaves the other values as JSON", () => {
+    const args = { code: 'say("x");\nstop();', path: "C:\\new", edits: [{ oldText: "一\n二" }] };
+    expect(readableArgs(JSON.stringify(args, null, 2)).split("\n")).toEqual([
+      "{",
+      '  "code": "say("x");',
+      'stop();",',
+      String.raw`  "path": "C:\\new",`,
+      '  "edits": [',
+      "    {",
+      '      "oldText": "一',
+      '二"',
+      "    }",
+      "  ]",
+      "}",
+    ]);
   });
 });

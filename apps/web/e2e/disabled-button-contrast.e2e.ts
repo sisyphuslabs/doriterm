@@ -138,7 +138,10 @@ for (const theme of ["day", "night"] as const) {
       await expect(add).toBeEnabled({ timeout: 20_000 });
       const enabled = await measure(page, add, { svg: true });
       switchTo("drop");
-      await expect(add, `${MACHINE_NAME} goes offline`).toBeDisabled({ timeout: OFFLINE_BOUND_MS });
+      // It looks off a moment after it is off (#5085): the look is what is measured.
+      await expect(add, `${MACHINE_NAME} goes offline`).toHaveAttribute("data-disabled", "", {
+        timeout: OFFLINE_BOUND_MS,
+      });
       const disabled = await measure(page, add, { svg: true, enabled: enabled.ink });
       expect(disabled.ratio, disabled.label).toBeGreaterThanOrEqual(3);
       // The glyph floor (3.5:1 on every surface, #2513) caps how far a ghost glyph can dim: the enabled one is drawn in

@@ -93,6 +93,19 @@ export const localOf = (snap: Snapshot, target: Target): string => {
 export const LIST_TABS = "dt.workspace.spaces() lists every tab's id and name";
 export const LIST_TERMINALS = "dt.terminals.list() lists every terminal and its address";
 
+/** The terminal a tab or pane is to show; the app closes one whose terminal has ended. */
+export const liveTerminal = (snap: Snapshot, address: string, machine: string) => {
+  const row = snap.terminals.get(address);
+  if (row === undefined) throw missing(`no terminal ${address} on ${machine}`, LIST_TERMINALS);
+  if (row.state === "live") return row;
+  throw new DoritermError(
+    "finished",
+    `${address} has ended; a pane shows a live terminal`,
+    "dt.terminals.list() lists the live ones",
+    "wrong_state",
+  );
+};
+
 export const missing = (what: string, hint: string): DoritermError =>
   new DoritermError("missing", what, hint);
 

@@ -1,0 +1,154 @@
+/* The strip over a page an agent handed to the person (DESIGN.md 5, screen brief b3). It is loaded with the strip, so the
+   first load carries none of it. */
+.strip {
+  container-type: inline-size;
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--popover);
+}
+.body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 3);
+  text-wrap: pretty;
+}
+/* The row at the top of the window: lower, and clear of the window's own buttons and a phone's notch. */
+.strip[data-row] > .body {
+  min-height: var(--tabbar-height);
+  padding-block: calc(var(--spacing) * 1.5);
+  padding-top: calc(var(--spacing) * 1.5 + var(--safe-top));
+  padding-left: calc(var(--spacing) * 3 + var(--titlebar-inset-start, 0px));
+}
+.strip[data-row] .token {
+  width: calc(var(--spacing) * 7);
+  height: calc(var(--spacing) * 7);
+}
+/* Every text the place can hold lies in one cell, the one in force shown: the strip has one height from its arrival to
+   its end, so the page under it moves once each way. */
+.stack {
+  display: grid;
+  align-items: center;
+}
+.stack > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--duration-color) var(--ease-out);
+}
+.stack > [data-shown] {
+  opacity: 1;
+  /* Not `visible`, which would show it inside a hidden part too. */
+  visibility: inherit;
+}
+.token {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--spacing) * 9);
+  height: calc(var(--spacing) * 9);
+  border-radius: var(--radius-lg);
+  background: var(--selected);
+  color: var(--muted-foreground);
+  transition:
+    background-color var(--duration-color),
+    color var(--duration-color);
+}
+.token[data-tone="ask"] {
+  background: color-mix(in oklab, var(--status-blocked) 20%, transparent);
+  color: var(--status-blocked-text);
+}
+.token[data-tone="done"] {
+  background: color-mix(in oklab, var(--status-working) 20%, transparent);
+  color: var(--status-working-text);
+}
+.token > * {
+  grid-area: 1 / 1;
+}
+.halo {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--status-blocked);
+  border-radius: inherit;
+  opacity: 0;
+}
+.pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  max-width: 50%;
+  color: var(--status-working);
+  opacity: 0;
+  pointer-events: none;
+}
+.pointer > span {
+  margin-top: calc(var(--spacing) * 4);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--status-working);
+  padding: 0 calc(var(--spacing) * 1.5);
+  color: var(--canvas);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width: 26rem) {
+  .body {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .stack {
+    align-items: start;
+  }
+  .give {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The light and the glow lie on the pane, 2 px out into the gap round it: the page is a native view over everything the
+   app draws, so they are seen in the pane's header, the strip, the pane's edge and the gap. */
+.light,
+.glow {
+  position: absolute;
+  pointer-events: none;
+}
+.light {
+  inset: -2px;
+  overflow: hidden;
+  border-radius: calc(var(--radius-workspace) + 2px);
+  padding: 3px;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.light > * {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  background: conic-gradient(transparent 0 55%, var(--status-blocked) 98.6%, transparent);
+}
+.light[data-back] > * {
+  background: conic-gradient(transparent, var(--status-working) 1.4%, transparent 45%);
+}
+.glow {
+  inset: 0;
+  border-radius: var(--radius-workspace);
+  box-shadow:
+    0 0 calc(var(--spacing) * 2) color-mix(in oklab, var(--status-blocked) 34%, transparent),
+    inset 0 0 calc(var(--spacing) * 10) color-mix(in oklab, var(--status-blocked) 34%, transparent);
+}
+/* Under the row at the top of the window every screen is that much shorter, and the window's buttons lie on the row. */
+.under-row :global(.h-dvh) {
+  --titlebar-inset-start: initial;
+  height: calc(100dvh - var(--handed-row));
+}
+.under-row :global(.min-h-dvh) {
+  --titlebar-inset-start: initial;
+  min-height: calc(100dvh - var(--handed-row));
+}

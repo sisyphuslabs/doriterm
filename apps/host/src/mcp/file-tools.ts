@@ -29,6 +29,9 @@ const SCRIPTS = {
   bytes: BYTES_SCRIPT,
 } as const;
 
+/** The scripts by themselves, for the host of another machine to know a file command by. */
+export const FILE_SCRIPTS = Object.assign(new Set<string>(Object.values(SCRIPTS)), { grep: SCRIPTS.grep });
+
 const object = (properties: JsonObject, required: readonly string[]): JsonObject => ({
   type: "object",
   properties: { ...properties, ...WHERE },

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { key, keyboardFromTap, keysBar, openPhoneTerminal } from "./phone-key-bar.ts";
 
@@ -43,3 +43,22 @@ for (const width of [390, 430]) {
     await expect.poll(() => barBottom(page)).toBeLessThanOrEqual(844 - HOME_INDICATOR + 1);
   });
 }
+
+test("in landscape the open keys and the input card stay between the safe edges, as the terminal does (#706)", async ({
+  page,
+}) => {
+  // What an iPhone in landscape keeps clear on both sides for its camera and rounded corners.
+  const [side, width] = [47, 844];
+  await openPhoneTerminal(page);
+  await page.addStyleTag({
+    content: `:root { --safe-left: ${side}px !important; --safe-right: ${side}px !important; }`,
+  });
+  await page.setViewportSize({ width, height: 390 });
+  await key(page, "Type in a field").click();
+  const card = page.getByRole("group", { name: "Input card", exact: true });
+  const inside = async (part: Locator): Promise<boolean> => {
+    const box = await part.boundingBox();
+    return box !== null && box.x >= side && box.x + box.width <= width - side;
+  };
+  await expect.poll(async () => Promise.all([inside(keysBar(page)), inside(card)])).toEqual([true, true]);
+});

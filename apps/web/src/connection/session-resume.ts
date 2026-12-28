@@ -2,6 +2,7 @@ import type { ByteLink } from "@doriface/client";
 import { CloseCode, type SecureSession, SecureLinkError } from "@doriface/crypto";
 import { jittered } from "@doriface/relay-client";
 import { isHostOffline } from "./host-failure.ts";
+import { recordRelayLink } from "./relay-stall-probe.ts";
 import { pageHidden, type ReconnectSight, watchReconnectVisibility } from "./visibility-watch.ts";
 
 /** A session the store can carry on over a new socket (contract v1.11): the session, and how to dial that socket. */
@@ -214,6 +215,7 @@ export class SessionResumer {
         try {
           // oxlint-disable-next-line no-await-in-loop -- dials run one after another, each after its backoff
           const link = await this.#session.redial(abort.signal);
+          recordRelayLink(link);
           if (abort.signal.aborted) {
             link.close();
             throw abort.signal.reason;

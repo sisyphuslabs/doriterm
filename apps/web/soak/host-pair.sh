@@ -7,8 +7,9 @@
 set -euo pipefail
 client=$1
 bun apps/web/soak/artifact.ts "soak-pubkey-$client" "$RUNNER_TEMP/pubkey-$client" 2400
-offer=$(bun apps/host/src/cli.ts pair --no-qr --web-origin "$WEB_ORIGIN" --relay "$RELAY_URL" --state-dir "$RUNNER_TEMP/host-$client")
-link=$(printf '%s\n' "$offer" | grep "^$WEB_ORIGIN/pair#")
+bun apps/host/src/cli.ts pair --auto --out "$RUNNER_TEMP/host-$client/offer.txt" --no-qr --web-origin "$WEB_ORIGIN" --relay "$RELAY_URL" --state-dir "$RUNNER_TEMP/host-$client"
+link=$(grep "^$WEB_ORIGIN/pair#" "$RUNNER_TEMP/host-$client/offer.txt")
+rm "$RUNNER_TEMP/host-$client/offer.txt"
 printf '%s' "$link" > "$RUNNER_TEMP/link-$client.txt"
 bun apps/web/soak/seal.ts seal "$(cat "$RUNNER_TEMP/pubkey-$client/pubkey.txt")" "$RUNNER_TEMP/link-$client.txt" \
   > "$RUNNER_TEMP/soak-link-$client.json"

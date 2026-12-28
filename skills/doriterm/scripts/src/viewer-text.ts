@@ -3,6 +3,7 @@
 import type { Change, Deps } from "./commit.ts";
 import { DoritermError } from "./errors.ts";
 import { fileCalls } from "./machine-files.ts";
+import type { DryRun } from "./panel-props.ts";
 import { onOf } from "./rpc.ts";
 import { patchViewer, viewerControls } from "./viewer-controls.ts";
 import { paneOf } from "./viewer-model.ts";
@@ -13,8 +14,6 @@ export type Found = Change & {
   /** Every line holding `query` (text viewers); a PDF viewer finds and marks its own. */
   readonly matches?: readonly FindMatch[];
 };
-
-type DryRun = { readonly dryRun?: boolean };
 
 const usage = (what: string, hint: string) => new DoritermError("usage", what, hint);
 
@@ -42,28 +41,23 @@ export const viewerText = (deps: Deps) => {
         deps,
         pane,
         { label: "line", kinds: ["text"], props: { scroll: { line: checkLine(to.line) } } },
-        given.dryRun,
+        given,
       );
     }
-    if (!(to.x >= 0 && to.y >= 0))
+    if (![to.x, to.y].every((each) => Number.isFinite(each) && each >= 0))
       throw usage(`scroll ${to.x}, ${to.y}`, "x and y are pixels from 0");
     return patchViewer(
       deps,
       pane,
       { label: "scroll", kinds: ["text", "image"], props: { scroll: { x: to.x, y: to.y } } },
-      given.dryRun,
+      given,
     );
   };
   return {
     scrollTo,
     gotoLine: (pane: string, line: number, given: DryRun = {}) => scrollTo(pane, { line }, given),
     wrap: async (pane: string, on: boolean, given: DryRun = {}) =>
-      patchViewer(
-        deps,
-        pane,
-        { label: "wrap", kinds: ["text"], props: { wrap: on } },
-        given.dryRun,
-      ),
+      patchViewer(deps, pane, { label: "wrap", kinds: ["text"], props: { wrap: on } }, given),
     /**
      * Marks `query` in a text or PDF viewer; a text viewer also moves to the first matching line and
      * the call returns every matching line. An empty query clears the find.
@@ -74,7 +68,7 @@ export const viewerText = (deps: Deps) => {
           deps,
           pane,
           { label: "find", kinds: ["text", "pdf"], props: {}, drop: ["find"] },
-          given.dryRun,
+          given,
         );
       }
       const viewer = await state(pane);
@@ -83,7 +77,7 @@ export const viewerText = (deps: Deps) => {
           deps,
           pane,
           { label: "find", kinds: ["text", "pdf"], props: { find: query } },
-          given.dryRun,
+          given,
         );
       }
       const at = paneOf(pane);
@@ -96,7 +90,7 @@ export const viewerText = (deps: Deps) => {
         deps,
         pane,
         { label: "find", kinds: ["text"], props },
-        given.dryRun,
+        given,
       );
       return { ...change, matches };
     },

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeRigs, stub, launchd, rig, install } from "./install-rig.ts";
+import { removeRigs, stub, launchd, rig, install, installInTerminal } from "./install-rig.ts";
 
 setDefaultTimeout(15_000);
 afterEach(removeRigs);
@@ -79,10 +79,9 @@ describe("install.sh on macOS", () => {
     expect(run.err).toContain("launchctl bootstrap gui/");
   }, 30_000);
 
-  test("registers a LaunchAgent that keeps the host running, then pairs", () => {
+  test("registers a LaunchAgent that keeps the host running, then pairs", async () => {
     const r = rig("Darwin", "arm64");
-    const run = install(r);
-    expect(run.err).toBe("");
+    const run = await installInTerminal(r);
     expect(run.code).toBe(0);
     const uid = Bun.spawnSync(["id", "-u"]).stdout.toString().trim();
     expect(run.calls).toEqual([

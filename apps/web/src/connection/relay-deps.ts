@@ -1,5 +1,5 @@
 import type { StaticKey } from "@doriface/crypto";
-import type { CreateSocket } from "@doriface/relay-client";
+import type { CreateSocket, FirstMessages } from "@doriface/relay-client";
 import { deviceStore, type KeyValueStore } from "../storage/idb.ts";
 import { DEFAULT_SLOT, slotKeys } from "../mesh/identity-slots.ts";
 import { loadDeviceKey } from "./device-key.ts";
@@ -18,6 +18,8 @@ export interface RelayDeps {
   readonly dials?: DialBudget | undefined;
   /** Optional WebSocket factory for tests of relay dial socket counts against a named relay URL. */
   readonly createSocket?: CreateSocket | undefined;
+  /** The relays that take a first message with the dial; the page's own unless a test passes another. */
+  readonly firstMessages?: FirstMessages | undefined;
 }
 
 /** The relay path's keys from one storage view: the page's, or the service worker's own over the same IndexedDB. */

@@ -6,18 +6,15 @@ import {
 } from "../src/bunshin/errors.ts";
 import { computeWireOpId } from "../src/bunshin/op-id.ts";
 import type { EndpointRequest, InvokeRequest } from "../src/bunshin/wire.ts";
+import { rawOf, type Raw } from "../src/json.ts";
 import { fakeEndpoint } from "./support/fake-endpoint.ts";
 import { localCore } from "./support/local-core.ts";
 
-const taskMachine = async () => {
+const WHOLE = { sizeBytes: 2, truncated: false, bytes: { kind: "full", base64: "aGk=" } };
+
+const taskMachine = async (read: Raw = WHOLE) => {
   const endpoint = fakeEndpoint("core-box", {
-    "fs.read": () => ({
-      path: "/f",
-      sizeBytes: 2,
-      readonly: false,
-      truncated: false,
-      bytes: { kind: "full", base64: "aGk=" },
-    }),
+    "fs.read": () => ({ path: "/f", readonly: false, ...read }),
     "fs.write": () => ({ path: "/f", bytesWritten: 2 }),
     shell: () => ({
       signal: null,
@@ -95,6 +92,30 @@ describe("a task-scoped machine", () => {
       .catch((error: unknown) => (error instanceof BunshinSessionError ? error.cause : error));
 
     expect(cause instanceof Error ? cause.name : "").toBe("ReadLimitError");
+  });
+
+  test("a file above what a task reads is refused with the limit that applied and the way around", async () => {
+    const most = 10 * 1024 * 1024;
+    const cut = {
+      truncated: true,
+      bytes: { kind: "truncated", head: "aGk=", tail: "aGk=" },
+      sizeBytes: most + 1,
+    };
+    const { endpoint, task } = await taskMachine(cut);
+
+    for (const read of [
+      () => task.files.readBytes("/f"),
+      () => task.files.read("/f", { limitBytes: 2 * most }),
+    ]) {
+      const error = await read().catch((thrown: unknown) => thrown);
+      const cause = error instanceof BunshinSessionError ? error.cause : error;
+      expect(error).toMatchObject({ kind: "too_large", code: "read_limit" });
+      expect(cause).toMatchObject({ limitBytes: most, hint: expect.stringContaining("withTask") });
+    }
+    expect(invokes(endpoint.requests).map((r) => rawOf(r.args)["limit_bytes"])).toEqual([
+      undefined,
+      most,
+    ]);
   });
 
   test("refuses what the executor does not carry yet, directly, and sends nothing", async () => {

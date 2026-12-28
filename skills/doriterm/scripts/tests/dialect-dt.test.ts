@@ -2,9 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../sdk.ts";
+import { LIST_SCRIPT } from "../src/dialect/posix-files.ts";
 import { DoritermError } from "../src/errors.ts";
-import { machinesApi, type After } from "../src/machines.ts";
+import { machinesApi } from "../src/machines.ts";
+import type { Schedule } from "../src/schedule.ts";
 import { localCore } from "./support/local-core.ts";
+import { scratchDir } from "./support/scratch.ts";
 
 const rig = async () => {
   const core = localCore();
@@ -122,6 +125,38 @@ describe("files (#24 section 4)", () => {
     ]);
   });
 
+  test("list keeps odd names whole and starts no process per file", async () => {
+    const { box, home } = await rig();
+    const names = ["-n", " a ", "it's", "two\nlines", "*", "..odd", "한글"];
+    for (const name of names) writeFileSync(join(home, name), "abc");
+    for (let at = 0; at < 300; at += 1) writeFileSync(join(home, `f${at}`), "");
+    // A stat that counts how often it is started.
+    const bin = scratchDir();
+    const real = Bun.which("stat") ?? "";
+    writeFileSync(join(bin, "stat"), `#!/bin/sh\necho x >> '${bin}/ran'\nexec '${real}' "$@"\n`, {
+      mode: 0o755,
+    });
+
+    const listed = await box.files.list(home);
+    await box.exec(["sh", "-c", LIST_SCRIPT, "sh", home], {
+      env: { PATH: `${bin}:${process.env["PATH"] ?? ""}` },
+    });
+
+    expect(listed.filter((each) => each.bytes === 3).map((each) => each.name)).toEqual(
+      names.toSorted(),
+    );
+    expect(listed).toHaveLength(names.length + 300);
+    expect(readFileSync(join(bin, "ran"), "utf8").split("x").length - 1).toBeLessThan(5);
+  });
+
+  test("a listing that does not fit one reply is refused, never returned cut", async () => {
+    const core = localCore([{ name: "box" }], { stdoutBytes: 100 });
+    const box = await connect({ rpc: core.rpc }).machines.get("box");
+    for (let at = 0; at < 20; at += 1) writeFileSync(join(core.home("box"), `file-${at}`), "");
+
+    expect(await kindOf(box.files.list(core.home("box")))).toBe("too_large");
+  });
+
   test("delete removes a file; a folder needs recursive; a missing path is not_found", async () => {
     const { box, home } = await rig();
     mkdirSync(join(home, "dir", "in"), { recursive: true });
@@ -219,7 +254,7 @@ describe("the machine registry (#24 section 5)", () => {
   test("fanout's timeoutSeconds turns a late machine into a timeout rejection", async () => {
     const timers: { ms: number; fire: () => void }[] = [];
     const armed = Promise.withResolvers<void>();
-    const after: After = (ms, fire) => {
+    const after: Schedule = (ms, fire) => {
       timers.push({ ms, fire });
       armed.resolve();
       return () => undefined;

@@ -1,6 +1,6 @@
 import type { Socket } from "bun";
 import { join } from "node:path";
-import type { Timers } from "../../src/events.ts";
+import type { Schedule } from "../../src/schedule.ts";
 import type { HcWhere } from "../../src/hc-socket.ts";
 import { onCleanUp, socketDir } from "./scratch.ts";
 
@@ -82,14 +82,12 @@ type Armed = { readonly fire: () => void; readonly ms: number; live: boolean };
 
 export const virtualTimers = () => {
   const armed: Armed[] = [];
-  const timers: Timers = {
-    start: (fire, ms) => {
-      const timer: Armed = { fire, ms, live: true };
-      armed.push(timer);
-      return () => {
-        timer.live = false;
-      };
-    },
+  const schedule: Schedule = (ms, fire) => {
+    const timer: Armed = { fire, ms, live: true };
+    armed.push(timer);
+    return () => {
+      timer.live = false;
+    };
   };
   const live = (): readonly Armed[] => armed.filter((timer) => timer.live);
   const fire = (): void => {
@@ -98,5 +96,5 @@ export const virtualTimers = () => {
       timer.fire();
     }
   };
-  return { timers, live, fire, started: () => armed.length };
+  return { schedule, live, fire, started: () => armed.length };
 };

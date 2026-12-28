@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import { MESH_STATUS_DOC, parseMeshStatus } from "@doriface/protocol";
+import { getCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { machineStateOf, STATE_BOUND_MS } from "./machine-switch.ts";
@@ -13,22 +15,35 @@ test.afterEach(() => resetMeshDocs({ open: false }));
 
 const group = (page: Page, id: string) => page.locator(`[data-mesh-group="${id}"]`);
 
-async function openMesh(page: Page, theme?: "day" | "night"): Promise<void> {
+/** The laptop's hostId in the seeded status: a revoke names the machine by it, never by a name another mesh may hold too. */
+function laptopId(): string {
+  const read = parseMeshStatus(getCoreDoc(MESH_STATUS_DOC));
+  const found = read?.members.find((member) => member.name === "laptop");
+  if (found === undefined) throw new Error("the seeded mesh holds no laptop");
+  return found.hostId;
+}
+
+async function openMesh(
+  page: Page,
+  theme?: "day" | "night",
+  refusal?: Readonly<Record<string, string>>,
+): Promise<void> {
   if (theme !== undefined)
     await page.addInitScript((chosen) => {
       localStorage.setItem("doriface.appearance", JSON.stringify({ theme: chosen, custom: [] }));
     }, theme);
-  await page.addInitScript(() => {
+  await page.addInitScript((refused) => {
     const asked: unknown[] = [];
     Reflect.set(window, "__revokes", asked);
     Reflect.set(window, "doriface", {
       meshRevoke: async (member: string, named?: readonly string[]) => {
         asked.push(named === undefined ? { preview: member } : { revoke: member, expect: named });
+        if (refused !== undefined) return refused;
         const laptop = { hostId: "h-laptop", name: "laptop" };
         return { written: named !== undefined, subjects: [laptop], clients: [] };
       },
     });
-  });
+  }, refusal);
   await expect.poll(() => machineStateOf(MACHINE_NAME), { timeout: STATE_BOUND_MS }).toBe("connected");
   await page.goto("/settings");
   await page
@@ -73,8 +88,8 @@ for (const shot of [
     await dialog.getByRole("button", { name: "Disconnect" }).click();
     await expect(dialog).toHaveCount(0);
     expect(await page.evaluate(() => Reflect.get(window, "__revokes"))).toEqual([
-      { preview: "laptop" },
-      { revoke: "laptop", expect: ["h-laptop"] },
+      { preview: laptopId() },
+      { revoke: laptopId(), expect: ["h-laptop"] },
     ]);
   });
 }
@@ -85,5 +100,34 @@ test("Cancel writes nothing (#3439)", async ({ page }) => {
   await laptop.getByRole("button", { name: "Disconnect laptop…" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  expect(await page.evaluate(() => Reflect.get(window, "__revokes"))).toEqual([{ preview: "laptop" }]);
+  expect(await page.evaluate(() => Reflect.get(window, "__revokes"))).toEqual([{ preview: laptopId() }]);
+});
+
+test("on a computer outside this mesh the question says where to disconnect instead of a start-up error (#5259)", async ({
+  page,
+}, info) => {
+  await openMesh(page, undefined, { refused: "not-member" });
+  const laptop = group(page, "offline").locator("[data-setting-row]").filter({ hasText: "laptop" });
+  await laptop.getByRole("button", { name: "Disconnect laptop…" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("This computer is not in this mesh. Disconnect laptop in Doriterm on ");
+  await expect(dialog).toContainText("first add this computer: Connect a device, then Computer.");
+  await expect(dialog.getByRole("button", { name: "Disconnect" })).toBeDisabled();
+  await page.screenshot({ path: info.outputPath("disconnect-elsewhere.png") });
+});
+
+test("a member host asked for an already removed machine never calls this computer outside the mesh (#5259)", async ({
+  page,
+}, info) => {
+  await openMesh(page, undefined, { refused: "unknown-member" });
+  const laptop = group(page, "offline").locator("[data-setting-row]").filter({ hasText: "laptop" });
+  await laptop.getByRole("button", { name: "Disconnect laptop…" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(
+    "This computer does not know that machine: it may already be disconnected, or this computer is in another mesh.",
+  );
+  await expect(dialog).not.toContainText("This computer is not in this mesh");
+  await expect(dialog).not.toContainText("Connect a device, then Computer.");
+  await expect(dialog.getByRole("button", { name: "Disconnect" })).toBeDisabled();
+  await page.screenshot({ path: info.outputPath("disconnect-unknown-member.png") });
 });

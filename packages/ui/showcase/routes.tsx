@@ -11,7 +11,6 @@ import { PrimitivesScreen } from "./screens/primitives.tsx";
 import {
   SettingsAppearanceScreen,
   SettingsDeviceScreen,
-  SettingsKeyboardScreen,
   SettingsScreen,
   SettingsTerminalScreen,
 } from "./screens/settings.tsx";
@@ -32,7 +31,6 @@ export const ROUTES = [
   { id: "settings-appearance", title: "Settings: appearance", render: SettingsAppearanceScreen },
   { id: "settings-device", title: "Settings: device", render: SettingsDeviceScreen },
   { id: "settings-terminal", title: "Settings: terminal", render: SettingsTerminalScreen },
-  { id: "settings-keyboard", title: "Settings: keyboard", render: SettingsKeyboardScreen },
   { id: "mobile", title: "Phone", render: MobileScreen },
   { id: "mobile-agents", title: "Phone agents list", render: MobileAgentsScreen },
   { id: "sidebar-recompose", title: "Sidebar recompose (#206)", render: SidebarRecomposeScreen },

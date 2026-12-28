@@ -35,7 +35,7 @@ describe("placeOf (#2670)", () => {
   });
 
   test("a terminal in a system directory makes a folderless space named after its program, never Home", () => {
-    expect(placeOf(null, terminal({ cwd: "/root", argv: ["/usr/bin/omo"] }), () => "spc2")).toEqual({
+    expect(placeOf(null, terminal({ cwd: "/usr/bin", argv: ["/usr/bin/omo"] }), () => "spc2")).toEqual({
       id: "spc2",
       folder: "",
       name: "omo",
@@ -44,7 +44,7 @@ describe("placeOf (#2670)", () => {
 
   test("later terminals in a system directory join the folderless space named after their program", () => {
     const made = doc([{ id: "spc2", name: "omo", folder: "" }]);
-    expect(placeOf(made, terminal({ address: "t2", cwd: "/root", argv: ["/usr/bin/omo"] }), () => "spc9").id).toBe(
+    expect(placeOf(made, terminal({ address: "t2", cwd: "/usr/bin", argv: ["/usr/bin/omo"] }), () => "spc9").id).toBe(
       "spc2",
     );
   });

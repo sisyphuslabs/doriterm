@@ -1,4 +1,4 @@
-import { isCanonicalKind, NEXT_STEP, type Kind } from "../dialect/kinds.ts";
+import { isCanonicalKind, kindFor, NEXT_STEP, type Kind } from "../dialect/kinds.ts";
 import { BunshinError } from "./error-base.ts";
 
 export { BunshinError, fail, isKind } from "./error-base.ts";
@@ -121,13 +121,10 @@ export class CommandHandleLostError extends BunshinError {
 export class ReadLimitError extends BunshinError {
   readonly path: string;
   readonly limitBytes: number;
-  constructor(path: string, limitBytes: number) {
-    super(
-      "too_large",
-      "read_limit",
-      "invalid fs.read result: read result is truncated; increase limitBytes",
-      { hint: "pass a larger limitBytes, or read it in parts with m.files.readHandle(path)" },
-    );
+  constructor(path: string, limitBytes: number, hint = "pass a larger limitBytes") {
+    super("too_large", "read_limit", `${path} holds more than the limit of ${limitBytes} bytes`, {
+      hint,
+    });
     this.path = path;
     this.limitBytes = limitBytes;
     this.name = "ReadLimitError";
@@ -161,7 +158,35 @@ export class StdinActivityTimeoutError extends BunshinError {
   }
 }
 
+// Any other code is `failed`: the machine answered, and refused or could not do it.
+const TRANSPORT_KINDS: Readonly<Record<string, Kind>> = {
+  worker_down: "unreachable",
+  worker_lost: "outcome_unknown",
+  machine_unavailable: "outcome_unknown",
+  no_reply: "outcome_unknown",
+  result_failed: "outcome_unknown",
+  indeterminate: "outcome_unknown",
+  invoke_deadline: "timeout",
+  ledger_mismatch: "usage",
+  capability_denied: "auth",
+  result_not_found: "not_found",
+  artifact_not_found: "not_found",
+  unsupported_capability: "unsupported",
+  wire_version: "unsupported",
+  restart_already_scheduled: "busy",
+  exec_slots_full: "busy",
+};
+
+const ASK_RESULT =
+  "bunshin.resultOf(requestId) tells whether it ran; ask it before you repeat the call";
+
 const TRANSPORT_HINTS: Readonly<Record<string, string>> = {
+  worker_lost: ASK_RESULT,
+  machine_unavailable: ASK_RESULT,
+  no_reply: ASK_RESULT,
+  result_failed: ASK_RESULT,
+  indeterminate: "it was cut mid-run: read what it changed before you start it again",
+  ledger_mismatch: "re-drive the task with the calls it first made, or start a new taskId",
   capability_denied: "detail.code says why; mint a token that allows this call",
   result_not_found: "the result expired or never existed; run the call again",
   invoke_deadline: "bunshin.resultOf(requestId) tells whether it still finished",
@@ -173,7 +198,7 @@ export class HubTransportError extends BunshinError {
   readonly detail: unknown;
   readonly result: unknown;
   constructor(code: string, message: string, requestId = "", detail?: unknown, result?: unknown) {
-    const kind = code === "invoke_deadline" ? "timeout" : "unreachable";
+    const kind = kindFor(code, TRANSPORT_KINDS);
     super(kind, code, `hub transport error [${code}]: ${message}`, {
       hint: TRANSPORT_HINTS[code] ?? NEXT_STEP[kind],
     });

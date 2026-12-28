@@ -56,18 +56,17 @@ export function joinComparedBrowser(
 }
 
 /**
- * The inviting person's half of the comparison: approves the pending join on `inviter` when it shows `code` (and, given
- * one, is the join for `nonce`); throws when the two sides did not display the same code.
+ * The inviting person's half: types `code`, which the joining side shows, for the join pending on `inviter` (given a `nonce`,
+ * that one); throws when the host has other digits for it.
  */
 export async function approveOnInviter(inviter: MeshHost, code: string, nonce?: string): Promise<true> {
   const pending = await requestControl(inviter.stateDir, { op: "mesh-pending" });
   if (
     !isJsonObject(pending) ||
-    pending["code"] !== code ||
     typeof pending["nonce"] !== "string" ||
     (nonce !== undefined && pending["nonce"] !== nonce)
   ) {
-    throw new Error("the two sides did not display the same join code");
+    throw new Error("another join is pending on the inviting host");
   }
   const reply = await requestControl(inviter.stateDir, {
     op: "mesh-approve",

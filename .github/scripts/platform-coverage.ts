@@ -8,7 +8,8 @@
  * push's commit contains every earlier one, and the next run whose copy of the job completes is the one that covers it.
  *
  * When a dev push's CI run completes, each platform job of it that completed is written as a commit status on every
- * earlier dev commit whose copy of that job was replaced, walking back to the first earlier run whose copy was not.
+ * earlier dev commit whose copy of that job was replaced, walking back to the first earlier run whose copy was not. A run
+ * that skipped the job is stepped over.
  *
  * Env: GITHUB_REPOSITORY, GITHUB_TOKEN (actions: read, statuses: write), RUN_ID, GITHUB_STEP_SUMMARY.
  */
@@ -31,7 +32,9 @@ export function coverage(completed: Run, earlier: readonly Run[]): Mark[] {
   for (const job of completed.jobs) {
     if (!PLATFORM_JOB.test(job.name) || job.conclusion === null || !COMPLETED.has(job.conclusion)) continue;
     for (const run of earlier) {
-      if (!replaced(run.jobs.find((other) => other.name === job.name))) break;
+      const copy = run.jobs.find((other) => other.name === job.name);
+      if (copy?.conclusion === "skipped") continue; // Left out there: no run of it lies between, so the walk goes on.
+      if (!replaced(copy)) break;
       marks.push({
         sha: run.sha,
         job: job.name,

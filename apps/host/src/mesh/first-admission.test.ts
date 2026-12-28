@@ -7,12 +7,13 @@ import { join } from "node:path";
 import { MeshStore } from "../state/mesh.ts";
 import { failure, inviteDeps, joinerContext, ownOf, removeSides, runJoin, side } from "../testing/join-harness.ts";
 import { PendingJoins } from "./pending-joins.ts";
+import { passOf } from "../testing/passes.ts";
 
 afterEach(removeSides);
 
 function autoJoins(): PendingJoins {
   const pending = new PendingJoins();
-  pending.setAuto(Date.now() + 60_000);
+  pending.setAuto(passOf("script-machine"), Date.now() + 60_000);
   return pending;
 }
 

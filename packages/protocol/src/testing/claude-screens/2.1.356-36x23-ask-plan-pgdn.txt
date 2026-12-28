@@ -1,0 +1,23 @@
+
+  ⎿  /plan to preview
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   - step line 1                   ↑
+   - step line 2
+   - step line 3
+   - step line 4
+   - step line 5
+   - step line 6
+   - step line 7
+   - step line 8                   ↓
+  ────────────────────────────────
+   Would you like to proceed?
+   ❯ 1. Yes, and use auto mode
+     2. Yes, manually approve
+        edits
+     3. Tell Claude what to
+        change
+        shift+tab to approve with
+        this feedback
+
+   ctrl+g to edit in Vim ·
+   …-blanket.md · esc to cancel

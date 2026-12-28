@@ -1,5 +1,7 @@
 export const BACKOFF_MIN_MS = 250;
 export const BACKOFF_MAX_MS = 30_000;
+/** The longest any of our clients waits, before its jitter, to dial a host that did not answer. */
+export const SLOWEST_REDIAL_MS = 120_000;
 /** How far {@link jittered} moves a wait from its step, either way. */
 export const JITTER_FRACTION = 0.2;
 

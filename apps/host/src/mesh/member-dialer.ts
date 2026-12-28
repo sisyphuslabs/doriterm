@@ -105,8 +105,8 @@ export class MemberDialer {
   }
 
   /**
-   * A revoked member answered the dial but refused the handshake (4400, or 4401: it does not know this host). A link that
-   * drops mid-handshake also reads 4400, so only a member this host knows is revoked waits on the long backoff.
+   * A revoked member answered the dial but refused the handshake (4400, or 4401: it does not know this host). Only a
+   * member this host knows is revoked waits on the long backoff.
    */
   #handshakeRefusedRevoked(member: MemberEntry, error: unknown, code: number | undefined): code is number {
     if (!(error instanceof SecureLinkError) || !this.#options.revoked(member.signPub)) return false;

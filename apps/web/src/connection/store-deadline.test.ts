@@ -4,6 +4,7 @@ import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { ConnectionState } from "./store.ts";
 import { resumeOnWake } from "./wake.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -22,6 +23,7 @@ afterEach(() => jest.useRealTimers());
 
 function standIn(): HcConnection {
   const quiet = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "" } },
     onClose: () => () => undefined,
     close: () => undefined,

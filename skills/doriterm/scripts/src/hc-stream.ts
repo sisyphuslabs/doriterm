@@ -1,7 +1,7 @@
 import { DoritermError } from "./errors.ts";
 import { isRaw, parseJson, type Raw } from "./json.ts";
-import { reasonOf } from "./lines.ts";
-import { REPLY_MS, replyError } from "./rpc.ts";
+import { reasonOf, socketError } from "./lines.ts";
+import { hcUnreachable, REPLY_MS, replyError } from "./rpc.ts";
 
 // hc's framed mode (schema/README.md, "Framed mode"): [channel u32 LE][kind u8][len u32 LE][payload].
 const HEADER = 9;
@@ -172,11 +172,7 @@ export const openStream = async (
       error: onEnd,
     },
   }).catch((error: unknown) => {
-    throw new DoritermError(
-      "hc_unreachable",
-      `hc core unreachable: ${reasonOf(error)}`,
-      "start it: hc server start",
-    );
+    throw hcUnreachable(socketError(unix, error));
   });
   const hello = { jsonrpc: "2.0", id: 0, method: "hello", params: { framed: true } };
   const call = { jsonrpc: "2.0", id: 1, method, params };
@@ -199,6 +195,8 @@ export const openStream = async (
   const result = await reply.promise
     .catch((error: unknown) => {
       stop(socket);
+      // Nothing was written yet: a core that is stuck must not keep this process alive.
+      socket.terminate();
       throw error;
     })
     .finally(() => clearTimeout(timer));

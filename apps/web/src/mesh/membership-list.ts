@@ -70,6 +70,14 @@ export type SlotClaim =
  * write cut short leaves the value before or after it, never a membership without its slot or the other way round.
  */
 export type EnrollingClaim = Extract<SlotClaim, { readonly phase: "enrolling" }>;
+export type RetiringClaim = Extract<SlotClaim, { readonly phase: "retiring" }>;
+
+/**
+ * Whether retiring a slot deletes its keys. A join dropped on the default slot before it held a mesh leaves them: they are
+ * the identity this browser pairs with, so they stay usable for that throughout (#5529).
+ */
+export const deletesKeys = (claim: Pick<RetiringClaim, "slot" | "joined">): boolean =>
+  claim.joined || claim.slot !== DEFAULT_SLOT;
 
 export interface MeshRecord {
   readonly memberships: readonly HeldMembership[];

@@ -3,7 +3,8 @@
 // machine reads its own records; one that cannot be read is listed in `failed`, never as empty.
 import { answerApi, type WaitingDeps } from "./agents-answer.ts";
 import { agentTree } from "./agents.ts";
-import { DoritermError, unknownMachine } from "./errors.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail, unknownMachine } from "./errors.ts";
 import { list, rawOf, text } from "./json.ts";
 import type { Question } from "./question-records.ts";
 import { LOCAL, type Rpc } from "./rpc.ts";
@@ -54,12 +55,13 @@ export type WaitingList = {
 export type WaitingOptions = { readonly on?: string | readonly string[]; readonly days?: number };
 export const waitingApi = (rpc: Rpc, caller: string | undefined, deps: WaitingDeps = {}) => {
   const waiting = async (options: WaitingOptions = {}): Promise<WaitingList> => {
+    checkOptions(fail, "agents.waiting", options, ["on", "days"]);
     const reply = await rpc("terminal.list", { all: true });
     const known = [
       LOCAL,
       ...list(rawOf(reply), "machines").flatMap((each) => text(rawOf(each), "name") ?? []),
     ];
-    const machines = options.on === undefined ? known : [options.on].flat();
+    const machines = options.on === undefined ? known : [...new Set([options.on].flat())];
     for (const machine of machines)
       if (!known.includes(machine)) throw unknownMachine(machine, known);
     const tree = agentTree(reply).filter((row) => machines.includes(row.terminal.machine));

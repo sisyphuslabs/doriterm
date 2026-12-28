@@ -1,3 +1,4 @@
+import { CloseCode } from "@doriface/crypto";
 import { afterEach, expect, jest, test } from "bun:test";
 import { type FakeSocket, fakeWebSockets } from "./fake-websocket.test-support.ts";
 import { LinkAbortedError, openWebSocketLink } from "./ws-link.ts";
@@ -37,6 +38,16 @@ test("a closed link stops pinging and clears its interval (#1114)", async () => 
   // The socket is closed, so no ping can leave it; the interval behind them must be gone too.
   expect(socket.sent).toEqual(["ping"]);
   expect(jest.getTimerCount()).toBe(0);
+});
+
+test("a link given up as silent says so: the host keeps the session for a resume, and ends it at any other close", async () => {
+  const silent = await opened();
+  silent.link.close(CloseCode.IdleTimeout);
+  expect(silent.socket.closedWith).toBe(CloseCode.IdleTimeout);
+  sockets?.restore();
+  const failed = await opened();
+  failed.link.close(CloseCode.CryptoFailure);
+  expect(failed.socket.closedWith).toBe(1000);
 });
 
 test("an abort after the link opened stops pinging and clears its interval (#1114)", async () => {

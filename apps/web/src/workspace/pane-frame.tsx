@@ -1,3 +1,4 @@
+import { useLines } from "../roster/line-wait.ts";
 import { Badge, Button, cn, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
 import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
 import type { Axis } from "@doriface/protocol/layout";
@@ -18,6 +19,8 @@ export interface PaneFrameActions {
   readonly onClose: () => void;
   /** Starts dragging this pane by its header to another place in the tab; absent where the pane cannot move. */
   readonly onGrab?: ((event: ReactPointerEvent<HTMLElement>) => void) | undefined;
+  /** The machine its terminal runs on, where a split of it starts; absent for this core. */
+  readonly machine?: string | undefined;
 }
 
 /**
@@ -28,7 +31,9 @@ const PaneButtons = memo(function PaneButtons({
   onSplit,
   onZoom,
   onClose,
-}: Pick<PaneFrameActions, "zoomed" | "onSplit" | "onZoom" | "onClose">) {
+  machine,
+}: Pick<PaneFrameActions, "zoomed" | "onSplit" | "onZoom" | "onClose" | "machine">) {
+  const waiting = useLines().of(machine ?? null);
   const right = useActionKeys("pane.split:right");
   const down = useActionKeys("pane.split:down");
   const zoom = useActionKeys("pane.zoom");
@@ -41,6 +46,7 @@ const PaneButtons = memo(function PaneButtons({
         icon={<Columns2 />}
         className={small}
         {...(right === undefined ? {} : { keys: right })}
+        waiting={waiting}
         onClick={() => onSplit("row")}
       />
       <IconButton
@@ -48,6 +54,7 @@ const PaneButtons = memo(function PaneButtons({
         icon={<Rows2 />}
         className={small}
         {...(down === undefined ? {} : { keys: down })}
+        waiting={waiting}
         onClick={() => onSplit("column")}
       />
       <IconButton
@@ -92,10 +99,29 @@ export interface PaneFrameProps extends PaneFrameActions {
    * shows on a tab's only pane too, so who drives a pane is always in view, the same way for every kind.
    */
   readonly driver?: PaneDriver | null;
+  /** The person has the page an agent handed them (#5510): the header says so, and names no driver whatever the hold says. */
+  readonly yours?: boolean;
   /** Wraps the header, e.g. in the terminal's session context menu. */
   readonly header?: (header: ReactElement) => ReactNode;
   readonly className?: string;
   readonly children: ReactNode;
+}
+
+/** Who has the pane: the agent driving it, which the person can end, or, without one, the person. */
+function PaneHolder({ driver }: { readonly driver: PaneDriver | null }) {
+  return (
+    <span role="status" data-slot="pane-driver" className="flex min-w-0 items-center gap-1.5">
+      <Badge tone={driver === null ? "blocked" : "working"}>{driver === null ? "You" : "Agent"}</Badge>
+      <span className="min-w-0 truncate">
+        {driver === null ? "You have this page" : `${driver.name} is driving this pane`}
+      </span>
+      {driver === null ? null : (
+        <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={driver.onTakeBack}>
+          Take back
+        </Button>
+      )}
+    </span>
+  );
 }
 
 /**
@@ -105,7 +131,9 @@ export interface PaneFrameProps extends PaneFrameActions {
  */
 export function PaneFrame(props: PaneFrameProps) {
   const { kind, title, icon, focused, split, label, zoomed, onSplit, onZoom, onClose, onGrab, children } = props;
-  const driver = props.driver ?? null;
+  const yours = props.yours === true;
+  const driver = yours ? null : (props.driver ?? null);
+  const told = yours || driver !== null;
   const header = (
     <header
       onPointerDown={onGrab}
@@ -121,19 +149,11 @@ export function PaneFrame(props: PaneFrameProps) {
       )}
     >
       {icon}
-      <h2 title={title} className="min-w-0 truncate">
+      <h2 title={title} className={cn("min-w-0 truncate", told && "w-0 max-w-fit grow")}>
         {title}
       </h2>
-      {driver === null ? null : (
-        <span role="status" data-slot="pane-driver" className="flex min-w-0 items-center gap-1.5">
-          <Badge tone="working">Agent</Badge>
-          <span className="min-w-0 truncate">{`${driver.name} is driving this pane`}</span>
-          <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={driver.onTakeBack}>
-            Take back
-          </Button>
-        </span>
-      )}
-      <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} />
+      {told ? <PaneHolder driver={driver} /> : null}
+      <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} machine={props.machine} />
     </header>
   );
   return (
@@ -142,15 +162,15 @@ export function PaneFrame(props: PaneFrameProps) {
       data-pane-kind={kind}
       data-split={split}
       data-focused={focused}
-      data-agent={driver === null ? undefined : "driving"}
+      data-agent={yours ? "waiting" : driver === null ? undefined : "driving"}
       onFocusCapture={props.onFocusCapture}
       onPointerDownCapture={props.onPointerDownCapture}
       className={cn(
-        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-workspace border border-border bg-card data-agent:border-status-working",
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-workspace border border-border bg-card transition-colors duration-(--duration-color) data-agent:border-status-working data-[agent=waiting]:border-status-blocked",
         props.className,
       )}
     >
-      {split || driver !== null ? (props.header === undefined ? header : props.header(header)) : null}
+      {split || told ? (props.header === undefined ? header : props.header(header)) : null}
       {children}
     </section>
   );

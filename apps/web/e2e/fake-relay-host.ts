@@ -9,9 +9,10 @@
 // stdin. With --direct it also serves `/v1/e2ee` on a LAN listener and the bridge line carries `directUrl`, the address a
 // Direct-address spec sets (#446); no other spec pays for that listener. Stops everything it started on SIGTERM, SIGINT
 // or the end of stdin, whichever comes first, as before.
+import { unaskedLink } from "../../host/src/testing/unasked-link.ts";
 import { startHost } from "@doriface/host";
 import { createHcSession, FakeRelay, RelayClientBridge } from "@doriface/host/testing";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -24,6 +25,8 @@ import { pendingFromWire } from "../../host/src/state/pairing.ts";
 import { loadHostIdentity } from "../../host/src/state/host-keys.ts";
 import { pairingArtifact } from "../../host/src/pair-link.ts";
 import { isJsonObject } from "@doriface/protocol";
+import { appOffer } from "../../host/src/testing/app-offer.ts";
+import { typingOwner } from "../../host/src/testing/typing-owner.ts";
 
 const started = Date.now();
 const say = (line: Readonly<Record<string, unknown>>): void => {
@@ -34,6 +37,8 @@ const stage = (name: string): void => {
 };
 
 const [webOrigin, relayAddress] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+/** `--log=<file>`: where the host's own log goes, for a spec that reads it. */
+const logFile = process.argv.find((arg) => arg.startsWith("--log="))?.slice("--log=".length);
 if (webOrigin === undefined || !/^https?:\/\//.test(webOrigin) || relayAddress === undefined) {
   console.error("usage: fake-relay-host.ts <web origin> <relay address the page dials>");
   process.exit(2);
@@ -77,6 +82,9 @@ let joiner:
     }
   | undefined;
 
+/** The digits the joining machine prints for the owner, once it is asked for them. */
+const shownDigits = (printed: string): string | undefined => /This machine shows (\d{3} \d{3})\./.exec(printed)?.[1];
+
 /** What the one-line command on the Computer tab of Connect a device does on the machine to add, minus the install: its host joins with the link. */
 async function joinWith(link: string): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "dw-fake-joiner-"));
@@ -100,7 +108,16 @@ async function joinWith(link: string): Promise<string> {
     stdout: "pipe",
     stderr: "pipe",
   });
-  const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  let stdout = "";
+  const said = async (): Promise<void> => {
+    for await (const chunk of proc.stdout) {
+      const before = shownDigits(stdout);
+      stdout += Buffer.from(chunk).toString();
+      const digits = shownDigits(stdout);
+      if (before === undefined && digits !== undefined) say({ digits });
+    }
+  };
+  const [stderr] = await Promise.all([new Response(proc.stderr).text(), said()]);
   if ((await proc.exited) !== 0) throw new Error(`mesh join failed: ${stdout}${stderr}`);
   return "joiner";
 }
@@ -140,14 +157,13 @@ async function shutdown(code: number): Promise<void> {
 process.once("SIGTERM", () => void shutdown(0));
 process.once("SIGINT", () => void shutdown(0));
 
+/** The owner types the digits of a device on an ordinary offer; on `asking-link` a spec does. */
+let ownerLeaves: (() => void) | undefined;
+
 async function pairingOffer(): Promise<{ readonly link: string; readonly code: string }> {
-  const args = ["pair", "--no-qr", "--web-origin", webOrigin ?? "", "--relay", relayAddress ?? ""];
-  const proc = Bun.spawn([process.execPath, CLI, ...args, "--state-dir", stateDir], { stdout: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const link = stdout.split("\n").find((line) => line.startsWith(`${webOrigin}/pair#`));
-  const typed = /^code\s+(\S{4}) (\S{4})$/m.exec(stdout);
-  if ((await proc.exited) !== 0 || link === undefined || typed === null) throw new Error(`pair failed: ${stdout}`);
-  return { link, code: `${typed[1]}${typed[2]}` };
+  ownerLeaves ??= typingOwner();
+  const { url, code } = await appOffer(stateDir, { webOrigin: webOrigin ?? "", relayUrl: relayAddress ?? "" });
+  return { link: url, code };
 }
 
 try {
@@ -161,7 +177,7 @@ try {
     env,
     stateDir,
     relay: { url: relay.url },
-    log: () => {},
+    log: (line) => (logFile === undefined ? undefined : appendFileSync(logFile, `${line}\n`)),
   });
   stage("host");
   await relay.answers.next();
@@ -189,9 +205,13 @@ try {
   });
   for await (const line of createInterface({ input: process.stdin })) {
     if (line.startsWith("join ")) say({ joined: await joinWith(line.slice("join ".length)) });
-    else if (line === "mesh-link" || line === "mesh-link-auto") {
+    else if (line === "mesh-link" || line === "asking-link") {
+      // `asking-link` is what `doriface-host pair` prints in a terminal: its host asks before it lets the device in.
+      const mesh = line !== "asking-link";
+      ownerLeaves?.();
+      ownerLeaves = undefined;
       const offer = pendingFromWire(
-        await requestControl(stateDir, { op: "mesh-pair", auto: line === "mesh-link-auto" }),
+        await requestControl(stateDir, mesh ? { op: "mesh-pair", auto: false } : { op: "pair" }),
       );
       const identity = loadHostIdentity(stateDir);
       const artifact = pairingArtifact(
@@ -201,11 +221,13 @@ try {
           signPub: identity.sign.publicKey,
           linkSecret: offer.linkSecret,
           relayUrl: relayAddress,
-          mesh: true,
+          mesh,
         },
         webOrigin,
       );
       say({ link: artifact.url, code: offer.code });
+    } else if (line === "mesh-link-auto") {
+      say({ link: await unaskedLink(stateDir, relayAddress ?? "", webOrigin), code: "" });
     } else if (line.startsWith("rename-self ")) {
       // As `doriface-host mesh rename` does: this host's own member takes a mesh name its hc core does not have (#1902).
       const name = line.slice("rename-self ".length);
@@ -234,6 +256,13 @@ try {
       if (!isJsonObject(terminal) || typeof terminal["rows"] !== "number" || typeof terminal["cols"] !== "number")
         throw new Error("hc get printed no size");
       say({ size: `${String(terminal["rows"])} ${String(terminal["cols"])}` });
+    } else if (line === "core") {
+      const read = Bun.spawnSync([hc.hc, "server", "status"], { env });
+      if (read.exitCode !== 0) throw new Error(`hc server status failed: ${read.stderr.toString()}`);
+      const status: unknown = JSON.parse(read.stdout.toString());
+      const core = isJsonObject(status) ? status["core"] : undefined;
+      if (!isJsonObject(core) || typeof core["id"] !== "string") throw new Error("hc server status named no core");
+      say({ core: core["id"] });
     } else if (line === "pending") {
       say({ pending: await requestControl(stateDir, { op: "mesh-pending" }) });
     } else if (line.startsWith("answer ")) {

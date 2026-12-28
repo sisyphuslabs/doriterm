@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "../auth.ts";
-import { pairCommand } from "../commands/pair.ts";
 import { relayCommand } from "../commands/relay.ts";
 import { type Host, startHost } from "../host.ts";
 import { DeviceStore } from "../state/devices.ts";
@@ -13,6 +12,7 @@ import { loadHostIdentity } from "../state/host-keys.ts";
 import { ByteReader } from "../testing/byte-reader.ts";
 import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "../testing/hc-session.ts";
+import { appOffer } from "../testing/app-offer.ts";
 
 const SESSION = 41;
 const PROOF_BYTES = 64 * 1024;
@@ -50,7 +50,7 @@ afterEach(async () => {
 
 /** Everything the host sent on its uplink before this has reached the relay: the uplink is one ordered socket. */
 async function uplinkDrained(): Promise<void> {
-  await pairCommand(["--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir], () => {});
+  await appOffer(stateDir);
   await relay.pairSlots.next();
 }
 

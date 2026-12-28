@@ -57,6 +57,9 @@ export class HcRpcError extends Error {
   }
 }
 
+/** Whether herdr-core refused a `doc.set` because the document moved since the version it was given. */
+export const isConflict = (error: unknown): boolean => error instanceof HcRpcError && error.kind === "conflict";
+
 export function parseJsonRpc(text: string): JsonRpcMessage {
   let value: JsonValue;
   try {

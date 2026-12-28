@@ -1,0 +1,23 @@
+ 31 +changed line 31
+ 32 +changed line 32
+ 33 +changed line 33
+ 34 +changed line 34
+ 35 +changed line 35
+ 36 +changed line 36
+ 37 +changed line 37
+ 38 +changed line 38
+ 39 +changed line 39
+ 40 +changed line 40
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to make this edit to
+ notes.md?
+ ❯ 1. Yes
+   2. Yes, and switch to accept
+      edits (auto-approve file
+      edits and common file
+      commands) for this session
+      (shift+tab)
+   3. No
+ ↑ 76 more lines
+ tab to amend · esc to cancel

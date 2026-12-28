@@ -17,6 +17,8 @@ export interface UpdateToast {
   readonly restart: boolean;
 }
 
+const sentence = (reason: string): string => `${reason.replace(/[.\s]+$/, "")}.`;
+
 /** The toast for `notice`, or null when the update toast should close (someone came back during the countdown). */
 export function updateToast(notice: DesktopUpdateNotice): UpdateToast | null {
   const version = notice.version;
@@ -48,7 +50,7 @@ export function updateToast(notice: DesktopUpdateNotice): UpdateToast | null {
         id: UPDATE_TOAST_ID,
         type: "warning",
         title: `Doriterm ${version} could not be installed`,
-        description: `${notice.message.replace(/[.\s]+$/, "")}. Doriterm keeps running on this version. Try again, or download ${version} from get.doriterm.com.`,
+        description: `${sentence(notice.message)} Doriterm keeps running on this version. Try again, or download ${version} from get.doriterm.com.`,
         restart: false,
       };
     case "no-space":
@@ -67,6 +69,14 @@ export function updateToast(notice: DesktopUpdateNotice): UpdateToast | null {
         restart: false,
       };
     case "not-installed":
+      if (notice.asked)
+        return {
+          type: "warning",
+          title: `Doriterm ${version} was not installed`,
+          description: `${notice.why === undefined ? "" : `${sentence(notice.why)} `}You still have the version from before. Restart to update again, or download ${version} from get.doriterm.com.`,
+          timeout: 60_000,
+          restart: false,
+        };
       return {
         type: "warning",
         title: `Doriterm ${version} did not install on its own`,

@@ -79,6 +79,39 @@ describe("publishHostInfo", () => {
     expect(logs).toEqual([]);
   });
 
+  test("a refresh whose hc connect cannot start is logged, and the next refresh writes again", async () => {
+    const closes = new Set<(error: Error | undefined) => void>();
+    // A core that drops the line on the hello, so each write that starts ends at once.
+    const refusing = {
+      send: () => queueMicrotask(() => closes.forEach((listener) => listener(new Error("refused")))),
+      onData: () => () => {},
+      onClose: (listener: (error: Error | undefined) => void) => {
+        closes.add(listener);
+        return () => closes.delete(listener);
+      },
+      close: () => {},
+    };
+    const logs: string[] = [];
+    let starts = 0;
+    const publisher = publishHostInfo(
+      { hc: "hc" },
+      "linux",
+      (line) => logs.push(line),
+      () => {
+        starts += 1;
+        if (starts === 2) throw new Error("ENOENT: hc is gone");
+        return refusing;
+      },
+    );
+    await publisher.settled;
+    publisher.refresh();
+    await publisher.settled;
+    expect(logs.at(-1)).toBe("host: cannot write this host's facts on its core: Error: ENOENT: hc is gone");
+    publisher.refresh();
+    await publisher.settled;
+    expect(starts).toBe(3);
+  });
+
   test("kill ends a write's child that closing its stdin did not, and names its pid; a child already gone is not killed", async () => {
     const closes = new Set<(error: Error | undefined) => void>();
     const signals: string[] = [];

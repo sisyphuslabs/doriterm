@@ -6,7 +6,7 @@ import { pathArg, quote } from "./shell-words.ts";
 
 const MAGIC = /[*?[{]/;
 
-/** The most matches one glob or grep returns, as bunshin's fs ops. */
+/** How many matches one glob or grep returns unless told otherwise, and the most of bunshin's fs ops. */
 export const SEARCH_LIMIT = 10_000;
 
 export type SearchOptions = { readonly limit?: number };
@@ -42,6 +42,8 @@ export type Grepped = {
   readonly path: string;
   readonly matches: readonly GrepMatch[];
   readonly truncated: boolean;
+  /** What grep said of each file or folder it could not read; absent when it read them all. */
+  readonly skipped?: readonly string[];
 };
 
 /** A trailing slash asks for folders, as in a shell; the folder part is what names the base. */
@@ -58,6 +60,30 @@ const literalBase = (pattern: string): string => {
   return base === "" ? (pattern.startsWith("/") ? "/" : ".") : base;
 };
 
+/**
+ * How many folders below its base a pattern can match in, as find's option; none for `**`. No
+ * reading of its braces has more slashes than the pattern.
+ */
+const depthOf = (pattern: string, base: string): string => {
+  if (pattern.includes("**")) return "";
+  const parts = (path: string) => path.split("/").filter((part) => part !== "").length;
+  // The base is spelled out in the pattern, but for the working folder's ".".
+  const spelled = base !== "." || pattern.startsWith("./");
+  return ` -maxdepth ${parts(pattern) - (spelled ? parts(base) : 0)}`;
+};
+
+const limitOf = (fail: Fail, call: string, options: SearchOptions): number => {
+  checkOptions(fail, call, options, ["limit"]);
+  const limit = options.limit ?? SEARCH_LIMIT;
+  if (Number.isSafeInteger(limit) && limit >= 1) return limit;
+  throw fail(
+    "usage",
+    "bad_options",
+    `${call}: limit ${String(limit)} is no count`,
+    `pass a whole number from 1, or leave it out for ${SEARCH_LIMIT}`,
+  );
+};
+
 /** The complete lines of a reply hc may have cut: a cut leaves its last line partial. */
 const wholeLines = (output: string, cut: boolean, separator: string): readonly string[] => {
   const lines = output.split(separator);
@@ -71,13 +97,14 @@ export const glob = async (
   pattern: string,
   options: SearchOptions = {},
 ): Promise<Globbed> => {
-  checkOptions(fail, "files.glob", options, ["limit"]);
-  const limit = options.limit ?? SEARCH_LIMIT;
-  const foldersOnly = namedIn(pattern) !== pattern;
-  const base = searchBase(pattern);
-  // Folders are listed with a trailing slash so a pattern can tell them from files.
+  const limit = limitOf(fail, "files.glob", options);
+  const named = namedIn(pattern);
+  const foldersOnly = named !== pattern;
+  const base = literalBase(named);
+  // Folders are listed with a trailing slash so a pattern can tell them from files; -H enters a base
+  // that is a link.
   const found = await run(
-    `find ${pathArg(base)} -mindepth 1 \\( -type d -exec printf '%s/\\n' {} + \\) -o -print 2>/dev/null`,
+    `find -H ${pathArg(base)} -mindepth 1${depthOf(named, base)} \\( -type d -exec printf '%s/\\n' {} + \\) -o -print 2>/dev/null`,
   );
   if (found.timedOut) {
     throw fail(
@@ -104,10 +131,11 @@ export const glob = async (
 };
 
 const GREP_FAILED = 2;
+const MISSING = 3;
 
 const grepFailure = (fail: Fail, path: string, ran: Searched): Error => {
   const said = ran.stderr.trim().split("\n").at(-1) || `grep exited ${ran.code ?? "by signal"}`;
-  return /no such file/i.test(said)
+  return ran.code === MISSING
     ? fail(
         "not_found",
         "not_found",
@@ -122,6 +150,13 @@ const grepFailure = (fail: Fail, path: string, ran: Searched): Error => {
       );
 };
 
+/** Files that went while grep ran are no news, nor is a remark about the pattern. */
+const skippedIn = (stderr: string): readonly string[] =>
+  stderr
+    .split("\n")
+    .filter((line) => line.startsWith("grep: ") && !/^grep: warning: |No such file/.test(line))
+    .map((line) => line.slice("grep: ".length));
+
 export const grep = async (
   fail: Fail,
   run: RunScript,
@@ -129,14 +164,19 @@ export const grep = async (
   pattern: string,
   options: SearchOptions = {},
 ): Promise<Grepped> => {
-  checkOptions(fail, "files.grep", options, ["limit"]);
-  const limit = options.limit ?? SEARCH_LIMIT;
-  // grep's own status is kept apart from the line cap: 0 found, 1 none, 2 a bad pattern or path.
+  const limit = limitOf(fail, "files.grep", options);
+  const [regex, target] = [quote(pattern), pathArg(path)];
+  // The pattern and the path are judged first: after that a status of 2 is a file grep could not
+  // read, whose message is in stderr. grep takes no more matches of one file than are asked for, and
+  // head ends it once it has enough (141 or 2).
   const ran = await run(
     [
-      "exec 4>&1",
-      `rc=$( { { grep -rIHb --null -E -e ${quote(pattern)} -- ${pathArg(path)}; echo $? >&3; } | sed -n '1,${limit + 1}p' >&4; } 3>&1 )`,
-      `[ "$rc" -le 1 ] || exit ${GREP_FAILED}`,
+      "export LC_MESSAGES=C; exec 4>&1",
+      `grep -E -e ${regex} </dev/null >/dev/null; [ $? -le 1 ] || exit ${GREP_FAILED}`,
+      `[ -e ${target} ] || exit ${MISSING}`,
+      `[ -r ${target} ] || { echo "it cannot be read: permission denied" >&2; exit ${GREP_FAILED}; }`,
+      `rc=$( { { grep -rIHb --null -m ${limit + 1} -E -e ${regex} -- ${target}; echo $? >&3; } | head -n ${limit + 1} >&4; } 3>&1 )`,
+      `case $rc in 0 | 1 | 2 | 141) ;; *) exit ${GREP_FAILED} ;; esac`,
     ].join("\n"),
   );
   if (ran.timedOut)
@@ -162,5 +202,7 @@ export const grep = async (
     }
     return [{ path: hit[1] ?? "", byteOffset: Number(hit[2]), snippet: hit[3] ?? "", utf8Lossy }];
   });
-  return { path, matches, truncated: lines.length > limit || ran.truncated };
+  const truncated = lines.length > limit || ran.truncated;
+  const skipped = truncated ? [] : skippedIn(ran.stderr);
+  return { path, matches, truncated, ...(skipped.length === 0 ? {} : { skipped }) };
 };

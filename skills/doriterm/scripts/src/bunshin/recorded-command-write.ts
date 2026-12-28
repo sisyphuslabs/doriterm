@@ -36,7 +36,7 @@ const activityTimeout = (core: Core, error: unknown): StdinActivityTimeoutError 
     throw new TypeError("stdin activity timeout is missing acceptedBytes");
   if (!core.killed) core.latest = frame;
   return new StdinActivityTimeoutError(
-    statusOf(core, frame, core.statusOmitted),
+    statusOf(core, frame, core.statusReader.omitted),
     frame.stdinEffect.acceptedBytes,
   );
 };
@@ -60,7 +60,8 @@ const send = async (
   if (expectActivityMs === undefined) return undefined;
   if (frame.stdinEffect === undefined)
     throw new TypeError("write_stdin result is missing stdinEffect");
-  const status = statusOf(core, frame, core.statusOmitted);
+  const status = statusOf(core, frame, core.statusReader.omitted);
+  core.lastRead = { unread: "", cursor: frame.lastSeq };
   if (!frame.stdinEffect.observed)
     throw new StdinActivityTimeoutError(status, frame.stdinEffect.acceptedBytes);
   return { status, stdinEffect: frame.stdinEffect };

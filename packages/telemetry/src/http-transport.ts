@@ -81,28 +81,37 @@ export async function defaultSleep(ms: number, signal?: AbortSignal): Promise<vo
   });
 }
 
-async function fetchWithTimeout(
+interface Reply {
+  readonly status: number;
+  readonly headers: Headers;
+  /** The JSON of a 2xx reply; null for any other status, or when the body is not JSON or did not end in time. */
+  readonly body: unknown;
+}
+
+/** One request and the whole of its reply inside `timeoutMs`. */
+async function requestWithin(
   fetcher: HttpFetch,
   url: string,
   init: RequestInit,
   timeoutMs: number,
   outerSignal?: AbortSignal,
-): Promise<Response> {
+): Promise<Reply> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
   timer.unref?.();
   const combined = outerSignal === undefined ? timeout.signal : AbortSignal.any([outerSignal, timeout.signal]);
   try {
-    return await fetcher(url, { ...init, signal: combined });
+    const response = await fetcher(url, { ...init, signal: combined });
+    const body: unknown = response.ok ? await response.json().catch(() => null) : null;
+    return { status: response.status, headers: response.headers, body };
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function parsePartialSuccess(response: Response): Promise<PartialSuccess | undefined> {
-  const parsed: unknown = await response.json().catch(() => null);
-  if (!isRecord(parsed)) return undefined;
-  const partial = parsed["partialSuccess"];
+function parsePartialSuccess(body: unknown): PartialSuccess | undefined {
+  if (!isRecord(body)) return undefined;
+  const partial = body["partialSuccess"];
   if (!isRecord(partial)) return undefined;
   const rawRejected = partial["rejectedLogRecords"];
   const rejected = typeof rawRejected === "string" || typeof rawRejected === "number" ? Number(rawRejected) : 0;
@@ -113,9 +122,9 @@ async function parsePartialSuccess(response: Response): Promise<PartialSuccess |
 export async function registerInstallKey(input: RegisterInstallKeyInput): Promise<RegisterKeyOutcome> {
   const base = input.endpoint.replace(/\/+$/u, "");
   const timeoutMs = input.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
-  let response: Response;
+  let response: Reply;
   try {
-    response = await fetchWithTimeout(
+    response = await requestWithin(
       input.fetch,
       `${base}/v1/register`,
       {
@@ -133,9 +142,8 @@ export async function registerInstallKey(input: RegisterInstallKeyInput): Promis
   if (response.status === 429) {
     return { kind: "rate_limited", retryAfterMs: parseRetryAfter(response.headers.get("retry-after"), Date.now()) };
   }
-  if (!response.ok) return { kind: "unavailable", status: response.status };
-  const parsed: unknown = await response.json().catch(() => null);
-  const key = isRecord(parsed) ? parsed["key"] : undefined;
+  if (response.status < 200 || response.status >= 300) return { kind: "unavailable", status: response.status };
+  const key = isRecord(response.body) ? response.body["key"] : undefined;
   return typeof key === "string" && key.length > 0 ? { kind: "ok", key } : { kind: "unavailable", status: 502 };
 }
 
@@ -150,7 +158,7 @@ async function postAttempt(
 
   let retryAfterMs: number | undefined;
   try {
-    const response = await fetchWithTimeout(
+    const response = await requestWithin(
       input.fetch,
       url,
       {
@@ -165,7 +173,7 @@ async function postAttempt(
       input.signal,
     );
     if (response.status >= 200 && response.status < 300) {
-      return { kind: "accepted", partial: await parsePartialSuccess(response) };
+      return { kind: "accepted", partial: parsePartialSuccess(response.body) };
     }
     if (NON_RETRYABLE_STATUS.has(response.status)) {
       return { kind: "rejected", status: response.status };
@@ -196,9 +204,9 @@ export async function requestForget(input: RequestForgetInput): Promise<ForgetOu
   if (!isInstallId(input.installId)) return { kind: "invalid_install_id" };
   const base = input.endpoint.replace(/\/+$/u, "");
   const timeoutMs = input.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
-  let response: Response;
+  let response: Reply;
   try {
-    response = await fetchWithTimeout(
+    response = await requestWithin(
       input.fetch,
       `${base}/v1/forget`,
       {
@@ -214,8 +222,8 @@ export async function requestForget(input: RequestForgetInput): Promise<ForgetOu
     return { kind: "unavailable" };
   }
   if (response.status === 202) {
-    const parsed: unknown = await response.json().catch(() => null);
-    const days = isRecord(parsed) && typeof parsed["deadline_days"] === "number" ? parsed["deadline_days"] : 30;
+    const { body } = response;
+    const days = isRecord(body) && typeof body["deadline_days"] === "number" ? body["deadline_days"] : 30;
     return { kind: "scheduled", deadlineDays: days };
   }
   if (response.status === 429) {

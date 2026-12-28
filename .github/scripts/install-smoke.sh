@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The host installer on a clean runner (#668): from a release directory holding this commit's compiled doriface-host
 # and its SHA256SUMS.txt, apps/host/install/install.sh must end with herdr-core installed, the host running as a user
-# service with a relay slot, and a printed QR code; a second run upgrades in place and --uninstall removes it.
+# service with a relay slot, and say how to pair; pair then prints its QR code in a terminal; a second run upgrades in place and --uninstall removes it.
 # Usage: install-smoke.sh <os-arch> (linux-x64 or mac-arm64), from the repository root after `bun install`.
 set -euo pipefail
 
@@ -36,9 +36,23 @@ sh apps/host/install/install.sh --from "file://$release" 2>&1 | tee "$out"
 
 "$HOME/.local/bin/hc" --version
 service_running || { echo "::error::the host service is not running after the install"; exit 1; }
-grep -q '^doriface://pair#' "$out" || { echo "::error::the install printed no pairing link"; exit 1; }
-grep -q '▀\|▄\|█' "$out" || { echo "::error::the install printed no QR code"; exit 1; }
-grep -q '^code        ' "$out" || { echo "::error::the install printed no pairing code"; exit 1; }
+grep -q 'pair a device with this, in a terminal: ' "$out" || { echo "::error::the install did not say how to pair"; exit 1; }
+
+# pair stays open and asks in its terminal before a device connects, so it gets a terminal of its own here and is ended
+# once its invite stands there.
+host_bin="$HOME/.local/bin/doriface-host"
+if [ "$os" = linux ]; then
+  script -qefc "$host_bin pair --wait-host 60" "$out" < /dev/null > /dev/null &
+else
+  script -q -t 0 "$out" "$host_bin" pair --wait-host 60 < /dev/null > /dev/null &
+fi
+terminal=$!
+for _ in $(seq 140); do grep -q 'Keep this open' "$out" && break; sleep 0.5; done
+kill "$terminal" || true
+grep -v '^doriface://pair#' "$out"
+grep -q '^doriface://pair#' "$out" || { echo "::error::pair printed no pairing link"; exit 1; }
+grep -q '▀\|▄\|█' "$out" || { echo "::error::pair printed no QR code"; exit 1; }
+grep -q '^code        ' "$out" || { echo "::error::pair printed no pairing code"; exit 1; }
 if grep -q 'not registered with the relay\|no relay slot' "$out"; then
   echo "::error::the running host opened the offer without a relay slot"
   exit 1

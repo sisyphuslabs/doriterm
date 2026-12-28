@@ -22,7 +22,7 @@ with dashes (`fix-paste.md`); rename it once the number exists.
   a section name and at least one line, and every line sits under a heading.
 - The sections are `CANONICAL_HEADINGS` in `.github/scripts/changelog-fragments.ts`; another spelling of one, in any
   case or by a listed alias, is written under the listed name. A name outside the list is kept as written and goes after
-  the listed ones.
+  the listed ones. `Before you update` comes first: what a person must know or change, such as a script that would stop.
 - The `Changelog` check refuses a fragment that does not fit this format, so the release can always place it.
 
 ## Release

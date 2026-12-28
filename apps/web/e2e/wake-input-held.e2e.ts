@@ -48,7 +48,7 @@ const rpc = (frame: string): boolean => frame.startsWith("\0\0\0\0");
  */
 function wakeCheck(log: Wire["log"], from: number): { readonly asked: number; readonly answered: number } | undefined {
   const asked = log.findIndex(
-    ([way, frame], at) => at >= from && way === "out" && rpc(frame) && frame.includes('"method":"server.status"'),
+    ([way, frame], at) => at >= from && way === "out" && rpc(frame) && frame.includes('"method":"terminal.list"'),
   );
   const id = /"id":(\d+)/.exec(log[asked]?.[1] ?? "")?.[1];
   if (asked === -1 || id === undefined) return undefined;
@@ -90,7 +90,7 @@ for (const device of ["desktop", "phone"] as const) {
       const { link, log } = await wire(page);
       const { address } = await terminalFor(page);
       link.delay(250);
-      const release = link.hold("server.status");
+      const release = link.hold("terminal.list");
       const from = log.length;
       await wakeUp(page);
       await expect.poll(() => wakeCheck(log, from)?.asked).toBeGreaterThanOrEqual(from);

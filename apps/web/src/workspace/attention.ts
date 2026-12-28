@@ -6,9 +6,10 @@ import { agentKind } from "./agent-kind.ts";
 /**
  * A terminal as the workspace shows it: hc's terminal, plus the marks this client adds. `offline` is a machine that
  * cannot be reached now, so hc's last picture of its terminal stays live until it is back (`withReach`); `seen` is a
- * finish this screen has already looked at (`withAttention`). hc's own state is untouched by either.
+ * finish this screen has already looked at (`withAttention`); `handed` is an agent waiting for the person to give a page
+ * back (handed-pages.ts). hc's own state is untouched by any of them.
  */
-export type Session = Terminal & { readonly offline?: true; readonly seen?: true };
+export type Session = Terminal & { readonly offline?: true; readonly seen?: true; readonly handed?: true };
 
 const OSC_STATES: Readonly<Record<string, AgentStatus>> = {
   working: "working",
@@ -31,6 +32,7 @@ const OSC_STATES: Readonly<Record<string, AgentStatus>> = {
 export function agentStatus(terminal: Session): AgentStatus {
   if (terminal.state === "finished") return terminal.seen === true ? "idle" : "done";
   if (terminal.offline === true) return "unknown";
+  if (terminal.handed === true) return "blocked";
   const root = wordOf(terminal.status?.state);
   let raised: AgentStatus = root ?? "idle";
   for (const record of Object.values(terminal.records ?? {})) {
@@ -61,16 +63,16 @@ export function attentionMark(terminal: Session): string | null {
   return terminal.status?.state === "done" ? String(terminal.turn ?? 0) : null;
 }
 
-/** Each terminal's seen copy, so a terminal that did not change stays the same object from render to render (#2086). */
-const seenCopies = new WeakMap<Session, Session>();
-
-function seenCopy(terminal: Session): Session {
-  const known = seenCopies.get(terminal);
-  if (known !== undefined) return known;
-  const copy: Session = { ...terminal, seen: true };
-  seenCopies.set(terminal, copy);
-  return copy;
-}
+/** Marks a terminal by a copy, one each, so a terminal that did not change stays the same object from render to render (#2086). */
+export const marking = (mark: Partial<Session>) => {
+  const copies = new WeakMap<Session, Session>();
+  return (terminal: Session): Session => {
+    const copy = copies.get(terminal) ?? { ...terminal, ...mark };
+    copies.set(terminal, copy);
+    return copy;
+  };
+};
+const seenCopy = marking({ seen: true });
 
 /**
  * The terminals as this screen reads them: one that finished and whose finish this screen has been shown is idle (#611).

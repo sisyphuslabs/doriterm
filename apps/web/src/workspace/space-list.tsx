@@ -1,3 +1,4 @@
+import { type EntrySpot } from "@doriface/protocol/layout";
 import { RowDropCaret, RowDropIndicator, type Space, cn, rowPlacement, useListDrag } from "@doriface/ui";
 import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { resolveKeymap } from "../keys/keymap.ts";
@@ -18,13 +19,20 @@ export interface SpaceReorder {
   readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }
 
+/** A listed space: its row key tells two spaces sharing an id apart as React items (#5388). */
+export type SpaceListSpace = Space & { readonly spot?: EntrySpot };
+
+/** A stable React key for a row, apart from another space sharing its id (#5388). */
+const rowKey = (space: SpaceListSpace): string =>
+  space.spot === undefined ? space.id : `${space.id}#${space.spot.of}.${space.spot.at}`;
+
 export interface SpaceListProps {
-  readonly spaces: readonly Space[];
+  readonly spaces: readonly SpaceListSpace[];
   /** Moves space `id` to index `to`; undefined leaves the rows still (one space, the icon rail, or no layout to write). */
   readonly move: ((id: string, to: number) => void) | undefined;
   readonly onDoubleClick: ((space: Space) => void) | undefined;
   readonly className?: string;
-  readonly row: (space: Space, reorder: SpaceReorder | undefined) => ReactNode;
+  readonly row: (space: SpaceListSpace, reorder: SpaceReorder | undefined) => ReactNode;
 }
 
 const STILL = { offset: 0, className: "" } as const;
@@ -110,7 +118,7 @@ export function SpaceList({ spaces, move, onDoubleClick, className, row }: Space
         const { mark, note, over } = spaceDropOf(tabDrag, space.id);
         return (
           <div
-            key={space.id}
+            key={rowKey(space)}
             data-space-row
             data-space-key={space.id}
             data-space-name={space.name}

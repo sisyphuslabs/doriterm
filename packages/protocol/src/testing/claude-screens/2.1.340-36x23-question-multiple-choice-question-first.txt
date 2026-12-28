@@ -1,0 +1,23 @@
+           Runs the Lint check on
+           every push, before
+           anything is merged, and
+           says what failed
+    2. [ ] Types
+           Runs the Types check on
+           every push, before
+           anything is merged, and
+           says what failed
+    3. [ ] Unit
+           Runs the Unit check on
+           every push, before
+           anything is merged, and
+           says what failed
+    4. [ ] Browser
+           Runs the Browser check
+           on every push, before
+           anything is merged, and
+           says what failed
+    5. [ ] Type something else
+       Submit
+ ↑ 5 more lines
+  Space to toggle · Esc to cancel

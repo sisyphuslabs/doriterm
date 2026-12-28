@@ -73,6 +73,16 @@ test("a space on a machine that went offline offers Close and Rename disabled, a
         expect(page.getByRole("menuitem", { name: action })).toHaveAttribute("aria-disabled", "true"),
       ),
     );
+    // Each says why, on screen and to a screen reader, and what to do about a machine that is gone for good (#5264).
+    await Promise.all(
+      ACTIONS.map((action) =>
+        expect(page.getByRole("menuitem", { name: action })).toHaveAccessibleDescription(
+          new RegExp(`${MACHINE_NAME} is offline.*remove it in Settings, Machines`),
+        ),
+      ),
+    );
+    await expect(page.getByRole("menu")).toContainText(`${MACHINE_NAME} is offline`);
+    await page.screenshot({ path: testInfo.outputPath("space-menu-offline.png") });
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
     // The space's tab can still be asked to rename (its name is in view), but the question waits: Rename disabled, why
@@ -141,10 +151,9 @@ test("on a phone, an offline machine's space offers New tab disabled with why, a
     await expect(newTab).toBeDisabled({ timeout: OFFLINE_BOUND_MS });
     // The button can wait during the grace too; the offline reason is due only once that grace has ended.
     await expect(
-      page.getByText(
-        `The layout cannot take changes now: ${MACHINE_NAME} is offline. New tab comes back by itself once the machine can take it.`,
-        { exact: true },
-      ),
+      page.getByText(`${MACHINE_NAME} is offline. New tab comes back by itself once the machine can take it.`, {
+        exact: true,
+      }),
     ).toBeVisible({ timeout: OFFLINE_BOUND_MS });
     await page.screenshot({ path: testInfo.outputPath("offline-space-390.png") });
   } finally {

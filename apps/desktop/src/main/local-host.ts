@@ -1,11 +1,13 @@
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
+import { type ControlSocketPathProblem, controlSocketPathProblem } from "@doriface/host/control-socket-path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import type { LocalHostEndpoint, LocalHostFailure } from "../shared/bridge.ts";
 import type { HostCommand } from "./host-command.ts";
 import { StderrTail } from "./host-failure.ts";
-import { runningHostOffer } from "./running-host.ts";
+import { OwnPairing } from "./own-pairing.ts";
+import { requestRunningHost, runningHostOffer } from "./running-host.ts";
 
 export interface LocalHostOptions {
   readonly command: HostCommand;
@@ -42,6 +44,16 @@ export class LocalHostStartError extends Error {
   }
 }
 
+/** A state folder whose control socket path is too long to open, named as the host names it (#5390). */
+export function statePathTooLongError(problem: ControlSocketPathProblem): LocalHostStartError {
+  return new LocalHostStartError({
+    code: "state-path-too-long",
+    message: problem.cause,
+    details: problem.message,
+    path: problem.path,
+  });
+}
+
 /** doriface-host logs this line once its loopback listener is up. */
 const READY_LINE = /listening on (ws:\/\/\S+?\/v1\/hc)(?:\s|$)/;
 const STDERR_TAIL = 20;
@@ -52,6 +64,7 @@ const STDERR_TAIL = 20;
  */
 export class LocalHost {
   readonly #options: LocalHostOptions;
+  readonly #ownPairing: OwnPairing;
   #spawning: Promise<LocalHostEndpoint> | undefined;
   #starting: Promise<LocalHostEndpoint> | undefined;
   #endpoint: LocalHostEndpoint | undefined;
@@ -59,6 +72,12 @@ export class LocalHost {
 
   constructor(options: LocalHostOptions) {
     this.#options = options;
+    this.#ownPairing = new OwnPairing((dir, request) => requestRunningHost(dir, request, this.command));
+  }
+
+  /** The bundled host's program. */
+  get command(): HostCommand {
+    return this.#options.command;
   }
 
   /** The running bundled host's loopback endpoint, or undefined when no host is currently up. */
@@ -82,6 +101,12 @@ export class LocalHost {
     return starting;
   }
 
+  /** Answers the running host's question about this app with the digits of its own pairing; whether it was let in. */
+  async admitThisApp(digits: string): Promise<boolean> {
+    const dir = this.#options.stateDir?.();
+    return dir !== undefined && (await this.#ownPairing.admit(dir, digits));
+  }
+
   /** Starts the bundled host without opening a single-use `pair-offer` if a service already runs on `stateDir`. */
   startWithoutOffer(): Promise<LocalHostEndpoint> {
     return this.#spawnShared();
@@ -89,6 +114,9 @@ export class LocalHost {
 
   #spawnShared(): Promise<LocalHostEndpoint> {
     if (this.#spawning !== undefined) return this.#spawning;
+    const dir = this.#options.stateDir?.();
+    const problem = dir === undefined ? undefined : controlSocketPathProblem(dir);
+    if (problem !== undefined) return Promise.reject(statePathTooLongError(problem));
     const spawning: Promise<LocalHostEndpoint> = this.#spawn().catch((error: unknown) => {
       if (this.#spawning === spawning) this.#spawning = undefined;
       throw error;
@@ -106,9 +134,10 @@ export class LocalHost {
     const dir = this.#options.stateDir?.();
     if (!(error instanceof LocalHostStartError) || error.failure.code !== "already-running" || dir === undefined)
       return error;
-    const offer = await runningHostOffer(dir);
+    const offer = await runningHostOffer(dir, this.command);
     if (offer === undefined) return error;
-    this.#options.log(`doriface-host: a host already runs on ${dir}; offering to pair this app with it`);
+    this.#ownPairing.offerFetched(offer.link);
+    this.#options.log("doriface-host: a host already runs on this computer; offering to pair this app with it");
     return new LocalHostStartError({ ...error.failure, offer });
   }
 

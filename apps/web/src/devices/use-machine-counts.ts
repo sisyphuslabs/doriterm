@@ -6,6 +6,8 @@ import { type CountsRead, type MachineCount, type ShownCount, shownCounts, type 
 /** What the workspace of core `core` has read; outside one nothing is, so rows show what this device kept, else COUNTING. */
 export interface CountsSource extends CountsRead {
   readonly core: string;
+  /** Why a machine's layout cannot be read at all, when it cannot; undefined otherwise (#5378). */
+  readonly unreadable?: (machine: string | null) => string | undefined;
 }
 
 export const CountsReadContext = createContext<CountsSource>({ core: "", layout: () => false, terminals: false });

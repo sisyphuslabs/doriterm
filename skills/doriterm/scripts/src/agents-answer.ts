@@ -1,10 +1,13 @@
 // Answering one agent that waits on a person (#93): exactly the request it names, after a fresh
 // read shows it is still open, then read back closed. A session gets the engine's own later-answer
 // message through omo's thread SDK; a terminal gets the words typed. An agent a person opened takes
-// an answer only under their words (`asked`).
+// an answer only under their words (`asked`). A terminal that waits for a permission or a sign-in, or
+// names no reason, takes none here: a person answers it in the app, whatever `asked` says.
 import type { WaitingList, WaitingOptions, WaitingRow } from "./agents-waiting.ts";
-import { DoritermError } from "./errors.ts";
-import { rawOf, text } from "./json.ts";
+import { agentTree, answeredByCall } from "./agents.ts";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail, hasCode } from "./errors.ts";
+import { count, rawOf } from "./json.ts";
 import { answerMessage, type Answer, type OpenQuestion } from "./question-records.ts";
 import { hcAddress, type Rpc } from "./rpc.ts";
 import { readSessions } from "./session-records.ts";
@@ -53,7 +56,10 @@ export const answerApi = (
       const same = (row: WaitingRow) =>
         target.requestId !== undefined
           ? row.requestId === target.requestId
-          : row.terminal !== undefined && row.terminal === target.terminal;
+          : row.terminal !== undefined &&
+            row.terminal === target.terminal &&
+            row.why === target.why &&
+            row.text === target.text;
       const current = rows.find(same);
       if (current === undefined)
         throw refusal(
@@ -91,13 +97,19 @@ export const answerApi = (
     return read?.open.find((each) => each.requestId === row.requestId);
   };
 
-  const blocked = async (row: WaitingRow): Promise<boolean> =>
-    text(
-      rawOf(
-        rawOf(await rpc("terminal.get", { terminal: hcAddress(row.terminal ?? "") }))["status"],
-      ),
-      "state",
-    ) === "blocked";
+  /** Since when the terminal asks the row's question; undefined once it asks another or none. */
+  const asking = async (row: WaitingRow, terminal: string) => {
+    try {
+      const reply = await rpc("terminal.get", { terminal: hcAddress(terminal) });
+      const [now] = agentTree({ terminals: [reply] });
+      const same =
+        now?.status === "blocked" && (now.why ?? "blocked") === row.why && now.message === row.text;
+      return same ? { since: count(rawOf(reply), "status_ms") } : undefined;
+    } catch (error) {
+      if (hasCode(error, "not_found")) return undefined;
+      throw error;
+    }
+  };
 
   const readBack = async (where: string, open: () => Promise<boolean>): Promise<true> => {
     for (let at = 0; at < (deps.readBacks ?? 20); at += 1) {
@@ -116,18 +128,27 @@ export const answerApi = (
     given: Answer,
     options: AnswerOptions = {},
   ): Promise<AnswerOutcome> => {
+    checkOptions(fail, "agents.answer", options, ["asked", "comment"]);
     const row = await resolve(target);
     const where = row.terminal ?? row.thread ?? "";
     const asked = wordsOf(options.asked);
+    if (row.terminal !== undefined && !answeredByCall(row.why))
+      throw new DoritermError(
+        "person_only",
+        `${where} waits for a person (${row.why === "blocked" ? "no reason named" : row.why}); nothing was sent`,
+        "a permission question or a sign-in must be answered by a person, in the app or its terminal",
+      );
     if (row.opener === "person" && asked === undefined) {
       throw new DoritermError(
         "protected",
         `${where} (${row.name ?? "unnamed"}) was opened by a person; refusing to answer for them`,
-        "answer only when the person asked: pass their words in { asked }",
+        "answer its question only when the person asked: pass their words in { asked }",
       );
     }
     if (row.terminal !== undefined) {
-      if (!(await blocked(row)))
+      const terminal = row.terminal;
+      const question = await asking(row, terminal);
+      if (question === undefined)
         throw refusal(
           "not_open",
           `${row.terminal} no longer waits; nothing was sent`,
@@ -145,9 +166,13 @@ export const answerApi = (
       await rpc("terminal.send", {
         terminal: hcAddress(row.terminal),
         text: message,
+        force: true,
         ...(caller === undefined ? {} : { caller }),
       });
-      const closed = await readBack(row.terminal, () => blocked(row));
+      const closed = await readBack(terminal, async () => {
+        const now = await asking(row, terminal);
+        return now !== undefined && now.since === question.since;
+      });
       return {
         delivered: true,
         closed,

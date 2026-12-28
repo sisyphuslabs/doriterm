@@ -1,0 +1,23 @@
+
+
+────────────────────────────────────
+ Create file
+ new-qefc04c5.md
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 short line 1
+  2 short line 2
+  3 short line 3
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create
+ new-qefc04c5.md?
+ ❯ 1. Yes
+   2. Yes, and switch to accept
+      edits (auto-approve file
+      edits and common file
+      commands) for this session
+      (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel

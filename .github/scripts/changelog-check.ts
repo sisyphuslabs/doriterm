@@ -10,7 +10,9 @@
  * Unreleased line or the label included (#1270), so an empty or hand-made section cannot stand in for a release; a pull
  * request therefore adds at most one release section, the version it sets (#1194). The one exception is a backfill, a
  * section for a version older than the one apps/desktop/package.json declares at the base, written for a release that
- * shipped without one (#815): it needs lines, but it is not a release and does not count as a changelog line.
+ * shipped without one (#815): it needs lines, but it is not a release and does not count as a changelog line. A release
+ * from its own branch that comes back to dev (docs/releasing.md, step 5) passes with what dev has not released yet still
+ * waiting: its tag is in HEAD, and its section holds the lines that were tagged.
  *
  * Usage: bun .github/scripts/changelog-check.ts <base sha>
  * Reads the pull request's label names as a JSON array from $PR_LABELS; compares the merge base with HEAD.
@@ -89,6 +91,17 @@ function labels(): string[] {
   return parsed.filter((label): label is string => typeof label === "string");
 }
 
+/** Whether HEAD holds the tag of this version and its section as it was tagged: a release that is out already. */
+async function isBroughtBack(version: string, changelog: string): Promise<boolean> {
+  const tag = `refs/tags/v${version}`;
+  if ((await git("rev-parse", "-q", "--verify", `${tag}^{commit}`)).code !== 0) return false;
+  if ((await git("merge-base", "--is-ancestor", tag, "HEAD")).code !== 0) return false;
+  const tagged = await git("show", `${tag}:CHANGELOG.md`);
+  const lines = (text: string) =>
+    sectionEntries(text, (line) => RELEASE_HEADING.exec(line)?.[1] === version).join("\n");
+  return tagged.code === 0 && lines(tagged.out) === lines(changelog);
+}
+
 const base = Bun.argv[2];
 if (base === undefined || base === "") {
   console.error("usage: bun .github/scripts/changelog-check.ts <base sha>");
@@ -136,6 +149,8 @@ if (newSections.length > 0) {
   const isBackfill = (version: string): boolean =>
     versionBefore !== undefined && Bun.semver.order(version, versionBefore) < 0;
   newReleases = newSections.filter((version) => !isBackfill(version));
+  const tagged = await Promise.all(newReleases.map((version) => isBroughtBack(version, afterText)));
+  const back = new Set(newReleases.filter((_, index) => tagged[index]));
   const leftFragments = (await mustGit("ls-tree", "-z", "--name-only", "HEAD", `${FRAGMENT_DIR}/`))
     .split("\0")
     .filter((path) => path !== "");
@@ -146,7 +161,7 @@ if (newSections.length > 0) {
     const entries = sectionEntries(afterText, (line) => RELEASE_HEADING.exec(line)?.[1] === version);
     const reasons: string[] = [];
     if (entries.length === 0) reasons.push("it has no lines");
-    if (!isBackfill(version)) {
+    if (!isBackfill(version) && !back.has(version)) {
       if (versionAfter !== version || versionBefore === version)
         reasons.push(`this pull request does not set version ${version} in apps/desktop/package.json`);
       if (left.length > 0) reasons.push(`Unreleased still holds ${left.join(" ")}`);

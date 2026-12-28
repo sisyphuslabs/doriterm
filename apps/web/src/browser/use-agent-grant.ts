@@ -10,6 +10,8 @@ export interface PaneGrant {
   readonly key: string;
   /** The app instance that answered it, or null while none has. */
   readonly answeredBy: string | null;
+  /** The app told it that the person has a page (#5510). */
+  readonly waits?: true;
 }
 
 /**

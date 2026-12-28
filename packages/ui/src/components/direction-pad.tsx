@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CornerDownLeft, Delete, Eraser } from "lucide-react";
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { cn } from "../lib/cn.ts";
-import { keepFocus } from "./extra-key.ts";
+import { keepFocus } from "../lib/keep-focus.ts";
 import { PadHandle } from "./pad-handle.tsx";
 import { NO_OFFSET, type PadOffset } from "./pad-position.ts";
 

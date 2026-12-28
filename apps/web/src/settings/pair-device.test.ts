@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { DesktopPairAnswer, DesktopPairOffer } from "../desktop/pair-bridge.ts";
-import { countdown, expiryLine, offerCode, pairDeviceView, qrLink, remainingMs, slotNote } from "./pair-device.ts";
+import { countdown } from "../pair/countdown.ts";
+import { expiryLine, offerCode, pairDeviceView, qrLink, remainingMs, slotNote } from "./pair-device.ts";
 
 const NOW = 1_800_000_000_000;
 

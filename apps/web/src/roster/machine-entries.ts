@@ -1,5 +1,13 @@
-import type { MachineView, Terminal } from "@doriface/protocol";
-import { byName, idOfMachine, machineOf, type Session } from "../workspace/model.ts";
+import { machineOf, type MachineView, type Terminal } from "@doriface/protocol";
+
+/** Names in the order a person reads them: numbers by value, so box9 comes before box10. */
+export const byName = new Intl.Collator(undefined, { numeric: true });
+
+/** A machine's id: `local` for this one, `machine:<name>` for an added one, unique even when the names match. */
+export const idOfMachine = (name: string | undefined): string => (name === undefined ? "local" : `machine:${name}`);
+
+/** A terminal as a page lists it: `offline` while its machine cannot be reached. */
+type Listed = Terminal & { readonly offline?: true };
 
 export interface MachineEntry {
   /** Unique even when an added machine is named like this one. */
@@ -19,7 +27,7 @@ export { stateLabel } from "./machine-state.ts";
 /** Only this machine is listed: the section ends in a Connect a device row instead of a header action. */
 export const onlyThisMachine = (entries: readonly MachineEntry[]): boolean => entries.every((machine) => machine.local);
 
-function entry(core: string, name: string, local: boolean, state: string, terminals: readonly Session[]): MachineEntry {
+function entry(core: string, name: string, local: boolean, state: string, terminals: readonly Listed[]): MachineEntry {
   const machine = local ? undefined : name;
   const first = terminals.find((t) => t.state === "live" && t.offline !== true && machineOf(t.address) === machine);
   return { id: idOfMachine(machine), core, name, local, state, first: first?.address };
@@ -45,7 +53,7 @@ export const orderMachines = (machines: readonly MachineView[]): MachineView[] =
 export function machineEntries(
   core: ThisCore,
   machines: readonly MachineView[],
-  terminals: readonly Session[],
+  terminals: readonly Listed[],
 ): MachineEntry[] {
   return [
     entry(core.id, core.name, true, "connected", terminals),

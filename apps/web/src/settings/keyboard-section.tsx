@@ -2,7 +2,7 @@ import { Button, Notice, cn } from "@doriface/ui";
 import { useState } from "react";
 import { useConnection, useConnectionSettings } from "../connection/store.ts";
 import { packName } from "../keybar/entries.ts";
-import { useKeyBarError, useKeyBarSettings } from "../keybar/store.ts";
+import { NewerKeyBarError, useKeyBarError, useKeyBarSettings } from "../keybar/store.ts";
 import { asSentence } from "../storage/sentence.ts";
 import { useHostPlatform } from "../terminal/host-os.ts";
 import { rememberedHostId } from "../terminal/known-host-os.ts";
@@ -74,7 +74,11 @@ export function KeyboardSection() {
           The bar, as the terminal draws it. Swipe it sideways; the mic and keyboard stay at the end.
         </p>
       </div>
-      {error === null ? null : (
+      {error === null ? null : error instanceof NewerKeyBarError ? (
+        <Notice tone="warning" title="The key bar was saved by a newer version of Doriterm">
+          This version shows the default keys and saves no changes, so the newer version's key bar stays as it is.
+        </Notice>
+      ) : (
         <Notice tone="error" title="Key settings could not be read from this browser's storage">
           Changes are not saved, so the stored keys stay as they are. Reload the page to try again.{" "}
           {asSentence(error.message)}

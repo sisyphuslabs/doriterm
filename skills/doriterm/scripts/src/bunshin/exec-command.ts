@@ -10,7 +10,7 @@ import {
   type Ran,
   type Remote,
 } from "./remote.ts";
-import { shell } from "./shell.ts";
+import { runShell } from "./shell.ts";
 
 // bunshin's exec.command (machine-sdk handlers-terminal.ts runExecCommand) and its error class.
 export class TerminalInvokeError extends BunshinError {
@@ -30,6 +30,8 @@ export type ExecResult = {
   readonly status: ExecStatus;
   readonly durationMs: number;
   readonly cwd: string;
+  /** Present when output was cut: hc keeps the first 8 MB of a stream, a longer run its last 4 MB. */
+  readonly truncated?: true;
 };
 
 const HC_CAP_MS = HC_EXEC_CAP_SECONDS * 1000;
@@ -85,6 +87,9 @@ type Job = {
   readonly timeoutMs: number | undefined;
 };
 
+const cut = (ran: { readonly truncated: boolean }) =>
+  ran.truncated ? { truncated: true as const } : {};
+
 const viaExec = async (remote: Remote, job: Job) => {
   const ran = await run(remote, job.command, {
     cwd: job.cwd,
@@ -100,27 +105,21 @@ const viaExec = async (remote: Remote, job: Job) => {
   const status: ExecStatus = ran.timedOut
     ? { kind: "timed_out" }
     : { kind: "exited", exitCode: exitCodeOf(ran) };
-  return { stdout: ran.stdout, stderr: ran.stderr, status };
+  return { stdout: ran.stdout, stderr: ran.stderr, status, ...cut(ran) };
 };
 
-// Past hc's cap the command runs in a terminal (shell.ts), which keeps no output once its budget
-// passes: that timeout answers with empty stdout and stderr.
+// Past hc's cap the command runs in a terminal (shell.ts).
 const viaTerminal = async (remote: Remote, job: Job, timeoutMs: number, now: () => number) => {
-  try {
-    const done = await shell(
-      remote,
-      job.command,
-      { cwd: job.cwd, ...(job.env === undefined ? {} : { env: job.env }), timeoutMs },
-      now,
-    );
-    const status: ExecStatus = { kind: "exited", exitCode: done.exitCode ?? -1 };
-    return { stdout: done.stdout, stderr: done.stderr, status };
-  } catch (error) {
-    if (error instanceof Error && /^timed out after \d+ ms$/.test(error.message)) {
-      return { stdout: "", stderr: "", status: { kind: "timed_out" } } as const;
-    }
-    throw error;
-  }
+  const done = await runShell(
+    remote,
+    job.command,
+    { cwd: job.cwd, ...(job.env === undefined ? {} : { env: job.env }), timeoutMs },
+    now,
+  );
+  const status: ExecStatus = done.timedOut
+    ? { kind: "timed_out" }
+    : { kind: "exited", exitCode: done.exitCode ?? -1 };
+  return { stdout: done.stdout, stderr: done.stderr, status, ...cut(done) };
 };
 
 export const execCommand = async (

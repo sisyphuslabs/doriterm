@@ -1,29 +1,14 @@
-import { useSyncExternalStore } from "react";
+import { useValue, ValueStore } from "../storage/value-store.ts";
 
-let shown = false;
-const listeners = new Set<() => void>();
-
-function set(next: boolean): void {
-  if (next === shown) return;
-  shown = next;
-  for (const listener of listeners) listener();
-}
+const shown = new ValueStore(false);
 
 /** herdr-app's app.help: the chord that opens the shortcuts dialog closes it. */
 export function toggleShortcuts(): void {
-  set(!shown);
+  shown.set(!shown.value);
 }
 
 export function closeShortcuts(): void {
-  set(false);
+  shown.set(false);
 }
 
-export function useShortcutsShown(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => shown,
-  );
-}
+export const useShortcutsShown = (): boolean => useValue(shown);

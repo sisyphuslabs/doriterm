@@ -1,12 +1,10 @@
-// A long job on any machine, by name: start it, wait for its exit, read the exit code and the last
-// lines, stop it. It replaces nohup, pgrep and sleep loops. `bun long-job.ts wait <address>` is the
+// Waiting for a long job started with box.spawn: its exit, its exit code and its last lines. It
+// replaces nohup, pgrep and sleep loops. `bun long-job.ts wait <address>` is the
 // waiting half as a program: run it in the background under a monitor, so no eval cell holds the
 // wait past its own budget. It prints one line, `JOB_END {json}`, and exits 0 once the job has
 // ended, whatever the job's own code (that is `exitCode` in the line), or 1 when the wait ended
 // with the job still live.
-import { connect, type Doriterm, type Machine, type TerminalHandle } from "../sdk.ts";
-
-export const JOB_LABEL = "dori.job";
+import { connect, type TerminalHandle } from "../sdk.ts";
 
 export type JobEnd = {
   readonly address: string;
@@ -24,8 +22,9 @@ export type WaitOptions = {
   readonly lines?: number;
 };
 
-export const startJob = (box: Machine, name: string, command: string): Promise<TerminalHandle> =>
-  box.spawn(command, { name, labels: { [JOB_LABEL]: name } });
+/** A wait that ended though the job goes on: a check-in, or a message to whoever waits. */
+const goesOn = (outcome: { readonly reason: string }): boolean =>
+  outcome.reason === "timeout" || outcome.reason === "message";
 
 /** Blocks in hc's own wait, check-in after check-in, until the job is no longer running. */
 export const waitForExit = async (
@@ -33,7 +32,7 @@ export const waitForExit = async (
   options: WaitOptions = {},
 ): Promise<JobEnd> => {
   let outcome = await term.wait({ timeoutSeconds: options.checkInSeconds ?? 120 });
-  while (outcome.reason === "timeout") {
+  while (goesOn(outcome)) {
     outcome = await term.wait({ timeoutSeconds: options.checkInSeconds ?? 120 });
   }
   const row = await term.get();
@@ -55,13 +54,6 @@ export const waitProgram = async (
 ): Promise<{ readonly line: string; readonly exitCode: number }> => {
   const end = await waitForExit(term);
   return { line: `JOB_END ${JSON.stringify(end)}`, exitCode: end.state === "finished" ? 0 : 1 };
-};
-
-/** Closes every terminal labelled with this job's name, live or finished; returns their addresses. */
-export const stopJob = async (dt: Doriterm, name: string): Promise<readonly string[]> => {
-  const rows = await dt.terminals.list({ all: true, labels: { [JOB_LABEL]: name } });
-  for (const row of rows) await dt.terminal(row.address).close();
-  return rows.map((row) => row.address);
 };
 
 if (import.meta.main) {

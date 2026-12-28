@@ -1,3 +1,4 @@
+import { createContext } from "react";
 import type { Terminal } from "@doriface/protocol";
 import { displaySubscription } from "./display-subscription.ts";
 import { NO_TERMINALS, type TerminalsState } from "./terminals-state.ts";
@@ -69,3 +70,6 @@ export class LiveTerminals {
     for (const listener of this.#listeners) listener();
   }
 }
+
+/** The workspace's terminals as they stand now; absent outside a workspace, where a list is shown as given. */
+export const LiveTerminalsContext = createContext<LiveTerminals | null>(null);

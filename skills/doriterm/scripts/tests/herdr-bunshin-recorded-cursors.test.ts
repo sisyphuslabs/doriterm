@@ -37,12 +37,36 @@ describe("each consumer keeps its own cursor", () => {
     const exit = await handle.wait();
 
     expect([one.output, one.lastSeq, two.output, two.lastSeq, exit.output]).toEqual([
-      "b",
+      "ab",
       2,
       "c",
       3,
       "abc",
     ]);
+  });
+
+  test("status() answers what it had not read when another call saw the end", async () => {
+    const fake = new FakeTerminalOps();
+    const { handle, id } = await fake.start(LIFECYCLE, { output: "a" });
+    fake.emit(id, "b");
+    fake.end(id, exited(0));
+    const waited = await handle.wait({ until: ["exited"] });
+    const one = await handle.status();
+    const two = await handle.status();
+
+    expect([waited.status.output, one.output, two.output]).toEqual(["ab", "ab", "ab"]);
+  });
+
+  test("two status() calls at once never hand out the same bytes", async () => {
+    const fake = new FakeTerminalOps();
+    const { handle, id } = await fake.start(LIFECYCLE, { output: "a" });
+    fake.emit(id, "b");
+    const both = [handle.status(), handle.status()] as const;
+    const one = await both[0];
+    fake.emit(id, "c");
+    const two = await both[1];
+
+    expect([one.output, two.output]).toEqual(["ab", "c"]);
   });
 
   test("status() does not poll again after a final frame", async () => {
@@ -74,7 +98,11 @@ describe("omitted bytes", () => {
     const until = await handle.wait({ until: ["exited"] });
     const exit = await handle.wait();
 
-    expect([status.omittedBytes, status.output, until.status.omittedBytes]).toEqual([4, "", 4]);
+    expect([status.omittedBytes, status.output, until.status.omittedBytes]).toEqual([
+      4,
+      "016789",
+      4,
+    ]);
     expect(exit).toMatchObject({ output: "016789", omittedBytes: 4, truncated: true });
   });
 

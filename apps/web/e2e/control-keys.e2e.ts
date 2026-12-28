@@ -132,6 +132,37 @@ for (const where of ["local", "remote"] as const) {
   });
 }
 
+test.describe("where Ctrl+C copies a selection", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("the first Ctrl+C copies, held down as well, and the next one interrupts the program", async ({ page }) => {
+    const terminal = await terminalOn(page, "local");
+    await trapping(page, terminal, "INT");
+    await select(page, terminal, "READY-42");
+    await page.keyboard.down("Control");
+    await page.keyboard.down("c");
+    await page.keyboard.down("c");
+    await page.keyboard.up("c");
+    await page.keyboard.up("Control");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("READY-42");
+    await expect(terminal.locator(".term-selection-cells > *")).toHaveCount(0);
+    await expect(terminal).not.toContainText("GOT-INT-42");
+    await page.keyboard.press("Control+c");
+    await expect(terminal).toContainText("GOT-INT-42", { timeout: 15_000 });
+  });
+
+  test("Ctrl+Shift+C only copies, however often it is pressed", async ({ page }) => {
+    const terminal = await terminalOn(page, "local");
+    await trapping(page, terminal, "INT");
+    await select(page, terminal, "READY-42");
+    await page.keyboard.press("Control+Shift+KeyC");
+    await page.keyboard.press("Control+Shift+KeyC");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("READY-42");
+    await expect(terminal.locator(".term-selection-cells > *").first()).toBeAttached();
+    await expect(terminal).not.toContainText("GOT-INT-42");
+  });
+});
+
 // On a Mac copy is Cmd+C, so Ctrl+C stays the program's while a selection is held, as in every macOS terminal (#2625).
 // Elsewhere a plain Ctrl+C on a held selection copies it (terminal-focus.e2e.ts).
 test.describe("on a Mac", () => {

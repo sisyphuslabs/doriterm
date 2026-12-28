@@ -37,6 +37,7 @@ export const runInput: z.ZodType<ScenarioRun> = z.looseObject({
   keyP95Ms: measured,
   echoP50Ms: measured,
   echoP95Ms: measured,
+  readyMs: measured,
   attribution: z.object({
     inp: z.object({ event: z.string(), target: z.string(), scripts: z.array(script) }).nullable(),
     top: z.array(script),

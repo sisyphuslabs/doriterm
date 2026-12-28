@@ -162,28 +162,30 @@ describe("fleet event disposal races", () => {
     let cursor = 9;
     let calls = 0;
     let signal: AbortSignal | undefined;
-    const feed = machineFeed({
+    const leave = machineFeed({
       machineId: "a",
       transport: (_request, abort) => {
         calls += 1;
         signal = abort;
         return reply.promise;
       },
-      topics: new Set(["job"]),
-      cursor: undefined,
       schedule: () => () => undefined,
-      push: () => undefined,
-      onCursor: (value) => {
-        cursor = value;
-      },
-      onNoExecutor: (error) => {
-        throw error;
-      },
+      onEnd: () => undefined,
       report: (error) => {
         throw error;
       },
-    });
-    feed.stop();
+    }).join(
+      {
+        topics: new Set(["job"]),
+        push: () => undefined,
+        onCursor: (value) => {
+          cursor = value;
+        },
+        onNoExecutor: () => undefined,
+      },
+      undefined,
+    );
+    leave();
     reply.resolve({ ok: true, kind: "events.read", head: 1, gap: false, events: [] });
     await new Promise(setImmediate);
     expect([cursor, calls, signal?.aborted]).toEqual([9, 1, true]);
@@ -193,10 +195,9 @@ describe("fleet event disposal races", () => {
     const seen: unknown[] = [];
     let cursor = 0;
     const delivered = Promise.withResolvers<void>();
-    const feed = machineFeed({
+    const leave = machineFeed({
       machineId: "a",
-      cursor: 0,
-      topics: new Set(["job"]),
+      onEnd: () => undefined,
       transport: async () => ({
         ok: true,
         kind: "events.read",
@@ -208,21 +209,24 @@ describe("fleet event disposal races", () => {
         ],
       }),
       schedule: () => () => undefined,
-      push: (event) => {
-        seen.push(event.payload);
-        feed.stop();
-        delivered.resolve();
-      },
-      onCursor: (value) => {
-        cursor = value;
-      },
-      onNoExecutor: (error) => {
-        throw error;
-      },
       report: (error) => {
         throw error;
       },
-    });
+    }).join(
+      {
+        topics: new Set(["job"]),
+        push: (event) => {
+          seen.push(event.payload);
+          leave();
+          delivered.resolve();
+        },
+        onCursor: (value) => {
+          cursor = value;
+        },
+        onNoExecutor: () => undefined,
+      },
+      0,
+    );
     await delivered.promise;
     expect([seen, cursor]).toEqual([["first"], 1]);
   });

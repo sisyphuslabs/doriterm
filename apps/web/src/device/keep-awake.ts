@@ -45,7 +45,8 @@ export function useKeepAwake(): boolean {
 const lock = screenWakeLock();
 const awake = lock === null ? null : new ScreenAwake(lock, document);
 let screens = 0;
-const sync = (): void => void awake?.want(keepAwakeStore.value && screens > 0);
+let holds = 0;
+const sync = (): void => void awake?.want(holds > 0 || (keepAwakeStore.value && screens > 0));
 keepAwakeStore.subscribe(sync);
 
 /**
@@ -54,6 +55,16 @@ keepAwakeStore.subscribe(sync);
  * the workspace shows again.
  */
 export const TerminalsOnScreen = createContext(true);
+
+/** Keeps the screen awake whatever the setting says, for a wait that a locked screen would end; returns the release. */
+export function holdScreenAwake(): () => void {
+  holds += 1;
+  sync();
+  return () => {
+    holds -= 1;
+    sync();
+  };
+}
 
 /** Marks a terminal as on screen while it is mounted in a shown workspace, so the screen stays awake. */
 export function useScreenAwake(): void {

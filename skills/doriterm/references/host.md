@@ -11,8 +11,8 @@ const mesh = await dt.mesh.status();
 // Enroll and invite. Keep invite paths private.
 await dt.mesh.enroll("user@box", { dryRun: true });
 const enrolled = await dt.mesh.enroll("user@box");
-await dt.mesh.invite(`${process.env.HOME}/doriterm-invite`);
-await dt.mesh.join(`${process.env.HOME}/doriterm-invite`);
+const { file } = await dt.mesh.invite();
+await dt.mesh.join(file); // on the joining machine, with its own path of the carried file
 
 // Destructive: resolve the exact member, show the preview, get approval, pass the UNCHANGED preview.
 const preview = await dt.mesh.previewRevoke("old-box");

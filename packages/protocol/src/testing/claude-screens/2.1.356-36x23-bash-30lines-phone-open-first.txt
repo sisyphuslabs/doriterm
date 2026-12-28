@@ -1,0 +1,23 @@
+ │ touch probe-q9302a2a-26.txt
+ │ touch probe-q9302a2a-27.txt
+ │ touch probe-q9302a2a-28.txt
+ │ touch probe-q9302a2a-29.txt
+ │ touch probe-q9302a2a-30.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-q9302a2a-1.txt,
+      touch probe-q9302a2a-2.txt,
+      touch probe-q9302a2a-3.txt,
+      touch probe-q9302a2a-4.txt,
+      and touch
+      probe-q9302a2a-5.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+ ↑ 29 more lines
+ tab to amend · esc to cancel

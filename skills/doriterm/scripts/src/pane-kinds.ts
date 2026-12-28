@@ -4,7 +4,7 @@
 // showing it is the one to reuse, so dt.panes and every per-kind call read panes the same way.
 import type { SpaceView } from "./doc.ts";
 import { assertNever, DoritermError } from "./errors.ts";
-import { rawOf, sameJson, text, type Raw } from "./json.ts";
+import { rawOf, text, type Raw } from "./json.ts";
 import type { JsonObject } from "./vendor/doriterm-layout/json.ts";
 
 /** The panel mods as the app names them; shipped names never change. */
@@ -89,7 +89,7 @@ const fromOf = (from: string | undefined, window: string) =>
   from === undefined || from === window ? {} : { from };
 
 /** Which viewer the app draws a file in, by its extension: anything but an image or PDF is text. */
-export const fileKindOf = (path: string): "file" | "image" | "pdf" => {
+const fileKindOf = (path: string): "file" | "image" | "pdf" => {
   const name = fileName(path);
   const dot = name.lastIndexOf(".");
   const ext = dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
@@ -227,22 +227,21 @@ export const readBlock = (
   return { kind, target: target ?? null, props };
 };
 
+/** The props that say what a panel shows, as the app's samePanelTarget reads them; the rest is its view. */
+export const TARGET = ["path", "folder", "on", "url", "via", "core"];
+
 /**
- * Whether a block is the pane to reuse for `spec`: the same file (and machine), page or terminal;
- * the window's one Devices or Sessions pane; any diff pane, which then shows the new file; Files of
- * the same folder (and machine), whatever it has open, selected or filtered.
+ * Whether a block is the pane to reuse for `spec`: the same terminal, or a panel of the same mod and
+ * target, whatever its zoom, page or selection; any diff pane, which then shows the new file.
  */
 export const reuses = (spec: PaneSpec, block: Raw): boolean => {
   const content = rawOf(block["content"]);
   if (spec.kind === "terminal") return text(content, "terminal") === spec.terminal;
   const want = contentOf(spec);
   if (text(content, "mod") !== want["mod"]) return false;
-  if (spec.kind === "diff" || spec.kind === "devices" || spec.kind === "sessions") return true;
-  if (spec.kind === "files") {
-    const props = rawOf(content["props"]);
-    return text(props, "folder") === spec.folder && text(props, "on") === spec.from;
-  }
-  return sameJson(rawOf(content["props"]), want["props"]);
+  if (spec.kind === "diff") return true;
+  const [shown, wanted] = [rawOf(content["props"]), rawOf(want["props"])];
+  return TARGET.every((key) => text(shown, key) === text(wanted, key));
 };
 
 /** What a call that found its target already shown says. */

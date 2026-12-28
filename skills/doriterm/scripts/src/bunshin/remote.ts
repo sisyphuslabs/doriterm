@@ -1,3 +1,4 @@
+import type { Schedule } from "../schedule.ts";
 import type { Hc } from "../hc/client.ts";
 import type { RunScript } from "../dialect/search.ts";
 import type { DevicePolicy } from "./policy.ts";
@@ -10,6 +11,8 @@ export type Remote = {
   readonly signal?: AbortSignal;
   /** The device policy a command on this machine runs under: read live by the executor, a snapshot on the caller side. */
   readonly policy?: () => Promise<DevicePolicy>;
+  /** Waits for a retry; real timers by default. */
+  readonly schedule?: Schedule;
   /** Set by `withToken`: every executor call carries it, and no call runs on the caller side. */
   readonly capabilityToken?: string;
 };

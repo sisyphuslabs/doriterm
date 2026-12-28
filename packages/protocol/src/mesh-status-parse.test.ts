@@ -1,4 +1,6 @@
+import { isMeshName } from "./mesh-name.ts";
 import { describe, expect, test } from "bun:test";
+import { type MeshStatus } from "./mesh-status.ts";
 import { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
 import { parseMeshOfferDoc } from "./mesh-status.ts";
 
@@ -30,6 +32,23 @@ test("pending join readers retain the compared code and the joining person's con
     joinerConfirmed: true,
   };
   expect(parseMeshStatus({ ...status, pending: [pending] })?.pending).toEqual([pending]);
+});
+
+test("a device's request is read without digits, and an assistant's with the scopes it asks for", () => {
+  const [join] = status.pending;
+  if (join === undefined) throw new Error("the status fixture has a pending join");
+  const { code: _code, ...uncoded } = join;
+  const device = { ...uncoded, kind: "device" as const, via: "relay" as const };
+  const agent = { ...join, kind: "agent" as const, via: "lan" as const, mcp: ["read", "act"] };
+  expect(parseMeshStatus({ ...status, pending: [device, agent] })?.pending).toEqual([device, agent] as never);
+});
+
+test("what a waiting agent may do is read only when every word of it is known; else the request stands without it", () => {
+  const agent = { ...status.pending[0], kind: "agent", code: "123 456" };
+  const read = (mcp: unknown) => parseMeshStatus({ ...status, pending: [{ ...agent, mcp }] })?.pending;
+  expect(read(["read", "act"])).toEqual([{ ...agent, mcp: ["read", "act"] }] as never);
+  for (const damaged of [[], "read", ["read", "fly"], ["act"], [1], null])
+    expect(read(damaged)).toEqual([agent] as never);
 });
 
 import { member, self, status } from "./testing/mesh-status.ts";
@@ -76,6 +95,10 @@ function formLeaves(value: unknown, path: Path = []): (readonly [string, Path, s
     formLeaves(item, [...path, Array.isArray(value) ? Number(key) : key]),
   );
 }
+
+/** What is left of a document broken at `path`: nothing, or everything but that one waiting request. */
+const withoutBroken = ([part, index]: Path): MeshStatus | undefined =>
+  part === "pending" ? { ...status, pending: status.pending.filter((_, at) => at !== index) } : undefined;
 
 /** A copy of the status with the value at `path` replaced. */
 function withValueAt(path: Path, replacement: string): unknown {
@@ -138,12 +161,23 @@ describe("parseMeshStatus", () => {
     expect(nestedRows.length).toBeGreaterThan(60);
   });
 
-  test.each(nestedRows)("refuses a document without %s", (_, path, key) => {
-    expect(parseMeshStatus(withoutNested(path, key))).toBeUndefined();
+  test.each(nestedRows.filter(([row]) => !/^notices\.\d+\.id$/.test(row)))(
+    "does not read a document's part without %s",
+    (_, path, key) => {
+      expect(parseMeshStatus(withoutNested(path, key))).toEqual(withoutBroken(path));
+    },
+  );
+
+  test("a member and a join notice are named by a mesh name, and so is the question before a disconnect", () => {
+    const free = "My phone";
+    expect(isMeshName(free)).toBe(false);
+    expect(parseMeshStatus(memberAt(0, { name: free }))).toBeUndefined();
+    const notices = status.notices.map((notice) => ({ ...notice, name: free }));
+    expect(parseMeshStatus({ ...status, notices })).toBeUndefined();
   });
 
-  test.each(formLeaves(status))("refuses %s in another form", (_, path, replacement) => {
-    expect(parseMeshStatus(withValueAt(path, replacement))).toBeUndefined();
+  test.each(formLeaves(status))("does not read %s in another form", (_, path, replacement) => {
+    expect(parseMeshStatus(withValueAt(path, replacement))).toEqual(withoutBroken(path));
   });
 
   test("reads back an over-cap member the view gives no name, key or lineage", () => {
@@ -300,6 +334,15 @@ test("the record set's head is read when present, with the uplink beside it, and
   expect(parseMeshStatus({ ...status, records: { ...records, count: -1 } })).toBeUndefined();
 });
 
+test("a host's join-record problem is read when present, and a broken one refuses the document", () => {
+  expect(parseMeshStatus(status)?.noticesProblem).toBeUndefined();
+  for (const noticesProblem of ["damaged", "unreadable"] as const)
+    expect(parseMeshStatus({ ...status, noticesProblem })?.noticesProblem).toBe(noticesProblem);
+  expect(parseMeshStatus({ ...status, noticesProblem: "lost" })).toBeUndefined();
+  expect(parseMeshStatus({ ...status, noticesProblem: true })).toBeUndefined();
+  expect(parseMeshStatus({ ...status, noticesProblem: "damaged", noticesLost: "l1" })?.noticesLost).toBe("l1");
+});
+
 test("a solo host's joins document is read forward compatibly, and refused in another version (#2939)", () => {
   const fixtureJoin = status.pending[0];
   if (fixtureJoin === undefined) throw new Error("the status fixture has a pending join");
@@ -313,4 +356,29 @@ test("a solo host's joins document is read forward compatibly, and refused in an
   expect(parseSoloJoins(doc)).toEqual({ v: 1, self: status.self, pending: [join] });
   expect(parseSoloJoins({ ...doc, v: 2 })).toBeUndefined();
   expect(parseSoloJoins(null)).toBeUndefined();
+});
+
+test.each(["Minas-MacBook-Pro.local", "DESKTOP-4F2K9QX", "Mina's laptop", "x".repeat(64)])(
+  "a waiting assistant is read by the name its computer has: %p",
+  (name) => {
+    const waiting = { ...status.pending[0], name };
+    const agent = { ...waiting, kind: "agent" };
+    expect(parseSoloJoins({ v: 1, self: status.self, pending: [agent] })?.pending[0]?.name).toBe(name);
+    expect(parseMeshStatus({ ...status, pending: [agent] })?.pending[0]?.name).toBe(name);
+    for (const kind of ["machine", "client"])
+      expect(parseMeshStatus({ ...status, pending: [{ ...waiting, kind }] })?.pending).toEqual([]);
+  },
+);
+
+test.each([
+  { name: "x".repeat(65) },
+  { name: "two\nlines" },
+  { name: "right\u202Eleft" },
+  { name: " " },
+  { code: "1" },
+])("a request in another form is left out, and the others are read: %p", (broken) => {
+  const waiting = { ...status.pending[0], kind: "agent", name: "claude" };
+  const pending = [{ ...waiting, nonce: "broken", ...broken }, waiting];
+  expect(parseMeshStatus({ ...status, pending })?.pending.map((join) => join.name)).toEqual(["claude"]);
+  expect(parseSoloJoins({ v: 1, self: status.self, pending })?.pending.map((join) => join.name)).toEqual(["claude"]);
 });

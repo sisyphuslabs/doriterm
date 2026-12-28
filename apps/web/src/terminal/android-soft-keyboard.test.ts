@@ -201,3 +201,31 @@ test("a new composition after committed letters is sent whole, not taken for the
   compose(f, ["か"]);
   expect(f.sent.join("")).toBe("ababか");
 });
+
+test("a number the keyboard composes again with the next letter is sent once, whatever stands in front of it (#5466)", () => {
+  const typed = [
+    ["404", ["404ㄱ", "404가"]],
+    [" 404", ["404ㄱ", "404가"]],
+    ["11시 404", ["404ㄱ", "404가"]],
+    ["(404", ["404ㄱ", "404가"]],
+    ["-11", ["11ㅅ", "11시"]],
+    ["src/1", ["1a"]],
+    ["3.14", ["14a"]],
+    ["3.14", ["3.14a"]],
+    ["a -1", ["-1a"]],
+  ] as const;
+  const arrived = typed.map(([keys, updates]) => {
+    const f = field();
+    for (const ch of keys) commit(f, ch);
+    compose(f, updates);
+    return f.sent.join("");
+  });
+  expect(arrived).toEqual(["404가", " 404가", "11시 404가", "(404가", "-11시", "src/1a", "3.14a", "3.14a", "a -1a"]);
+});
+
+test("a new composition that only looks like the middle of what was typed is sent whole (#5466)", () => {
+  const f = field();
+  for (const ch of "a 1234") commit(f, ch);
+  compose(f, ["34a"]);
+  expect(f.sent.join("")).toBe("a 123434a");
+});

@@ -1,4 +1,5 @@
 import { MAX_PLAINTEXT } from "@doriface/crypto";
+import { HEADER_BYTES, RPC_CHANNEL } from "@doriface/protocol";
 import type { DataHandler } from "./link.ts";
 
 /** One 60 Hz frame: while someone types, burst reads inside it pack into one Noise record; the first leaves at 0 ms. */
@@ -10,6 +11,16 @@ export const INTERACTIVE_WINDOW_MS = 500;
  * every chunk in the window leaves as one Noise record: at most ~13 records/s instead of one per read.
  */
 export const IDLE_COALESCE_WINDOW_MS = 75;
+
+/** The largest answer that leaves ahead of the window: one a program's output need not wait for. */
+const SMALL_ANSWER_BYTES = 1_024;
+
+/** Whether a chunk is exactly one small frame of the RPC channel. One that only looks so changes when bytes leave, not which. */
+function isSmallAnswer(chunk: Uint8Array): boolean {
+  if (chunk.byteLength < HEADER_BYTES || chunk.byteLength > SMALL_ANSWER_BYTES) return false;
+  const view = new DataView(chunk.buffer, chunk.byteOffset, HEADER_BYTES);
+  return view.getUint32(0, true) === RPC_CHANNEL && view.getUint32(5, true) + HEADER_BYTES === chunk.byteLength;
+}
 
 /** Shared by relay pipes on one gateway. Only the deadline is shared. Each pipe owns its bytes and timer. */
 export interface IdleOutputWindow {
@@ -31,7 +42,8 @@ export interface OutputCoalescerOptions<TTimer = ReturnType<typeof setTimeout>> 
 /**
  * Adaptive byte coalescer for `hc connect` stdout chunks, in two modes:
  * - Interactive (within `interactiveWindowMs` of `markInput()`, or of construction): leading edge. A write after
- *   `windowMs` of quiet with an empty buffer flushes at 0 ms; burst reads inside `windowMs` wait for its timer.
+ *   `windowMs` of quiet with an empty buffer flushes at 0 ms; burst reads inside `windowMs` wait for its timer. Small
+ *   answers have a window of their own: an echo never waits for an answer.
  * - Unattended (no input for `interactiveWindowMs`): trailing edge. The first buffered byte starts an `idleWindowMs`
  *   timer and everything read before it fires leaves as one record.
  * In both, the buffer flushes at once on reaching `maxBytes` (`MAX_PLAINTEXT`, 65 519 bytes), and `markInput()` flushes
@@ -52,6 +64,9 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
   readonly #chunks: Uint8Array[] = [];
   #buffered = 0;
   #lastSentAt = Number.NEGATIVE_INFINITY;
+  #lastAnswerAt = Number.NEGATIVE_INFINITY;
+  /** Whether anything but small answers is buffered. */
+  #holdsOutput = false;
   /** A coalescer starts interactive: it exists because a client just attached, and its first screen should not wait. */
   #lastInputAt: number;
   #timer: TTimer | undefined;
@@ -97,16 +112,23 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
       if (this.#closed) return;
     }
     const interactive = this.interactive;
-    if (interactive && this.#buffered === 0 && this.#now() - this.#lastSentAt >= this.#windowMs) {
+    const answer = interactive && isSmallAnswer(chunk);
+    const quietMs = this.#now() - (answer ? this.#lastAnswerAt : this.#lastSentAt);
+    const leads = interactive && !this.#holdsOutput && quietMs >= this.#windowMs;
+    if (leads && this.#buffered === 0) {
       this.#clearTimer();
-      await this.#deliver(chunk);
+      await this.#deliver(chunk, !answer);
       return;
     }
+    // Output does not wait for answers held back before it: it leaves by its own window and takes them along.
+    if (interactive && !answer && !this.#holdsOutput) this.#clearTimer();
     this.#chunks.push(chunk);
     this.#buffered += chunk.byteLength;
+    if (!answer) this.#holdsOutput = true;
+    if (leads && !answer) return this.#drainAll();
     await this.#drainFull();
     if (!this.#closed && this.#buffered > 0 && this.#timer === undefined) {
-      const delay = interactive ? Math.max(0, this.#windowMs - (this.#now() - this.#lastSentAt)) : this.#idleDelay();
+      const delay = interactive ? Math.max(0, this.#windowMs - quietMs) : this.#idleDelay();
       this.#idleTimer = !interactive;
       this.#timer = this.#schedule(() => {
         this.#timer = undefined;
@@ -175,8 +197,10 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
     return this.#waitInFlight(swallow);
   }
 
-  #deliver(bytes: Uint8Array): Promise<void> {
-    this.#lastSentAt = this.#now();
+  #deliver(bytes: Uint8Array, output = this.#holdsOutput): Promise<void> {
+    if (output) this.#lastSentAt = this.#now();
+    else this.#lastAnswerAt = this.#now();
+    if (this.#buffered === 0) this.#holdsOutput = false;
     const tracked = Promise.try(() => this.#handler(bytes)).finally(() => {
       if (this.#inFlight === tracked) this.#inFlight = undefined;
     });

@@ -1,11 +1,12 @@
 // Selecting and copying text in a text viewer: the selection is the viewer's `selection` prop,
-// `{ startLine, endLine }` (1-based, inclusive), which the viewer marks; copy returns those lines,
-// read through hc on the file's machine.
+// `{ startLine, endLine }` (1-based, inclusive), which the app does not draw; copy returns those
+// lines, read through hc on the file's machine.
 import type { Change, Deps } from "./commit.ts";
 import { DoritermError } from "./errors.ts";
 import { count, rawOf } from "./json.ts";
 import { fileCalls } from "./machine-files.ts";
 import { onOf } from "./rpc.ts";
+import type { DryRun } from "./panel-props.ts";
 import { patchViewer, viewerControls } from "./viewer-controls.ts";
 import { paneOf } from "./viewer-model.ts";
 
@@ -40,23 +41,19 @@ export const viewerSelect = (deps: Deps) => {
   const state = viewerControls(deps).state;
   return {
     /** Selects whole lines of a text viewer (null clears the selection). */
-    select: async (
-      pane: string,
-      range: LineRange | null,
-      given: { readonly dryRun?: boolean } = {},
-    ): Promise<Change> =>
+    select: async (pane: string, range: LineRange | null, given: DryRun = {}): Promise<Change> =>
       range === null
         ? patchViewer(
             deps,
             pane,
             { label: "selection", kinds: ["text"], props: {}, drop: ["selection"] },
-            given.dryRun,
+            given,
           )
         : patchViewer(
             deps,
             pane,
             { label: "selection", kinds: ["text"], props: { selection: { ...checkRange(range) } } },
-            given.dryRun,
+            given,
           ),
     /** The selected text of a text viewer, or of `range` when given; "" when nothing is selected. */
     copy: async (pane: string, range?: LineRange): Promise<string> => {

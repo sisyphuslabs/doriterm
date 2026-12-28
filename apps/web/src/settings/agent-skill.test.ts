@@ -57,6 +57,28 @@ describe("the agent skill line a machine's row shows (#2653)", () => {
     expect(skillLine(status(edited))).toEqual({ lines: ["Agent skill changed by you, so not updated"], action: null });
   });
 
+  test("an update waiting for an open omo session says so and still offers Update", () => {
+    const waiting: SkillDirStatus = {
+      dir: "~/.omo/agent/extensions",
+      state: "outdated",
+      version: "0.1.155",
+      waiting: "open-session",
+    };
+    expect(
+      skillLine({
+        bundled: "0.1.156",
+        dirs: [dir("installed", "0.1.156")],
+        skills: [
+          { name: "doriterm", bundled: "0.1.156", dirs: [dir("installed", "0.1.156")] },
+          { name: "doriterm-dsp", bundled: "0.1.156", dirs: [waiting] },
+        ],
+      }),
+    ).toEqual({
+      lines: ["Agent skill installed v0.1.156", "omo extension update to v0.1.156 waits until no omo session is open"],
+      action: "update",
+    });
+  });
+
   test("every skill the host carries has its line, and one missing skill offers Install for all", () => {
     const line = skillLine({
       ...status(dir("installed", "1.2.0")),

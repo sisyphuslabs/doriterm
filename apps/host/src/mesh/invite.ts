@@ -12,6 +12,7 @@ import { type MeshLines, recordLines } from "./lines.ts";
 import { checkFloor, type CounterFloor } from "./merge.ts";
 import type { PendingJoin, PendingJoins } from "./pending-joins.ts";
 import type { DeviceStore } from "../state/devices.ts";
+import { passFor, type UnaskedPass } from "../state/first-device.ts";
 import { finishJoin, type JoinResumes } from "./join-resumes.ts";
 
 export interface InviteDeps {
@@ -21,7 +22,7 @@ export interface InviteDeps {
   readonly resumes: JoinResumes;
   readonly devices: DeviceStore;
   readonly handshakeHash: Uint8Array;
-  /** Spends the original pairing claim on its first card, rather than on the handshake. */
+  /** Spends the original pairing claim on the first card that may go on, rather than on the handshake. */
   readonly spend: () => boolean;
   /** This host's own card fields, for the found it writes when it has no mesh yet. */
   readonly own: () => Promise<OwnCard>;
@@ -97,6 +98,11 @@ function admit(
   card: CardBody,
   signed: Signed,
   candidate?: MeshCandidate,
+  /**
+   * Set for a machine nobody is asked about, and asked again in the transaction that admits it, so of two at once one is the
+   * first. The owner is told afterwards: this machine shows the member as new.
+   */
+  decide?: () => UnaskedPass | undefined,
 ): readonly Signed[] {
   const refusal = admissionRefusal(card.kind, deps.formatReady?.() ?? NOT_ASKED);
   if (refusal !== undefined) throw new JoinRefused(refusal);
@@ -105,6 +111,7 @@ function admit(
       if (Date.now() >= deps.expiresAt) throw new JoinRefused("the offer expired before the admit was signed");
       const index = deps.mesh.authorizeIndex() ?? new AuthorizeIndex(indexOf(tx.records, tx.view(), 0));
       if (isRejoin(index, card, tx.records)) return tx.records;
+      if (decide !== undefined && decide() === undefined) throw new JoinRefused(NOT_FIRST_ANY_MORE);
       const client = card.kind === "client";
       // Only a client admission waits on the format, so a machine card never asks (#2263).
       const inTx = client
@@ -118,7 +125,7 @@ function admit(
       const room = requireWithin(deps.policy, client ? "devices" : "machines", joining);
       if (!room.allowed) throw new JoinRefused(room.message);
       checkFloor(tx.records, inviter, deps.floor());
-      tx.sign(deps.identity, (n, prev) => ({
+      const admission = tx.sign(deps.identity, (n, prev) => ({
         v: 2,
         mesh: meshId,
         type: "admit",
@@ -127,6 +134,7 @@ function admit(
         prev,
         subject: { card: signed },
       }));
+      if (decide !== undefined) tx.unasked(admission);
       deps.log(
         `mesh: admitted "${card.name}" ${card.hostId}, fingerprint ${fingerprintOf(base64urlDecode(card.noisePub))}`,
       );
@@ -136,8 +144,12 @@ function admit(
     candidate,
   );
   if (card.kind === "client") announceChange(deps);
+  else deps.log(`mesh: New machine "${card.name}" joined your mesh`);
   return records;
 }
+
+/** Another device or machine came in between this machine's offer and its card. */
+const NOT_FIRST_ANY_MORE = "another device was connected first, so this one needs the owner: ask for a new invite";
 
 /**
  * The inviting member's side of a join (sections 4.3 and 4.4), on a session the mesh offer admitted: offer, card
@@ -152,13 +164,19 @@ export async function serveJoin(lines: MeshLines, peerStatic: Uint8Array, deps: 
     release = prepared.release;
     const meshId = prepared.file.meshId;
     const Ni = crypto.getRandomValues(new Uint8Array(32));
-    const commit = deps.pending.isAuto() ? undefined : joinCommit(deps.handshakeHash, Ni);
+    const way = deps.pending.auto();
+    const decide = (): UnaskedPass | undefined =>
+      way === undefined ? undefined : passFor(way, deps.devices, deps.mesh);
+    // Asked now, as the invite is claimed: what is connected may have changed since it was opened.
+    const asks = deps.devices.whileFree(decide) === undefined;
+    if (asks && way !== undefined)
+      deps.log("mesh: asking the owner about this machine: it is not certain to be the first");
+    const commit = asks ? joinCommit(deps.handshakeHash, Ni) : undefined;
     const offer = { mesh: meshId, inviter: base64urlEncode(deps.identity.sign.publicKey), nonce: nonce(), commit };
     lines.send({ t: "offer", ...offer });
     const reply = await byDeadline(lines.next(), deps.expiresAt, "the offer expired before the card arrived");
     lines.expect("refused");
     if (reply.t !== "card") throw new JoinRefused(`expected a card, got ${reply.t}`);
-    if (!deps.spend()) throw new JoinRefused("this invite was used");
     if (lines.closed !== undefined) throw lines.closed;
     const card = checkCard(reply, offer, peerStatic);
     if (card.kind === "client" && commit === undefined) {
@@ -169,12 +187,16 @@ export async function serveJoin(lines: MeshLines, peerStatic: Uint8Array, deps: 
         "this machine's doriface-host is too old to join on an invite that asks: update it, or use the one-line command on the Computer tab of Connect a device",
       );
     }
+    // Spent by the first card that may go on, with nothing awaited since it was judged: a card refused above leaves the
+    // invite good for another machine, and its session has ended.
+    if (!deps.spend()) throw new JoinRefused("this invite was used");
     const index =
       deps.mesh.authorizeIndex() ??
       new AuthorizeIndex(indexOf(prepared.file.records, viewOf(prepared.file.records), 0));
     isRejoin(index, card, prepared.file.records);
     if (commit === undefined) {
-      sendWelcome(lines, admit(deps, meshId, offer.inviter, card, reply, prepared.candidate), meshId);
+      sendWelcome(lines, admit(deps, meshId, offer.inviter, card, reply, prepared.candidate, decide), meshId);
+      deps.log(`mesh: nobody was asked about "${card.name}" (${way})`);
       deps.pending.admitted({ name: card.name, hostId: card.hostId, expiresAt: deps.expiresAt });
       lines.detach();
       return card;

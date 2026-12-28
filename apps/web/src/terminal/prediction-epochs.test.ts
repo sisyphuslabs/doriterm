@@ -144,6 +144,22 @@ describe("a submitted line starts a new epoch (mosh become_tentative on CR)", ()
     expect(texts(h)).toEqual([]);
   });
 
+  test("a line that clears the screen leaves no prediction when the next prompt stands on the same row (#3294)", () => {
+    const h = harness();
+    h.screen.at = { row: 1, col: 0 };
+    h.screen.echo("$ ");
+    h.predictor.reset();
+    confirmed(h, "c");
+    for (const key of "lear;x") h.predictor.typed(key, "key");
+    h.predictor.typed("\r", "key");
+    expect(texts(h)).toEqual([..."lear;x"]);
+
+    // One write: the rest of the echo, the cleared screen, a line of output, and the prompt back on row 1.
+    h.screen.at = { row: 1, col: 2 };
+    h.predictor.wrote();
+    expect(texts(h)).toEqual([]);
+  });
+
   test("the host leaving the input row retires drawn cells without waiting for expiry", () => {
     const h = harness();
     confirmed(h);

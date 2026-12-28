@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BunshinOptions } from "../../src/bunshin/client.ts";
+import type { Schedule } from "../../src/schedule.ts";
 import { canonicalizeJson } from "../../src/bunshin/jcs.ts";
 import type { EndpointTransport } from "../../src/bunshin/endpoint-transport.ts";
 import { fakeEventLog } from "./fake-event-log.ts";
@@ -50,7 +51,7 @@ export const fakeEndpoint = (
   const requests: EndpointRequest[] = [];
   const results = new Map<string, Pending>();
   const artifacts = new Map<string, Uint8Array>();
-  const uploads = new Map<string, Buffer[]>();
+  const uploads = new Map<string, Buffer>();
   const listeners: ((request: EndpointRequest) => void)[] = [];
   const worker: WorkerInfo = {
     pid: 4242,
@@ -123,10 +124,19 @@ export const fakeEndpoint = (
     }
     if (request.kind === "events.read") return events.read(request);
     if (request.kind === "artifact.put") {
-      const held = request.offset === 0 ? [] : (uploads.get(request.sha256) ?? []);
-      const chunks = [...held, Buffer.from(request.base64, "base64")];
-      uploads.set(request.sha256, chunks);
-      const whole = Buffer.concat(chunks);
+      const held = uploads.get(request.sha256) ?? Buffer.alloc(0);
+      const { offset } = request;
+      if (offset > held.length) {
+        const message = `artifact.put chunk at offset ${offset}, but the upload holds ${held.length} bytes`;
+        return { ok: false, error: { code: "artifact_offset", message } };
+      }
+      const chunk = Buffer.from(request.base64, "base64");
+      const whole = Buffer.concat([
+        held.subarray(0, offset),
+        chunk,
+        held.subarray(offset + chunk.length),
+      ]);
+      uploads.set(request.sha256, whole);
       if (request.final) artifacts.set(request.sha256, new Uint8Array(whole));
       return { ok: true, kind: "artifact.put", received: whole.length, stored: request.final };
     }
@@ -145,8 +155,16 @@ export const fakeEndpoint = (
     };
   };
 
+  // A pause moves the clock and is over, as a wait on the machine does.
+  const schedule: Schedule = (ms, fire) => {
+    clock.now += ms;
+    fire();
+    return () => undefined;
+  };
+
   return {
     transport,
+    schedule,
     factory: () => transport,
     requests,
     artifacts,
@@ -208,6 +226,7 @@ export const boxWith = async (
       executor: "auto",
       transport: endpoint.factory,
       now: () => endpoint.clock.now,
+      schedule: endpoint.schedule,
       ...options,
     },
   );

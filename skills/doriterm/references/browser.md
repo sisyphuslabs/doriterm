@@ -52,3 +52,22 @@ await dt.browser.release("local/tb3/p7"); // gives it back; the chip goes away
 - **Errors.** `missing` (no browser pane at that address), `held` (another agent holds it), `not_shown` (no desktop app answered within `answerMs`, default 30 s: the pane's tab must be shown in the desktop app; a browser tab cannot be driven), `taken_back` (the person took it back before the answer), `not_reachable`.
 - The app's endpoint is on the computer running the app: an agent on another machine needs hc to carry that port, which herdr-core does not do yet (herdrdev/herdr-core#484).
 - When the person presses Take back, the connection closes and the next omowright call fails. Connect again ONLY if they agree.
+
+### Handing the page to the person
+
+For a sign-in, or a last press that pays or publishes: the person does it, not the agent.
+
+```js
+const given = await dt.browser.handOver("local/tb3/p7", "Sign in to the registry"); // { handover, next }
+const back = await dt.browser.waitForReturn("local/tb3/p7", { handover: given.handover }); // { outcome, next }
+if (back.outcome === "returned") await dt.browser.connect("local/tb3/p7", { omowright });
+```
+
+- **The reason** is one line of up to 200 characters, shown to the person as your words beside **Give back**. `not_shown` (`unreachable`): no desktop app showed it in 10 s (closed, the tab not shown, or older than this call), so the page was NOT handed over: tell the person yourself and stay off the page until they say they are done.
+- **The page is loaded anew** for the person, always: a half-filled form is gone, so hand over before you fill one in. Sign-ins stay.
+- **While the person has the page** no agent acts on it or reads it, and no browser pane of that window is open to any agent, since they share one session. Open connections are closed first; `connect` to any of them, and every window change that closes, moves or alters the page, is refused (`wrong_state`, code `with_person`), whatever `asked` says. In another pane: `dt.browser.waitForReturn(yourPane)`, then connect again. Only the person's **Give back** in the app ends it: not closing the pane, not a change of the layout, not a restart of the app.
+- Only the agent that drives the pane hands it over (`not_driving`): `connect` first.
+- **`outcome`**: `returned`; `cancelled` (the pane is gone and nothing was given back; every browser pane stays closed until the person presses **Give back**, which the app then shows above the window); `ended` (given back and used since, or another hand-over followed); `with_person` (`timeoutSeconds`, default 180, ran out: wait again, nothing is missed, also after a restart). In another pane, `not_shown` when no app answered: that is no return.
+- **What the return tells**: only that the page is back, not its address or what was typed. After `connect` the agent sees the page as the person left it, so ask for a hand-over that ends on a page without secrets.
+- Outside a terminal the agent is known by its process id, so another process cannot connect after the return: run it in an hc terminal.
+- CLI: `browser hand-over --pane ... --reason ...`, `browser wait-for-return --pane ...`. MCP: `browser_handOver`, `browser_waitForReturn`.

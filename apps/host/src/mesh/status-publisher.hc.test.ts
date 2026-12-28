@@ -1,5 +1,5 @@
 import { HcConnection } from "@doriface/client";
-import { type JsonValue, MESH_STATUS_DOC } from "@doriface/protocol";
+import { type JsonValue, MESH_STATUS_DOC, PAIRED_DEVICES_DOC, type PairedDevicesDoc } from "@doriface/protocol";
 import { expect, test } from "bun:test";
 import { meshFixture } from "../testing/mesh-fixture.ts";
 import { createHcSession } from "../testing/hc-session.ts";
@@ -166,6 +166,94 @@ test("ticks asked for while one waits are that one: a burst of mesh.json writes 
     await publisher.tick();
     expect(refreshes).toBe(2);
     expect(await docOf(session)).toMatchObject({ value: { generation: 2 }, version: 2 });
+  } finally {
+    await publisher.stop();
+    await session.dispose();
+  }
+});
+
+test("a status document rewritten without its notices is restored from the host's own record", async () => {
+  const session = createHcSession("dh-mesh-publish-notice");
+  const publisher = publishMeshStatusOnCore(
+    { hc: session.hc, session: session.name, env: session.env },
+    () => status,
+    status.self,
+    () => {},
+    spawnHcLink,
+    NEVER,
+  );
+  try {
+    await publisher.settled();
+    const first = await docOf(session);
+    expect(first.value).toMatchObject({ notices: [expect.objectContaining({ id: "notice-tablet" })] });
+    await withCore(session, async (core) => {
+      const feed = await core.subscribe();
+      const restored = Promise.withResolvers<{ readonly value: JsonValue; readonly version: number }>();
+      feed.onEvent((event) => {
+        if (event.type !== "doc" || event.machine !== undefined || event.data.name !== MESH_STATUS_DOC) return;
+        if (event.data.version <= first.version + 1) return;
+        void core.call("doc.get", { name: MESH_STATUS_DOC }).then(
+          (doc) => restored.resolve(doc),
+          () => undefined,
+        );
+      });
+      await core.call("doc.set", {
+        name: MESH_STATUS_DOC,
+        value: { ...status, notices: [] },
+        version: first.version,
+      });
+      expect((await restored.promise).value).toMatchObject({
+        notices: [expect.objectContaining({ id: "notice-tablet" })],
+      });
+      feed.close();
+    });
+  } finally {
+    await publisher.stop();
+    await session.dispose();
+  }
+});
+
+const none = () => undefined;
+
+test("a list of paired devices rewritten without its pairings is restored from the host's own", async () => {
+  const session = createHcSession("dh-mesh-publish-devices");
+  const pairing = {
+    id: "p1",
+    kind: "agent",
+    name: "claude",
+    fingerprint: "3FA9",
+    pairedAt: "2026-11-03",
+    unasked: true,
+  };
+  const own = { v: 1, self: status.self, devices: [], recent: [pairing] } as unknown as PairedDevicesDoc;
+  const publisher = publishMeshStatusOnCore(
+    { hc: session.hc, session: session.name, env: session.env },
+    none,
+    status.self,
+    () => {},
+    spawnHcLink,
+    NEVER,
+    undefined,
+    none,
+    none,
+    () => own,
+  );
+  try {
+    await publisher.settled();
+    await withCore(session, async (core) => {
+      const feed = await core.subscribe();
+      const { version } = await core.call("doc.get", { name: PAIRED_DEVICES_DOC });
+      const restored = Promise.withResolvers<void>();
+      feed.onEvent((event) => {
+        if (event.type === "doc" && event.data.name === PAIRED_DEVICES_DOC && event.data.version > version + 1)
+          restored.resolve();
+      });
+      const emptied = { ...own, recent: [] } as unknown as JsonValue;
+      await core.call("doc.set", { name: PAIRED_DEVICES_DOC, value: emptied, version });
+      await restored.promise;
+      expect((await core.call("doc.get", { name: PAIRED_DEVICES_DOC })).value).toMatchObject({ recent: [pairing] });
+      feed.close();
+    });
   } finally {
     await publisher.stop();
     await session.dispose();

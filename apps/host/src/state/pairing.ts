@@ -4,17 +4,31 @@ import {
   CloseCode,
   createPairingOffer,
   type HostPairingSecret,
+  inviteIdOf,
   PAIRING_CODE_ATTEMPTS,
   type PairingOffer,
   PairingGuard,
   pairingSlotOf,
 } from "@doriface/crypto";
 import { join } from "node:path";
-import { ensureStateDir, isRecord, readJson, removeFile, stringField, writePrivateJson } from "./files.ts";
+import {
+  createPrivateBytes,
+  ensureStateDir,
+  isRecord,
+  readJson,
+  removeFile,
+  stringField,
+  writePrivateJson,
+} from "./files.ts";
+import { UNASKED_WAYS, type UnaskedPass, type UnaskedWay } from "./first-device.ts";
 import { DEFAULT_LOCK_TIMEOUT_MS, withStateLock } from "./lock.ts";
+import { type Scope, scopesOf } from "./scopes.ts";
 
 const FILE = "pairing.json";
 const VERSION = 3;
+/** The folder in the state dir for the files of offers that connect without asking, and how this host names each. */
+export const INVITES = "invites";
+const INVITE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Where the typed code's relay slot stands: `pending` until the running host's uplink answers. */
 export type SlotStatus = "pending" | "registered" | "unavailable";
@@ -29,7 +43,21 @@ export interface PendingPairing extends PairingOffer {
   readonly agent: boolean;
   /** Optional capability label shown to callers; it never grants access by itself. */
   readonly scope?: string | undefined;
+  /** Pairs a device for MCP only, and what its sessions may do. */
+  readonly mcp?: readonly Scope[] | undefined;
+  /** Why the owner is not asked before the device is paired. An offer without a reason asks. */
+  readonly unasked?: UnaskedWay | undefined;
+  /** The name this host gave the file in `invites` that holds a script's link; the file is deleted with the offer. */
+  readonly file?: string | undefined;
 }
+
+const unaskedIn = (value: Readonly<Record<string, unknown>>) => {
+  const reason = UNASKED_WAYS.find((known) => known === value["unasked"]);
+  return reason === undefined ? {} : { unasked: reason };
+};
+
+const mcpIn = (value: Readonly<Record<string, unknown>>) =>
+  value["mcp"] === undefined ? {} : { mcp: scopesOf(value["mcp"]) };
 
 export const codeRetired = (pending: PendingPairing): boolean => pending.codeAttempts >= PAIRING_CODE_ATTEMPTS;
 
@@ -43,6 +71,8 @@ export const pendingToWire = (pending: PendingPairing) => ({
   mesh: pending.mesh,
   agent: pending.agent,
   ...(pending.scope === undefined ? {} : { scope: pending.scope }),
+  ...(pending.mcp === undefined ? {} : { mcp: pending.mcp }),
+  ...(pending.unasked === undefined ? {} : { unasked: pending.unasked }),
 });
 
 export function pendingFromWire(value: unknown): PendingPairing {
@@ -69,6 +99,8 @@ export function pendingFromWire(value: unknown): PendingPairing {
     mesh: mesh === true,
     agent: agent === true,
     ...(typeof value["scope"] === "string" ? { scope: value["scope"] } : {}),
+    ...mcpIn(value),
+    ...unaskedIn(value),
   };
 }
 
@@ -79,6 +111,11 @@ export interface PairingClaim {
   readonly retiredCode: boolean;
   /** The offer was an agent offer: the device waits for an owner's approval, until `expiresAt`. */
   readonly agent: boolean;
+  /** What the offer lets an MCP device do; undefined pairs an ordinary device. */
+  readonly mcp?: readonly Scope[] | undefined;
+  readonly unasked?: UnaskedWay | undefined;
+  /** Names the invite this claim is on. */
+  readonly invite: string;
   readonly expiresAt: number;
   /**
    * The handshake completed: burns the whole offer (code and link secret) and returns whether this was its first
@@ -127,7 +164,15 @@ export class PairingStore {
   }
 
   /** `ttlMs` shortens the offer's life below the default (`PAIRING_TTL_MS`), never lengthens it. */
-  offer(now = Date.now(), mesh = false, agent = false, ttlMs?: number, scope?: string): PendingPairing {
+  offer(
+    now = Date.now(),
+    mesh = false,
+    agent = false,
+    ttlMs?: number,
+    scope?: string,
+    mcp?: readonly Scope[],
+    unasked?: UnaskedPass,
+  ): PendingPairing {
     const created = createPairingOffer(now);
     const pending = {
       ...created,
@@ -137,9 +182,36 @@ export class PairingStore {
       mesh,
       agent: agent && !mesh,
       ...(scope === undefined ? {} : { scope }),
+      ...(mcp === undefined ? {} : { mcp }),
+      ...(unasked === undefined ? {} : { unasked: unasked.way }),
     };
-    this.#locked(() => this.#write(pending));
+    this.#locked(() => {
+      this.#dropFile();
+      this.#write(pending);
+    });
     return pending;
+  }
+
+  /**
+   * Writes the link of an offer to a new file only this user can read, and returns its path. This host alone names it, in a
+   * folder of the state dir, which no MCP session reads, and deletes it once the offer is used, expired or replaced.
+   */
+  intoFile(offer: PendingPairing, link: string): string {
+    return this.#locked(() => {
+      const current = this.read();
+      if (current?.linkSecret.toHex() !== offer.linkSecret.toHex())
+        throw new Error("another pairing replaced this offer: run it again");
+      const file = crypto.randomUUID();
+      this.#write({ ...current, file });
+      try {
+        const path = join(ensureStateDir(join(this.#dir, INVITES)), file);
+        createPrivateBytes(path, Buffer.from(`${link}\n`));
+        return path;
+      } catch (error) {
+        this.#removeIfHeld(current);
+        throw error;
+      }
+    });
   }
 
   /** Replaces the code of the pending offer after a relay slot collision; keeps its expiry, link secret and count. */
@@ -227,7 +299,20 @@ export class PairingStore {
     if (linkSecret.byteLength !== 32) throw new Error(`${FILE}: bad link secret`);
     const mesh = value["mesh"] === true;
     const agent = value["agent"] === true;
-    return { code: stringField(value, "code", FILE), linkSecret, expiresAt, slot, codeAttempts, mesh, agent };
+    const code = stringField(value, "code", FILE);
+    const file = typeof value["file"] === "string" ? { file: value["file"] } : {};
+    return {
+      code,
+      linkSecret,
+      expiresAt,
+      slot,
+      codeAttempts,
+      mesh,
+      agent,
+      ...mcpIn(value),
+      ...unaskedIn(value),
+      ...file,
+    };
   }
 
   /** Reports every change this store makes (a pairing used up or burned, a code redrawn, an attempt reserved). */
@@ -254,6 +339,9 @@ export class PairingStore {
       secret,
       retiredCode,
       agent: pending.agent,
+      mcp: pending.mcp,
+      unasked: pending.unasked,
+      invite: inviteIdOf(pending.linkSecret),
       expiresAt: pending.expiresAt,
       complete: (at = Date.now()) =>
         this.#locked(() => {
@@ -275,6 +363,9 @@ export class PairingStore {
       codeAttempts: pending.codeAttempts,
       ...(pending.mesh ? { mesh: true } : {}),
       ...(pending.agent ? { agent: true } : {}),
+      ...(pending.mcp === undefined ? {} : { mcp: pending.mcp }),
+      ...(pending.unasked === undefined ? {} : { unasked: pending.unasked }),
+      ...(pending.file === undefined ? {} : { file: pending.file }),
     });
     this.#changed();
   }
@@ -286,8 +377,14 @@ export class PairingStore {
   /** Removes the offer if the file still holds it (a newer `pair` may have replaced it); the caller holds the lock. */
   #removeIfHeld(offer: PendingPairing): void {
     if (this.read()?.linkSecret.toHex() !== offer.linkSecret.toHex()) return;
+    this.#dropFile();
     removeFile(this.#path);
     this.#changed();
+  }
+
+  #dropFile(): void {
+    const file = this.read()?.file;
+    if (file !== undefined && INVITE.test(file)) removeFile(join(this.#dir, INVITES, file));
   }
 
   #locked<T>(fn: () => T): T {

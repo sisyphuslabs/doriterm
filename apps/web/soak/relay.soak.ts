@@ -20,6 +20,9 @@ const BURST_EVERY = 20;
 /** Every this many minutes, the reporter's case: the link drops and Settings is visited and left at once. */
 const DROP_EVERY_MS = Number(process.env["SOAK_DROP_EVERY_MIN"] ?? 5) * 60_000;
 const DROP_CODE = 4000;
+/** How the host closes a dial from a device it does not take in (CloseCode.UnknownDevice), and how soon at the latest. */
+const UNKNOWN_DEVICE = 4401;
+const REFUSED_ASK_MS = 5_000;
 /** A person's pause between words: the soak is about a session over time, not throughput. */
 const PACE_MS = 500;
 
@@ -27,10 +30,20 @@ interface SocketEvent {
   readonly kind: string;
   readonly type: "open" | "close";
   readonly at: number;
+  /** For a close: how long the socket had been open. */
+  readonly livedMs?: number;
   readonly code?: number;
   readonly reason?: string;
   readonly clean?: boolean;
 }
+
+/**
+ * A page paired with a host that is in no mesh asks it again and again to be taken in, each time on a connection of its
+ * own (roster-refresh.ts, ADMIT_RETRY_MS). The host refuses it at once: that is no break of a line in use. What such a
+ * connection is for is encrypted, so here it is only set apart; refusals.ts holds each against the host's own log.
+ */
+const isRefusedAsk = ({ code, livedMs }: SocketEvent): boolean =>
+  code === UNKNOWN_DEVICE && livedMs !== undefined && livedMs < REFUSED_ASK_MS;
 
 interface Probe {
   readonly token: string;
@@ -60,10 +73,23 @@ function trackSockets(): void {
   Object.defineProperty(window, "__soakFrames", { get: () => frames });
   const events: SocketEvent[] = [];
   Object.defineProperty(window, "__soakSockets", { value: events });
+  // The product's test hook (relay-stall-probe.ts): each relay link a session runs on adds a reader for its stalls.
+  Object.defineProperty(window, "__dorifaceRelayStalls", { value: [] });
+  // Told to the test as it happens: a page that loads anew, or a run that fails, would take the list with it.
+  const seen = (event: SocketEvent): void => {
+    events.push(event);
+    const tell = Reflect.get(window, "__soakSocketSeen") as
+      ((at: number, event: SocketEvent) => Promise<void>) | undefined;
+    void tell?.(performance.timeOrigin + event.at, event);
+  };
   const Native = window.WebSocket;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- addInitScript sends this function alone into the page
-  const kindOf = (url: string): string =>
-    new URL(url, location.href).pathname.replace(/\/v1\/(client|host)\/[^/]+/, "/v1/$1/:hostId");
+  const kindOf = (url: string): string => {
+    const { hostname, pathname } = new URL(url, location.href);
+    // Which relay, never its name: the staging relay's address is a secret, and a run's log is public.
+    const where = hostname === "relay-doriface.omo.dev" ? "production relay" : "another relay";
+    return `${where} ${pathname.replace(/\/v1\/(client|host)\/[^/]+/, "/v1/$1/:hostId")}`;
+  };
   const open = new Set<WebSocket>();
   class Tracked extends Native {
     constructor(url: string | URL, protocols?: string | string[]) {
@@ -71,12 +97,17 @@ function trackSockets(): void {
       const kind = kindOf(String(url));
       this.addEventListener("open", () => open.add(this));
       this.addEventListener("close", () => open.delete(this));
-      this.addEventListener("open", () => events.push({ kind, type: "open", at: performance.now() }));
+      let openedAt = Number.NaN;
+      this.addEventListener("open", () => {
+        openedAt = performance.now();
+        seen({ kind, type: "open", at: openedAt });
+      });
       this.addEventListener("close", (event) =>
-        events.push({
+        seen({
           kind,
           type: "close",
           at: performance.now(),
+          livedMs: performance.now() - openedAt,
           code: event.code,
           reason: event.reason,
           clean: event.wasClean,
@@ -198,8 +229,34 @@ const summary = (values: readonly number[]) => {
   };
 };
 
+interface Stalls {
+  readonly count: number;
+  readonly totalMs: number;
+  readonly longestMs: number;
+}
+
+/** The page's credit stalls, summed over every relay link its sessions ran on (relay-stall-probe.ts); none read, none said. */
+const sumStalls = async (page: Page): Promise<Stalls | undefined> => {
+  const found = await page.evaluate(() => {
+    const readers = Reflect.get(window, "__dorifaceRelayStalls") as (() => Stalls)[] | undefined;
+    return (readers ?? []).map((read) => read());
+  });
+  if (found.length === 0) return undefined;
+  let count = 0;
+  let totalMs = 0;
+  let longestMs = 0;
+  for (const stalls of found) {
+    count += stalls.count;
+    totalMs += stalls.totalMs;
+    longestMs = Math.max(longestMs, stalls.longestMs);
+  }
+  return { count, totalMs: round(totalMs) ?? 0, longestMs: round(longestMs) ?? 0 };
+};
+
 async function pairAndOpen(page: Page, link: string): Promise<Locator> {
   await page.goto(`/pair${new URL(link).hash}`);
+  // A new browser is asked about usage data first; nothing behind that question can be pressed.
+  await page.getByRole("button", { name: "Decline all" }).click({ timeout: 60_000 });
   await page.getByRole("button", { name: "They match" }).click({ timeout: 60_000 });
   await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 120_000 });
   await page
@@ -207,6 +264,7 @@ async function pairAndOpen(page: Page, link: string): Promise<Locator> {
     .or(page.getByRole("button", { name: "Open terminals" }))
     .click();
   await page.getByRole("button", { name: "New tab", exact: true }).click({ timeout: 120_000 });
+  await page.getByRole("menuitem", { name: /^Terminal/ }).click();
   const terminal = page.locator("[data-terminal]").last();
   await terminal.getByRole("textbox").focus();
   // Whatever the host's prompt looks like, the shell is ready once it runs a command.
@@ -225,6 +283,13 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
   page.on("pageerror", (error) => pageErrors.push(String(error)));
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  await page.exposeFunction("__soakSocketSeen", (at: number, { kind, type, livedMs, code, reason }: SocketEvent) => {
+    const end =
+      type === "open"
+        ? ""
+        : ` ${code} "${reason}" after ${Number.isNaN(livedMs) ? "never opening" : `${Math.round(livedMs ?? 0)} ms`}`;
+    console.log(`SOCKET ${new Date(at).toISOString()} ${type} ${kind}${end}`);
   });
   await page.addInitScript(trackSockets);
   await pairAndOpen(page, link);
@@ -312,8 +377,11 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
 
   const sockets = await page.evaluate(() => Reflect.get(window, "__soakSockets") as SocketEvent[]);
   const during = sockets.filter((event) => event.at >= startedAt);
-  const closes = during
-    .filter((event) => event.type === "close" && event.code !== DROP_CODE)
+  const ended = during.filter((event) => event.type === "close" && event.code !== DROP_CODE);
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+  const refusedAsks = ended.filter(isRefusedAsk).map(({ at }) => new Date(timeOrigin + at).toISOString());
+  const closes = ended
+    .filter((event) => !isRefusedAsk(event))
     .map(({ kind, code, reason, clean, at }) => ({
       kind,
       code,
@@ -328,6 +396,7 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
     userAgent: await page.evaluate(() => navigator.userAgent),
     minutes: MINUTES,
     echo: { ...summary(echoes), lost },
+    stalls: { pageToHost: await sumStalls(page) },
     eraseFailures,
     drops,
     diagnostics,
@@ -335,11 +404,12 @@ test("relay soak: typing and output through the relay", async ({ page }) => {
     sockets: {
       opensDuringSoak: opens.map(({ kind, at }) => ({ kind, atS: Math.round((at - startedAt) / 1000) })),
       closes,
+      refusedAsks,
     },
     visibility: (
       await page.evaluate(() => Reflect.get(window, "__soakVisibility") as { at: number; state: string }[])
     ).map(({ at, state }) => ({ state, atS: Math.round((at - startedAt) / 1000) })),
-    reconnects: opens.filter((event) => event.kind.startsWith("/v1/client/")).length,
+    reconnects: opens.filter((event) => event.kind.includes(" /v1/client/")).length,
     pageErrors,
     consoleErrors: { count: consoleErrors.length, first: consoleErrors.slice(0, 20) },
     timeline,

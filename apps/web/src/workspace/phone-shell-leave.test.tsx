@@ -75,7 +75,7 @@ function shell(open: string, onLeave: () => void) {
       backTo={null}
       onSpaceBack={() => undefined}
       onNew={() => undefined}
-      newDisabled={false}
+      newWaiting={null}
       onNewInSpace={() => undefined}
       onCloseTab={() => undefined}
       sheet={false}

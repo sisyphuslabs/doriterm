@@ -58,6 +58,24 @@ describe("organize", () => {
     });
   });
 
+  test("a lane keeps the space it was started for when its tab is renamed first", async () => {
+    const core = fakeCore({
+      spaces: [space("sp-home", "Home", [tab("tb-1", "old", "t1"), tab("tb-2", "old", "t2")])],
+      terminals: [
+        { address: "t1", name: "api", labels: { workspace: "shop-dori", space: "shop-dori" } },
+        { address: "t2", name: "web", labels: { workspace: "shop-dori" } },
+      ],
+    });
+    const workspace = workspaceApi(depsFor(core), await configured({}));
+    await workspace.syncNames();
+    expect(core.labelsOf("t1")).toMatchObject({ space: "Home", workspace: "Home" });
+    await workspace.move(["t2"], "web-dori", { create: true });
+
+    await workspace.organize();
+
+    expect(shape(core.value())).toEqual({ Home: [], "web-dori": ["web"], "shop-dori": ["api"] });
+  });
+
   test("without a rule, a label or a fallback a lane stays where it is and is reported", async () => {
     const core = messy();
     const workspace = workspaceApi(depsFor(core), await configured({ rules: RULES.rules }));

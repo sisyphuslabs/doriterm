@@ -31,28 +31,36 @@ console.log({ stats, exitCode: result.exitCode, timedOut: result.timedOut, stdou
 | Persistent work | `box.spawn(command, { name, labels, cwd })`, then `dt.terminal(address)` |
 | Read, wait, send, keys, label | `term.read(lines)`, `term.wait(options)`, `term.send(text, options)`, `term.keys("down", "enter")`, `term.label(labels)` |
 | Files | `box.files.read/write/edit/list/glob/grep/delete`; bytes: `readBytes` |
-| Browser, ports | `dt.browser.*`, `dt.net.forward()`, `dt.net.connect()` |
+| Browser, ports | `dt.browser.*`, `dt.net.forward()`, `dt.net.connect()`; a sign-in or a paying press is the person's: `dt.browser.handOver(pane, reason)`, then `dt.browser.waitForReturn(pane)` |
 | Mesh, host | `dt.host.status()`, `dt.mesh.status/enroll/invite/join/previewRevoke/revoke/leave/rename()` |
 | Window (not labels) | `dt.workspace.spaces({ on })`, `show(term, space, { name })`, `move(tabs, space)`, `hide(tab)`, `renameTab(tab, name)` (`open(folder)` = folder); `panes/panels/viewer/sessions.*` |
-| Agents, waiting questions | `dt.agents.tree/children/stop/waiting/answer()` |
+| Agents, waiting questions | `dt.agents.start/wait/tree/children/stop/waiting/answer()` |
+| Hand out work, read its result | `dt.agents.handOut(task, { run: ["claude"], on, cwd })`, then `dt.agents.result(task)` |
+| Ask the person, with buttons | `dt.ask.person(question, choices, { key })`, then `dt.ask.wait(key)`; `withdraw/get/list` |
 
 `await using` closes subscriptions at scope exit; spawned jobs stay alive. Shared client: `await dt.close()`. Import `scripts/sdk.ts`, NEVER `src/`.
 
 ## Safety
 
 - Touch ONLY terminals and jobs you started or were given by name.
-- `dt.events()` BEFORE state snapshots. `term.wait()`, never sleep loops.
-- Invite links and host keys stay in private files: `dt.mesh.invite(path)` writes a 0600 invite, returns metadata, never the link.
+- Events BEFORE state snapshots: `await events.next()` is what subscribes. `term.wait()`, never sleep loops.
+- Invite links and host keys stay in private files: `dt.mesh.invite()` writes a 0600 invite in the host's state dir and returns its path, never the link.
 - Destructive mesh: preview, approval, then `dt.mesh.revoke(preview)` / `dt.mesh.leave(preview)`.
 
 ## Long jobs and agents
 
-Start with `box.spawn(...)` or `dt.run(...)`; record the address. Send ONE message with a stable `key` and `expect` occupant when needed, then `term.wait(...)`:
+Start with `box.spawn(...)` or `dt.run(...)`; record the address. **An agent's FIRST task goes into its argv: a message sent while it boots can be lost.** Later messages: `term.send` with a stable `key`, and `expect` when needed: with the `id` of a `term.conversation()` whose `state` is `known` as `expect.conversation`, nothing is typed once the agent went to another conversation (`/new`, `/clear`, `/resume`).
+
+`dt.agents.start("claude" | "codex" | "omo" | <hc template>, task, { name, cwd, on, args })` does that and says whether the task was `delivered`; when not, follow `next`. Then `dt.agents.wait({ for: "any" | "all", since })` instead of polling: a row per child with news, saying what happened and what to do next. Keep its `cursor` for the next `since`; a wait that was cut off, run again with the same `since`, misses nothing.
 
 ```ts
-const term = await box.spawn("omo", { name: "review", cwd: "~/repo", labels: { task: "review" } });
-await dt.terminal(term.address).send("Review src/x.ts.", { key: "review.1" });
-await dt.terminal(term.address).wait({ timeoutSeconds: 300 });
+const term = await box.spawn(["omo", "Review src/x.ts."], { name: "review", cwd: "/repo", labels: { task: "review" } });
+await term.wait({ timeoutSeconds: 300 });
+await term.send("Now src/y.ts.", { key: "review.2" });
 ```
 
+A core restart: reads wait and go again by themselves. A write that failed with code `hc_unreachable` was not sent; after kind `outcome_unknown`, do the read its hint names BEFORE you repeat it.
+
 `references/sdk.md`: signatures, returns, errors. Topics under `references/`: `browser`, `gui`, `mesh`, `host`, `window`, `recipes`, `orchestration`, `bunshin`, `omo`. Build NO workflow on raw CLI syntax.
+
+`bun scripts/cli.ts guide` lists every guide and call from the installed files, offline; `guide <topic>` prints one, `guide browser.open` one call with its input.

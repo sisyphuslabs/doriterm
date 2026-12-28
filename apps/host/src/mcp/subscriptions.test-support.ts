@@ -1,6 +1,7 @@
 import type { HcEvent, HcSnapshot } from "@doriface/protocol";
 import type { PushLink } from "../push/push-stream.ts";
 import { type HcCaller, serveMcpLines } from "./serve.ts";
+import { SCOPES } from "../state/scopes.ts";
 
 export const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 export const SUB = "io.modelcontextprotocol/subscriptionId";
@@ -71,6 +72,7 @@ export function session() {
     close: () => {},
   };
   serveMcpLines(link, {
+    scopes: () => SCOPES,
     hostVersion: "0.0.0-test",
     openHc: async () => core,
     every: (_ms, beat) => {

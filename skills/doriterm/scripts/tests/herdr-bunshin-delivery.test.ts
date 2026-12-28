@@ -22,7 +22,7 @@ describe("one cursor hands out what the command printed, exactly once", () => {
 
   test("text printed later continues the line, and the pieces join to the whole output", async () => {
     const { core, handle } = await started("printf abc; read x; echo def");
-    core.answerNext("terminal.read", screen("abc"));
+    core.answerNext("terminal.read", screen("abc"), () => core.printed("\nabc"));
 
     const stream = handle.output();
     const first = await stream.next();
@@ -122,7 +122,8 @@ describe("one cursor hands out what the command printed, exactly once", () => {
 describe("each call keeps bunshin's cursor", () => {
   const consumed = async () => {
     const { core, handle } = await started("echo one; echo two; read x");
-    core.answerNext("terminal.read", screen("one\ntwo"));
+    // The next read is a real one: before the command has printed, it would show less than this screen did.
+    core.answerNext("terminal.read", screen("one\ntwo"), () => core.printed("one\ntwo\n"));
     const seen = await handle.status();
     return { handle, seen };
   };

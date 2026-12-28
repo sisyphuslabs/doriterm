@@ -1,8 +1,23 @@
 import { isRecord } from "./state/files.ts";
+import { type Scope, scopesOf } from "./state/scopes.ts";
+
+/** What the link in an invite's file is made of beside the host's own keys. */
+export interface LinkForm {
+  readonly relay: string;
+  readonly webOrigin?: string | undefined;
+}
 
 /** One request line on `host.sock` (section 10.1 lists the mesh operations). */
 export type ControlRequest =
-  | { readonly op: "pair" }
+  /** One offer for `doriface-host pair`; with `mcp`, for a device that opens MCP only and may do what it lists. */
+  | {
+      readonly op: "pair";
+      readonly mcp?: readonly Scope[] | undefined;
+      readonly auto?: boolean | undefined;
+      readonly link?: LinkForm | undefined;
+    }
+  /** What `doriface-host pair` waits on: the device that asks to connect, or one whose app is too old to wait. */
+  | { readonly op: "pair-next" }
   /** The desktop app on a machine whose host runs as a service (#2805): one device offer, as the app's own `/v1/pair`. */
   | { readonly op: "pair-offer" }
   | { readonly op: "pair-state" }
@@ -49,13 +64,18 @@ export type ControlRequest =
       readonly ttlMs?: number | undefined;
       /** A human-readable capability label carried with the pending offer. */
       readonly scope?: string | undefined;
+      /** For `auto`: the host writes this link to a file it makes, and answers with the path alone. */
+      readonly link?: LinkForm | undefined;
     }
-  | { readonly op: "mesh-pending" }
+  /** With `invite`, the request that came on that invite, or null; otherwise the first one, waited for. */
+  | { readonly op: "mesh-pending"; readonly invite?: string | undefined }
   | {
       readonly op: "mesh-approve";
       readonly nonce: string;
       readonly approve: boolean;
       readonly code?: string | undefined;
+      /** The invite the answer is about; a request that came on another one is left waiting. */
+      readonly invite?: string | undefined;
     }
   | {
       readonly op: "mesh-join";
@@ -86,6 +106,15 @@ function field<T>(value: unknown, check: (item: unknown) => item is T): T {
 const isString = (value: unknown): value is string => typeof value === "string";
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 
+function linkForm(get: (key: string) => unknown): { readonly link?: LinkForm } {
+  // The host alone names the file: a caller that names one is told, not served another.
+  if (get("file") !== undefined) throw new Error("the host names an invite's file itself: leave the file out");
+  const link = get("link");
+  if (link === undefined) return {};
+  if (!isRecord(link)) throw new Error("malformed control request");
+  return { link: { relay: field(link["relay"], isString), webOrigin: optionalString(link["webOrigin"]) } };
+}
+
 export function parseRequest(line: string): ControlRequest {
   const value: unknown = JSON.parse(line);
   if (!isRecord(value)) throw new Error("unknown control request");
@@ -93,6 +122,13 @@ export function parseRequest(line: string): ControlRequest {
   const op = value["op"];
   switch (op) {
     case "pair":
+      return {
+        op,
+        auto: get("auto") === true,
+        ...(get("mcp") === undefined ? {} : { mcp: scopesOf(get("mcp")) }),
+        ...linkForm(get),
+      };
+    case "pair-next":
     case "pair-offer":
     case "pair-state":
     case "audit-status":
@@ -102,12 +138,13 @@ export function parseRequest(line: string): ControlRequest {
     case "mcp-changed":
     case "mcp-status":
     case "mesh-changed":
-    case "mesh-pending":
     case "mesh-status":
     case "relay-usage":
     case "skill-changed":
     case "telemetry-changed":
       return { op };
+    case "mesh-pending":
+      return { op, invite: optionalString(get("invite")) };
     case "pair-open":
       return { op, agent: get("agent") === true };
     case "device-revoke":
@@ -146,6 +183,7 @@ export function parseRequest(line: string): ControlRequest {
           ? {}
           : { ttlMs: field(get("ttlMs"), (v): v is number => Number.isSafeInteger(v)) }),
         ...(get("scope") === undefined ? {} : { scope: field(get("scope"), isString) }),
+        ...linkForm(get),
       };
     case "mesh-approve":
       return {
@@ -153,6 +191,7 @@ export function parseRequest(line: string): ControlRequest {
         nonce: field(get("nonce"), isString),
         approve: field(get("approve"), isBoolean),
         code: optionalString(get("code")),
+        invite: optionalString(get("invite")),
       };
     case "mesh-join":
       return {

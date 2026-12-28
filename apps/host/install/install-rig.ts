@@ -118,6 +118,43 @@ export function rig(system: "Linux" | "Darwin", machine = "x86_64"): Rig {
   return { root, home, release, stubs, log };
 }
 
+const commandOf = (r: Rig, args: readonly string[]): string[] => [
+  "/bin/sh",
+  r.script ?? SCRIPT,
+  "--from",
+  `file://${r.release}`,
+  ...args,
+];
+const envOf = (r: Rig, extraPath: readonly string[], extraEnv: Readonly<Record<string, string>>) => ({
+  HOME: r.home,
+  PATH: [r.stubs, ...extraPath, "/usr/bin", "/bin"].join(":"),
+  SHELL: "/bin/zsh",
+  TMPDIR: r.root,
+  ...extraEnv,
+});
+const callsOf = (r: Rig): string[] => readFileSync(r.log, "utf8").trim().split("\n").filter(Boolean);
+
+/** Runs the installer in a terminal of its own, as a person does: what it prints there, on stdout and stderr alike. */
+export async function installInTerminal(
+  r: Rig,
+  args: readonly string[] = [],
+  extraEnv: Readonly<Record<string, string>> = {},
+) {
+  let out = "";
+  const decoder = new TextDecoder();
+  const proc = Bun.spawn(commandOf(r, args), {
+    env: envOf(r, [], extraEnv),
+    terminal: {
+      cols: 300,
+      rows: 50,
+      data: (_terminal, bytes) => void (out += decoder.decode(bytes, { stream: true })),
+    },
+  });
+  const code = await proc.exited;
+  return { code, out, calls: callsOf(r) };
+}
+
+/** Runs the installer with no terminal at all, whatever the tests run in: a session of its own has none. */
 export function install(
   r: Rig,
   args: readonly string[] = [],
@@ -125,15 +162,10 @@ export function install(
   extraEnv: Readonly<Record<string, string>> = {},
   cwd?: string,
 ) {
-  const proc = Bun.spawnSync(["/bin/sh", r.script ?? SCRIPT, "--from", `file://${r.release}`, ...args], {
+  const proc = Bun.spawnSync(commandOf(r, args), {
     cwd,
-    env: {
-      HOME: r.home,
-      PATH: [r.stubs, ...extraPath, "/usr/bin", "/bin"].join(":"),
-      SHELL: "/bin/zsh",
-      TMPDIR: r.root,
-      ...extraEnv,
-    },
+    env: envOf(r, extraPath, extraEnv),
+    detached: true,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -141,7 +173,7 @@ export function install(
     code: proc.exitCode,
     out: proc.stdout.toString(),
     err: proc.stderr.toString(),
-    calls: readFileSync(r.log, "utf8").trim().split("\n").filter(Boolean),
+    calls: callsOf(r),
   };
 }
 

@@ -1,7 +1,7 @@
 import { Keyboard } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
-import { keepFocus } from "./extra-key.ts";
+import { keepFocus } from "../lib/keep-focus.ts";
 
 export interface KeyboardButtonProps {
   readonly onPress?: () => void;

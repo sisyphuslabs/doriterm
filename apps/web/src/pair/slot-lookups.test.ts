@@ -17,6 +17,11 @@ const SERVER_ERROR: SlotAnswer = { ok: false, reason: "The relay answered 503. T
 
 /** A relay that records each slot it is asked for and gives `answers` in turn, the last one from then on. */
 function relay(...script: SlotAnswer[]) {
+  return relayFor("", ...script);
+}
+
+/** `relay`, for a page served from `webHost`, the host its own pairing links name. */
+function relayFor(webHost: string, ...script: SlotAnswer[]) {
   const replies = script.length === 0 ? [REFUSED] : script;
   const asked: string[] = [];
   const answers: Promise<SlotAnswer>[] = [];
@@ -26,7 +31,7 @@ function relay(...script: SlotAnswer[]) {
     answers.push(answered);
     return answered;
   };
-  return { asked, answers, lookups: new SlotLookups("wss://relay.example", lookup) };
+  return { asked, answers, lookups: new SlotLookups("wss://relay.example", lookup, webHost) };
 }
 
 /** Types `code` into the field one character at a time, as the pair step reports each change. */
@@ -67,6 +72,32 @@ test("a link typed by hand asks for no slot, though its first letters read as co
     // The pair step stops reporting the text once it holds a `#`.
     typeEach(lookups, link.slice(0, link.indexOf("#")));
     expect(asked).toEqual([]);
+  }
+});
+
+test("a link typed by hand without its scheme asks for no slot, though its host starts like a code (#1817)", () => {
+  for (const link of ["web.example/pair#x", "WEB.EXAMPLE/PAIR#X", " web.example/pair#x"]) {
+    const { asked, lookups } = relayFor("web.example");
+    typeEach(lookups, link.slice(0, link.indexOf("#")));
+    expect(asked).toEqual([]);
+  }
+});
+
+test("a desktop pairing link typed by hand asks for no slot, though `dor` reads as code characters (#1817)", () => {
+  const { asked, lookups } = relay();
+  typeEach(lookups, "doriface://pair");
+  expect(asked).toEqual([]);
+});
+
+test("a code that starts like this app's host is asked for once it can no longer be the host (#1817)", () => {
+  for (const [code, slot] of [
+    ["WEBK 9XQZ", "WEB"],
+    ["WEB4 9XQZ", "WEB"],
+    ["WE7K 9XQZ", "WE7"],
+  ] as const) {
+    const { asked, lookups } = relayFor("web.example");
+    typeEach(lookups, code);
+    expect(asked).toEqual([slot]);
   }
 });
 

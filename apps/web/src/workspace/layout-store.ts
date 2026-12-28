@@ -1,25 +1,17 @@
 import { useSyncExternalStore } from "react";
 import { loadLayout, LAYOUT_KEY, type Layout } from "./layout.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
+import { ValueStore } from "../storage/value-store.ts";
 
-class LayoutStore {
-  #value = loadLayout();
-  #listeners = new Set<() => void>();
-  get value(): Layout {
-    return this.#value;
-  }
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
+class LayoutStore extends ValueStore<Layout> {
   update(patch: Partial<Layout>): void {
-    this.#value = { ...this.#value, ...patch };
-    guardedLocalStorage().setItem(LAYOUT_KEY, JSON.stringify(this.#value));
-    for (const listener of this.#listeners) listener();
+    const next = { ...this.value, ...patch };
+    guardedLocalStorage().setItem(LAYOUT_KEY, JSON.stringify(next));
+    this.set(next);
   }
 }
 
-export const layoutStore = new LayoutStore();
+export const layoutStore = new LayoutStore(loadLayout());
 
 /** The sidebar's width and whether it is the icon rail, and a patch setter for both. */
 export function useSidebarSize(): readonly [Pick<Layout, "sidebarWidth" | "rail">, (patch: Partial<Layout>) => void] {

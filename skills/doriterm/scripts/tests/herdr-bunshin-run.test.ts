@@ -5,7 +5,7 @@ import {
   CommandKilledError,
   StdinActivityTimeoutError,
 } from "../src/bunshin/errors.ts";
-import { shell } from "../src/bunshin/shell.ts";
+import { runShell } from "../src/bunshin/shell.ts";
 import { hcClient } from "../src/hc/client.ts";
 import { localCore, type Limits } from "./support/local-core.ts";
 
@@ -33,20 +33,26 @@ describe("shell", () => {
 
   test("bunshin's own shell still fails at its timeout", async () => {
     const core = localCore();
-    const remote = { hc: hcClient(core.rpc), on: "box", alias: "box" };
+    const box = await core.bunshin.machines.get("box");
     const running = core.nextRunning("machine.exec");
 
-    const outcome = shell(remote, "sleep 20", { timeoutMs: 1000 }).catch((error: unknown) => error);
+    const outcome = box
+      .invoke("shell", { command: "sleep 20", timeoutMs: 1000 })
+      .catch((error: unknown) => error);
     await running;
     core.expireDeadlines();
 
-    expect(String(await outcome)).toMatch(/^Error: timed out after \d+ ms$/);
+    const failed = await outcome;
+    expect(failed).toMatchObject({ kind: "timeout", code: "timed_out" });
+    expect(String(failed instanceof Error ? failed.cause : failed)).toMatch(
+      /^Error: timed out after \d+ ms$/,
+    );
   });
 
   test("a timeout above hc's exec cap runs in a terminal, keeps stdout apart from stderr and cleans up", async () => {
     const { core, remote } = clocked();
 
-    const ran = await shell(remote, "echo out; echo err >&2; exit 5", { timeoutMs: 700_000 });
+    const ran = await runShell(remote, "echo out; echo err >&2; exit 5", { timeoutMs: 700_000 });
 
     expect(ran).toMatchObject({ stdout: "out\n", stderr: "err\n", exitCode: 5, timedOut: false });
     expect(core.calls).toContain("terminal.run");
@@ -57,7 +63,7 @@ describe("shell", () => {
     const { core, remote } = clocked();
     core.failNext("terminal.wait");
 
-    const failure = await shell(remote, "sleep 30", { timeoutMs: 700_000 }).catch(
+    const failure = await runShell(remote, "sleep 30", { timeoutMs: 700_000 }).catch(
       (error: unknown) => error,
     );
 
@@ -68,9 +74,7 @@ describe("shell", () => {
   test("a timeout above one hour is honoured, not cut to one hour", async () => {
     const { clock, core, remote } = clocked();
     const first = core.nextRunning("terminal.wait");
-    const outcome = shell(remote, "sleep 30", { timeoutMs: 7_200_000 }, () => clock.ms).catch(
-      (error: unknown) => error,
-    );
+    const outcome = runShell(remote, "sleep 30", { timeoutMs: 7_200_000 }, () => clock.ms);
     await first;
 
     const second = core.nextRunning("terminal.wait");
@@ -80,7 +84,7 @@ describe("shell", () => {
     clock.ms = 7_200_001;
     core.expireDeadlines();
 
-    expect(String(await outcome)).toContain("timed out after 7200001 ms");
+    expect(await outcome).toMatchObject({ timedOut: true, durationMs: 7_200_001 });
     expect([core.runningTerminals(), core.liveTerminals()]).toEqual([0, 0]);
   });
 });

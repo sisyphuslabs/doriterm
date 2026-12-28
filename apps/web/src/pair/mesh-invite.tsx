@@ -141,13 +141,13 @@ function JoinConfirmation({
   return (
     <>
       <h1 className="text-2xl font-semibold text-balance">
-        {state.phase === "comparing" ? `Does ${inviter} show this code?` : `Waiting for approval on ${inviter}`}
+        {state.phase === "comparing" ? `Have this code typed on ${inviter}` : `Waiting for approval on ${inviter}`}
       </h1>
       <p aria-label="Join code" className="text-center text-4xl font-semibold tracking-widest tabular-nums">
         {state.code}
       </p>
       <p className="max-w-measure text-base text-muted-foreground">
-        {`Look at ${inviter}'s screen, or ask the person who sent the invite by a call or in person, not in the chat that carried the link. If it shows no code or another one, the invite is not from your mesh.`}
+        {`Type it there yourself, or tell it the person who sent the invite by a call or in person, not in the chat that carried the link. If ${inviter} asks for no code or refuses this one, the invite is not from your mesh. An older ${inviter} shows a code instead: it has to be this one.`}
       </p>
       {installed && isIos() ? (
         <p className="text-prose text-muted-foreground">Switch to Safari to approve, then come back.</p>

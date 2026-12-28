@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { ENDPOINT_FOLDER } from "../src/bunshin/wire.ts";
 import type { Clock } from "./clock.ts";
 import { COMMAND_STATES } from "./pty/lifecycle.ts";
-import { checkSession, PTY_FOLDER, ptyPaths, type Roots, UnsafePathError } from "./pty/paths.ts";
+import {
+  checkSession,
+  PTY_FOLDER,
+  ptyPaths,
+  removeOwned,
+  type Roots,
+  UnsafePathError,
+} from "./pty/paths.ts";
 import type { Dial } from "./terminal-ops-reply.ts";
 
 export const SNAPSHOT_RETENTION_MS = 86_400_000;
@@ -42,20 +49,6 @@ export const realPruneIo: PruneIo = {
   unlink: unlinkSync,
 };
 
-/** Removes `<state>/endpoint/pty/<session>.json` and nothing else. */
-export const removeSnapshot = (
-  roots: Roots,
-  session: string,
-  unlink: PruneIo["unlink"] = unlinkSync,
-): void => {
-  const path = ptyPaths(roots, session).snapshot;
-  try {
-    unlink(path);
-  } catch (error) {
-    if (!absent(error)) throw error;
-  }
-};
-
 const sessionOf = (entry: string): string | undefined => {
   if (!entry.endsWith(SUFFIX)) return undefined;
   try {
@@ -89,7 +82,7 @@ export const pruneSnapshots = async (
     const modified = io.modifiedMs(ptyPaths(roots, session).snapshot);
     if (modified === undefined || clock.now() - modified <= SNAPSHOT_RETENTION_MS) continue;
     if (!(await silent(dial, session))) continue;
-    removeSnapshot(roots, session, io.unlink);
+    removeOwned(roots, session, "snapshot", io.unlink);
     removed.push(session);
   }
   return removed;

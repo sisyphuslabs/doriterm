@@ -5,6 +5,7 @@ import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { ConnectionState } from "./store.ts";
 import { LinkCloseError } from "./ws-link.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -28,6 +29,7 @@ function live(): { readonly connection: HcConnection; readonly drop: (error?: Er
     for (const listener of listeners) listener(error);
   };
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "" } },
     onClose: (listener: (error?: Error) => void) => (listeners.push(listener), () => undefined),
     close: () => drop(undefined),
@@ -95,5 +97,34 @@ test("an attempt that never opened is no drop", async () => {
   store.start();
   await reached(store, "failed");
   expect(dropOf(store.state)).toBeUndefined();
+  store.stop();
+});
+
+const outdated = (): Error =>
+  new Error("the connection closed", { cause: new LinkCloseError(4415, "the core changed") });
+
+test("a prepared answer that was out of date is followed by the next dial at once; a second in a row waits as any lost link", async () => {
+  const links = [live(), live(), live()];
+  let dials = 0;
+  const store = new ConnectionStore(RELAY, () => {
+    const link = links[dials];
+    dials += 1;
+    if (link === undefined) throw new Error("one dial too many");
+    return Promise.resolve({ connection: link.connection, path: "relay" as const });
+  });
+  const phases: string[] = [];
+  store.subscribe(() => phases.push(store.state.phase));
+  store.start();
+  await reached(store, "open");
+  phases.length = 0;
+
+  links[0]?.drop(outdated());
+  expect(dials).toBe(2);
+  await reached(store, "open");
+  expect(phases).not.toContain("failed");
+
+  links[1]?.drop(outdated());
+  expect(dials).toBe(2);
+  expect(dropOf(store.state)).toEqual({ code: 4415, byClient: false });
   store.stop();
 });

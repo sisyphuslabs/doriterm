@@ -111,23 +111,34 @@ function gitVersion(read: ReadGit, dir: string, env: GitEnv): Promise<GitVersion
 }
 
 /**
+ * The work tree `dir` is in (`rev-parse --show-toplevel`): empty for a directory that is gone, undefined when git names
+ * none for one that exists, and `GIT_TIMED_OUT` when it was too slow.
+ */
+export async function workTreeOf(dir: string, read: ReadGit): Promise<string | undefined | typeof GIT_TIMED_OUT> {
+  const top = await read(dir, ["rev-parse", "--show-toplevel"]);
+  if (top === GIT_TIMED_OUT) return top;
+  const topDir = top.code === 0 ? top.out.trim() : "";
+  return topDir === "" && existsSync(dir) ? undefined : topDir;
+}
+
+/**
  * The guard for reading `dir`: overrides for its repository and every populated submodule below it, `GIT_TIMED_OUT`
  * when a read was too slow, or undefined when a read is not safe: the repository's own config or index could not be
  * read, git could not name the work tree of a directory that exists, or no override can reach git (a git too old to
  * carry such a key). A directory that is gone needs no guard: git cannot enter it, so its status fails by itself.
+ * `known` is the directory's work tree when the caller has asked `workTreeOf` already.
  */
 export async function guardFor(
   dir: string,
   read: ReadGit,
   env: GitEnv,
+  known?: string,
 ): Promise<GitGuard | undefined | typeof GIT_TIMED_OUT> {
   const version = await gitVersion(read, dir, env);
   const noRenames = version === undefined || atLeast(version, NO_RENAMES);
-  const top = await read(dir, ["rev-parse", "--show-toplevel"]);
-  if (top === GIT_TIMED_OUT) return top;
-  const topDir = top.code === 0 ? top.out.trim() : "";
-  if (topDir === "")
-    return existsSync(dir) ? undefined : { top: "", overrides: [], ignoreSubmodulesDirty: false, noRenames };
+  const topDir = known ?? (await workTreeOf(dir, read));
+  if (topDir === GIT_TIMED_OUT || topDir === undefined) return topDir;
+  if (topDir === "") return { top: "", overrides: [], ignoreSubmodulesDirty: false, noRenames };
   const submodules = await populatedSubmodules(topDir, read);
   if (submodules === GIT_TIMED_OUT || submodules === undefined) return submodules;
   const entries: ScopedEntry[] = [];

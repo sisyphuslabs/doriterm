@@ -1,5 +1,6 @@
 import type { BrowserContext } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { shownDigits } from "./browser-mesh-page.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -159,10 +160,9 @@ test("the pair route joins a mesh with a typed code and both confirmations", asy
     await page.getByLabel("Invite link or code").fill(`${code.slice(0, 4)} ${code.slice(4)}`);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.getByLabel("Join code")).toBeVisible();
+    const digits = await shownDigits(page);
     const pending = await host.pendingJoin();
-    await expect(page.getByLabel("Join code")).toHaveText(pending.code);
-    await host.answerJoin(pending.nonce, pending.code, true);
+    await host.answerJoin(pending.nonce, digits, true);
     await page.getByRole("button", { name: "The codes match", exact: true }).click();
     await expect(page).toHaveURL(/\/settings#machines$/);
     await page.getByRole("button", { name: "Open", exact: true }).click();

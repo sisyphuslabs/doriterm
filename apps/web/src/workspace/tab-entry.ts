@@ -1,6 +1,6 @@
 import { STATUS_ORDER, type WorkspaceTab } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
-import type { LayoutTab } from "./layout-model.ts";
+import { type LayoutTab, tabInstanceOf } from "./layout-model.ts";
 import { programKind, type Session, tabName, tabTitle } from "./model.ts";
 import { panelId } from "./tab-identifiers.ts";
 import { panelIcon } from "./panel-icon.tsx";
@@ -29,8 +29,10 @@ export function tabEntry(
   const statuses = new Set(shown.map(agentStatus));
   // The state that most needs the person among its panes, as the sidebar sections rank them.
   const status = STATUS_ORDER.find((each) => statuses.has(each));
+  const instance = tabInstanceOf(tab);
   return {
     id: tab.key,
+    ...(instance === undefined ? {} : { instance }),
     arrivalKey: tab.mount ?? tab.key,
     title: tabTitle(tabName(tab.name, tab.panes.length === 1 ? first : undefined), position, agent, first),
     controls: panelId(tab.key),

@@ -2,7 +2,7 @@ import { CloseCode, generateX25519, rawStaticKey } from "@doriface/crypto";
 import { parsePolicy } from "@doriface/policy";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, rmSync } from "node:fs";
-import { codeOf, linkOf, pairingHost, type PairingHost, runSession } from "../testing/pairing-harness.ts";
+import { codeOf, letIn, linkOf, pairingHost, type PairingHost, runSession } from "../testing/pairing-harness.ts";
 
 const hosts: PairingHost[] = [];
 const newHost = (options: Parameters<typeof pairingHost>[0] = {}): PairingHost => {
@@ -77,9 +77,9 @@ describe("the plan gate on pairing a device", () => {
     const host = newHost({ policy: parsePolicy('{"plan":"free","limits":{"devices":1}}') });
     const known = generateX25519();
     host.deps.devices.add(known.publicKey, "phone");
-    expect(
-      await runSession(host, { kind: "lan" }, linkOf(host), { staticKey: rawStaticKey(known) }).host,
-    ).toBeDefined();
+    const run = runSession(host, { kind: "lan" }, { ...linkOf(host), wait: true }, { staticKey: rawStaticKey(known) });
+    await letIn(host);
+    expect(await run.host).toBeDefined();
     expect(host.deps.devices.list()).toHaveLength(1);
   });
 });

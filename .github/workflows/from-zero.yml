@@ -39,13 +39,13 @@ on:
       - docs/getting-started.md
       - apps/desktop/e2e/hosted-relay-pair.e2e.ts
 
-# A newer push to dev supersedes the run of the one before it, so it cancels that run rather than waiting about 50
-# minutes behind it (#4090). The merge of a release pull request (release/vX.Y.Z, the commit its tag goes on) has a group
-# of its own, so a later push never cancels the run of the head a release is cut from. The daily run is never cancelled
-# by another; a push still cancels it, since the push tests newer code.
+# Each push to dev runs in a group of its own commit, so nothing here cancels it (#4753). The runs of older commits that a
+# push makes pointless are cancelled by from-zero-superseded.yml, which leaves alone every commit that may still be
+# released. The daily run and one started by hand share a group and wait for each other. A pull request's newer push
+# replaces its older run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && contains(github.event.head_commit.message, '/release/v') && format('-{0}', github.sha) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostAgentSkill, skillCommand } from "../commands/skill.ts";
@@ -91,6 +91,30 @@ describe("skill install with the omo extension", () => {
     writeFileSync(file, "export default () => 'mine';\n");
     await hostAgentSkill(undefined, home, [extension("0.1.38")]).refreshOutdated();
     expect(readFileSync(file, "utf8")).toContain("mine");
+  });
+
+  test("a newer host with the same files writes nothing: omo would reload the extension in every open session (#5249)", async () => {
+    mkdirSync(omoAgent, { recursive: true });
+    await install("0.1.36");
+    const dir = join(omoAgent, "extensions", "doriterm-dsp");
+    const seen = () =>
+      [dir, join(dir, "index.ts"), join(dir, MARKER_FILE)].map((path) => {
+        const { ino, mtimeMs, ctimeMs } = statSync(path);
+        return { ino, mtimeMs, ctimeMs };
+      });
+    const before = seen();
+    const newer = hostAgentSkill(undefined, home, [{ ...extension("0.1.36"), version: "0.1.37" }]);
+
+    await newer.refreshOutdated();
+
+    expect(seen()).toEqual(before);
+    const status = await newer.status();
+    expect(status.dirs.map((each) => each.state)).toEqual(["installed"]);
+
+    // Changed by hand, it is still no update left undone: this host has nothing new for it.
+    writeFileSync(join(dir, "index.ts"), "export default () => 'mine';\n");
+    await newer.refreshOutdated();
+    expect((await newer.status()).update?.kept ?? []).toEqual([]);
   });
 
   test("the status names the extension beside the skill, with the directory it is in", async () => {

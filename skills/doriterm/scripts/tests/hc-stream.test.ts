@@ -2,12 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserHostApi } from "../src/browser-host.ts";
-import type { EventSource, HcEvent } from "../src/events.ts";
 import { DoritermError } from "../src/errors.ts";
 import { openStream } from "../src/hc-stream.ts";
 import { netApi } from "../src/net.ts";
-import type { Rpc } from "../src/rpc.ts";
 
 // A core speaking hc's framed mode on a unix socket: it answers the call with `reply`, then
 // runs `serve` with a way to send frames and every frame the client sent on the stream.
@@ -172,60 +169,5 @@ describe("a stream channel to hc", () => {
       .connect(3000)
       .catch((e: unknown) => e);
     expect(codeOf(error)).toEqual(["unsupported", "needs_hc"]);
-  });
-});
-
-describe("the pane's browser", () => {
-  const noEvents: EventSource = async function* () {};
-  const holds =
-    (holder: object): Rpc =>
-    (method) =>
-      Promise.resolve(
-        method === "doc.get" ? { version: 1, value: { holds: { "local/tb1/p2": holder } } } : {},
-      );
-
-  test("another agent holding the pane refuses the stream before it opens", async () => {
-    const unix = fakeCore({ result: { channel: 3, focused: false } });
-    const browser = browserHostApi({
-      rpc: holds({ kind: "agent", terminal: "t9" }),
-      socket: () => unix,
-      caller: "t4",
-      events: noEvents,
-    });
-    const error = await browser.stream("box/tb1/p2", { onData: () => {} }).catch((e: unknown) => e);
-    expect(codeOf(error)).toEqual(["wrong_state", "held"]);
-  });
-
-  test("an agent never gets a pane a person keeps focused", async () => {
-    const unix = fakeCore({ result: { channel: 3, focused: true } });
-    const browser = browserHostApi({
-      rpc: holds({ kind: "agent", terminal: "t4" }),
-      socket: () => unix,
-      caller: "t4",
-      events: noEvents,
-    });
-    const error = await browser
-      .stream("box/tb1/p2", { onData: () => {}, focusWaitMs: 50 })
-      .catch((e: unknown) => e);
-    expect(codeOf(error)).toEqual(["wrong_state", "held"]);
-  });
-
-  test("an agent goes on once the person leaves the pane", async () => {
-    const unix = fakeCore({ result: { channel: 3, focused: true } });
-    const events: EventSource = async function* () {
-      yield {
-        kind: "event",
-        value: { type: "browser", data: { id: "box/tb1/p2", event: "focus", focused: false } },
-      } satisfies HcEvent;
-    };
-    const browser = browserHostApi({
-      rpc: holds({ kind: "agent", terminal: "t4" }),
-      socket: () => unix,
-      caller: "t4",
-      events,
-    });
-    const stream = await browser.stream("box/tb1/p2", { onData: () => {}, focusWaitMs: 60_000 });
-    expect(stream.result["channel"]).toBe(3);
-    stream.close();
   });
 });

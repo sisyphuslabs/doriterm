@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { routeOnlyRelay } from "./browser-mesh-page.ts";
+import { routeOnlyRelay, shownDigits } from "./browser-mesh-page.ts";
 import { startFakeRelayHost } from "./relay-route.ts";
 
 for (const phone of [false, true]) {
@@ -21,9 +21,9 @@ for (const phone of [false, true]) {
       await page.getByLabel("This browser's name").fill("desktop-browser");
       await page.getByRole("button", { name: "Join", exact: true }).click();
       const pending = await host.pendingJoin();
-      await expect(page.getByLabel("Join code")).toHaveText(pending.code);
+      const digits = await shownDigits(page);
       await page.getByRole("button", { name: "The codes match", exact: true }).click();
-      await host.answerJoin(pending.nonce, pending.code, true);
+      await host.answerJoin(pending.nonce, digits, true);
       await expect(page.getByRole("list", { name: "Machines", exact: true })).toContainText("Online", {
         timeout: 25_000,
       });

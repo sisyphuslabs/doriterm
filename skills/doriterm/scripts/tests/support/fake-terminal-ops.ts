@@ -228,10 +228,12 @@ export class FakeTerminalOps implements TerminalOps {
     const cursor = args.last_seq;
     const ready = (): boolean => {
       const term = this.known("wait_for_command", args.handle_id);
-      const wanted: readonly CommandState[] = args.until ?? [];
-      return (
-        term.text.length > (cursor ?? 0) || ended(term) || wanted.includes(term.lifecycle.state)
-      );
+      const wanted: readonly CommandState[] | undefined = args.until;
+      if (ended(term)) return true;
+      // As endpoint/pty/session.ts: a wait for a state holds through output.
+      return wanted === undefined
+        ? term.text.length > (cursor ?? 0)
+        : wanted.includes(term.lifecycle.state);
     };
     this.after(this.known("wait_for_command", args.handle_id), cursor);
     const deadline = this.clock.ms + (args.yield_ms ?? 0);
@@ -252,9 +254,9 @@ export class FakeTerminalOps implements TerminalOps {
     const reply = term.onStdin?.(data);
     if (reply !== undefined) this.emit(term.id, reply);
     if (args.expectActivityMs === undefined)
-      return this.frame(term, reply ?? "", args.lifecycleVersion === 1);
+      return this.frame(term, this.after(term, undefined), args.lifecycleVersion === 1);
     const stdinEffect = { acceptedBytes: Buffer.byteLength(data), observed: reply !== undefined };
-    const frame = this.frame(term, reply ?? "", true, { stdinEffect });
+    const frame = this.frame(term, this.after(term, undefined), true, { stdinEffect });
     if (this.activityTimeoutAsError && !stdinEffect.observed) {
       const error = machineError("stdin_activity_timeout", "no terminal activity observed", frame);
       throw new BunshinSessionError("write_stdin", "box", error);

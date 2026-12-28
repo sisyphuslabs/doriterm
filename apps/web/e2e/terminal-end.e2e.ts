@@ -87,12 +87,13 @@ test("keys typed offline for a kept program that is lost and restarted meanwhile
   // The keys are dropped either way, and the person is told: by the reattach, which finds another program there, or
   // first by the 10 s bound on what waits for a link that is down, when the restart and the reconnect take longer (#2266).
   const notSent =
-    /Typed input was not sent because (the program restarted|this terminal could not be reached for 10 s)/;
-  // Said on that terminal, small and outside it, with the whole sentence in its detail (unsent-notice.ts).
-  await expect(page.locator("[data-unsent-input]")).toHaveAttribute("title", notSent, { timeout: 20_000 });
+    /Not sent: your last typing \((the program restarted|the connection was away for more than 10 seconds)\)/;
+  // Said in that terminal, which sends nothing more until the person answers: the rest of a line is not for the new shell.
+  await expect(page.locator("[data-held-input]")).toContainText(notSent, { timeout: 20_000 });
 
   const restarted = page.locator(`[data-terminal="${address}"]:not([data-before-restart])`);
   await expect(restarted).toContainText("$", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Type on", exact: true }).click();
   await restarted.getByRole("textbox").focus();
   await page.keyboard.type("echo fence-$((1+2))");
   await page.keyboard.press("Enter");
@@ -140,7 +141,7 @@ test("a reconnect inside a kept program's restart shows it restarting, not an er
   expect(await page.evaluate(() => Reflect.get(window, "attachErrors"))).toEqual([]);
 });
 
-const NOT_SENT = "Typed input was not sent because the program restarted";
+const NOT_SENT = "Not sent: your last typing (the program restarted)";
 
 test("when the restarted program's view arrives before the old view's reattach, the queued keys still never run", async ({
   page,
@@ -149,9 +150,9 @@ test("when the restarted program's view arrives before the old view's reattach, 
     const seen = new WeakSet<Element>();
     Object.assign(window, { notSent: 0 });
     new MutationObserver(() => {
-      for (const heading of document.querySelectorAll("[data-unsent-input]")) {
-        if (!(heading.getAttribute("title") ?? "").startsWith(title) || seen.has(heading)) continue;
-        seen.add(heading);
+      for (const notice of document.querySelectorAll("[data-held-input]")) {
+        if (!notice.textContent.includes(title) || seen.has(notice)) continue;
+        seen.add(notice);
         Object.assign(window, { notSent: Number(Reflect.get(window, "notSent")) + 1 });
       }
     }).observe(document, { subtree: true, childList: true, characterData: true });
@@ -183,12 +184,11 @@ test("when the restarted program's view arrives before the old view's reattach, 
   const restarted = page.locator(`[data-terminal="${address}"]:not([data-before-restart])`);
   await expect(restarted).toHaveCount(1, { timeout: 20_000 });
   await expect(page.locator(`[data-terminal="${address}"][data-before-restart]`)).toHaveCount(0);
-  await expect(page.locator("[data-unsent-input]")).toHaveAttribute("title", new RegExp(`^${NOT_SENT}`), {
-    timeout: 15_000,
-  });
+  await expect(page.locator("[data-held-input]")).toContainText(NOT_SENT, { timeout: 15_000 });
   release();
 
   await expect(restarted).toContainText("$", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Type on", exact: true }).click();
   await restarted.getByRole("textbox").focus();
   await page.keyboard.insertText("echo fence-$((1+2))");
   await page.keyboard.press("Enter");

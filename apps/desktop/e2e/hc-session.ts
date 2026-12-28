@@ -37,6 +37,7 @@ export function scratchHcSession(hc = process.env["HC_BIN"]): {
     XDG_STATE_HOME: join(dir, "state"),
     XDG_RUNTIME_DIR: join(dir, "run"),
     HC_SOCKET: join(dir, "c.sock"),
+    DORIFACE_SYSTEM_LOG: "off",
   };
   // A neutral core name, so the status bar does not show this machine's name in screenshots.
   const coreDir = join(env.XDG_STATE_HOME, "herdr-core", name);

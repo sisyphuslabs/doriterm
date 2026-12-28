@@ -1,0 +1,23 @@
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ touch probe-q7cb127c-1.txt
+ │ touch probe-q7cb127c-2.txt
+ │ touch probe-q7cb127c-3.txt
+ │ touch probe-q7cb127c-4.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-q7cb127c-1.txt,
+      touch probe-q7cb127c-2.txt,
+      touch probe-q7cb127c-3.txt,
+      and touch
+      probe-q7cb127c-4.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+ ↑ 4 more lines
+ Tab to amend · Esc to cancel

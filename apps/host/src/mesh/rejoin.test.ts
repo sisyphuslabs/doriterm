@@ -15,6 +15,7 @@ import {
 } from "../testing/join-harness.ts";
 import { cardFor, type Machine, machine, noiseOf, signPubOf } from "../testing/mesh-history.ts";
 import { PendingJoins } from "./pending-joins.ts";
+import { passOf } from "../testing/passes.ts";
 
 afterEach(removeSides);
 
@@ -22,7 +23,7 @@ const records = (s: Side): readonly Signed[] => s.mesh.read()?.records ?? [];
 const types = (s: Side): readonly (string | undefined)[] => records(s).map((record) => parseRecord(record)?.type);
 const autoJoins = (): PendingJoins => {
   const pending = new PendingJoins();
-  pending.setAuto(Date.now() + 60_000);
+  pending.setAuto(passOf("script-machine"), Date.now() + 60_000);
   return pending;
 };
 

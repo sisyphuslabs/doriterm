@@ -88,6 +88,9 @@ function isLine(pid: number): boolean {
   return seen.includes("/machine-connect.ts") && seen.includes(session);
 }
 
+/** The processes of the lines to the machine that are up. */
+export const lineProcesses = (): number[] => dialedLines().filter(isLine);
+
 /** How many lines have been dialed to the machine so far; read before a drop, it marks where hc's redial will land. */
 export const linesDialed = (): number => dialedLines().length;
 

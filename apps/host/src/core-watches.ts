@@ -1,4 +1,6 @@
+import { PreparedHello } from "./e2ee/prepared-hello.ts";
 import { endSweeper } from "./end-sweeper.ts";
+import { stopWriter } from "./host-writers.ts";
 import { type HcTarget, spawnHcLink } from "./mesh/hc-machines.ts";
 import { compareHcVersions } from "@doriface/protocol";
 import { meshProgram } from "./mesh/program.ts";
@@ -10,6 +12,8 @@ import type { UsageRecorder } from "./telemetry/usage-counts.ts";
 export interface CoreWatches {
   /** Opens every watch that is not open, as a client connects: a watch whose core restarted is opened again. */
   ensure(): void;
+  /** The core's answer to a client's hello, read from the end sweeper's connection (#1271). */
+  readonly hello: PreparedHello;
   /** The OSC 7577 token hook for one client connection; undefined while program resume is off. */
   readonly runTokens: (() => RunTokens) | undefined;
   stop(): Promise<void>;
@@ -36,7 +40,9 @@ export function coreWatches(
   started: (name: string, stop: () => unknown, kill?: () => readonly string[]) => void,
 ): CoreWatches {
   const usage = options.dayUsage;
-  const ends = endSweeper(core, options.log, spawnHcLink, usage === undefined ? undefined : coreUsage(usage));
+  const hello = new PreparedHello();
+  const link = (target: HcTarget) => hello.watch(spawnHcLink(target));
+  const ends = endSweeper(core, options.log, link, usage === undefined ? undefined : coreUsage(usage));
   started(
     "end sweeper",
     () => ends.stop(),
@@ -66,9 +72,10 @@ export function coreWatches(
       void ends.ensure();
       void resume?.ensure();
     },
+    hello,
     runTokens: resume === undefined ? undefined : () => runTokens((run) => resume.started(run)),
     stop: async () => {
-      await Promise.all([ends.stop(), resume?.stop()]);
+      await Promise.all([stopWriter(ends), stopWriter(resume)]);
     },
   };
 }

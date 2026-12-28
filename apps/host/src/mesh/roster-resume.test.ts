@@ -7,6 +7,7 @@ import { cardBody } from "../state/mesh.ts";
 import { side } from "../testing/join-harness.ts";
 import { noiseOf, signPubOf } from "../testing/mesh-history.ts";
 import { clearRosterResumes, fixture, open, required, droppedJoin, resume } from "../testing/roster-resume-harness.ts";
+import { passOf } from "../testing/passes.ts";
 afterEach(clearRosterResumes);
 
 test("a drop before reveal resumes on authenticated roster with the original code and admits once", async () => {
@@ -59,7 +60,7 @@ test.each(["denied", "expired"] as const)("a %s pending join cannot reopen a ros
 
 test("a full paired-device budget does not reject a machine before its card is known", async () => {
   const f = fixture();
-  await f.host.pair(true);
+  await f.host.pair(passOf("script-machine"));
   f.devices.add(side("phone").m.identity.noise.publicKey, "phone");
   const limited = { ...f, deps: { ...f.deps, policy: parsePolicy('{"limits":{"devices":1,"machines":2}}') } };
   const dial = await open(limited, "pair", side("machine"));

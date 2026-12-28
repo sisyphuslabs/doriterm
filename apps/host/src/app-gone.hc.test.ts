@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "./auth.ts";
+import { DeviceStore } from "./state/devices.ts";
 import { createHcSession, HELLO } from "./testing/hc-session.ts";
 
 /** The CLI starts from a cold transpiler cache, and the core it dials with it. */
@@ -48,7 +49,7 @@ const freeze = (pid: number): boolean => {
 
 async function hostOfKilledApp(
   extra: readonly string[],
-  beforeTheKill: (url: string, hcPids: () => number[]) => Promise<void> = async () => {},
+  beforeTheKill: (url: string, hcPids: () => number[], stateDir: string) => Promise<void> = async () => {},
 ) {
   const session = createHcSession("dh-app-gone");
   undo.push(() => session.dispose());
@@ -71,13 +72,13 @@ async function hostOfKilledApp(
   }
   const pid = Number(/PID (\d+)/.exec(text)?.[1]);
   undo.push(() => alive(pid) && process.kill(pid, "SIGKILL"));
-  await beforeTheKill(/listening on (\S+)/.exec(text)?.[1] ?? "", () =>
+  const children = (): number[] =>
     Bun.spawnSync(["ps", "-axo", "pid=,ppid="])
       .stdout.toString()
       .split("\n")
       .map((line) => line.trim().split(/\s+/).map(Number))
-      .flatMap(([child = 0, parent]) => (parent === pid ? [child] : [])),
-  );
+      .flatMap(([child = 0, parent]) => (parent === pid ? [child] : []));
+  await beforeTheKill(/listening on (\S+)/.exec(text)?.[1] ?? "", children, stateDir);
   app.kill("SIGKILL");
   await app.exited;
   return pid;
@@ -93,6 +94,18 @@ async function goneWithin(pid: number, ms: number): Promise<boolean> {
 
 test.skipIf(process.platform === "win32")("a host the app started ends when the app is killed (#5208)", async () => {
   expect(await goneWithin(await hostOfKilledApp(["--exit-with-stdin"]), 10_000)).toBe(true);
+});
+
+test.skipIf(process.platform === "win32").each([
+  ["the app started notes that an app uses it", ["--exit-with-stdin"], true],
+  ["someone started by hand notes no app", [], false],
+] as const)("a host %s, by the time it listens", async (_, extra, noted) => {
+  let uses: boolean | undefined;
+  const pid = await hostOfKilledApp(extra, async (_url, _children, dir) => {
+    uses = new DeviceStore(dir).appUses();
+  });
+  expect(uses).toBe(noted);
+  if (!noted) process.kill(pid, "SIGKILL");
 });
 
 test.skipIf(process.platform === "win32")("it ends as well when the core answers nothing", async () => {

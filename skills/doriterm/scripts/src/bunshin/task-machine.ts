@@ -4,6 +4,7 @@ import { CapabilityUnavailableError, direct, session } from "./errors.ts";
 import {
   globResultOf,
   grepResultOf,
+  invokeAnswer,
   messageResultOf,
   processInfoOf,
   readBytesOf,
@@ -12,16 +13,22 @@ import {
   writeResultOf,
 } from "./executor-results.ts";
 import type { Executor } from "./executor.ts";
-import type { ReadHandle, ReadOptions } from "./files.ts";
+import { READ_LIMIT } from "./fs-args.ts";
+import { handleAddress } from "./machine-terminals.ts";
+import { textOf, type ReadHandle, type ReadOptions } from "./files.ts";
 import { abortReason, type Remote } from "./remote.ts";
 import { shellArgs } from "./shell-args.ts";
-import { execResultOf, shellRequest, timeoutAsResult, type ExecOptions } from "./exec.ts";
+import { execResultOf, shellRequest, type ExecOptions } from "./exec.ts";
 import type { ReplayJournalEntry, StepFn, TaskContext } from "./task-context.ts";
 
 // A task-scoped machine sends every op to the executor with the context's wire ordinal, so the
 // executor's ledger can answer a repeated call from what it stored.
 
-const DEFAULT_READ_LIMIT = 64 * 1024 * 1024;
+// The ledger keeps a read's whole answer, so the executor's fs.read has a lower limit than a read
+// outside a task.
+const { max: MOST_READ } = READ_LIMIT;
+const READ_OUTSIDE =
+  "a task reads at most 10 MiB of a file: read it on the machine without withTask";
 // hc carries at most 8 MB of stdin; the request line around the bytes needs room too.
 const EXEC_INPUT_BYTES = 8 * 1024 * 1024 - 64 * 1024;
 
@@ -55,43 +62,49 @@ export type TaskBinding = {
 
 export const taskCalls = (binding: TaskBinding) => {
   const { remote, machineId, alias, executor, context } = binding;
+  const address = handleAddress(remote.on);
   const call = <T>(operation: string, op: string, args: unknown, parse: (value: unknown) => T) =>
     remote.signal?.aborted === true
       ? Promise.reject(abortReason(remote.signal))
       : session(operation, alias, async () =>
           parse(
-            await executor.invoke(remote, machineId, op, args, {
+            await executor.invoke(remote, machineId, op, address.toWire(args), {
               taskId: context.taskId,
               opSeq: context.nextWireOpSeq(),
             }),
           ),
         );
-  const read = (operation: string, path: string, options?: ReadOptions) =>
-    call(
+  const read = <T>(
+    operation: string,
+    path: string,
+    options: ReadOptions | undefined,
+    as: (bytes: Uint8Array) => T,
+  ) => {
+    const limit = Math.min(options?.limitBytes ?? MOST_READ, MOST_READ);
+    return call(
       operation,
       "fs.read",
       {
         path,
-        ...(options?.limitBytes === undefined ? {} : { limit_bytes: options.limitBytes }),
+        ...(options?.limitBytes === undefined ? {} : { limit_bytes: limit }),
         offload: "never",
       },
-      (value) => readBytesOf(value, path, options?.limitBytes ?? DEFAULT_READ_LIMIT),
+      (value) => as(readBytesOf(value, path, limit, limit < MOST_READ ? undefined : READ_OUTSIDE)),
     );
-  const same = (value: unknown): unknown => value;
+  };
   return {
     exec: async (command: string | readonly string[], options?: ExecOptions) => {
       const asked = shellRequest(command, options);
       if (options?.stdin !== undefined) throw notOnTask("exec with stdin");
-      return call("exec", "shell", shellArgs(asked), (value) =>
-        execResultOf(shellResultOf(value)),
-      ).catch(timeoutAsResult);
+      return call("exec", "shell", shellArgs(asked), (value) => execResultOf(shellResultOf(value)));
     },
     fileOps: {
-      readBytes: (path: string, options?: ReadOptions) => read("files.readBytes", path, options),
-      readText: async (path: string, options?: ReadOptions) =>
-        new TextDecoder().decode(await read("files.read", path, options)),
-      readHandle: async (path: string, options?: ReadOptions) =>
-        handleOf(await read("files.readHandle", path, options)),
+      readBytes: (path: string, options?: ReadOptions) =>
+        read("files.readBytes", path, options, (bytes) => bytes),
+      readText: (path: string, options?: ReadOptions) =>
+        read("files.read", path, options, (bytes) => textOf(path, bytes)),
+      readHandle: (path: string, options?: ReadOptions) =>
+        read("files.readHandle", path, options, handleOf),
       write: async (
         path: string,
         content: string | Uint8Array | ReadHandle,
@@ -123,7 +136,7 @@ export const taskCalls = (binding: TaskBinding) => {
     restartAgent: (args: { readonly reason?: string } = {}) =>
       call("restartAgent", "agent.restart", args, restartResultOf),
     invokeServed: (capability: string, args: unknown) =>
-      call(`invoke ${capability}`, capability, args, same),
+      call(`invoke ${capability}`, capability, args, invokeAnswer(capability, args)),
     step: <Result>(name: string, fn: StepFn<Result>): Promise<Result> => context.runStep(name, fn),
     taskJournal: (): readonly ReplayJournalEntry[] => context.snapshot(),
   };

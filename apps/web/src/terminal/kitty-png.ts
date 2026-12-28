@@ -287,6 +287,8 @@ export class KittyPngTranscoder {
 
   #text(data: Uint8Array, from: number): number {
     for (let at = data.indexOf(ESC, from); at >= 0; at = data.indexOf(ESC, at + 1)) {
+      // Colored output holds an escape every few words, almost none of them an APC.
+      if (at + 1 < data.byteLength && data[at + 1] !== APC_INTRODUCER) continue;
       const rest = data.subarray(at, at + 3);
       if (!rest.every((byte, index) => byte === INTRODUCER[index])) continue;
       this.#emitText(data.subarray(from, at));

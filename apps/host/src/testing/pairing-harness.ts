@@ -18,6 +18,7 @@ import { PendingJoins } from "../mesh/pending-joins.ts";
 import { DeviceStore } from "../state/devices.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { PairingStore } from "../state/pairing.ts";
+import { passOf } from "./passes.ts";
 
 /** A host with a fresh state dir and one open offer, and a way to run one client session against it. */
 export function pairingHost(
@@ -26,6 +27,8 @@ export function pairingHost(
     readonly meshOffer?: boolean;
     /** An agent offer (#2939): its pairing waits in `approvals` for an owner's answer. */
     readonly agentOffer?: boolean;
+    /** The offer states no reason not to ask, as a terminal's `pair` opens it: a device waits in `approvals`. */
+    readonly asks?: boolean;
     readonly dir?: string;
     /** The plan the host runs under; open when a test names none. */
     readonly policy?: PlanPolicy;
@@ -37,7 +40,16 @@ export function pairingHost(
   const logs: string[] = [];
   const log = (line: string): void => void logs.push(line);
   const pairing = new PairingStore(dir, log);
-  const offer = pairing.offer(Date.now(), options.meshOffer === true, options.agentOffer === true);
+  const unasked = options.asks === true ? undefined : passOf("script-device");
+  const offer = pairing.offer(
+    Date.now(),
+    options.meshOffer === true,
+    options.agentOffer === true,
+    undefined,
+    undefined,
+    undefined,
+    unasked,
+  );
   const approvals = new PendingJoins();
   const deps: E2eeDeps = {
     identity: generateHostIdentity(),
@@ -88,6 +100,12 @@ export function runSession(
     () => undefined,
   );
   return { clientEnd, hostEnd, host: hostSide, client };
+}
+
+/** The owner's answer to the device that asks next, by the digits its own handshake gives. */
+export async function letIn(host: PairingHost): Promise<void> {
+  const { nonce, code } = await host.approvals.next();
+  host.approvals.decide(nonce, true, code);
 }
 
 export const codeOf = (host: PairingHost, name = "phone", code = host.offer.code): PairingSecret => ({

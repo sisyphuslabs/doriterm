@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { FrameDecoder, FrameKind } from "@doriface/protocol";
-import { expect, laidOutBox, openNewTerminal, terminalCount, test, pressNewTab } from "./fixtures.ts";
+import { expect, laidOutBox, openNewTerminal, terminalCount, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -11,18 +11,6 @@ const isKeyQ = (frame: { channel: number; kind: number; payload: Uint8Array }) =
   frame.channel !== 0 && frame.kind === FrameKind.Data && Buffer.from(frame.payload).toString() === "q";
 
 const attaches = (frames: readonly string[]) => frames.filter((frame) => frame.includes('"terminal.attach"'));
-
-/** Whether the page has written its layout, and has the host's answer to every read and write of it. */
-function layoutSaved(socket: { sent(): readonly string[]; received(): readonly string[] }): boolean {
-  const calls = socket
-    .sent()
-    .filter((frame) => /"method":"doc\.(get|set)"/.test(frame) && frame.includes('"name":"herdr-app"'));
-  const answered = socket.received().join("\n");
-  return (
-    calls.some((frame) => frame.includes('"method":"doc.set"')) &&
-    calls.every((frame) => answered.includes(`{"id":${/"id":(\d+)/.exec(frame)?.[1]},`))
-  );
-}
 
 test("a connection blip keeps the terminal on screen and runs what was typed meanwhile exactly once", async ({
   page,
@@ -111,23 +99,6 @@ test("a terminal whose program ends while the connection is down closes its tab 
   await expect.poll(socket.opened, { timeout: 15_000 }).toBeGreaterThan(opened);
   await expect(tabs).toHaveCount(tabsBefore - 1, { timeout: 15_000 });
   await expect(page.getByText(/has finished/)).toHaveCount(0);
-});
-
-test("New tab while reconnecting says it could not open one instead of doing nothing", async ({ page }) => {
-  const socket = await routeHcSocket(page);
-  await page.goto("/");
-  await openNewTerminal(page);
-  // A layout read or write the drop cuts off leaves the layout unavailable, and New tab is then offered disabled
-  // (layoutFreeze, #2455), not offered and refused: this case is the layout at rest before the drop (#2665). The new
-  // tab's write can still be ahead when its terminal is up, so that write is waited for, not only its answer.
-  await expect.poll(() => layoutSaved(socket)).toBe(true);
-  await socket.drop(true);
-  // The page has noticed the drop once it redials and is refused (the notice itself waits 10 s).
-  await expect.poll(socket.refused).toBeGreaterThan(0);
-  await pressNewTab(page.getByRole("button", { name: "New tab" }));
-  await expect(page.getByText("Could not open a new tab")).toBeVisible();
-  await expect(page.getByText(/try again once it is back/)).toBeVisible();
-  socket.restore();
 });
 
 test("the reconnect label counts down to the next attempt", async ({ page }) => {

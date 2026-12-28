@@ -22,6 +22,9 @@ if (ownRun !== undefined) {
 const homeOnly = process.env[RUN_DIR] === undefined ? makeRunDir("dh-home-") : undefined;
 moveHome(join(process.env[RUN_DIR] ?? homeOnly ?? "", "home"));
 
+// Nor does a host of a test write to this machine's own log.
+process.env["DORIFACE_SYSTEM_LOG"] = "off";
+
 // Preloaded by bunfig.toml, so it runs once every test file has: a scratch herdr core still serving then would
 // outlive the run, detached from it, so the run fails after stopping it. Under `bun run test` it also records what the
 // suite leaves running, for the runner to wait for and stop (see recordLeft).

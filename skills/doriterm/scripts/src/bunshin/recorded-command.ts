@@ -14,26 +14,23 @@ import {
   hasExited,
   killedSnapshot,
   lifecycleArgs,
+  readerFromStart,
   statusOf,
 } from "./recorded-command-core.ts";
 import { translate } from "./recorded-command-failure.ts";
-import { poll, STATUS_YIELD_MS, WAIT_YIELD_MS } from "./recorded-command-poll.ts";
+import { read, STATUS_YIELD_MS, WAIT_YIELD_MS } from "./recorded-command-poll.ts";
 import { type RecordedWaitResult, waitExit, waitUntil } from "./recorded-command-wait.ts";
 import { recordedWriter } from "./recorded-command-write.ts";
 import { LIFECYCLE_FEATURE, parseTerminalResult, type TerminalOps } from "./terminal-wire.ts";
 
-/** An exited command is finished knowledge: the machine reaps it, so its last frame is served. */
 const status = async (core: Core): Promise<CommandStatus> => {
-  if (core.cachedStatus !== undefined) return core.cachedStatus;
-  if (hasExited(core.latest)) {
-    core.statusCursor = core.latest.lastSeq;
-    return statusOf(core, core.latest, core.statusOmitted);
-  }
-  const polled = await poll(core, core.statusCursor, STATUS_YIELD_MS);
-  if (polled === undefined) return killedSnapshot(core);
-  core.statusCursor = polled.frame.lastSeq;
-  core.statusOmitted += polled.omittedBytes;
-  return statusOf(core, polled.frame, core.statusOmitted);
+  const known = core.cachedStatus ?? core.statusEnd;
+  if (known !== undefined) return known;
+  const frame = await read(core, core.statusReader, STATUS_YIELD_MS);
+  if (frame === undefined) return killedSnapshot(core);
+  const answer = statusOf(core, frame, core.statusReader.omitted);
+  if (hasExited(frame)) core.statusEnd = answer;
+  return answer;
 };
 
 /** A kill becomes final only once the machine confirms it; a failed kill leaves it running. */
@@ -61,15 +58,14 @@ const kill = async (core: Core): Promise<void> => {
 
 async function* stream(core: Core): AsyncGenerator<string, void, void> {
   if (core.killed) return;
-  if (core.initial.output.length > 0) yield core.initial.output;
-  if (hasExited(core.initial)) return;
-  let cursor = core.initial.lastSeq;
+  const reader = readerFromStart(core.initial);
+  if (reader.unread.length > 0) yield reader.unread;
+  reader.unread = "";
   while (!core.killed) {
-    const polled = await poll(core, cursor, WAIT_YIELD_MS);
-    if (polled === undefined) return;
-    cursor = polled.frame.lastSeq;
-    if (polled.frame.output.length > 0) yield polled.frame.output;
-    if (hasExited(polled.frame)) return;
+    const frame = await read(core, reader, WAIT_YIELD_MS);
+    if (frame === undefined) return;
+    if (frame.output.length > 0) yield frame.output;
+    if (hasExited(frame)) return;
   }
 }
 
@@ -81,7 +77,7 @@ const handleOf = (core: Core) => {
   }
   return {
     handleId: core.handleId,
-    status: () => status(core),
+    status: () => core.inStatusTurn(() => status(core)),
     wait,
     write: recordedWriter(core),
     output: () => stream(core),

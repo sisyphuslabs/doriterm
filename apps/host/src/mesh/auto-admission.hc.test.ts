@@ -5,6 +5,7 @@ import { failure, inviteDeps, joinerContext, removeSides, runJoin, side } from "
 import { client, field } from "../testing/offer-doc-client.ts";
 import { serveMeshOffers } from "./offer-doc.ts";
 import { PendingJoins } from "./pending-joins.ts";
+import { passOf } from "../testing/passes.ts";
 
 afterEach(removeSides);
 
@@ -13,7 +14,7 @@ test("an automatic machine admission completes its real offer document after per
   const [a, b] = [side("alpha"), side("beta")];
   const expiresAt = Date.now() + 60_000;
   const pending = new PendingJoins();
-  pending.setAuto(expiresAt);
+  pending.setAuto(passOf("script-machine"), expiresAt);
   const admitted: {
     readonly name: string;
     readonly hostId: string;
@@ -60,7 +61,7 @@ test("a refused automatic machine join never announces an admission", async () =
   const [a, b] = [side("alpha"), side("beta")];
   const expiresAt = Date.now() + 60_000;
   const pending = new PendingJoins();
-  pending.setAuto(expiresAt);
+  pending.setAuto(passOf("script-machine"), expiresAt);
   const admitted: string[] = [];
   const unfollow = pending.onAdmitted((join) => {
     admitted.push(join.hostId);

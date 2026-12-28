@@ -1,5 +1,5 @@
 // File viewers (text, image, PDF) as panes of the Doriterm window: open, list, close.
-import type { Doriterm } from "../sdk.ts";
+import { DoritermError, type Doriterm } from "../sdk.ts";
 import { op } from "../vendor/surface/surface.ts";
 import { s } from "../vendor/surface/schema.ts";
 import type { Rotation, Zoom } from "../src/viewer-controls.ts";
@@ -18,6 +18,17 @@ const PANE = "A viewer's pane address (<machine>/<tab>/<pane>) from viewer_list,
 
 const defined = (given: object) =>
   Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
+
+/** Both lines or neither: half a range is a mistake, not a wish to clear. */
+const linesOf = (startLine: number | undefined, endLine: number | undefined) => {
+  if (startLine === undefined && endLine === undefined) return undefined;
+  if (startLine !== undefined && endLine !== undefined) return { startLine, endLine };
+  throw new DoritermError(
+    "usage",
+    `only ${startLine === undefined ? "endLine" : "startLine"} was given`,
+    "give startLine and endLine; the same number twice is one line",
+  );
+};
 
 export const viewerOps = (dt: Doriterm) => ({
   open: op({
@@ -150,7 +161,7 @@ export const viewerOps = (dt: Doriterm) => ({
   }),
   select: op({
     description:
-      "Select whole lines of a text viewer (the viewer marks them); omit the lines to clear. workspace_undo takes it back.",
+      "Select whole lines of a text viewer for viewer_copy (the app does not mark them; viewer_goto_line shows a line); omit both lines to clear. workspace_undo takes it back.",
     input: s.object({
       pane: s.string({ description: PANE }),
       startLine: s.optional(s.integer({ description: "From 1." })),
@@ -159,11 +170,7 @@ export const viewerOps = (dt: Doriterm) => ({
     }),
     annotations: { idempotent: true, destructive: false },
     run: ({ pane, startLine, endLine, ...given }) =>
-      dt.viewer.select(
-        pane,
-        startLine === undefined || endLine === undefined ? null : { startLine, endLine },
-        defined(given),
-      ),
+      dt.viewer.select(pane, linesOf(startLine, endLine) ?? null, defined(given)),
   }),
   copy: op({
     description:
@@ -174,10 +181,6 @@ export const viewerOps = (dt: Doriterm) => ({
       endLine: s.optional(s.integer()),
     }),
     annotations: { readOnly: true },
-    run: ({ pane, startLine, endLine }) =>
-      dt.viewer.copy(
-        pane,
-        startLine === undefined || endLine === undefined ? undefined : { startLine, endLine },
-      ),
+    run: ({ pane, startLine, endLine }) => dt.viewer.copy(pane, linesOf(startLine, endLine)),
   }),
 });

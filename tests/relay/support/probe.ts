@@ -22,7 +22,8 @@ export function testIp(): string {
 
 /** Bun's WebSocket with the client IP the relay rate-limits on; Cloudflare's edge sets this header in production. */
 export function socketFrom(ip: string): CreateSocket {
-  return (url) => new WebSocket(url, { headers: { "cf-connecting-ip": ip } });
+  return (url, protocols = []) =>
+    new WebSocket(url, { headers: { "cf-connecting-ip": ip }, protocols: [...protocols] });
 }
 
 /** A raw binary WebSocket that records every message and the close, for tests that speak the wire directly. */

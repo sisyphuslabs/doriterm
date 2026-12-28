@@ -35,7 +35,8 @@ const distance = (a: string, b: string): number => {
   return row[to.length] ?? 0;
 };
 
-const nearest = (key: string, known: readonly string[]): string | undefined =>
+/** The known name closest to `key`, or undefined when none is close. */
+export const nearest = (key: string, known: readonly string[]): string | undefined =>
   known
     .map((name) => ({ name, far: distance(key, name) }))
     .filter(({ far }) => far <= Math.max(2, Math.floor(key.length / 3)))

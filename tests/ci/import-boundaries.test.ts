@@ -52,6 +52,7 @@ it("allows imports that follow it, and any import from a test", () => {
   expect(
     refused([
       ["packages/client/src/a.ts", "@doriface/protocol"],
+      ["apps/desktop/src/main/control-socket.ts", "@doriface/host/control-socket-path"],
       ["apps/desktop/src/main/a.ts", "@doriface/host/hc-install"],
       ["apps/landing/src/mockup/scenes/a.ts", "../../../../web/src/files/file-tree-view.tsx"],
       ["apps/host/src/mesh/a.ts", "../state/files.ts"],

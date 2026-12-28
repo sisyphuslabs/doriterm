@@ -36,8 +36,6 @@ describe("system directories (#2658)", () => {
       "/mnt/c/Windows/System32",
       "/cygdrive/c/Windows",
       "/c/Windows/System32",
-      "/root",
-      "/var/root",
       "/usr/libexec",
       "/opt/homebrew",
     ];
@@ -48,6 +46,7 @@ describe("system directories (#2658)", () => {
     const own = [
       "/home/me/api",
       "/Users/me",
+      "/var/root",
       "/tmp",
       "/etc/nginx",
       "C:\\Users\\me\\src\\web",
@@ -69,6 +68,19 @@ describe("system directories (#2658)", () => {
 });
 
 describe("a space's name", () => {
+  test("names a user folder on the macOS data volume", () => {
+    expect(folderSpaceName("/System/Volumes/Data/Users/me/work")).toBe("work");
+  });
+
+  test("names the root user home", () => {
+    expect(folderSpaceName("/root")).toBe("root");
+  });
+
+  test("keeps a literal POSIX backslash and splits Windows paths", () => {
+    expect(folderSpaceName("/tmp/a\\b")).toBe("a\\b");
+    expect(folderSpaceName("C:\\tmp\\a\\b")).toBe("b");
+  });
+
   test("is a folder's last segment on either separator, and none for a system directory", () => {
     expect(
       [

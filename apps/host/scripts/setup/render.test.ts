@@ -150,25 +150,17 @@ describe("the host's own output", () => {
     expect(lastRelayState("listening on 127.0.0.1:7766")).toBeUndefined();
   });
 
-  test("mesh pair's link is found and the code is not carried", () => {
+  test("mesh pair --auto says where the link is, the host's fingerprint and when the link expires", () => {
     const output = [
-      "On the machine that joins, run: doriface-host mesh join '<this link>' (or the code with --fingerprint).",
-      "",
-      "doriface://pair#h=abc&k=def",
-      "",
-      "code        ABCD-EFGH",
+      "link        in /home/me/state dir/invites/0b9f, for one use",
       "fingerprint 1A2B 3C4D",
-      "host        abc",
       "expires     2026-11-06T09:00:00.000Z",
     ].join("\n");
-    const invite = readMeshPair(output);
-    expect(invite).toEqual({
-      link: "doriface://pair#h=abc&k=def",
+    expect(readMeshPair(output)).toEqual({
+      file: "/home/me/state dir/invites/0b9f",
       fingerprint: "1A2B 3C4D",
       expires: "2026-11-06T09:00:00.000Z",
     });
-    expect(JSON.stringify(invite)).not.toContain("ABCD-EFGH");
-    expect(() => readMeshPair("no link here")).toThrow(/no join link/);
   });
 
   test("mesh status names each member and its line", () => {

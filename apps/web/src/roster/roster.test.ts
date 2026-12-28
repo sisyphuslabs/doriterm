@@ -232,6 +232,33 @@ describe("a dropped and restored connection reconciles without duplicating or lo
     stop();
   });
 
+  test("a terminal of a machine that is away stays listed, whichever answer of the new connection comes first (#5416)", async () => {
+    const core = new FakeCore();
+    core.machines = [machine("bee")];
+    core.terminals = [terminal("t1"), terminal("bee/t1")];
+    const first = core.connection();
+    const roster = new Roster(first, { every: () => () => undefined, whenVisible: () => () => undefined });
+    const listed: string[][] = [];
+    const addresses = (): string[] => roster.snapshot.terminals.terminals.map((each) => each.address);
+    const stop = roster.subscribe(() => listed.push(addresses()));
+    await until(roster, () => addresses().length === 2, "the first terminals");
+    listed.length = 0;
+
+    core.machines = [machine("bee", "unreachable")];
+    const subscribed = Promise.withResolvers<void>();
+    core.holdSubscribe = subscribed.promise;
+    first.drop();
+    roster.attach(core.connection());
+    // `terminal.list` has answered by the next turn: the fake core waits for nothing else.
+    await new Promise((turn) => setImmediate(turn));
+    core.terminals = [...core.terminals, terminal("t2")];
+    subscribed.resolve();
+    await until(roster, () => addresses().includes("t2"), "the snapshot");
+
+    expect(listed.filter((each) => !each.includes("bee/t1"))).toEqual([]);
+    stop();
+  });
+
   test("a feed hc ends while the connection stays is opened again, and the documents are read again with it", async () => {
     const core = new FakeCore();
     core.setDoc(LAYOUT_DOC, { spaces: [space("s1")] }, null, true);

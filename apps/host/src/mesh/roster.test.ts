@@ -25,6 +25,7 @@ import { RosterAdmits, sweepRoster } from "./roster-admits.ts";
 afterEach(removeSides);
 
 import { setup, exchange } from "../testing/roster-harness.ts";
+import { passOf } from "../testing/passes.ts";
 
 test("a paired device becomes a client and receives the host's record bundle", async () => {
   const { a, c, deps } = setup();
@@ -204,7 +205,7 @@ test.each([1, 2])("a client at %s of two machines consumes only one paired-devic
   const policy = parsePolicy('{"limits":{"machines":2,"devices":1}}');
   expect(await (await exchange({ ...deps, policy }, c)).serving).toBe("resolved");
   const pending = new PendingJoins();
-  pending.setAuto(Date.now() + 60_000);
+  pending.setAuto(passOf("script-machine"), Date.now() + 60_000);
   const d = side("delta");
   const run = runJoin(
     inviteDeps(a, pending, Date.now() + 60_000, policy),

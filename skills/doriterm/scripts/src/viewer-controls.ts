@@ -3,7 +3,12 @@
 // `tab.root` write like any pane change, so dt.workspace.undo() takes a view change back too.
 import type { Change, Deps } from "./commit.ts";
 import { DoritermError } from "./errors.ts";
-import { patchPanelProps, type Accept, type Patch as PanelPatch } from "./panel-props.ts";
+import {
+  patchPanelProps,
+  type Accept,
+  type DryRun,
+  type Patch as PanelPatch,
+} from "./panel-props.ts";
 import { asOfMod, paneOf, viewersIn, type Viewer, type ViewerAs } from "./viewer-model.ts";
 import { readDoc, viewOf } from "./doc.ts";
 
@@ -50,7 +55,7 @@ export const patchViewer = (
   deps: Deps,
   pane: string,
   patch: Patch,
-  dryRun?: boolean,
+  given: DryRun,
 ): Promise<Change> =>
   patchPanelProps(
     deps,
@@ -61,13 +66,13 @@ export const patchViewer = (
       ...(patch.drop === undefined ? {} : { drop: patch.drop }),
     },
     acceptViewer(patch),
-    dryRun,
+    given,
   );
 
 /** `dt.viewer` calls that change what an open viewer shows; each takes a pane from `dt.viewer.list()`. */
 export const viewerControls = (deps: Deps) => {
-  const change = (pane: string, patch: Patch, dryRun?: boolean) =>
-    patchViewer(deps, pane, patch, dryRun);
+  const change = (pane: string, patch: Patch, given: DryRun) =>
+    patchViewer(deps, pane, patch, given);
   return {
     /** One viewer as `dt.viewer.list()` returns it; its `props` carry zoom, rotate, page. */
     state: async (pane: string): Promise<Viewer> => {
@@ -78,25 +83,21 @@ export const viewerControls = (deps: Deps) => {
         throw new DoritermError("missing", `no viewer ${pane}`, "dt.viewer.list() names them");
       return found;
     },
-    setZoom: async (pane: string, zoom: Zoom, given: { readonly dryRun?: boolean } = {}) =>
+    setZoom: async (pane: string, zoom: Zoom, given: DryRun = {}) =>
       change(
         pane,
         { label: "zoom", kinds: ["image", "pdf"], props: { zoom: checkZoom(zoom) } },
-        given.dryRun,
+        given,
       ),
-    rotate: async (pane: string, to: Rotation, given: { readonly dryRun?: boolean } = {}) => {
+    rotate: async (pane: string, to: Rotation, given: DryRun = {}) => {
       if (!ROTATIONS.includes(to))
         throw usage(`rotate ${String(to)}`, "pass 0, 90, 180 or 270 (clockwise)");
-      return change(
-        pane,
-        { label: "rotation", kinds: ["image"], props: { rotate: to } },
-        given.dryRun,
-      );
+      return change(pane, { label: "rotation", kinds: ["image"], props: { rotate: to } }, given);
     },
-    gotoPage: async (pane: string, page: number, given: { readonly dryRun?: boolean } = {}) => {
+    gotoPage: async (pane: string, page: number, given: DryRun = {}) => {
       if (!Number.isInteger(page) || page < 1)
         throw usage(`page ${String(page)}`, "pages count from 1");
-      return change(pane, { label: "page", kinds: ["pdf"], props: { page } }, given.dryRun);
+      return change(pane, { label: "page", kinds: ["pdf"], props: { page } }, given);
     },
   };
 };

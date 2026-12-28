@@ -12,6 +12,7 @@ import {
 } from "@doriface/relay-client";
 import type { MeshRelaySessions, MeshUplink } from "@doriface/protocol";
 import type { PairingSlotRegistrar } from "../pairing-slots.ts";
+import { logCreditStalls } from "./credit-stall-log.ts";
 
 export interface HostUplinkOptions {
   readonly relayUrl: string;
@@ -111,7 +112,10 @@ export class HostUplink implements PairingSlotRegistrar {
     this.#uplink = await Uplink.start({
       relayUrl,
       signer: ed25519Signer(identity.sign.secretKey),
-      onSession: handlers.onSession,
+      onSession: (session) => {
+        session.onClose(() => logCreditStalls(session, log));
+        handlers.onSession(session);
+      },
       batch: true,
       batchWindowMs: UPLINK_BATCH_WINDOW_MS,
       onUnsignedPairSlot: (slot) =>

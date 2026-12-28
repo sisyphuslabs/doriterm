@@ -27,7 +27,13 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { tabKey } from "../layout/view.ts";
 import { type TelemetryFeature, trackFeatureUsed } from "../telemetry/track.ts";
 import { VIEWER_MODS } from "../viewer/viewer-kind.ts";
-import { localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "../workspace/layout-model.ts";
+import {
+  localOf,
+  samePanelTarget,
+  TAB_NOT_TOLD_APART,
+  type LayoutPane,
+  type LayoutTab,
+} from "../workspace/layout-model.ts";
 import { transientSplitWrite, written } from "../workspace/pane-writes.ts";
 import type { MachineLayout } from "../workspace/use-layout-docs.ts";
 
@@ -38,6 +44,8 @@ export interface PanelDeps {
   readonly show: (key: string, pane: string | null, select?: boolean) => void;
   /** The focused pane of the active tab, the one a panel opened `beside` splits. */
   readonly focused: LayoutPane | null;
+  /** Says an outcome the person would otherwise have to look for (#5388). */
+  readonly told: (message: string) => void;
 }
 
 /**
@@ -62,6 +70,12 @@ export interface Panels {
   readonly setPanelProps: (key: string, pane: string, props: JsonObject) => Promise<unknown>;
   /** Writes where this app listens into an agent's grant on a browser pane, while the grant still has `grantKey` (#3207). */
   readonly answerGrant: (key: string, pane: string, grantKey: string, endpoint: BrowserEndpoint) => Promise<unknown>;
+  /** Edits a pane's hold in its machine's `doriterm.ui` document; null from `edit` writes nothing. */
+  readonly editHold: (
+    key: string,
+    pane: string,
+    edit: (ui: UiDoc, address: string) => JsonObject | null,
+  ) => Promise<unknown>;
   /** Removes the agent's hold on a pane: the person took it back. */
   readonly takeBack: (key: string, pane: string) => Promise<unknown>;
 }
@@ -72,7 +86,7 @@ const PANE_FEATURES = new Map<string, TelemetryFeature>([
   ...Object.values(VIEWER_MODS).map((mod): [string, TelemetryFeature] => [mod, "file_viewer"]),
 ]);
 
-export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps): Panels {
+export function usePanels({ active, tabs, layoutOf, show, focused, told }: PanelDeps): Panels {
   const openBeside = useCallback(
     (mod: string, props: JsonObject | undefined, reuse: (pane: LayoutPane) => boolean): Promise<unknown> | null => {
       if (active === null || focused === null) return null;
@@ -85,9 +99,9 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
         const space = { id: freshId("spc"), folder: "" };
         const source = localOf(active.panes[0]?.address ?? "");
         let there: string | null = null;
-        const saving = layout.edit((doc) => {
+        const saving = layout.edit((doc, trial) => {
           const write = transientSplitWrite(doc, source, "", copy, split, space);
-          there = write.instead?.tab ?? null;
+          if (trial !== true) there = write.instead?.tab ?? null;
           return write.doc;
         });
         return saving.then((placed) => {
@@ -109,11 +123,16 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
       const saving = layout.edit((doc) =>
         doc === null
           ? null
-          : editTab(doc, active.id, (root) => {
-              if (kept === undefined) return splitEvenly(root, focused.id, "row", block, freshId("s"));
-              const path = pathTo(root, kept.id);
-              return path === null ? null : replaceAt(root, path, () => block);
-            }),
+          : editTab(
+              doc,
+              active.id,
+              (root) => {
+                if (kept === undefined) return splitEvenly(root, focused.id, "row", block, freshId("s"));
+                const path = pathTo(root, kept.id);
+                return path === null ? null : replaceAt(root, path, () => block);
+              },
+              active.spot,
+            ),
       );
       show(active.key, paneId);
       return saving;
@@ -157,18 +176,25 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
 
   const editPanelTab = useCallback(
     (key: string, edit: (doc: JsonObject, tab: LayoutTab) => JsonObject | null): Promise<unknown> => {
-      const tab = tabs.find((each) => each.key === key);
+      const matches = tabs.filter((each) => each.key === key);
+      if (matches.length > 1) {
+        told(TAB_NOT_TOLD_APART);
+        return Promise.resolve(false);
+      }
+      const tab = matches[0];
       const layout = tab === undefined ? undefined : layoutOf(tab.machine);
       if (tab === undefined || layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
       return layout.edit((doc) => (doc === null ? null : edit(doc, tab)));
     },
-    [layoutOf, tabs],
+    [layoutOf, tabs, told],
   );
 
   const closePanel = useCallback(
     (key: string, pane: string): Promise<unknown> =>
       editPanelTab(key, (doc, tab) =>
-        tab.panes.length === 1 ? removeTab(doc, tab.id) : editTab(doc, tab.id, (root) => removePane(root, pane)),
+        tab.panes.length === 1
+          ? removeTab(doc, tab.id, tab.spot)
+          : editTab(doc, tab.id, (root) => removePane(root, pane), tab.spot),
       ),
     [editPanelTab],
   );
@@ -176,15 +202,20 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
   const setPanelProps = useCallback(
     (key: string, pane: string, props: JsonObject): Promise<unknown> =>
       editPanelTab(key, (doc, tab) =>
-        editTab(doc, tab.id, (root) => {
-          const path = pathTo(root, pane);
-          const block = path === null ? null : nodeAt(root, path);
-          if (path === null || block === null || isContainer(block)) return null;
-          const content = isJsonObject(block["content"]) ? block["content"] : {};
-          const before = isJsonObject(content["props"]) ? content["props"] : {};
-          if (Object.entries(props).every(([name, value]) => before[name] === value)) return null;
-          return replaceAt(root, path, () => ({ ...block, content: { ...content, props: { ...before, ...props } } }));
-        }),
+        editTab(
+          doc,
+          tab.id,
+          (root) => {
+            const path = pathTo(root, pane);
+            const block = path === null ? null : nodeAt(root, path);
+            if (path === null || block === null || isContainer(block)) return null;
+            const content = isJsonObject(block["content"]) ? block["content"] : {};
+            const before = isJsonObject(content["props"]) ? content["props"] : {};
+            if (Object.entries(props).every(([name, value]) => before[name] === value)) return null;
+            return replaceAt(root, path, () => ({ ...block, content: { ...content, props: { ...before, ...props } } }));
+          },
+          tab.spot,
+        ),
       ),
     [editPanelTab],
   );
@@ -208,5 +239,5 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
     [editHold],
   );
 
-  return { openPanel, closePanel, setPanelProps, answerGrant, takeBack };
+  return { openPanel, closePanel, setPanelProps, answerGrant, editHold, takeBack };
 }

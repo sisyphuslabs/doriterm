@@ -18,6 +18,8 @@ export class MemoryApprovalCore implements ApprovalCore {
   readonly #docs = new Map<string, { value: JsonValue; version: number }>();
   #terminal: Terminal;
   #screen: string;
+  /** What stands above the screen, for a read that asks for history. */
+  #above = "";
   readonly #failing = new Map<string, { after: number; times: number }>();
 
   constructor(terminal: Terminal, screen: string) {
@@ -38,9 +40,10 @@ export class MemoryApprovalCore implements ApprovalCore {
     throw new Error(`${method}: the connection dropped`);
   }
 
-  show(terminal: Terminal, screen: string): void {
+  show(terminal: Terminal, screen: string, above = ""): void {
     this.#terminal = terminal;
     this.#screen = screen;
+    this.#above = above;
   }
 
   /** The screen the agent draws once the next keys are pressed (a typed row opening), with the same status. */
@@ -55,11 +58,12 @@ export class MemoryApprovalCore implements ApprovalCore {
     return this.#terminal;
   }
 
-  async screen(address: string): Promise<string> {
+  async screen(address: string, history = 0): Promise<string> {
     await Promise.resolve();
     this.#fail("screen");
     if (address !== this.#terminal.address) throw new Error(`no terminal ${address}`);
-    return this.#screen;
+    const above = history === 0 || this.#above === "" ? [] : this.#above.split("\n").slice(-history);
+    return [...above, this.#screen].join("\n");
   }
 
   async keys(address: string, keys: readonly string[]): Promise<void> {

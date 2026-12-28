@@ -1,4 +1,4 @@
-import { HcConnection } from "@doriface/client";
+import { openPairing } from "@doriface/client";
 import {
   agentPairingCode,
   CloseCode,
@@ -168,13 +168,20 @@ async function resolveHost(target: ConnectTarget, options: DialOptions): Promise
     const { hostId, noiseStaticPub, linkSecret } = target.link;
     const host = { hostId, hostKey: noiseStaticPub, relayUrl: options.relayUrl ?? target.link.relayUrl };
     const agent = target.link.agent === true;
-    return pair(known, host, { mode: "link", linkSecret, name: options.deviceName }, options, undefined, agent);
+    return pair(
+      known,
+      host,
+      { mode: "link", linkSecret, name: options.deviceName, wait: true },
+      options,
+      undefined,
+      agent,
+    );
   }
   const record = await lookupPairSlot({ relayUrl, code: target.code });
   if (record === undefined) throw new Error("no host is pairing with this code on the relay: it may have expired");
   confirmFingerprint(options.fingerprint, record.noiseStaticPub);
   const host = { hostId: record.hostId, hostKey: record.noiseStaticPub, relayUrl };
-  const pairing = { mode: "code", code: target.code, name: options.deviceName } as const;
+  const pairing = { mode: "code", code: target.code, name: options.deviceName, wait: true } as const;
   return pair(known, host, pairing, options, pairSlotOf(target.code));
 }
 
@@ -252,16 +259,19 @@ export async function awaitPairingAnswer(
   agent: boolean,
   log: (line: string) => void,
 ): Promise<void> {
-  if (agent) {
-    log(
-      `Waiting for the owner to approve this agent in Doriterm. Compare this code there: ${agentPairingCode(secure.handshakeHash)}`,
-    );
-  }
-  const bound = agent ? { handshakeTimeoutMs: PAIRING_TTL_MS } : {};
-  const opened = await HcConnection.open(secure, bound).catch((error: unknown) => {
-    if (agent && error instanceof Error && closeCodeOf(error) === CloseCode.UnknownDevice) {
+  let waited = false;
+  const opened = await openPairing(secure, {
+    asks: agent,
+    waitMs: PAIRING_TTL_MS,
+    onWaiting: () => {
+      waited = true;
+      const who = agent ? "the owner to approve this agent in Doriterm" : "approval on the host";
+      log(`Waiting for ${who}. Compare this code there: ${agentPairingCode(secure.handshakeHash)}`);
+    },
+  }).catch((error: unknown) => {
+    if (waited && error instanceof Error && closeCodeOf(error) === CloseCode.UnknownDevice) {
       throw new Error(
-        "the owner denied this agent, or no one approved it before the invite ended: ask for a new invite",
+        `the owner denied this ${agent ? "agent" : "device"}, or no one approved it before the invite ended: ask for a new invite`,
         {
           cause: error,
         },

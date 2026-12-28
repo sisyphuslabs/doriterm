@@ -1,9 +1,9 @@
 import { machineName } from "../connection/attached-name.ts";
-import { connectionStore } from "../connection/store.ts";
 import type { HcConnection } from "@doriface/client";
 import type { Terminal, TerminalRunParams } from "@doriface/protocol";
 import { useCommittedRef, useToastManager } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { countAsAsked } from "../telemetry/track.ts";
 import { readDisplay } from "../terminal/display.ts";
 import { type Opening, openingCallsOf, openingTerminal, runWithAttach } from "../terminal/opening-attach.ts";
 import { machineOf } from "./model.ts";
@@ -48,6 +48,8 @@ export function useMachineRuns(
   refresh: () => void,
   typeAhead: TypeAhead,
   terminals: readonly Terminal[],
+  /** Whether the line to the machine a run is for is down, having said why (`Lines`). */
+  refused: (machine: string | null) => boolean,
 ): MachineRuns {
   const toasts = useToastManager();
   // Read when a run answers, not when it was asked: the feed may list its terminal in between.
@@ -89,9 +91,10 @@ export function useMachineRuns(
   const openedNow = useCommittedRef(opened);
   const start = useCallback(
     (params: TerminalRunParams, place: Place = openedNow.current, failed?: () => void): void => {
+      if (refused(params.on ?? null)) return failed?.();
       const core = machineName(connection);
-      connectionStore.acted(connection);
       const hold = typeAhead.hold();
+      const counting = countAsAsked();
       const display = readDisplay(document.documentElement);
       const opening = openingTerminal(params);
       const seen: OpeningSeen = { live: false, ended: false };
@@ -105,8 +108,9 @@ export function useMachineRuns(
         }
         const behind = typeAhead.left(hold, address);
         let saving: unknown;
-        if (typeAhead.holds(hold, address)) saving = place(address, behind);
-        else withoutClaim(() => (saving = place(address, behind)));
+        const placing = (): unknown => (saving = counting(() => place(address, behind)));
+        if (typeAhead.holds(hold, address)) placing();
+        else withoutClaim(placing);
         typeAhead.deliver(hold, address);
         void Promise.resolve(saving).finally(() => settle(opening?.name));
       };
@@ -126,7 +130,7 @@ export function useMachineRuns(
         return refresh();
       });
     },
-    [connection, fed, live, openedNow, refresh, settle, toasts, typeAhead],
+    [connection, fed, live, openedNow, refresh, refused, settle, toasts, typeAhead],
   );
   const newTerminalOn = useCallback((machine: string): void => start({ on: machine }), [start]);
   const opening = useCallback(

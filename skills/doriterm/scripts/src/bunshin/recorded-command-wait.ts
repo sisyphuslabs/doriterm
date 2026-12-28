@@ -8,9 +8,11 @@ import {
   exitOf,
   hasExited,
   isTerminal,
+  killedSnapshot,
+  readerFromStart,
   statusOf,
 } from "./recorded-command-core.ts";
-import { poll, STATUS_YIELD_MS, WAIT_YIELD_MS } from "./recorded-command-poll.ts";
+import { read, WAIT_YIELD_MS } from "./recorded-command-poll.ts";
 import { CommandKilledError } from "./errors.ts";
 import { COMMAND_STATES, type CommandState } from "./terminal-wire.ts";
 import type { CommandStatus } from "./command-types.ts";
@@ -27,17 +29,13 @@ const isKnownState = (state: unknown): state is CommandState =>
 /** Collects every byte from the start on this waiter's own cursor and tally. */
 export const waitExit = async (core: Core): Promise<CommandExit> => {
   assertAlive(core);
-  let collected = core.initial.output;
-  let omitted = core.initial.omittedBytes;
-  let cursor = core.initial.lastSeq;
-  if (hasExited(core.initial)) return exitOf(core, core.initial, collected, omitted);
+  const reader = readerFromStart(core.initial);
+  let collected = "";
   for (;;) {
-    const polled = await poll(core, cursor, WAIT_YIELD_MS);
-    if (polled === undefined) throw new CommandKilledError(core.handleId);
-    collected += polled.frame.output;
-    omitted += polled.omittedBytes;
-    cursor = polled.frame.lastSeq;
-    if (hasExited(polled.frame)) return exitOf(core, polled.frame, collected, omitted);
+    const frame = await read(core, reader, WAIT_YIELD_MS);
+    if (frame === undefined) throw new CommandKilledError(core.handleId);
+    collected += frame.output;
+    if (hasExited(frame)) return exitOf(core, frame, collected, reader.omitted);
   }
 };
 
@@ -56,27 +54,18 @@ export const waitUntil = async (
     throw new TerminalLifecycleUnsupportedError();
   const deadline =
     timeoutMs === undefined ? Number.POSITIVE_INFINITY : core.clock.now() + timeoutMs;
-  let frame = core.latest;
-  let omitted = core.initial.omittedBytes;
+  const reader = { ...core.lastRead, omitted: core.initial.omittedBytes };
+  let status = core.cachedStatus ?? statusOf(core, core.latest, reader.omitted);
+  let gathered = "";
   for (;;) {
-    const status = core.cachedStatus ?? statusOf(core, frame, omitted);
     const matched = until.includes(status.state);
     if (matched || isTerminal(status.state))
       return { status, matched, reason: matched ? "matched" : "terminal" };
     const remaining = deadline - core.clock.now();
     if (remaining <= 0) return { status, matched: false, reason: "timeout" };
-    if (remaining < STATUS_YIELD_MS) {
-      await core.clock.sleep(remaining);
-      frame = core.latest;
-      continue;
-    }
-    const polled = await poll(core, frame.lastSeq, Math.min(WAIT_YIELD_MS, remaining), {
-      until,
-      deadline,
-    });
-    if (polled !== undefined) {
-      frame = polled.frame;
-      omitted += polled.omittedBytes;
-    }
+    const frame = await read(core, reader, WAIT_YIELD_MS, { until, deadline });
+    gathered += frame?.output ?? reader.unread;
+    const seen = frame === undefined ? killedSnapshot(core) : statusOf(core, frame, reader.omitted);
+    status = { ...seen, output: gathered };
   }
 };

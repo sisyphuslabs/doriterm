@@ -16,6 +16,7 @@ const hello = (kind: SessionKind, suite: ClientHello["suite"], key = device): Cl
   remoteStatic: key,
   name: undefined,
   stream: undefined,
+  wait: false,
   suite,
 });
 

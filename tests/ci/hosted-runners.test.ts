@@ -38,19 +38,17 @@ function allow(workflow: string, label: string, jobs: string): void {
 allow(
   "ci",
   "ubuntu-latest",
-  "check skill-doriterm install-linux macos-scope shard-plan relay-e2e-part relay-e2e web-e2e-shard web-e2e-size-control web-e2e android desktop desktop-macos",
+  "check skill-doriterm install-linux macos-scope shard-plan relay-e2e-part relay-e2e web-e2e-shard web-e2e-size-control web-e2e android desktop",
 );
-// Out-of-scope Mac jobs skip their steps on Linux.
-allow("ci", "ubuntu-latest", "install-macos ios");
 // Native installer, iOS SDK and both Windows architectures are separate targets from Desktop (macOS).
 allow("ci", "macos-latest", "install-macos");
 // Fork PRs and non-team authors must run desktop tests on a GitHub-hosted Mac.
 allow("ci", "macos-latest", "desktop-macos");
 allow("ci", "macos-15", "ios");
-allow("ci", "windows-latest", "windows-private-state");
+allow("windows-private-state", "windows-latest", "windows-private-state");
 // The via child count test needs native Windows process and pipe semantics (#3667).
 allow("via-cleanup", "windows-latest", "redial");
-allow("ci", "windows-11-arm", "windows-private-state");
+allow("windows-private-state", "windows-11-arm", "windows-private-state");
 // The dictation addon needs MSVC, SAPI and Electron on both Windows architectures (#749).
 allow("windows-dictation", "windows-2025", "addon");
 allow("windows-dictation", "windows-11-arm", "addon");
@@ -101,6 +99,7 @@ allow("changelog", "ubuntu-latest", "changelog");
 allow("review-evidence", "ubuntu-24.04", "review-evidence");
 allow("react-doctor", "ubuntu-24.04", "react-doctor");
 allow("from-zero", "ubuntu-latest", "contributor user-guide");
+allow("from-zero-superseded", "ubuntu-latest", "superseded");
 allow("web-e2e-engines", "ubuntu-latest", "engines");
 allow("deploy-web", "ubuntu-latest", "gate check build sentry staging staging-report production cleanup-artifact");
 allow("deploy-web-pr", "ubuntu-latest", "build staging staging-report cleanup-artifact");

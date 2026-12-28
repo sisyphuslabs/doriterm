@@ -2,16 +2,11 @@
 // SHA-256 of its secret), the pane shows who drives it, and the app answers with a page-scoped CDP endpoint. The agent
 // here speaks that contract directly, as the doriterm skill's SDK does: it opens a link, types, clicks and takes a
 // screenshot in the pane; it never reaches the app's own page or the other pane; and Take back ends it.
-import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { expect, test } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { connect, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { scratchHcSession } from "./hc-session.ts";
-import { launchOptions, pressNewTab } from "./launch.ts";
+import { writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { cdpClient, closeAgentPanes, HOLD, openAgentPanes, paneText, result, viewUrls } from "./agent-pane-rig.ts";
 
 const PAGES: Record<string, string> = {
   "/": '<!doctype html><title>Start</title><a id="go" href="/form" style="font-size:32px">Open the form</a>',
@@ -22,182 +17,14 @@ const PAGES: Record<string, string> = {
   "/other": "<!doctype html><title>Other pane</title><p>not the agent's</p>",
 };
 
-const HOLD = "local/tb-b/p-b";
-
-// What the test started, stopped after it even when it times out: a timed-out test function never reaches its own
-// `finally`, and its core would outlive the run (#3381).
-let launched: ElectronApplication | undefined;
-let server: Server | undefined;
-let hc: ReturnType<typeof scratchHcSession> | undefined;
-let dir: string | undefined;
-const sockets = new Set<Socket>();
-
-test.afterEach(async () => {
-  for (const socket of sockets) socket.destroy();
-  sockets.clear();
-  try {
-    await launched?.close();
-  } finally {
-    server?.closeAllConnections?.();
-    server?.close();
-    try {
-      await hc?.dispose();
-    } finally {
-      if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
-      launched = undefined;
-      server = undefined;
-      hc = undefined;
-      dir = undefined;
-    }
-  }
-});
-
-async function cdpClient(port: number, secret: string) {
-  const socket: Socket = connect(port, "127.0.0.1");
-  sockets.add(socket);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      socket.once("connect", () => resolve());
-      socket.once("error", reject);
-    });
-  } catch (error) {
-    sockets.delete(socket);
-    socket.destroy();
-    throw error;
-  }
-  interface Waiting {
-    readonly method: string;
-    readonly resolve: (message: Record<string, unknown>) => void;
-    readonly reject: (error: Error) => void;
-  }
-  const waiting = new Map<number, Waiting>();
-  let buffered = "";
-  const failPending = (reason: string): void => {
-    for (const each of waiting.values()) each.reject(new Error(`${reason} before ${each.method} was answered`));
-    waiting.clear();
-  };
-  socket.on("data", (chunk: Buffer) => {
-    buffered += chunk.toString("utf8");
-    for (let end = buffered.indexOf("\0"); end !== -1; end = buffered.indexOf("\0")) {
-      const message: unknown = JSON.parse(buffered.slice(0, end));
-      buffered = buffered.slice(end + 1);
-      const id: unknown = Reflect.get(Object(message), "id");
-      if (typeof id !== "number") continue;
-      waiting.get(id)?.resolve(Object(message));
-      waiting.delete(id);
-    }
-  });
-  socket.on("error", (error) => {
-    failPending(`the pane's CDP errored (${error.message})`);
-  });
-  // A connection the app closes answers nothing more: a command still waiting fails, naming itself, rather than hang.
-  const closed = new Promise<void>((resolve) =>
-    socket.once("close", () => {
-      sockets.delete(socket);
-      failPending("the pane's CDP closed");
-      resolve();
-    }),
-  );
-  socket.write(`${JSON.stringify({ secret })}\0`);
-  let next = 0;
-  const send = (method: string, params: object = {}, sessionId?: string): Promise<Record<string, unknown>> => {
-    if (socket.destroyed) return Promise.reject(new Error(`the pane's CDP is closed: ${method} was not sent`));
-    next += 1;
-    const id = next;
-    const answer = new Promise<Record<string, unknown>>((resolve, reject) =>
-      waiting.set(id, { method, resolve, reject }),
-    );
-    socket.write(`${JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) })}\0`);
-    return answer;
-  };
-  return { send, closed, end: () => socket.destroy() };
-}
-
-const result = (reply: Record<string, unknown>): Record<string, unknown> => {
-  const value: unknown = reply["result"];
-  if (typeof value !== "object" || value === null) throw new Error(`CDP refused: ${JSON.stringify(reply["error"])}`);
-  return Object(value);
-};
-
-/**
- * The pages laid over the window, sorted: two panes side by side attach their views as their loads land, in either
- * order, and they do not overlap, so which is stacked first says nothing about what the person sees.
- */
-const viewUrls = async (app: ElectronApplication): Promise<string[]> =>
-  (
-    await app.evaluate(({ BrowserWindow, WebContentsView }) =>
-      (BrowserWindow.getAllWindows()[0]?.contentView.children ?? []).flatMap((view) =>
-        view instanceof WebContentsView ? [view.webContents.getURL()] : [],
-      ),
-    )
-  ).toSorted();
-
-/** What the pane at `path` shows, read from the app's side: the person's view, not the agent's. */
-const paneText = (app: ElectronApplication, path: string, script: string): Promise<unknown> =>
-  app.evaluate(
-    async ({ BrowserWindow, WebContentsView }, [wanted, code]) => {
-      const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
-        (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
-      );
-      return view instanceof WebContentsView ? await view.webContents.executeJavaScript(code) : null;
-    },
-    [path, script] as const,
-  );
+test.afterEach(closeAgentPanes);
 
 test("an agent drives the browser pane it asked for, only that pane, until the person takes it back (#3207)", async () => {
   test.setTimeout(180_000);
-  const runDir = mkdtempSync(join(tmpdir(), "dd-agent-pane-"));
-  dir = runDir;
-  const pageServer = createServer((request, response) => {
-    const page = PAGES[new URL(request.url ?? "/", "http://x").pathname];
-    response.writeHead(page === undefined ? 404 : 200, { "content-type": "text/html" }).end(page ?? "");
+  const { app, page, base, setDoc, hold, shoot } = await openAgentPanes((request, response) => {
+    const html = PAGES[new URL(request.url ?? "/", "http://x").pathname];
+    response.writeHead(html === undefined ? 404 : 200, { "content-type": "text/html" }).end(html ?? "");
   });
-  server = pageServer;
-  await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
-  const address = pageServer.address();
-  const base = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
-  const session = scratchHcSession();
-  hc = session;
-  const env = Object.fromEntries(
-    Object.entries({ ...process.env, ...session.env }).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
-  const call = (method: string, params: object): Record<string, unknown> => {
-    const reply = execFileSync(
-      session.env["HC_BIN"] ?? "hc",
-      ["connect", "--session", session.env["HC_SESSION"] ?? ""],
-      {
-        env,
-        input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })}\n`,
-      },
-    ).toString();
-    const line = reply.split("\n").find((each) => each.includes('"id":1'));
-    return Object(line === undefined ? undefined : Reflect.get(Object(JSON.parse(line)), "result"));
-  };
-  const setDoc = (name: string, value: object): void => {
-    const version = call("doc.get", { name })["version"];
-    call("doc.set", { name, version: typeof version === "number" ? version : 0, value });
-  };
-  const hold = (): Record<string, unknown> =>
-    Object(Reflect.get(Object(Reflect.get(Object(call("doc.get", { name: "doriterm.ui" })["value"]), "holds")), HOLD));
-  const block = (id: string, path: string) => ({
-    id,
-    type: "block",
-    content: { mod: "doriterm.browser", props: { url: `${base}${path}` } },
-  });
-  const app = await electron.launch(await launchOptions([`--user-data-dir=${join(runDir, "profile")}`], { env }));
-  launched = app;
-  const page = await app.firstWindow();
-  await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
-  await pressNewTab(page, { timeout: 60_000 });
-  const root = { id: "s-b", type: "row", children: [block("p-b", "/"), block("p-c", "/other")] };
-  setDoc("herdr-app", {
-    spaces: [{ id: "spc-b", name: "web", folder: "", tabs: [{ id: "tb-b", name: "page", root }] }],
-  });
-  await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
-  await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([`${base}/`, `${base}/other`]);
-  const shoot = async (name: string) => writeFileSync(test.info().outputPath(`${name}.png`), await page.screenshot());
 
   // The agent asks; the pane says who drives it before anything is opened.
   const secret = randomBytes(32).toString("base64url");

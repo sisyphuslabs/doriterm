@@ -69,6 +69,12 @@ describe("enrolling a machine over ssh", () => {
     expect(enrolled.member?.hostId).toBe("newbox");
   });
 
+  test("a python3 that cannot run, as a Mac's without its tools, leaves the asking to the host's CLI", async () => {
+    const remote = box({ hostInstalled: true, python: "broken" });
+
+    expect((await enroll(remote.deps, "stub.invalid")).action).toBe("join");
+  });
+
   test("a remote whose XDG_STATE_HOME moves its state is joined in that state dir", async () => {
     const remote = box({ hostInstalled: true, xdgState: true });
 
@@ -244,11 +250,22 @@ describe("enrolling a machine over ssh", () => {
     expect(readdirSync(remote.home)).not.toContain("installer-ran");
   });
 
+  test("a misspelled dryRun is refused, not taken for a real enrollment", async () => {
+    const remote = box({ hostInstalled: false });
+    const misspelled: object = { dryrun: true };
+
+    expect(await failureKind(enroll(remote.deps, "fresh.invalid", misspelled))).toBe(
+      "unknown_option",
+    );
+    expect(remote.offers()).toBe(0);
+    expect(readdirSync(remote.home)).not.toContain("installer-ran");
+  });
+
   test("a failed join reports the remote's last line with the link redacted", async () => {
     const remote = box({ hostInstalled: true });
     executable(
       join(remote.home, ".local", "bin", "doriface-host"),
-      `if [ "$2" = status ]; then exit 1; fi\nfor a; do f="$a"; done\necho "refused $(cat "$f")" >&2\nexit 9`,
+      `if [ "$2" = status ]; then echo "this host is in no mesh"; exit 1; fi\nfor a; do f="$a"; done\necho "refused $(cat "$f")" >&2\nexit 9`,
     );
 
     const message = await enroll(remote.deps, "box.invalid").then(

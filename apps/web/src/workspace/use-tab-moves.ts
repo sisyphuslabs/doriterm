@@ -25,7 +25,7 @@ export function useTabMoves(
       const pins = new Set(shown.current.filter((each) => each.pinned).map((each) => each.id));
       // Said once the document has the new order, so the strip reads the tab's new place, not the one it left.
       void layout
-        .edit((doc) => (doc === null ? null : moveDocTab(doc, tab.id, to, pins)))
+        .edit((doc) => (doc === null ? null : moveDocTab(doc, tab.id, to, pins, tab.spot)))
         .then((moved) => {
           if (moved) setLastMove((said) => moveTabTo(keys, said, key, to).said);
           return moved;

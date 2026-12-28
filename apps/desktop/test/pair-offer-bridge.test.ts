@@ -10,6 +10,7 @@ const OFFER = {
   expiresAt: 1_800_000_000_000,
   slot: "registered",
   codeUsable: true,
+  asks: true,
 } as const;
 
 /** One answer for every state the type names: a new state does not compile until it is here too. */

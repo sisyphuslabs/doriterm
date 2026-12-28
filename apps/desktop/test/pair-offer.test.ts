@@ -14,6 +14,7 @@ const OFFER = {
   expiresAt: 1_800_000_000_000,
   slot: "registered",
   codeUsable: true,
+  asks: true,
 } as const;
 
 interface Stub {
@@ -131,6 +132,12 @@ describe("asking this computer's host for its pairing offer", () => {
       pairOfferAnswer({ state: "paired", device: { name: "phone", id: "3FA94C0E", pairedAt: "2026-01-01" } }),
     ).toEqual({ state: "paired", device: { name: "phone", id: "3FA94C0E", pairedAt: "2026-01-01" } });
     expect(pairOfferAnswer({ state: "pending", offer: OFFER })).toEqual({ state: "pending", offer: OFFER });
+    // A host from before the digits says nothing of them.
+    const { asks: _, ...older } = OFFER;
+    expect(pairOfferAnswer({ state: "pending", offer: older })).toEqual({
+      state: "pending",
+      offer: { ...OFFER, asks: false },
+    });
     const phoneLink = "https://app.doriterm.com/pair#h=1&k=x";
     expect(pairOfferAnswer({ state: "pending", offer: { ...OFFER, phoneLink } })).toEqual({
       state: "pending",

@@ -27,9 +27,21 @@ test("someone back during the countdown closes the update toast", () => {
 
 test("the outcome of an automatic install is a toast of its own with nothing to restart", () => {
   const installed = updateToast({ kind: "installed", version: "0.2.0" });
-  const failed = updateToast({ kind: "not-installed", version: "0.2.0" });
+  const failed = updateToast({ kind: "not-installed", version: "0.2.0", asked: false });
   expect([installed?.type, installed?.id, installed?.restart]).toEqual(["success", undefined, false]);
   expect([failed?.type, failed?.id, failed?.restart]).toEqual(["warning", undefined, false]);
+});
+
+test("a Restart to update that did not install says what to do next, not that the app tried on its own (#5099)", () => {
+  const toast = updateToast({ kind: "not-installed", version: "0.2.0", asked: true });
+  expect([toast?.type, toast?.id, toast?.restart]).toEqual(["warning", undefined, false]);
+  expect(toast?.title).toBe("Doriterm 0.2.0 was not installed");
+  expect(toast?.description).toContain("Restart to update again");
+});
+
+test("an update that could not start as the app quit names the reason at the next start (#5309)", () => {
+  const toast = updateToast({ kind: "not-installed", version: "0.2.0", asked: true, why: "Windows said no" });
+  expect(toast?.description).toStartWith("Windows said no. You still have");
 });
 
 test("an update that did not fit names the space it needs and the space there was, beside the update's own toast", () => {

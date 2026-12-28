@@ -1,4 +1,4 @@
-import { Button, EmptyState, StatusIndicator } from "@doriface/ui";
+import { Button, EmptyState, StatusIndicator, type Waiting } from "@doriface/ui";
 import { History } from "lucide-react";
 import type { Restorable } from "./restorable.ts";
 import type { Running } from "./running.ts";
@@ -10,6 +10,8 @@ export interface SessionsPaneProps {
   readonly rows: readonly Restorable[];
   readonly now: number;
   readonly onRestore: (addresses: readonly string[]) => void;
+  /** What Restore of a terminal on that machine waits for: the line to it; null while it can run. */
+  readonly waitOf?: (machine: string | undefined) => Waiting | null;
   readonly onDismiss: (addresses: readonly string[]) => void;
   /** Opens a running terminal as a pane to look at; a stopped one has nothing running to open. */
   readonly onPeek?: (address: string) => void;
@@ -22,8 +24,9 @@ export interface SessionsPaneProps {
 function RestorableRow({
   row,
   now,
+  waiting,
   onRestore,
-}: { readonly row: Restorable } & Pick<SessionsPaneProps, "now" | "onRestore">) {
+}: { readonly row: Restorable; readonly waiting: Waiting | null } & Pick<SessionsPaneProps, "now" | "onRestore">) {
   const full = stripControls(row.command.join(" "));
   return (
     <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 last:border-b-0 md:flex-nowrap">
@@ -48,6 +51,7 @@ function RestorableRow({
           variant="secondary"
           size="sm"
           className="coarse:h-11 coarse:px-4"
+          waiting={waiting}
           onClick={() => onRestore([row.address])}
         >
           Restore
@@ -112,6 +116,7 @@ export function SessionsPane({
   rows,
   now,
   onRestore,
+  waitOf = () => null,
   onDismiss,
   onPeek,
   running = [],
@@ -128,6 +133,8 @@ export function SessionsPane({
     );
   }
   const addresses = rows.map((row) => row.address);
+  // All of them wait when one does: they start one after the other.
+  const allWait = rows.map((row) => waitOf(row.machine)).find((wait) => wait !== null) ?? null;
   const machine = rows[0]?.machine ?? "A machine";
   const newest = Math.max(...rows.map((row) => row.endedMs ?? 0));
   return (
@@ -149,11 +156,11 @@ export function SessionsPane({
         </p>
         <ul className="rounded-lg border border-border bg-card">
           {rows.map((row) => (
-            <RestorableRow key={row.address} row={row} now={now} onRestore={onRestore} />
+            <RestorableRow key={row.address} row={row} now={now} waiting={waitOf(row.machine)} onRestore={onRestore} />
           ))}
         </ul>
         <div className="flex gap-2 pt-2">
-          <Button variant="primary" className="coarse:h-11" onClick={() => onRestore(addresses)}>
+          <Button variant="primary" className="coarse:h-11" waiting={allWait} onClick={() => onRestore(addresses)}>
             Restore all {rows.length}
           </Button>
           <Button variant="ghost" className="coarse:h-11" onClick={() => onDismiss(addresses)}>

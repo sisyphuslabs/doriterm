@@ -1,0 +1,36 @@
+name: From zero, superseded runs
+
+# Each push to dev has a From zero run in a group of its own commit (from-zero.yml). This one cancels those that are
+# pointless by then: the unfinished runs of older commits, but never the run of a commit that may still be released, nor
+# any run when that commit is the one pushed (#4753, .github/scripts/from-zero-superseded.ts). GitHub's own
+# "cancel-in-progress" cannot ask whether a version is tagged. A failure here cancels nothing and leaves From zero as it is.
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  superseded:
+    name: Superseded From zero runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # Every commit and tag, without file contents: which commit is older, and which versions are tagged.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun .github/scripts/from-zero-superseded.ts
+        env:
+          HEAD_SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+          WORKFLOW: from-zero.yml
+          BRANCH: dev

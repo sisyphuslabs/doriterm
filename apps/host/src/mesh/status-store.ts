@@ -13,13 +13,13 @@ import {
   ViewCache,
   viewOf,
 } from "@doriface/mesh";
-import type { MeshStatus, SoloJoins } from "@doriface/protocol";
+import type { MeshNotice, MeshNoticesProblem, MeshStatus, SoloJoins } from "@doriface/protocol";
 import { isRecord } from "../state/files.ts";
 import type { MeshFile } from "../state/mesh-file.ts";
 import { ownN } from "../state/mesh-tx.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import type { MeshLiveFacts, MeshHooks } from "./host-hooks.ts";
-import type { LocalFacts, MeshSources, RevocationFact } from "./status-sources.ts";
+import type { LocalFacts, MeshSources, RevocationFact, WitnessFacts } from "./status-sources.ts";
 import { hostIdOfKey, meshStatus, soloJoins } from "./status.ts";
 import { witnessFacts } from "./witness.ts";
 import { indexOf } from "./authorize-index.ts";
@@ -103,12 +103,6 @@ function localOf(file: MeshFile, view: View, self: string, live: MeshLiveFacts):
       return key === undefined || typeof name !== "string" ? [] : [[key, name] as const];
     }),
   );
-  const noticed = new Map(
-    Object.entries(file.notices).flatMap(([key, entry]) => {
-      const seen = dateOf(field(entry, "seenAt"));
-      return seen === null ? [] : [[key, seen] as const];
-    }),
-  );
   return {
     meshId: file.meshId,
     self,
@@ -116,22 +110,49 @@ function localOf(file: MeshFile, view: View, self: string, live: MeshLiveFacts):
     records: file.records.length,
     counter: { file: file.selfN, mesh: Math.max(ownN(file.records, self), live.peerCounter) },
     localNames,
-    noticed,
     readOnlyUntil: dateOf(file.readOnlyUntil),
     possiblyRevoked: live.possiblyRevoked,
   };
 }
 
-export function meshSourcesOf(
-  file: MeshFile,
-  view: View,
-  self: string,
-  live: MeshLiveFacts,
-  cache: ViewCache = new ViewCache(),
-): MeshSources {
-  const parsed = parsedOf(file.records);
+/** What a status reads from the records alone. */
+export interface RecordFacts {
+  readonly view: View;
+  readonly admitter: ReadonlyMap<string, string>;
+  readonly revocations: ReadonlyMap<string, RevocationFact>;
+  readonly failClosed: readonly FailClosed[];
+  readonly witness: ReadonlyMap<string, WitnessFacts>;
+  /** The hashes of the admission records in these records, including members that later left or were removed. */
+  readonly admissionHashes: ReadonlySet<string>;
+}
+
+export function recordFactsOf(records: readonly Signed[], self: string, cache: ViewCache): RecordFacts {
+  const view = viewOf(records, cache);
+  const parsed = parsedOf(records);
   /** The founder is admitted by its own found record; PR 7's ViewFacts gives it no admitter. */
   const foundHash = parsed.find(({ body }) => body.type === "found")?.hash;
+  const others = [...view.members].filter((key) => key !== self);
+  return {
+    view,
+    admitter: new Map([...view.admitter].filter(([key]) => view.governing.get(key) !== foundHash)),
+    revocations: revocationsOf(parsed, view),
+    failClosed: failClosedFor(failClosedOf(records, cache), self),
+    witness: new Map(others.map((key) => [key, witnessFacts(records, view, self, key, cache)])),
+    admissionHashes: new Set(
+      parsed.flatMap(({ hash, body }) => (body.type === "admit" || body.type === "readmit" ? [hash] : [])),
+    ),
+  };
+}
+
+export function meshSourcesOf(
+  file: MeshFile,
+  facts: RecordFacts,
+  self: string,
+  live: MeshLiveFacts,
+  notices: readonly MeshNotice[] = [],
+  noticesProblem?: MeshNoticesProblem | undefined,
+): MeshSources {
+  const { view } = facts;
   /** A host its own view no longer holds lists the view's members only, and says it is possibly revoked. */
   const inView = view.members.has(self);
   const index = file.index?.generation === file.generation ? file.index : indexOf(file.records, view, file.generation);
@@ -148,17 +169,19 @@ export function meshSourcesOf(
       members: new Set(index.members.map((member) => member.signPub)),
       revoked: view.revoked,
       noise: view.noise,
-      admitter: new Map([...view.admitter].filter(([key]) => view.governing.get(key) !== foundHash)),
+      admitter: facts.admitter,
       name: view.name,
     },
-    revocations: revocationsOf(parsed, view),
-    failClosed: failClosedFor(failClosedOf(file.records, cache), self),
+    revocations: facts.revocations,
+    failClosed: facts.failClosed,
     local: { ...localOf(file, view, self, live), possiblyRevoked: live.possiblyRevoked || !inView },
+    notices: notices.filter((notice) => facts.admissionHashes.has(notice.id)),
+    ...(noticesProblem === undefined ? {} : { noticesProblem }),
     pending: live.pending,
     peers: live.peers,
     lines: live.lines,
     budget: live.budget,
-    witnessPool: (subject) => witnessFacts(file.records, view, self, subject, cache),
+    witnessPool: (subject) => facts.witness.get(subject) ?? { pool: [], ask: null },
   };
 }
 
@@ -176,15 +199,35 @@ function failClosedFor(facts: readonly FailClosed[], self: string): readonly Fai
   return facts.filter((fact) => !honest.has(fact.revokedKey));
 }
 
+/**
+ * Each store's last {@link RecordFacts}: a running host publishes its status every 10 s and evaluating a long history
+ * takes most of that, so it is done again only when the records changed.
+ */
+const kept = new WeakMap<MeshStore, { readonly digest: string; readonly facts: RecordFacts }>();
+
+function keptFactsOf(store: MeshStore, records: readonly Signed[], digest: string, self: string): RecordFacts {
+  const known = kept.get(store);
+  if (known?.digest === digest) return known.facts;
+  const facts = recordFactsOf(records, self, new ViewCache());
+  kept.set(store, { digest, facts });
+  return facts;
+}
+
 /** This host's mesh status now, or undefined while it is in no mesh: the host's `meshStatus`. */
 export function storedMeshStatus(store: MeshStore, identity: HostIdentity, hooks: MeshHooks): MeshStatus | undefined {
   // A provisional first join is visible for approval, but is never a source for authorization or sync.
   const file = store.read() ?? store.pendingFoundForStatus();
   if (file === undefined) return undefined;
   const self = base64urlEncode(identity.sign.publicKey);
-  const cache = new ViewCache();
-  const status = meshStatus(meshSourcesOf(file, viewOf(file.records, cache), self, hooks.live(), cache), new Date());
-  return { ...status, records: recordsHead(file.records) };
+  const records = recordsHead(file.records);
+  const facts = keptFactsOf(store, file.records, records.digest, self);
+  const now = new Date();
+  const { notices, problem, lost } = store.joinsAt(now, file, facts.admissionHashes);
+  return {
+    ...meshStatus(meshSourcesOf(file, facts, self, hooks.live(), notices, problem), now),
+    records,
+    ...(lost === undefined ? {} : { noticesLost: lost }),
+  };
 }
 
 /** The joins this host publishes while it is in no mesh, or undefined in a mesh (its status carries them): `soloJoins`. */

@@ -13,6 +13,13 @@ export type SkillState = "installed" | "outdated" | "missing" | "foreign";
  */
 export type SkillKept = "edited" | "unmanaged";
 
+/**
+ * Why an outdated copy waits instead of being updated now: `open-session`, an omo session on this computer has its
+ * extension loaded and would reload it mid-work. Absent from an older host, which never waits; a newer host's reason
+ * this reader does not know is dropped, leaving the copy outdated.
+ */
+export type SkillWait = "open-session";
+
 export type SkillDirStatus = {
   /** The agent skill directory, as the host shows it (`~/.agents/skills`). */
   readonly dir: string;
@@ -20,6 +27,8 @@ export type SkillDirStatus = {
   /** The host version that wrote the copy, for `installed`, `outdated` and an `edited` one. */
   readonly version?: string;
   readonly kept?: SkillKept;
+  /** Set while the host leaves this outdated copy for later, and what it waits for. Absent from an older host. */
+  readonly waiting?: SkillWait;
 };
 
 /** One skill a host carries, by its directory name (`doriterm`). */
@@ -60,13 +69,15 @@ export type SkillStatus = {
 
 const STATES: ReadonlySet<string> = new Set<SkillState>(["installed", "outdated", "missing", "foreign"]);
 const KEPT: ReadonlySet<string> = new Set<SkillKept>(["edited", "unmanaged"]);
+const WAITS: ReadonlySet<string> = new Set<SkillWait>(["open-session"]);
 
 const isSkillState = (value: unknown): value is SkillState => typeof value === "string" && STATES.has(value);
 const isKept = (value: unknown): value is SkillKept => typeof value === "string" && KEPT.has(value);
+const isWait = (value: unknown): value is SkillWait => typeof value === "string" && WAITS.has(value);
 
 function parseDir(value: JsonValue): SkillDirStatus | undefined {
   if (!isJsonObject(value)) return undefined;
-  const { dir, state, version, kept } = value;
+  const { dir, state, version, kept, waiting } = value;
   if (typeof dir !== "string" || !isSkillState(state)) return undefined;
   if (version !== undefined && typeof version !== "string") return undefined;
   return {
@@ -75,6 +86,8 @@ function parseDir(value: JsonValue): SkillDirStatus | undefined {
     ...(version === undefined ? {} : { version }),
     // A reason a newer host invents is read as no reason: the copy is still left alone.
     ...(isKept(kept) ? { kept } : {}),
+    // A wait a newer host invents is read as no wait: the copy still reads outdated.
+    ...(isWait(waiting) ? { waiting } : {}),
   };
 }
 

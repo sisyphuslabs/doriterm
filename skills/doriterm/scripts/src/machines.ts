@@ -7,6 +7,7 @@ import { DoritermError, fail, unknownMachine } from "./errors.ts";
 import { compact, list, rawOf, text } from "./json.ts";
 import { machineFor, type Machine } from "./machine.ts";
 import { LOCAL, type Rpc } from "./rpc.ts";
+import { realSchedule, type Schedule } from "./schedule.ts";
 
 export type MachineInfo = {
   readonly name: string;
@@ -53,17 +54,9 @@ const picks = (roster: readonly MachineInfo[], selector: Selector): readonly Mac
   return roster.filter((machine) => selector.includes(machine.name));
 };
 
-/** Runs `fire` after `ms` unless the returned cancel is called first. */
-export type After = (ms: number, fire: () => void) => () => void;
-
-const realAfter: After = (ms, fire) => {
-  const timer = setTimeout(fire, ms);
-  return () => clearTimeout(timer);
-};
-
 /** `work`, or a `timeout` rejection once `seconds` pass first; the work itself is not stopped. */
 const within = <T>(
-  after: After,
+  after: Schedule,
   seconds: number | undefined,
   machine: string,
   work: Promise<T>,
@@ -84,7 +77,7 @@ const within = <T>(
   return Promise.race([work, late]).finally(cancel);
 };
 
-export const machinesApi = (rpc: Rpc, caller?: string, after: After = realAfter) => {
+export const machinesApi = (rpc: Rpc, caller?: string, after: Schedule = realSchedule) => {
   const listAll = async (): Promise<readonly MachineInfo[]> => {
     const [status, remote] = await Promise.all([rpc("server.status"), rpc("machine.list")]);
     const core = rawOf(status);

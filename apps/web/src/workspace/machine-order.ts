@@ -1,4 +1,4 @@
-import { arrangeIds, type DocEdit, DocWriteError, moveInOrder } from "@doriface/protocol/layout";
+import { arrangeIds, type DocEdit, DocWriteError, moveInOrder, UnansweredWriteError } from "@doriface/protocol/layout";
 import type { MachineEntry } from "../roster/machine-entries.ts";
 
 /**
@@ -22,18 +22,35 @@ export const moveMachine = (entries: readonly MachineEntry[], core: string, to: 
   );
 
 /**
- * The notice for a move the machine order did not take, in the machine order's own words (never the layout's, whose
- * document error it is): what happened, then why. The toast's Retry is the next step (DESIGN.md 5(f)).
+ * The notice for a move the machine order did not take, or may not have, in the machine order's own words (never the
+ * layout's, whose document error it is): what happened, then why. The toast's Retry is the next step (DESIGN.md 5(f));
+ * it moves the machine to the same place, so it does no harm when the first move was saved after all.
  */
-export function orderNotSaved(cause: unknown): { readonly title: string; readonly description: string } {
+export function orderNotSaved(cause: unknown): {
+  readonly title: string;
+  readonly description: string;
+} {
   const title = "The machine order was not saved";
+  const unsure = "The machine order may not have been saved";
   if (cause instanceof DocWriteError) {
-    return cause.kind === "conflict"
-      ? { title, description: "Another device kept changing the machine order. Retry to move the machine again." }
-      : { title, description: `The machine order cannot be changed now: ${cause.detail}.` };
+    switch (cause.kind) {
+      case "conflict":
+        return {
+          title,
+          description: "Another device kept changing the machine order. Retry to move the machine again.",
+        };
+      case "unwritable":
+        return { title, description: `The machine order cannot be changed now: ${cause.detail}.` };
+      case "unconfirmed":
+        return {
+          title: unsure,
+          description:
+            "Another device changed the machine order before your move was confirmed. Retry if it is not there.",
+        };
+    }
   }
-  return {
-    title,
-    description: `The machine order could not be written: ${cause instanceof Error ? cause.message : String(cause)}.`,
-  };
+  const description = `The machine order could not be written: ${cause instanceof Error ? cause.message : String(cause)}.`;
+  return cause instanceof UnansweredWriteError
+    ? { title: unsure, description: `${description} Retry if your move is not there.` }
+    : { title, description };
 }

@@ -13,6 +13,7 @@ import type { ReconnectSight, WakeWindow } from "./visibility-watch.ts";
 import { resumeOnWake } from "./wake.ts";
 import { SuitePins } from "./suite-pins.ts";
 import { memoryStore } from "../storage/idb.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -51,6 +52,7 @@ function standIn(name = ""): {
   const calls: string[] = [];
   let isClosed = false;
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name } },
     onClose: (listener: (error?: Error) => void) => (closes.push(listener), () => undefined),
     close: () => {

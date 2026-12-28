@@ -57,8 +57,9 @@ export const serve = (env: Record<string, string>) => {
 export const call = async (
   env: Record<string, string>,
   request: unknown,
+  main: string = MAIN,
 ): Promise<{ readonly reply: Raw; readonly code: number }> => {
-  const proc = startGroup([process.execPath, MAIN, "call"], {
+  const proc = startGroup([process.execPath, main, "call"], {
     env,
     stdin: new TextEncoder().encode(`${JSON.stringify(request)}\n`),
     stdout: "pipe",

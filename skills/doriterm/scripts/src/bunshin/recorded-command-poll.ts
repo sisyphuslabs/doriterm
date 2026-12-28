@@ -1,6 +1,6 @@
 // One consumer's read from its own cursor, with bunshin's replay-gap resync
 // (packages/machine-sdk/src/command-handle.ts, poll and pollOnce).
-import { type Core, lifecycleArgs } from "./recorded-command-core.ts";
+import { type Core, hasExited, lifecycleArgs, type Reader } from "./recorded-command-core.ts";
 import { replayGapRetainedFrom, translate } from "./recorded-command-failure.ts";
 import { type CommandState, parseTerminalResult, type TerminalResult } from "./terminal-wire.ts";
 
@@ -13,7 +13,7 @@ export const MAX_GAP_RESYNCS = 5;
 export type WaitPoll = { readonly until: readonly CommandState[]; readonly deadline: number };
 
 /** One poll's frame plus the bytes this poll had to skip; the caller owns the tally. */
-export type PolledFrame = { readonly frame: TerminalResult; readonly omittedBytes: number };
+type PolledFrame = { readonly frame: TerminalResult; readonly omittedBytes: number };
 
 export const gapMarker = (omittedBytes: number): string =>
   `\n[bunshin: ${omittedBytes} bytes of output were not retained by the agent]\n`;
@@ -40,7 +40,7 @@ const pollOnce = async (
     wait === undefined ? Number.POSITIVE_INFINITY : wait.deadline - core.clock.now();
   if (remaining < STATUS_YIELD_MS) {
     if (remaining > 0) await core.clock.sleep(remaining);
-    return core.killed ? undefined : core.latest;
+    return core.killed ? undefined : { ...core.latest, output: "", lastSeq };
   }
   const frame = parseTerminalResult(
     await core.ops.wait_for_command({
@@ -62,7 +62,7 @@ const pollOnce = async (
  * retains and reports the hole on the frame: the process still runs, so the handle is not lost.
  * Undefined means this handle's own kill won.
  */
-export const poll = async (
+const poll = async (
   core: Core,
   lastSeq: number,
   yieldMs: number,
@@ -85,4 +85,26 @@ export const poll = async (
       yieldFor = STATUS_YIELD_MS;
     }
   }
+};
+
+/**
+ * What `reader` has not handed out yet, after one poll; the reader then stands behind it. A
+ * command that ended in its first frame has said everything, so the machine is not asked again.
+ */
+export const read = async (
+  core: Core,
+  reader: Reader,
+  yieldMs: number,
+  wait?: WaitPoll,
+): Promise<TerminalResult | undefined> => {
+  const polled = hasExited(core.initial)
+    ? { frame: { ...core.initial, output: "" }, omittedBytes: 0 }
+    : await poll(core, reader.cursor, yieldMs, wait);
+  if (polled === undefined) return undefined;
+  const output = reader.unread + polled.frame.output;
+  reader.unread = "";
+  reader.cursor = polled.frame.lastSeq;
+  reader.omitted += polled.omittedBytes;
+  core.lastRead = { unread: "", cursor: reader.cursor };
+  return { ...polled.frame, output };
 };

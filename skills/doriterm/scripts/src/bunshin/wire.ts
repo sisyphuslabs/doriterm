@@ -20,9 +20,13 @@ export const RESTART_DELAY_MS = 1000;
 
 /** bunshin's `DURABLE_INVOKE_INLINE_MAX_BYTES`: a larger result travels as an artifact. */
 export const INLINE_RESULT_MAX_BYTES = 65_536;
-/** bunshin keeps a settled result for 24 h and an unsettled one 120 s past its deadline. */
+/** bunshin keeps a settled result for 24 h. */
 export const SETTLED_RETENTION_MS = 86_400_000;
-export const IN_FLIGHT_GRACE_MS = 120_000;
+/**
+ * How long a call waits for a free exec slot, at the caller and again at the worker. Longer than a
+ * caller holds its own slot while it waits (HOLD_MS in executor-invoke.ts).
+ */
+export const SLOT_WAIT_MS = 5_000;
 export const ARTIFACT_CHUNK_BYTES = 4 * 1024 * 1024;
 /** hc ends a `machine.exec` at 600 s, so one call waits for a settlement at most this long. */
 export const CALL_WAIT_MAX_MS = 540_000;
@@ -33,12 +37,17 @@ export type OpEffect = "read" | "mutate";
 
 /** The codes an endpoint reply can carry. A code the list lacks is a bug in the endpoint. */
 export const WIRE_ERRORS = [
+  /** No worker took the request. */
   "worker_down",
+  /** A worker took the request and went away before it answered. */
+  "worker_lost",
   "wire_version",
   "malformed_request",
   "unsupported_capability",
   "invocation_failed",
   "indeterminate",
+  /** The machine's core had no free exec slot for the op, which ran nothing. */
+  "exec_slots_full",
   "ledger_mismatch",
   "capability_denied",
   "result_not_found",

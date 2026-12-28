@@ -184,7 +184,12 @@ test("a request is answered with one single-use offer, and the link is dropped o
     await service.ready;
     await app.request("first");
     const answered = await app.until((value) => typeof field(value, "link") === "string");
-    expect(answered).toEqual({ request: "first", link: "doriface://pair#h=x&m=1&n=1", expiresAt: expect.any(Number) });
+    expect(answered).toEqual({
+      request: "first",
+      link: "doriface://pair#h=x&m=1&n=1",
+      expiresAt: expect.any(Number),
+      asks: true,
+    });
     // The host's own write is a doc event too; it must not open a second offer for the same request.
     const expired = await app.until((value) => field(value, "expired") === true);
     expect(expired).toEqual({ request: "first", expired: true });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { shell } from "../src/bunshin/shell.ts";
+import { runShell } from "../src/bunshin/shell.ts";
 import { hcClient } from "../src/hc/client.ts";
 import type { Raw } from "../src/json.ts";
 import { machineFor } from "../src/machine.ts";
@@ -68,7 +68,7 @@ describe("a terminal started through the SDK outlives the agent that started it"
 
     const remote = { hc: hcClient(local.rpc), on: "box", alias: "box" };
 
-    await shell(remote, "true", { timeoutMs: 700_000 });
+    await runShell(remote, "true", { timeoutMs: 700_000 });
 
     expect(local.sent[local.calls.indexOf("terminal.run")]).toMatchObject({ outlive_parent: true });
   });

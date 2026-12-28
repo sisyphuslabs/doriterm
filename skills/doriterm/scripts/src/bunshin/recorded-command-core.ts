@@ -2,6 +2,7 @@
 // the Command class of bunshin's packages/machine-sdk/src/command-handle.ts.
 import type { CommandExit, CommandStatus } from "./command-types.ts";
 import { CommandHandleLostError, CommandKilledError } from "./errors.ts";
+import { inTurns } from "./in-turn.ts";
 import type {
   CommandState,
   TerminalLifecycle,
@@ -14,22 +15,35 @@ export type Clock = {
   readonly sleep: (ms: number) => Promise<unknown>;
 };
 
+/** Where one consumer stands: the text it holds but has not handed out, and where to read on. */
+export type Reader = { unread: string; cursor: number; omitted: number };
+
 export type Core = {
   readonly ops: TerminalOps;
   readonly handleId: string;
-  /** The `exec_command` frame: every consumer starts from what it had already dropped. */
+  /** The `exec_command` frame: every consumer starts from its output and what it had dropped. */
   readonly initial: TerminalResult;
   readonly clock: Clock;
   readonly firstSeenAt: number;
   readonly supportsLifecycle: boolean;
+  /** The newest frame any call got: what the command's state is, never where a reader stands. */
   latest: TerminalResult;
-  statusCursor: number;
-  /** Bytes the status consumer never received; a wait() or output() keeps its own count. */
-  statusOmitted: number;
+  /** Where the latest read ended; wait({ until }) starts there. */
+  lastRead: Pick<Reader, "unread" | "cursor">;
+  readonly statusReader: Reader;
+  /** What status() answered at the end, and answers from then on. */
+  statusEnd: CommandStatus | undefined;
+  readonly inStatusTurn: ReturnType<typeof inTurns>;
   cachedStatus: CommandStatus | undefined;
   killed: boolean;
   killing: Promise<void> | undefined;
 };
+
+export const readerFromStart = (initial: TerminalResult): Reader => ({
+  unread: initial.output,
+  cursor: initial.lastSeq,
+  omitted: initial.omittedBytes,
+});
 
 export const coreOf = (
   ops: TerminalOps,
@@ -44,8 +58,10 @@ export const coreOf = (
   firstSeenAt: clock.now(),
   supportsLifecycle,
   latest: initial,
-  statusCursor: initial.lastSeq,
-  statusOmitted: initial.omittedBytes,
+  lastRead: readerFromStart(initial),
+  statusReader: readerFromStart(initial),
+  statusEnd: undefined,
+  inStatusTurn: inTurns(),
   cachedStatus: undefined,
   killed: false,
   killing: undefined,
@@ -96,7 +112,7 @@ export const statusOf = (
 
 export const killedSnapshot = (core: Core): CommandStatus =>
   core.cachedStatus ?? {
-    ...statusOf(core, core.latest, core.statusOmitted),
+    ...statusOf(core, core.latest, core.statusReader.omitted),
     state: "killed",
     lifecycle: { state: "killed", stdinOpen: false, outputClosed: true },
   };

@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { admitPairing } from "../e2ee/admit.ts";
+import { passOf } from "../testing/passes.ts";
 import { DeviceStore } from "./devices.ts";
 import { type ClaimRefusal, type PairingClaim, PairingStore } from "./pairing.ts";
 
@@ -29,7 +30,9 @@ describe("pairing consumption", () => {
     pairing.offer();
     const claim = claimed(pairing.claimLink());
     mkdirSync(join(dir, "devices.json"));
-    expect(admitPairing(claim, new DeviceStore(dir), generateX25519().publicKey, "phone").ok).toBe(false);
+    expect(
+      admitPairing(claim, new DeviceStore(dir), generateX25519().publicKey, "phone", () => passOf("script-device"))?.ok,
+    ).toBe(false);
     expect("refused" in pairing.claimLink()).toBe(true);
     expect(existsSync(join(dir, "pairing.json"))).toBe(false);
   });
@@ -40,8 +43,15 @@ describe("pairing consumption", () => {
     const offer = pairing.offer();
     const byCode = claimed(pairing.claimCode(pairingSlotOf(offer.code)));
     const byLink = claimed(pairing.claimLink());
-    expect(admitPairing(byLink, devices, generateX25519().publicKey, "a")).toEqual({ ok: true });
-    expect(admitPairing(byCode, devices, generateX25519().publicKey, "b")).toMatchObject({ ok: false, code: 4401 });
+    expect(admitPairing(byLink, devices, generateX25519().publicKey, "a", () => passOf("script-device"))).toEqual({
+      ok: true,
+    });
+    expect(admitPairing(byCode, devices, generateX25519().publicKey, "b", () => passOf("script-device"))).toMatchObject(
+      {
+        ok: false,
+        code: 4401,
+      },
+    );
     expect(devices.list().map((device) => device.name)).toEqual(["a"]);
   });
 
@@ -57,7 +67,11 @@ describe("pairing consumption", () => {
     pairing.offer();
     const claim = claimed(pairing.claimLink());
     const replacement = new PairingStore(dir).offer();
-    expect(admitPairing(claim, new DeviceStore(dir), generateX25519().publicKey, "a")).toEqual({ ok: true });
+    expect(
+      admitPairing(claim, new DeviceStore(dir), generateX25519().publicKey, "a", () => passOf("script-device")),
+    ).toEqual({
+      ok: true,
+    });
     expect(pairing.read()?.code).toBe(replacement.code);
   });
 

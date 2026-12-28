@@ -106,6 +106,7 @@ export const hcConfig = (where: HcWhere): HcConfig => {
  * Where the core listens: the explicit option, then HC_SOCKET, then `socket` in hc's
  * config.toml, then the session socket under XDG_RUNTIME_DIR, /run/user/<uid> or the state dir.
  * HC_SOCKET and the config's socket belong to the default session: an explicit session skips them.
+ * A core that restarts takes its socket away, and leaves the folder: that still names its place.
  */
 export const hcSocketPath = (
   options: HcOptions = {},
@@ -125,5 +126,9 @@ export const hcSocketPath = (
     setting(where.env, "XDG_RUNTIME_DIR"),
     where.uid === undefined ? undefined : `/run/user/${where.uid}`,
   ].flatMap((dir) => (dir === undefined ? [] : [join(dir, "herdr-core", `${session}.sock`)]));
-  return [...runtime, stateSocket].find((path) => where.exists(path)) ?? stateSocket;
+  return (
+    [...runtime, stateSocket].find((path) => where.exists(path)) ??
+    runtime.find((path) => where.exists(dirname(path))) ??
+    stateSocket
+  );
 };

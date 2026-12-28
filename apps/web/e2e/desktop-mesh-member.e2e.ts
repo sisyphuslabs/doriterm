@@ -206,13 +206,16 @@ test("the desktop app shows no join card for itself, and one for another device 
     joined.catch(() => undefined);
 
     const card = page.locator("[data-join-request]");
-    await expect(card.getByRole("heading", { name: `${mine.name} wants to join` })).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByRole("heading", { name: "A browser wants to join your mesh" })).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(card).toContainText(mine.name);
     const theirs = waiting.get((await card.getAttribute("data-join-request")) ?? "");
     if (theirs === undefined) throw new Error("the card shows a join the page was not told of");
     expect(digits(theirs.fingerprint)).toBe(await deviceIdOf(other));
     expect(digits(theirs.fingerprint)).not.toBe(digits(mine.fingerprint));
-    await expect(card.getByLabel("Join code")).toHaveText(await compared.promise);
-    await card.getByRole("button", { name: "Approve" }).click({ timeout: 60_000 });
+    await card.getByRole("textbox", { name: "Six digits shown on your new browser" }).fill(await compared.promise);
+    await card.getByRole("button", { name: "Let it in" }).click({ timeout: 60_000 });
     await joined;
     expect(await drawnCards()).toEqual([theirs.nonce]);
   } finally {

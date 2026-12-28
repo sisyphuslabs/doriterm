@@ -1,0 +1,23 @@
+  ⎿  Waiting…
+
+────────────────────────────────────
+ Bash command
+ Create the probe files
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ touch probe-q2e0e5be-1.txt
+ │ touch probe-q2e0e5be-2.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-q2e0e5be-1.txt
+      and touch
+      probe-q2e0e5be-2.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+
+ Tab to amend · Esc to cancel

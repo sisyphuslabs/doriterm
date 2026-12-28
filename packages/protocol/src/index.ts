@@ -2,6 +2,7 @@ export * from "./__generated__/hc-api.ts";
 export * from "./__generated__/mcp-tools.ts";
 export * from "./address.ts";
 export * from "./frame.ts";
+export * from "./input-mark.ts";
 export * from "./json.ts";
 export * from "./jsonrpc.ts";
 export * from "./lines.ts";
@@ -20,6 +21,7 @@ export * from "./push-mutes.ts";
 export * from "./notice-text.ts";
 export * from "./space-name.ts";
 export { isMeshName, meshRevokeCommand } from "./mesh-name.ts";
+export { meshLeaveWords, type MeshLeaveWords } from "./mesh-leave-words.ts";
 export { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
 export {
   formatBytes,
@@ -38,9 +40,12 @@ export {
   parsePairedDevicesDoc,
   type PairedDeviceEntry,
   type PairedDevicesDoc,
+  type RecentPairing,
 } from "./paired-devices.ts";
 export { isTerminal } from "./event-guards.ts";
 export {
+  cutShort,
+  drawnInPart,
   hasPromptReader,
   readScreenPrompt,
   type ApprovalAnswer,
@@ -67,7 +72,8 @@ export {
   type ApprovalCheck,
   type ApprovalMark,
 } from "./approval-prompt.ts";
-export { livePrompt, promptStillThere, readApproval, type ApprovalCore } from "./approval-live.ts";
+export { livePrompt, liveScreen, readApproval, type ApprovalCore } from "./approval-live.ts";
+export { personAsked } from "./person-asked.ts";
 export { readTodoProgress, readsTodos, type TodoProgress } from "./todo-screen.ts";
 export {
   answerApproval,

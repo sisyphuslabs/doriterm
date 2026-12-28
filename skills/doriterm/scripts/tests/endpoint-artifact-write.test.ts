@@ -55,6 +55,28 @@ describe("fs.write with an artifact reference", () => {
     expect(readdirSync(dir)).toEqual(["target.txt"]);
   });
 
+  // ulimit -f stands in for a full disk: the write fails partway either way.
+  test("a write that fails partway leaves no staged file", () => {
+    const dir = scratchDir();
+    const target = join(dir, "target.bin");
+    const module = join(import.meta.dir, "..", "endpoint", "artifact-write.ts");
+    const program = `process.on("SIGXFSZ", () => {});
+      const { atomicWrite } = await import(${JSON.stringify(module)});
+      try { atomicWrite(${JSON.stringify(target)}, new Uint8Array(1 << 20), false); }
+      catch (error) { console.log(error.code); }`;
+
+    const ran = Bun.spawnSync([
+      "sh",
+      "-c",
+      'ulimit -f 100; exec "$0" -e "$1"',
+      process.execPath,
+      program,
+    ]);
+
+    expect(ran.stdout.toString().trim()).toBe("EFBIG");
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   test("a wrong size, an unknown hash or bytes that no longer match leave the old file", async () => {
     const { store, target, write } = setup();
     await store.put(NEW);

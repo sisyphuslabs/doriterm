@@ -3,11 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atRest } from "./at-rest.ts";
-import { setCoreDoc } from "./core-doc.ts";
+import { getCoreDoc, setCoreDoc } from "./core-doc.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
+
+const UI_DOC = "doriterm.ui";
 
 /** Doriterm's own Night or Day, pinned as Settings > Appearance stores it: a fresh profile opens in Nord whatever the
  * system scheme (#3122), so emulating the scheme alone never shows Day. */
@@ -320,6 +323,79 @@ for (const width of [1440, 768]) {
     });
   }
 }
+
+test("the commit message typed here stays while its earlier drafts are saved late, then follows another device's (#5120)", async ({
+  page,
+}) => {
+  const dir = repo();
+  setCoreDoc(UI_DOC, { v: 1 });
+  const link = await routeHcSocket(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type(`cd '${dir}'`);
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Show inspector" }).click({ timeout: 15_000 });
+  await page.getByRole("tab", { name: "Changes" }).click();
+  const box = page.getByRole("textbox", { name: "Commit message" });
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  const savedDraft = (): string | undefined => /"draft":"([^"]*)"/.exec(JSON.stringify(getCoreDoc(UI_DOC)))?.[1];
+  const draftsSent = (): number =>
+    link.sent().filter((frame) => frame.includes('"method":"doc.set"') && frame.includes('"draft":')).length;
+
+  await box.pressSequentially("Fix");
+  await expect.poll(savedDraft, { timeout: 15_000 }).toBe("Fix");
+  // Typed ahead of a save on its way, and back to what is saved already.
+  const release = link.hold("doc.set");
+  const before = draftsSent();
+  await box.pressSequentially(" the");
+  await expect.poll(draftsSent, { timeout: 15_000 }).toBe(before + 1);
+  await box.fill("Fix");
+  // The pause after typing is over (DRAFT_WRITE_MS), so this draft waits behind the one on its way.
+  const typedAt = await page.evaluate(() => performance.now());
+  await page.waitForFunction((from) => performance.now() - from > 600, typedAt);
+  // Every text the box shows from here on, one per change.
+  await box.evaluate((input) => {
+    const shown: string[] = [];
+    Reflect.set(window, "__drafts", shown);
+    const look = (): void => {
+      const { value } = input as HTMLInputElement;
+      if (shown.at(-1) !== value) shown.push(value);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  release();
+  await expect.poll(draftsSent, { timeout: 15_000 }).toBeGreaterThan(before + 1);
+  await expect.poll(savedDraft, { timeout: 15_000 }).toBe("Fix");
+  await expect(box).toHaveValue("Fix");
+  expect(await page.evaluate(() => Reflect.get(window, "__drafts"))).toEqual(["Fix"]);
+
+  // A save the computer refuses takes nothing back that was typed.
+  const refuse = link.hold("doc.set");
+  const sent = draftsSent();
+  await box.pressSequentially(" the build");
+  await expect.poll(draftsSent, { timeout: 15_000 }).toBe(sent + 1);
+  const errors = (): number => link.received().filter((frame) => frame.includes('"error":')).length;
+  const refused = errors();
+  refuse(true);
+  await expect.poll(errors, { timeout: 15_000 }).toBeGreaterThan(refused);
+  // The page reads the saved draft again before it gives up on this one.
+  const reads = (): number => link.received().filter((frame) => frame.includes('"draft":"Fix"')).length;
+  await expect.poll(reads, { timeout: 15_000 }).toBeGreaterThan(0);
+  await box.press("End");
+  await expect(box).toHaveValue("Fix the build");
+  await box.pressSequentially("s");
+  await expect.poll(savedDraft, { timeout: 15_000 }).toBe("Fix the builds");
+  await box.fill("Fix");
+  await expect.poll(savedDraft, { timeout: 15_000 }).toBe("Fix");
+
+  // Caught up: a draft another device wrote shows.
+  const fromPhone = JSON.stringify(getCoreDoc(UI_DOC)).replace('"draft":"Fix"', '"draft":"From a phone"');
+  setCoreDoc(UI_DOC, JSON.parse(fromPhone));
+  await expect(box).toHaveValue("From a phone", { timeout: 15_000 });
+});
 
 test("the summary shows how far the branch is ahead of its upstream (#3242)", async ({ page }) => {
   const dir = repo();

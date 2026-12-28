@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { panelKindOfMod, viewerAsOfMod } from "./kinds.ts";
-import {
-  readBrowserState,
-  readChangesState,
-  readFilesState,
-  readViewerState,
-  statusOf,
-  type ChangeStatus,
-} from "./state.ts";
+import { panelKindOfMod } from "./kinds.ts";
+import { readChangesState, readFilesState, readViewerState, statusOf, type ChangeStatus } from "./state.ts";
 
 const PORCELAIN: readonly (readonly [string, ChangeStatus])[] = [
   ["??", "?"],
@@ -31,7 +24,6 @@ describe("panel kinds", () => {
   test("shipped mods keep their kinds and unknown mods are no panel", () => {
     expect(panelKindOfMod("doriterm.devices")).toBe("devices");
     expect(panelKindOfMod("doriterm.pdf")).toBe("viewer");
-    expect(viewerAsOfMod("doriterm.image")).toBe("image");
     expect(panelKindOfMod("files")).toBeNull();
     expect(panelKindOfMod("doriterm.future")).toBeNull();
   });
@@ -41,7 +33,6 @@ describe("panel state readers", () => {
   test("a missing or mistyped required field makes the state unreadable", () => {
     expect(readFilesState({ expanded: ["src"] })).toBeNull();
     expect(readViewerState({ path: 3 })).toBeNull();
-    expect(readBrowserState({ url: "file:///etc/passwd" })).toBeNull();
     expect(readChangesState(null)).toBeNull();
   });
 
@@ -82,11 +73,6 @@ describe("panel state readers", () => {
       folder: "~/w",
       mode: "split",
       draft: "",
-    });
-    expect(readBrowserState({ url: "http://localhost:5173", via: "build-box", zoom: 1.25 })).toEqual({
-      url: "http://localhost:5173",
-      via: "build-box",
-      zoom: 1.25,
     });
   });
 });

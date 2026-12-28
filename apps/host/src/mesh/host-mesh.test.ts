@@ -8,6 +8,7 @@ import { PairingStore } from "../state/pairing.ts";
 import { finishJoining, hostMesh, joining, pairLink, removeHostMeshes } from "../testing/host-mesh-harness.ts";
 import { removeSides, side } from "../testing/join-harness.ts";
 import { JOINER_EXPECTS, MeshLines } from "./lines.ts";
+import { passOf } from "../testing/passes.ts";
 
 afterEach(() => {
   removeSides();
@@ -28,7 +29,7 @@ describe("the running host's mesh offers", () => {
       code: "123 456",
       joinerConfirmed: false,
     });
-    await host.pair(false);
+    await host.pair();
     expect(await asked).toBe("expired");
     expect(host.pending.list()).toEqual([]);
   });
@@ -137,9 +138,9 @@ describe("the running host's mesh offers", () => {
 
   test("a device offer ends a mesh pair --auto window, which belonged to the mesh offer it replaces (#2993)", async () => {
     const host = hostMesh().create();
-    await host.pair(true);
-    expect(host.pending.isAuto()).toBe(true);
-    await host.pairDevice(true);
-    expect(host.pending.isAuto()).toBe(false);
+    await host.pair(passOf("script-machine"));
+    expect(host.pending.auto()).toBe("script-machine");
+    await host.pairDevice({ agent: true });
+    expect(host.pending.auto()).toBeUndefined();
   });
 });

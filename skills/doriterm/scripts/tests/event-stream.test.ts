@@ -70,13 +70,14 @@ describe("the event stream", () => {
     const seen: HcEvent[] = [];
     for await (const event of stream) {
       seen.push(event);
-      if (seen.length === 4) break;
+      if (seen.length === 5) break;
     }
 
     expect(seen).toEqual([
       { kind: "snapshot", value: SNAPSHOT },
       { kind: "event", value: { seq: 5, kind: "created" } },
-      { kind: "missed", value: { seq: 9, terminals: [] } },
+      { kind: "missed", value: { reason: "the core dropped events" } },
+      { kind: "snapshot", value: { seq: 9, terminals: [] } },
       { kind: "notification", method: "resynced", value: { seq: 9 } },
     ]);
     expect(rawOf(parseJson(await peer.request))["params"]).toEqual({ children_of: "t3" });

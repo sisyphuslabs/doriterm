@@ -43,6 +43,8 @@ function watchOffer(attempt: Attempt, show: (result: Result) => void): () => voi
       hostId = answer.offer.hostId;
       if (Date.now() < answer.offer.expiresAt) timer = setTimeout(() => void poll("state"), POLL_MS);
     }
+    // The owner's answer ends the wait, and so does the offer's own end.
+    if (answer.state === "approval") timer = setTimeout(() => void poll("state"), POLL_MS);
     show({ attempt, answer, hostId });
   };
   void poll(attempt.start);

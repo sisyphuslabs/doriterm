@@ -1,10 +1,15 @@
-import type { ByteLink } from "@doriface/client";
-import { expect, test } from "bun:test";
+import { type ByteLink, HcConnection } from "@doriface/client";
+import { expect, jest, test } from "bun:test";
+import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { createHcSession } from "../testing/hc-session.ts";
 import { startCoreFeed } from "./core-feed.ts";
 import type { PushService } from "./push-service.ts";
 
-const service = { attach: () => {}, baseline: () => {}, event: async () => {} } as unknown as PushService;
+const service = {
+  attach: () => {},
+  baseline: () => {},
+  event: async () => {},
+} as unknown as PushService;
 
 /** The pids of live `hc connect` children of one hc session, read from full argv. */
 const hcConnectPids = (session: string): number[] =>
@@ -64,6 +69,65 @@ test("a connection attempt that fails closes its link before the next attempt", 
   expect(logs.some((line) => line.startsWith("push: cannot follow this host's core"))).toBe(true);
   expect(closedByFeed).toBe(true);
   await feed.stop();
+});
+
+test("an hc connect that cannot start is a failed attempt: logged, ready settled, and tried again", async () => {
+  jest.useFakeTimers();
+  try {
+    const logs: string[] = [];
+    let starts = 0;
+    const feed = startCoreFeed(
+      { hc: "hc" },
+      service,
+      (line) => logs.push(line),
+      () => {
+        starts += 1;
+        throw new Error("ENOENT: hc is gone");
+      },
+    );
+    await feed.ready;
+    expect(logs).toEqual(["push: cannot follow this host's core: Error: ENOENT: hc is gone"]);
+    jest.runOnlyPendingTimers();
+    expect(starts).toBe(2);
+    await feed.stop();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a notice that fails is logged, and the feed goes on to the next event", async () => {
+  const session = createHcSession("dh-feed-notice");
+  const target = { hc: session.hc, session: session.name, env: session.env };
+  const failures = ["the devices file cannot be read", "the subscriptions file cannot be read"];
+  const logs: string[] = [];
+  const both = Promise.withResolvers<void>();
+  const failing = {
+    attach: () => {},
+    baseline: () => {},
+    event: async () => {
+      const failure = failures.shift();
+      if (failure !== undefined) throw new Error(failure);
+    },
+  } as unknown as PushService;
+  const feed = startCoreFeed(target, failing, (line) => {
+    logs.push(line);
+    if (logs.length === 2) both.resolve();
+  });
+  const client = await HcConnection.open(spawnHcLink(target));
+  try {
+    await feed.ready;
+    const { address } = await client.call("terminal.run", { argv: ["sh", "-c", "exec sleep 600"] });
+    await client.call("terminal.label", { terminal: address, labels: { step: "2" } });
+    await both.promise;
+    expect(logs).toEqual([
+      "push: cannot send a notice: Error: the devices file cannot be read",
+      "push: cannot send a notice: Error: the subscriptions file cannot be read",
+    ]);
+  } finally {
+    client.close();
+    await feed.stop();
+    await session.dispose();
+  }
 });
 
 test("kill ends a child that closing its stdin did not, and names its pid; a child already gone is not killed", async () => {

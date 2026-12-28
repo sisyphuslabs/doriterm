@@ -495,26 +495,20 @@ export async function verify(context: SetupContext, paths: SetupPaths, minMember
   return { running, relay, mesh };
 }
 
-/** Opens a single-use mesh offer (10 minutes, admitted without asking) and writes its link to `out` (0600) only. */
-export async function invite(context: SetupContext, paths: SetupPaths, out: string): Promise<void> {
-  const ran = await must(context, "invite", [
-    paths.bun,
-    cliOf(paths.src),
-    "mesh",
-    "pair",
-    "--auto",
-    "--no-qr",
-    "--state-dir",
-    paths.stateDir,
-  ]);
+/**
+ * Opens a single-use mesh offer (10 minutes, admitted without asking). The host puts its link in a 0600 file it makes in its
+ * state dir, which no MCP session reads, and deletes it once the offer is used or expired.
+ */
+export async function invite(context: SetupContext, paths: SetupPaths): Promise<void> {
+  const command = ["mesh", "pair", "--auto", "--state-dir", paths.stateDir];
+  const ran = await must(context, "invite", [paths.bun, cliOf(paths.src), ...command]);
   const offer = readMeshPair(ran.stdout);
-  mkdirSync(dirname(out), { recursive: true, mode: 0o700 });
-  rmSync(out, { force: true });
-  writeFileSync(out, `${offer.link}\n`, { mode: 0o600, flag: "wx" });
+  if (offer.file === undefined)
+    throw new SetupError("invite", "the host named no invite file: update it, then try again");
   context.report(
     "invite",
     "ok",
-    `join link written to ${out} (0600, single use, expires ${offer.expires ?? "in 10 minutes"}); this host's fingerprint ${offer.fingerprint ?? "?"}`,
+    `join link written to ${offer.file} (0600, single use, expires ${offer.expires ?? "in 10 minutes"}); this host's fingerprint ${offer.fingerprint ?? "?"}`,
   );
 }
 

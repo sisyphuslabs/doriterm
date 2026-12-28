@@ -111,6 +111,50 @@ describe("wait({ until, timeoutSeconds })", () => {
     expect([result.matched, result.reason, result.status.exitCode]).toEqual([false, "terminal", 1]);
   });
 
+  test("its output is everything its polls read, from what the command printed at spawn", async () => {
+    const fake = new FakeTerminalOps();
+    const { handle, id } = await fake.start(LIFECYCLE, { output: "a" });
+    const first = fake.called("wait_for_command");
+    const waited = handle.wait({ until: ["exited"] });
+    await first;
+    const second = fake.called("wait_for_command");
+    fake.emit(id, "b");
+    fake.clock.advance(10_000);
+    await second;
+    fake.emit(id, "c");
+    fake.end(id, exited(1));
+    const { status } = await waited;
+
+    expect([status.output, status.truncated, status.totalBytes]).toEqual(["abc", false, 3]);
+  });
+
+  test("its output holds what a write() before it read and did not hand out", async () => {
+    const fake = new FakeTerminalOps();
+    const { handle, id } = await fake.start(LIFECYCLE, { output: "name? " });
+    fake.term(id).onStdin = (data) => `hello ${data}`;
+    await handle.write("bo\n");
+    fake.end(id, exited(0));
+    const { status } = await handle.wait({ until: ["exited"] });
+
+    expect(status.output).toBe("name? hello bo\n");
+  });
+
+  test("a wait that runs out with less than a poll left keeps what it read", async () => {
+    const fake = new FakeTerminalOps();
+    const { handle, id } = await fake.start(LIFECYCLE, { output: "a" });
+    const polled = fake.called("wait_for_command");
+    const waited = handle.wait({ until: ["exited"], timeoutSeconds: 10.1 });
+    await polled;
+    fake.emit(id, "b");
+    const slept = fake.clock.nextSleep();
+    fake.clock.advance(10_000);
+    await slept;
+    fake.clock.advance(100);
+    const result = await waited;
+
+    expect([result.reason, result.status.output]).toEqual(["timeout", "ab"]);
+  });
+
   test("timeout: the poll holds no longer than what is left", async () => {
     const fake = new FakeTerminalOps();
     const { handle } = await fake.start(LIFECYCLE);

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { PushLink } from "../push/push-stream.ts";
 import { type HcCaller, serveMcpLines } from "./serve.ts";
+import { SCOPES } from "../state/scopes.ts";
 
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 
@@ -29,7 +30,7 @@ function session(execReply: unknown) {
     onClose: () => {},
     close: () => {},
   };
-  serveMcpLines(link, { hostVersion: "1", openHc: () => Promise.resolve(core) });
+  serveMcpLines(link, { hostVersion: "1", scopes: () => SCOPES, openHc: () => Promise.resolve(core) });
   const call = (args: readonly string[]): void => {
     const line = {
       jsonrpc: "2.0",

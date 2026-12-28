@@ -1,7 +1,15 @@
 import { type ApprovalClock, CLAIM_TTL_MS, clockOf, FENCE_MARGIN_MS, holds } from "./approval-clock.ts";
-import { livePrompt, type ApprovalCore } from "./approval-live.ts";
+import { livePrompt, liveScreen, type ApprovalCore } from "./approval-live.ts";
 import { type ApprovalMark, approvalKey, waitsOnApproval } from "./approval-prompt.ts";
-import { type PromptReply, replyClass, replyKeys, replyLabel, replyShown, typedAnswer } from "./approval-reply.ts";
+import {
+  type PromptReply,
+  replyClass,
+  replyKeys,
+  replyLabel,
+  replyMarked,
+  replyShown,
+  typedAnswer,
+} from "./approval-reply.ts";
 import {
   type Answerer,
   type ApprovalOutcome,
@@ -10,7 +18,7 @@ import {
   type RecordsRead,
   update,
 } from "./approval-records.ts";
-import { readScreenPrompt } from "./approval-screen.ts";
+import { readScreenPrompt, type ScreenPrompt } from "./approval-screen.ts";
 
 export { approvalClock, CLAIM_TTL_MS, FENCE_MARGIN_MS, type ApprovalClock } from "./approval-clock.ts";
 export { readApprovalRecord, type Answerer, type ApprovalOutcome, type ApprovalRecord } from "./approval-records.ts";
@@ -68,25 +76,25 @@ function prefetchFence(core: ApprovalCore, address: string) {
 }
 
 /**
- * Waits for the typed row `option` to open on the live screen (the agent still waits, and its cursor's row takes text),
- * returning the document read alongside the open row for the caller's pre-paste fence.
+ * Waits until the live screen shows what the keys were pressed for (the agent still waits, and `ready` accepts its
+ * prompt), returning the document read alongside that screen for the caller's fence before it goes on.
  */
-async function entryOpen(
+async function screenReady(
   core: ApprovalCore,
   address: string,
-  option: string,
+  ready: (now: ScreenPrompt) => boolean,
   pause: (ms: number) => Promise<void>,
   waits: readonly number[] = ENTRY_WAITS_MS,
 ): Promise<RecordsRead | undefined> {
   const [ms, ...later] = waits;
   if (ms === undefined) return undefined;
   await pause(ms);
-  const checking = Promise.all([core.terminal(address), core.screen(address)]);
+  const checking = liveScreen(core, address);
   const fence = prefetchFence(core, address);
-  const [terminal, screen] = await checking;
+  const { terminal, screen } = await checking;
   if (!waitsOnApproval(terminal)) return undefined;
   const now = readScreenPrompt(terminal.status?.app ?? "", screen);
-  if (now?.typing !== true || now.cursor !== option) return entryOpen(core, address, option, pause, later);
+  if (now === undefined || !ready(now)) return screenReady(core, address, ready, pause, later);
   return fence();
 }
 
@@ -105,7 +113,8 @@ async function entryOpen(
  *    monotonic and wall clocks both say the claim is younger than CLAIM_TTL_MS - FENCE_MARGIN_MS (a sleeping page's
  *    monotonic clock may stand still). Otherwise nothing is pressed (`failed`). Read the document beside the screen
  *    in step 2, but check ownership and age after both replies: a slow screen can outlive the claim.
- * 4. Press the keys, then record `sent`. A press that throws is `unknown`: it may have landed, so the prompt stays held
+ * 4. Press the keys, then record `sent`. Boxes with no review after them are sent by a key of its own, pressed only once
+ *    the live screen shows them as chosen and the fence still holds. A press that throws is `unknown`: it may have landed, so the prompt stays held
  *    until the screen moves. For typed text, the keys open its row; the text is pasted (one line, no control
  *    characters) only once the live screen shows that row open and the fence of step 3 still holds (read beside that
  *    screen read), and is `unknown` otherwise, since keys were pressed. `sent` is written at the version of the last
@@ -173,12 +182,14 @@ export async function answerApproval(
   };
   let press: RecordsRead | undefined;
   let keys: readonly string[] | undefined;
+  let confirm: string | undefined;
   try {
     const checking = livePrompt(core, mark);
     const fence = prefetchFence(core, mark.terminal);
     const live = await checking;
     // The keys are worked out on the live screen, and only for rows that still carry the words the card showed.
     keys = live.now === undefined || !replyShown(mark.prompt, live.now, reply) ? undefined : replyKeys(live.now, reply);
+    confirm = live.now?.confirm;
     if (live.check !== "pending" || keys === undefined || (reply.kind === "text" && text === undefined)) {
       await settle(core, mark, claim, "stale");
       return { kind: "stale" };
@@ -202,7 +213,8 @@ export async function answerApproval(
   try {
     await core.keys(mark.terminal, keys);
     if (reply.kind === "text" && text !== undefined) {
-      const open = await entryOpen(core, mark.terminal, reply.option, options.pause ?? wait);
+      const opened = (now: ScreenPrompt) => now.typing === true && now.cursor === reply.option;
+      const open = await screenReady(core, mark.terminal, opened, options.pause ?? wait);
       if (open === undefined)
         throw new Error("the row for a typed answer did not open; its keys were pressed, the text was not sent");
       // The row took time to open: the claim is checked again, as before the keys, right before the text goes in.
@@ -212,6 +224,14 @@ export async function answerApproval(
         );
       press = open;
       await core.send(mark.terminal, text);
+    }
+    if (reply.kind === "checked" && confirm !== undefined) {
+      const chosen = (now: ScreenPrompt) => now.ready === true && replyMarked(mark.prompt, now, reply);
+      const marked = await screenReady(core, mark.terminal, chosen, options.pause ?? wait);
+      if (marked === undefined || !holdsFence(marked))
+        throw new Error("the boxes were not seen as chosen; their keys were pressed, the answer was not sent");
+      press = marked;
+      await core.keys(mark.terminal, [confirm]);
     }
   } catch (error) {
     await settle(core, mark, claim, "unknown").catch(() => undefined);

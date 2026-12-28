@@ -88,7 +88,7 @@ export {
   type PairingOffer,
   type PairingTarget,
 } from "./pairing.ts";
-export { agentPairingCode } from "./pairing-keys.ts";
+export { agentPairingCode, inviteIdOf } from "./pairing-keys.ts";
 export {
   decodeHello,
   decodeReply,

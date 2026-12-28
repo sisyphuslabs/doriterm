@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { type Dropped, HeldInput, HOLD_BYTES, HOLD_MS, type InputSink } from "./held-input.ts";
+import { answering, answersHeard, sessionLink } from "./session-link.test-support.ts";
 import { MachineLines } from "./machine-lines.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
@@ -10,7 +10,7 @@ import type { TerminalInput } from "./terminal-view-props.ts";
 
 afterEach(() => jest.useRealTimers());
 
-const link = {} as HcConnection;
+const link = sessionLink(answering);
 
 function droppedConnection(links = new UnprovenLinks(), open = false) {
   const took: TerminalInput[] = [];
@@ -45,6 +45,7 @@ test("keys typed while no stream is open are dropped past HOLD_MS and said to be
   expect(dropped).toEqual([["expired", undefined]]);
   expect(held.pending).toEqual([]);
   reattach();
+  held.typeOn();
   held.send("z");
   expect(took).toEqual(["z"]);
 });
@@ -59,6 +60,9 @@ test("when the last input may not have arrived, what waited after it is dropped 
   expect(dropped).toEqual([["unconfirmed", undefined]]);
   jest.advanceTimersByTime(HOLD_MS);
   reattach();
+  held.send("y");
+  expect(took).toEqual(["rm -r "]);
+  held.typeOn();
   held.send("z");
   expect(took).toEqual(["rm -r ", "z"]);
   expect(dropped).toHaveLength(1);
@@ -78,9 +82,9 @@ test("keys typed while no stream is open reach the next stream in the order type
   jest.useFakeTimers();
   const { held, took, dropped, reattach } = droppedConnection();
   // A command typed, then Ctrl+C to cancel it: the program must not get Ctrl+C at an idle prompt and then run it.
-  for (const key of ["cmd", "\r", "\u0003", "o", new Uint8Array([0x03])]) held.send(key);
+  for (const key of ["cmd", "\r", "\u0003", new Uint8Array([0x03])]) held.send(key);
   reattach();
-  expect(took).toEqual(["cmd", "\r", "\u0003", "o", new Uint8Array([0x03])]);
+  expect(took).toEqual(["cmd", "\r", "\u0003", new Uint8Array([0x03])]);
   jest.advanceTimersByTime(HOLD_MS);
   expect(dropped).toEqual([]);
 });
@@ -99,12 +103,12 @@ test("a hold drained by a reattach starts afresh: keys typed in the next outage 
   expect(took).toEqual(["a", "b"]);
 });
 
-test("keys typed while a wake check runs wait for it untimed; if it fails, they get HOLD_MS for the reconnect (#1370)", () => {
+test("a paste while a wake check runs waits for it untimed; if it fails, it gets HOLD_MS for the reconnect (#1370)", () => {
   jest.useFakeTimers();
   const links = new UnprovenLinks();
   const { held, took, dropped, reattach, drop } = droppedConnection(links, true);
   links.start(link);
-  held.send("a");
+  held.send("a", "paste");
   jest.advanceTimersByTime(HOLD_MS);
   expect([took, dropped]).toEqual([[], []]);
   links.settle(link, false);
@@ -114,20 +118,24 @@ test("keys typed while a wake check runs wait for it untimed; if it fails, they 
   expect([took, dropped]).toEqual([["a"], []]);
   const later = droppedConnection(links, true);
   links.start(link);
-  later.held.send("b");
+  later.held.send("b", "paste");
   links.settle(link, false);
   later.drop();
   jest.advanceTimersByTime(HOLD_MS);
   expect(later.dropped).toEqual([["expired", undefined]]);
 });
 
-test("keys typed while a wake check runs reach the proved link in the order typed, Ctrl+C included (#1370, #2303)", () => {
+test("keys typed while a wake check runs reach the proved link in the order typed, Ctrl+C included (#1370, #2303)", async () => {
+  jest.useFakeTimers();
   const links = new UnprovenLinks();
   const { held, took } = droppedConnection(links, true);
   links.start(link);
   for (const key of ["cmd", "\r", "\u0003"]) held.send(key);
   expect(took).toEqual([]);
   links.settle(link, true);
+  // In one instant with it, a shell can miss the Ctrl+C (#5328).
+  expect(took).toEqual(["cmd", "\r"]);
+  await answersHeard();
   expect(took).toEqual(["cmd", "\r", "\u0003"]);
 });
 
@@ -189,11 +197,11 @@ function rackInput() {
   return { held, took, dropped, links, line, streamDown };
 }
 
-test("a machine's line back while a wake check runs: what waited goes once the check passes, never expires (#2266 review)", () => {
+test("a machine's line back while a wake check runs: a paste that waited goes once the check passes, never expires (#2266 review)", () => {
   jest.useFakeTimers();
   const { held, took, dropped, links, line } = rackInput();
   line("unreachable");
-  held.send("a");
+  held.send("a", "paste");
   jest.advanceTimersByTime(6_000);
   links.start(link);
   line("connected");

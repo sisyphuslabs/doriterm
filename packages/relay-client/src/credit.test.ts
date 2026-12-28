@@ -54,9 +54,177 @@ function sendAt(inFlight: number): number[] {
   return sent;
 }
 
+function fakeClock(): { readonly now: () => number; readonly set: (ms: number) => void } {
+  let at = 0;
+  return {
+    now: () => at,
+    set: (ms) => {
+      at = ms;
+    },
+  };
+}
+
 describe("SendWindow", () => {
   test("everything goes at once until the far side first grants credit", () => {
     expect(sendsOf(new SendWindow(500, 1))).toEqual([300, 300, 300]);
+  });
+
+  test("sends before credit is enforced never count as stalls", () => {
+    const clock = fakeClock();
+    const window = new SendWindow(100, 10, clock.now);
+    const sent: number[] = [];
+    window.admit(
+      300,
+      () => sent.push(300),
+      () => {},
+    );
+    window.admit(
+      300,
+      () => sent.push(300),
+      () => {},
+    );
+    clock.set(1_000);
+    expect(sent).toEqual([300, 300]);
+    expect(window.stalls).toEqual({ count: 0, totalMs: 0, longestMs: 0 });
+    window.credit(0);
+    window.admit(
+      200,
+      () => sent.push(200),
+      () => {},
+    );
+    expect(sent).toEqual([300, 300]);
+    expect(window.stalls.count).toBe(1);
+  });
+
+  test("a window that never holds a send back counts no stall", () => {
+    const clock = fakeClock();
+    const window = new SendWindow(500, 1, clock.now);
+    window.credit(0);
+    const sent: number[] = [];
+    window.admit(
+      200,
+      () => sent.push(200),
+      () => {},
+    );
+    window.admit(
+      200,
+      () => sent.push(200),
+      () => {},
+    );
+    clock.set(50);
+    expect(sent).toEqual([200, 200]);
+    expect(window.stalls).toEqual({ count: 0, totalMs: 0, longestMs: 0 });
+  });
+
+  test("one stall is timed from the queue becoming non-empty until it empties again", () => {
+    const clock = fakeClock();
+    const window = new SendWindow(500, 1, clock.now);
+    window.credit(0);
+    const sent: number[] = [];
+    window.admit(
+      500,
+      () => sent.push(500),
+      () => {},
+    );
+    clock.set(10);
+    window.admit(
+      100,
+      () => sent.push(100),
+      () => {},
+    );
+    expect(sent).toEqual([500]);
+    expect(window.stalls).toEqual({ count: 1, totalMs: 0, longestMs: 0 });
+    clock.set(130);
+    expect(window.credit(100)).toBe(true);
+    expect(sent).toEqual([500, 100]);
+    expect(window.stalls).toEqual({ count: 1, totalMs: 120, longestMs: 120 });
+    clock.set(500);
+    expect(window.credit(500)).toBe(true);
+    expect(window.stalls).toEqual({ count: 1, totalMs: 120, longestMs: 120 });
+  });
+
+  test("one stall holding three sends counts once and ends when the last one goes", () => {
+    const clock = fakeClock();
+    const window = new SendWindow(500, 1, clock.now);
+    window.credit(0);
+    const sent: number[] = [];
+    window.admit(
+      500,
+      () => {},
+      () => {},
+    );
+    clock.set(5);
+    for (const size of [100, 100, 100])
+      window.admit(
+        size,
+        () => sent.push(size),
+        () => {},
+      );
+    expect(sent).toEqual([]);
+    expect(window.stalls.count).toBe(1);
+    clock.set(25);
+    window.credit(200);
+    expect(sent).toEqual([100, 100]);
+    expect(window.stalls).toEqual({ count: 1, totalMs: 0, longestMs: 0 });
+    clock.set(35);
+    window.credit(200);
+    expect(sent).toEqual([100, 100, 100]);
+    expect(window.stalls).toEqual({ count: 1, totalMs: 30, longestMs: 30 });
+  });
+
+  test("two separate stalls are timed apart, the longest kept", () => {
+    const clock = fakeClock();
+    const window = new SendWindow(500, 1, clock.now);
+    window.credit(0);
+    const sent: number[] = [];
+    window.admit(
+      500,
+      () => {},
+      () => {},
+    );
+    clock.set(10);
+    window.admit(
+      100,
+      () => sent.push(100),
+      () => {},
+    );
+    clock.set(30);
+    window.credit(100);
+    clock.set(50);
+    window.admit(
+      200,
+      () => sent.push(200),
+      () => {},
+    );
+    clock.set(90);
+    window.credit(200);
+    expect(sent).toEqual([100, 200]);
+    expect(window.stalls).toEqual({ count: 2, totalMs: 60, longestMs: 40 });
+  });
+
+  test("a dropped window ends and times its stall, and a later drop adds nothing", () => {
+    const clock = fakeClock();
+    const window = new SendWindow(500, 1, clock.now);
+    window.credit(0);
+    window.admit(
+      500,
+      () => {},
+      () => {},
+    );
+    clock.set(10);
+    const failed: string[] = [];
+    window.admit(
+      100,
+      () => {},
+      (error) => failed.push(error.message),
+    );
+    clock.set(60);
+    window.drop(new Error("closed"));
+    expect(failed).toEqual(["closed"]);
+    expect(window.stalls).toEqual({ count: 1, totalMs: 50, longestMs: 50 });
+    clock.set(1_000);
+    window.drop(new Error("closed again"));
+    expect(window.stalls).toEqual({ count: 1, totalMs: 50, longestMs: 50 });
   });
 
   test("once credit flows, sends wait past the window and go in order as credit returns", () => {

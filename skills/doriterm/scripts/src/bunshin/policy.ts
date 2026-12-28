@@ -22,9 +22,6 @@ export type PolicyErrorCode =
   | "invalid_long_shell_budget"
   | "invalid_bridge";
 
-/** bunshin's `LONG_SHELL_BUDGET_MS`: a shell call's budget when neither it nor the policy sets one. */
-export const LONG_SHELL_BUDGET_MS = 3_600_000;
-
 const FIELDS = new Set(["tags", "alias", "pathAppend", "longShellBudgetMs", "bridge"]);
 const ALIAS = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const TAG = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;

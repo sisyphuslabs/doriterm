@@ -22,11 +22,11 @@ export async function client(session: Session) {
   });
   const read = async (): Promise<JsonValue> => (await core.call("doc.get", { name: MESH_OFFER_DOC })).value;
   return {
-    async request(nonce: string, browser = false): Promise<void> {
+    async request(nonce: string, browser = false, own = false): Promise<void> {
       const { version } = await core.call("doc.get", { name: MESH_OFFER_DOC });
       await core.call("doc.set", {
         name: MESH_OFFER_DOC,
-        value: { request: nonce, ...(browser ? { client: true } : {}) },
+        value: { request: nonce, ...(browser ? { client: true } : {}), ...(own ? { own: true } : {}) },
         version,
       });
     },

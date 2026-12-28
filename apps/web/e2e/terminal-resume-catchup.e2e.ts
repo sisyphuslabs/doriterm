@@ -79,6 +79,7 @@ function sampleFromLoad(address: string): void {
     ))
       for (const match of (row.textContent ?? "").matchAll(/line-(\d+)/g)) last = Math.max(last, Number(match[1]));
     samples.push(last);
+    Reflect.set(window, "__lastLinesSampled", true);
   };
   Reflect.set(window, "__lastLines", () => {
     on = false;

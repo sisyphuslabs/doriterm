@@ -97,27 +97,6 @@ export type BrowserState = {
   readonly zoom?: number;
 };
 
-export type DevicesState = Readonly<Record<string, never>>;
-
-export type SessionsState = Target & {
-  readonly selected?: readonly string[];
-};
-
-/** The palette is an overlay: this state lives in the device's memory and is never written to a document. */
-export type PaletteState = {
-  readonly query: string;
-};
-
-export type PanelStateOf = {
-  readonly files: FilesState;
-  readonly changes: ChangesState;
-  readonly browser: BrowserState;
-  readonly viewer: ViewerState;
-  readonly devices: DevicesState;
-  readonly palette: PaletteState;
-  readonly sessions: SessionsState;
-};
-
 const text = (props: JsonObject, key: string): string | undefined => {
   const value = props[key];
   return typeof value === "string" && value !== "" ? value : undefined;
@@ -229,17 +208,4 @@ export function readViewerState(props: JsonValue | null | undefined): ViewerStat
       git: STATUSES.find((each) => each === props["git"]),
     }),
   };
-}
-
-const WEB_URL = /^https?:\/\//i;
-
-export function readBrowserState(props: JsonValue | null | undefined): BrowserState | null {
-  if (!isJsonObject(props)) return null;
-  const url = text(props, "url");
-  if (url === undefined || !WEB_URL.test(url)) return null;
-  return { url, ...present({ via: text(props, "via"), zoom: count(props, "zoom", Number.MIN_VALUE) }) };
-}
-
-export function readSessionsState(props: JsonValue | null | undefined): SessionsState {
-  return isJsonObject(props) ? { ...target(props), ...present({ selected: texts(props, "selected") }) } : {};
 }

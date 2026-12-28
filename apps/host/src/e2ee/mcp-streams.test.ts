@@ -1,4 +1,5 @@
 import { base64urlEncode, CloseCode, generateX25519, type SecureLink } from "@doriface/crypto";
+import { CodedCloseError, memoryLinkPair } from "@doriface/crypto/testing";
 import { afterEach, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { MCP_SWITCH_FILE, McpSwitch } from "../state/mcp-switch.ts";
 import { CLIENT, dial, gatewayOn } from "../testing/gateway-harness.ts";
 import { removeSides, side } from "../testing/join-harness.ts";
 import { machine } from "../testing/mesh-history.ts";
+import { flush, wireOf } from "../testing/resume-harness.ts";
 
 type Connection = Awaited<ReturnType<typeof dial>>;
 const clients: SecureLink[] = [];
@@ -59,6 +61,27 @@ test("a paired device's MCP session answers discovery without opening an hc pipe
   const reply: unknown = JSON.parse(new TextDecoder().decode(connection.received[0]));
   expect(reply).toMatchObject({ id: 1, result: { resultType: "complete", capabilities: { tools: {} } } });
   expect(gateway.opened()).toBe(0);
+});
+
+test("an MCP session ends with its link and is taken up by nobody, while a workspace session is kept", async () => {
+  const { connect, gateway } = fixture();
+  /** Whether a client whose link dropped is taken back into its session on a new one. */
+  const taken = async (stream: "mcp" | "hc") => {
+    const { client, clientEnd, hostEnd } = await connect(stream);
+    client.allowResume();
+    for (const end of [clientEnd, hostEnd]) end.end(new CodedCloseError(1006, "dropped"));
+    await flush();
+    expect(client.detached).toBe(true);
+    const [again, host] = memoryLinkPair();
+    const served = gateway.gateway.serveE2ee(wireOf(host), { kind: "relay" });
+    const resumed = client.resume(again).then(
+      () => true,
+      () => false,
+    );
+    await served;
+    return resumed;
+  };
+  expect([await taken("mcp"), await taken("hc")]).toEqual([false, true]);
 });
 
 test("a device revoke from a second store closes MCP with 4401 instead of serving the next line", async () => {

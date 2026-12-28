@@ -240,7 +240,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
   const visible = open || docked !== null;
   // One element in both places, so the Type field keeps its focus and draft as the keyboard comes and goes (#2499).
   const place: { className: string; style: CSSProperties } = open
-    ? { className: "absolute inset-x-0 z-10", style: { bottom } }
+    ? { className: "absolute right-(--safe-right) left-(--safe-left) z-10", style: { bottom } }
     : { className: "relative z-10 shrink-0", style: { paddingBottom: docked ?? undefined } };
   return (
     <>

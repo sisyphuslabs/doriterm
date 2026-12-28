@@ -13,6 +13,8 @@ export type BrowserGrant = {
   readonly terminal: string;
   readonly key: string;
   readonly endpoint?: BrowserEndpoint;
+  /** The app told the agent that no pane opens now, as the person has a page (#5510). */
+  readonly waits?: true;
 };
 
 const KEY = /^[0-9a-f]{64}$/;
@@ -33,7 +35,9 @@ export function grantOf(doc: UiDoc, address: string): BrowserGrant | null {
   const key = isJsonObject(raw) ? raw["key"] : undefined;
   if (actor?.kind !== "agent" || !isJsonObject(raw) || typeof key !== "string" || !KEY.test(key)) return null;
   const endpoint = readEndpoint(raw["endpoint"]);
-  return endpoint === undefined ? { terminal: actor.terminal, key } : { terminal: actor.terminal, key, endpoint };
+  const grant = { terminal: actor.terminal, key };
+  if (endpoint !== undefined) return { ...grant, endpoint };
+  return raw["waits"] === "person" ? { ...grant, waits: true } : grant;
 }
 
 /**
@@ -44,7 +48,22 @@ export function withEndpoint(doc: UiDoc, address: string, key: string, endpoint:
   const grant = grantOf(doc, address);
   if (grant?.key !== key) return null;
   if (grant.endpoint?.port === endpoint.port && grant.endpoint.app === endpoint.app) return null;
+  return answered(doc, address, { endpoint: { ...endpoint } });
+}
+
+/**
+ * The document telling the agent that asked with `key` that no pane opens now, as the person has a page (#5510): the hold
+ * of that page need not be in this document. Null when it was told already, or that grant is no longer there.
+ */
+export function withWaits(doc: UiDoc, address: string, key: string): JsonObject | null {
+  const grant = grantOf(doc, address);
+  if (grant?.key !== key || grant.endpoint !== undefined || grant.waits === true) return null;
+  return answered(doc, address, { waits: "person" });
+}
+
+/** The document with `answer` in the hold at `address` in place of any earlier one. */
+function answered(doc: UiDoc, address: string, answer: JsonObject): JsonObject {
   const holds = isJsonObject(doc.raw["holds"]) ? doc.raw["holds"] : {};
-  const hold = isJsonObject(holds[address]) ? holds[address] : {};
-  return { ...doc.raw, holds: { ...holds, [address]: { ...hold, endpoint: { ...endpoint } } } };
+  const { waits: _waits, ...hold } = isJsonObject(holds[address]) ? holds[address] : {};
+  return { ...doc.raw, holds: { ...holds, [address]: { ...hold, ...answer } } };
 }

@@ -21,7 +21,6 @@ const SCREENS = [
   "settings-appearance",
   "settings-device",
   "settings-terminal",
-  "settings-keyboard",
   "mobile",
   "mobile-agents",
   "states",
@@ -39,7 +38,6 @@ const SCROLLERS: Readonly<Record<string, string>> = {
   "settings-appearance": "settings-body",
   "settings-device": "settings-body",
   "settings-terminal": "settings-body",
-  "settings-keyboard": "settings-body",
 };
 const THEMES = [
   { name: "dark", palette: "night" },

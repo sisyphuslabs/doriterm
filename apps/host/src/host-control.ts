@@ -8,10 +8,13 @@ import type { HostPush } from "./push/host-push.ts";
 import type { RelayUsage } from "./relay/relay-usage.ts";
 import type { PairOffers } from "./pair-surface.ts";
 
-/** How long the desktop app's `pair-offer` lives (#2805, LEAD read): it is redeemed at once, so two minutes is ample. */
-export const APP_PAIR_OFFER_TTL_MS = 2 * 60 * 1000;
+/** How long the desktop app's `pair-offer` lives (#2805): the app redeems it at once, on a slow computer too. */
+export const APP_PAIR_OFFER_TTL_MS = 60 * 1000;
+import { intoInviteFile, requiredLink } from "./invite-file.ts";
+import { noPassReason, passFor, SHORT_OFFER_TTL_MS } from "./state/first-device.ts";
 import { pendingToWire } from "./state/pairing.ts";
 import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
+import { shownJoin } from "./mesh/pending-joins.ts";
 
 export interface ControlSurfaces {
   readonly pair?: Pick<PairOffers, "open" | "state"> | undefined;
@@ -77,8 +80,20 @@ export function openControl(
           meshJoined?.();
           push?.prune();
           return e2ee.sessions.closeRevoked();
-        case "pair":
-          return pendingToWire(await e2ee.hostMesh.pairDevice());
+        case "pair": {
+          if (request.auto === true) {
+            const unasked = passFor("script-device", e2ee.devices, e2ee.mesh);
+            if (unasked === undefined) throw new Error(noPassReason(e2ee.devices, e2ee.mesh));
+            const link = requiredLink(request.link);
+            const offer = { mcp: request.mcp, unasked, ttlMs: SHORT_OFFER_TTL_MS };
+            return intoInviteFile(e2ee, await e2ee.hostMesh.pairDevice(offer), link);
+          }
+          // An assistant's offer is an agent offer: its command shows the digits and waits (#2939).
+          const offer = await e2ee.hostMesh.pairDevice({ agent: request.mcp !== undefined, mcp: request.mcp });
+          return { ...pendingToWire(offer), asks: true };
+        }
+        case "pair-next":
+          return e2ee.hostMesh.pending.nextAsking(closed);
         case "pair-state":
           return pair === undefined ? { state: "none" } : pair.state();
         case "pair-open": {
@@ -95,18 +110,36 @@ export function openControl(
         case "pair-offer": {
           if (pair === undefined) return { state: "none" };
           // Short-lived (LEAD read on #4078): the desktop app redeems it at once, and the offer is single-use as every
-          // device offer is. Each one is logged without its link or code.
+          // device offer is. It asks as a terminal's does, and the app answers for itself: it sends the digits of its own
+          // handshake back over this socket (mesh-pending, mesh-approve), which binds the approval to that very device.
+          // Each one is logged without its link or code.
           const answer = await pair.open(false, APP_PAIR_OFFER_TTL_MS);
           const expires = answer.state === "pending" ? new Date(answer.offer.expiresAt).toISOString() : answer.state;
           e2ee.log(`control: pair-offer opened a single-use device offer for the desktop app (expires ${expires})`);
           return answer;
         }
-        case "mesh-pair":
-          return pendingToWire(await e2ee.hostMesh.pair(request.auto, request.ttlMs, request.scope));
+        case "mesh-pair": {
+          const link = request.auto ? requiredLink(request.link) : undefined;
+          const pass = request.auto ? passFor("script-machine", e2ee.devices, e2ee.mesh) : undefined;
+          const offer = await e2ee.hostMesh.pair(pass, request.ttlMs, request.scope);
+          return link === undefined ? pendingToWire(offer) : intoInviteFile(e2ee, offer, link);
+        }
         case "mesh-pending":
-          return e2ee.hostMesh.pending.next(closed);
-        case "mesh-approve":
-          return { decided: e2ee.hostMesh.pending.decide(request.nonce, request.approve, request.code) };
+          if (request.invite !== undefined) {
+            const own = e2ee.hostMesh.pending.list().find(({ invite }) => invite === request.invite);
+            return own === undefined ? null : shownJoin(own);
+          }
+          return shownJoin(await e2ee.hostMesh.pending.next(closed));
+        case "mesh-approve": {
+          const { name, invite } = e2ee.hostMesh.pending.list().find(({ nonce }) => nonce === request.nonce) ?? {};
+          if (request.invite !== undefined && request.invite !== invite) {
+            e2ee.log(`control: refused an answer about another invite than "${name ?? ""}" came on, over host.sock`);
+            return { decided: false };
+          }
+          const decided = e2ee.hostMesh.pending.decide(request.nonce, request.approve, request.code);
+          if (decided) e2ee.log(`control: ${request.approve ? "approved" : "refused"} "${name ?? ""}" over host.sock`);
+          return { decided };
+        }
         case "mesh-join": {
           const joined = await e2ee.hostMesh.join(request, confirm);
           meshJoined?.();

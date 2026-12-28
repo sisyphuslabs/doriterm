@@ -2,6 +2,7 @@ import { TELEMETRY_SCHEMA, validateEvent } from "@doriface/telemetry-schema";
 import type { Page } from "@playwright/test";
 import { TELEMETRY_PREFERENCES_KEY } from "../src/telemetry/browser-stores.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 
@@ -83,6 +84,65 @@ const setVisibility = (page: Page, state: "hidden" | "visible") =>
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
 
+/** A tab that counts, and the switch of Usage analytics in another one. */
+async function twoTabs(page: Page) {
+  // Both tabs send, and either may flush the shared queue: capture the whole context.
+  const { records } = await captureCollector(page.context());
+  await page.context().addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+  await page.context().clock.install({ time: new Date("2026-12-09T23:50:00Z") });
+
+  await page.goto("/");
+  await acceptUsageAnalytics(page);
+  const other = await page.context().newPage();
+  await other.goto("/settings#privacy");
+  const usage = other.getByRole("dialog", { name: "Settings" }).getByRole("switch", { name: "Usage analytics" });
+  await expect(usage).toBeChecked();
+
+  const toggleFromOtherTab = async (enabled: boolean): Promise<void> => {
+    // Return a handle only after the counting tab has subscribed. The writer's switch says nothing about delivery.
+    const next = await page.evaluateHandle(
+      (key) => ({
+        choice: new Promise<string | null>((resolve) => {
+          const changed = (event: StorageEvent): void => {
+            if (event.storageArea !== localStorage || event.key !== key) return;
+            window.removeEventListener("storage", changed);
+            resolve(event.newValue);
+          };
+          window.addEventListener("storage", changed);
+        }),
+      }),
+      TELEMETRY_PREFERENCES_KEY,
+    );
+    try {
+      await usage.click();
+      const received = await next.evaluate(({ choice }) => choice);
+      expect(JSON.parse(received ?? "{}")).toMatchObject({ analyticsEnabled: enabled });
+      await expect(usage).toBeChecked({ checked: enabled });
+    } finally {
+      await next.dispose();
+    }
+  };
+  /** How many opened terminals the day's summary says, once midnight sent it. */
+  const countedAtMidnight = async () => {
+    // runFor replays each tab's timers independently: one can still write yesterday's counts after the other
+    // rolls the shared day forward. Park both on yesterday's last tick, then let midnight and the POST run live.
+    const context = page.context();
+    await context.clock.pauseAt(new Date("2026-12-09T23:59:59.999Z"));
+    await Promise.all([
+      context.waitForEvent("response", {
+        predicate: (response) =>
+          response.url() === `${COLLECTOR}/v1/logs` &&
+          recordsOf(response.request().postData() ?? "{}").some((record) => record.event === "omo.doriterm_usage_day"),
+        timeout: 20_000,
+      }),
+      context.clock.resume(),
+    ]);
+    const days = records.filter((record) => record.event === "omo.doriterm_usage_day");
+    return [...new Set(days.map((day) => day.attributes["omo.terminals_opened_count"]))];
+  };
+  return { toggleFromOtherTab, countedAtMidnight };
+}
+
 test.describe("telemetry reaches a collector with schema attributes only (#3650)", () => {
   test("after consent, instrumented actions arrive as valid v2 records; nothing is sent before the choice", async ({
     page,
@@ -162,64 +222,30 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
   test("an opt-out in another tab stops this tab counting at once, and nothing it did meanwhile comes back after re-consent", async ({
     page,
   }) => {
-    // Both tabs send, and either may flush the shared queue: capture the whole context.
-    const { records } = await captureCollector(page.context());
-    await page.context().addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
-    await page.context().clock.install({ time: new Date("2026-12-09T23:50:00Z") });
-
-    await page.goto("/");
-    await acceptUsageAnalytics(page);
-    const other = await page.context().newPage();
-    await other.goto("/settings#privacy");
-    const usage = other.getByRole("dialog", { name: "Settings" }).getByRole("switch", { name: "Usage analytics" });
-    await expect(usage).toBeChecked();
-
-    const toggleFromOtherTab = async (enabled: boolean): Promise<void> => {
-      // Return a handle only after the counting tab has subscribed. The writer's switch says nothing about delivery.
-      const next = await page.evaluateHandle(
-        (key) => ({
-          choice: new Promise<string | null>((resolve) => {
-            const changed = (event: StorageEvent): void => {
-              if (event.storageArea !== localStorage || event.key !== key) return;
-              window.removeEventListener("storage", changed);
-              resolve(event.newValue);
-            };
-            window.addEventListener("storage", changed);
-          }),
-        }),
-        TELEMETRY_PREFERENCES_KEY,
-      );
-      try {
-        await usage.click();
-        const received = await next.evaluate(({ choice }) => choice);
-        expect(JSON.parse(received ?? "{}")).toMatchObject({ analyticsEnabled: enabled });
-        await expect(usage).toBeChecked({ checked: enabled });
-      } finally {
-        await next.dispose();
-      }
-    };
+    const { toggleFromOtherTab, countedAtMidnight } = await twoTabs(page);
     await toggleFromOtherTab(false);
     await expect(await openNewTerminal(page)).toBeVisible();
     await toggleFromOtherTab(true);
     // After the re-consent one more terminal: the day counts it, and only it.
     await page.bringToFront();
     await expect(await openNewTerminal(page)).toBeVisible();
+    expect(await countedAtMidnight()).toEqual([1]);
+  });
 
-    // runFor replays each tab's timers independently: one can still write yesterday's counts after the other
-    // rolls the shared day forward. Park both on yesterday's last tick, then let midnight and the POST run live.
-    const context = page.context();
-    await context.clock.pauseAt(new Date("2026-12-09T23:59:59.999Z"));
-    await Promise.all([
-      context.waitForEvent("response", {
-        predicate: (response) =>
-          response.url() === `${COLLECTOR}/v1/logs` &&
-          recordsOf(response.request().postData() ?? "{}").some((record) => record.event === "omo.doriterm_usage_day"),
-        timeout: 20_000,
-      }),
-      context.clock.resume(),
-    ]);
-    const days = records.filter((record) => record.event === "omo.doriterm_usage_day");
-    expect(new Set(days.map((day) => day.attributes["omo.terminals_opened_count"]))).toEqual(new Set([1]));
+  test("a terminal asked for while counting is off is not counted when its answer comes after re-consent (#5425)", async ({
+    page,
+  }) => {
+    const link = await routeHcSocket(page);
+    const { toggleFromOtherTab, countedAtMidnight } = await twoTabs(page);
+    await toggleFromOtherTab(false);
+    // The feed shows the terminal before its start is answered.
+    const answer = link.holdFromHost('"result":{"address"');
+    await expect(await openNewTerminal(page)).toBeVisible();
+    await toggleFromOtherTab(true);
+    answer();
+    await page.bringToFront();
+    await expect(await openNewTerminal(page)).toBeVisible();
+    expect(await countedAtMidnight()).toEqual([1]);
   });
 
   test.describe("with the host unreachable", () => {

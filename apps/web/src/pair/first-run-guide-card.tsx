@@ -1,4 +1,4 @@
-import { Button, cn } from "@doriface/ui";
+import { Button, cn, type Waiting } from "@doriface/ui";
 import { Check } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { trackOnboardingStep } from "../telemetry/track.ts";
@@ -6,6 +6,8 @@ import { type GuideFacts, guideStore, guideSteps, useGuide } from "./first-run-g
 
 export interface FirstRunGuideCardProps extends GuideFacts {
   readonly onNew: () => void;
+  /** The line a terminal starts over is down: a press says why. */
+  readonly waiting: Waiting | null;
   readonly className?: string;
 }
 
@@ -13,7 +15,7 @@ export interface FirstRunGuideCardProps extends GuideFacts {
  * The first-run steps on a newly paired device (#668), while the guide runs: each step's state, a Start a terminal button
  * for the current agent step, Skip, and Done once every step is done. Renders nothing otherwise.
  */
-export function FirstRunGuideCard({ onNew, className, ...facts }: FirstRunGuideCardProps) {
+export function FirstRunGuideCard({ onNew, waiting, className, ...facts }: FirstRunGuideCardProps) {
   const guide = useGuide();
   const steps = guideSteps(guide, facts);
   // The agent the person opened, seen in the list: counted as it happens here, not again on a later render or reload.
@@ -72,7 +74,7 @@ export function FirstRunGuideCard({ onNew, className, ...facts }: FirstRunGuideC
         ) : (
           <>
             {agentCurrent ? (
-              <Button variant="primary" onClick={onNew}>
+              <Button variant="primary" waiting={waiting} onClick={onNew}>
                 Start a terminal
               </Button>
             ) : null}

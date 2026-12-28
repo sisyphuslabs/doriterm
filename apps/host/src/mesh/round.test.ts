@@ -11,7 +11,7 @@ const named = (...names: string[]): { readonly signPub: string }[] => names.map(
 
 function rounds() {
   const clock = new FakeClock();
-  const round = new Round(clock, seededRandom(7));
+  const round = new Round(clock);
   const over = (): { at: number | undefined } => {
     const waited: { at: number | undefined } = { at: undefined };
     void round.over().then(() => (waited.at = clock.now()));
@@ -36,7 +36,7 @@ describe("a round (section 5.1)", () => {
     expect([waited.at, round.running]).toEqual([100, false]);
   });
 
-  test("asks one member after another, and does not wait for an answer between", async () => {
+  test("asks one member after another, and two that stay silent hold the next one back for a second only", async () => {
     const { clock, round, over } = rounds();
     const asked: string[] = [];
     round.run(named("a", "b", "c"), ({ signPub }) => {
@@ -45,10 +45,28 @@ describe("a round (section 5.1)", () => {
     });
     const waited = over();
     expect(asked).toHaveLength(1);
-    await clock.advance(200);
-    expect(asked.toSorted()).toEqual(["a", "b", "c"]);
+    await clock.advance(999);
+    expect(asked).toEqual(["a", "b"]);
+    await clock.advance(1);
+    expect(asked).toEqual(["a", "b", "c"]);
     await clock.advance(ROUND_MS);
     expect(waited.at).toBe(ROUND_MS);
+  });
+
+  test("lets the lines of a mesh of five machines go first, and asks at once in one of four", async () => {
+    const { clock, round } = rounds();
+    const asked: string[] = [];
+    const ask = ({ signPub }: { readonly signPub: string }): Promise<boolean> => {
+      asked.push(signPub);
+      return Promise.resolve(true);
+    };
+    round.run(named("a", "b", "c"), ask);
+    expect(asked).toEqual(["a"]);
+    round.run(named("d", "e", "f", "g"), ask);
+    await clock.advance(999);
+    expect(asked).toEqual(["a"]);
+    await clock.advance(1);
+    expect(asked).toEqual(["a", "d"]);
   });
 
   test("asks nobody else once it is stopped or another round has begun", async () => {
@@ -136,6 +154,9 @@ describe("a round (section 5.1)", () => {
   });
 });
 
+/** A round of a large mesh in which every member answers at once: the lines' second, then one step each. */
+const LONGEST_MS = 1_000 + (ROUND_MACHINES - 1) * 100;
+
 /** A mesh of `size` machines whose uplinks all answer at the same moment. */
 function returning(size: number): { clock: FakeClock; net: MeshNet; hosts: readonly NetHost[] } {
   const clock = new FakeClock();
@@ -146,12 +167,72 @@ function returning(size: number): { clock: FakeClock; net: MeshNet; hosts: reado
 }
 
 /** Runs one round on `host`; resolves to how long it took. */
-const ask = (clock: FakeClock, host: NetHost, seed = 3): Promise<number> => {
-  const round = new Round(clock, seededRandom(seed));
+const ask = (clock: FakeClock, host: NetHost): Promise<number> => {
+  const round = new Round(clock);
   const { gossip } = host;
   round.run(gossip.toAsk(), (member) => gossip.ask(member));
   return round.over().then(() => clock.now());
 };
+
+/**
+ * A whole mesh of machines, their rounds against each other, each answer `answerMs` late: the most questions one of them had open at
+ * once, and the longest round. A session answers both ends; `gone` machines never answer.
+ */
+async function together(answerMs: number, starts: readonly number[], gone: ReadonlySet<number> = new Set()) {
+  const clock = new FakeClock();
+  const members = Array.from({ length: ROUND_MACHINES }, (_, index) => ({ signPub: String(index), index }));
+  const open = new Map<number, number>();
+  const sessions = new Set<string>();
+  const took: number[] = [];
+  let most = 0;
+  const start = async (from: number): Promise<void> => {
+    const round = new Round(clock);
+    const startedAt = clock.now();
+    const inTurn = [...members.slice(from + 1), ...members.slice(0, from)];
+    round.run(inTurn, async ({ index }) => {
+      if (sessions.has(`${from}-${index}`)) return true;
+      if (gone.has(index)) return never();
+      open.set(index, (open.get(index) ?? 0) + 1);
+      most = Math.max(most, open.get(index) ?? 0);
+      await new Promise<void>((resolve) => clock.after(answerMs, resolve));
+      open.set(index, (open.get(index) ?? 0) - 1);
+      sessions.add(`${from}-${index}`).add(`${index}-${from}`);
+      return true;
+    });
+    await round.over();
+    took.push(clock.now() - startedAt);
+  };
+  members.forEach(({ index }) => {
+    if (!gone.has(index)) clock.after(starts[index % starts.length] ?? 0, () => void start(index));
+  });
+  await clock.advance(12_000);
+  return { most, longestMs: Math.max(...took), rounds: took.length };
+}
+
+describe("a mesh of machines returning together leaves people room at each of them", () => {
+  // Three phones have room beside the questions.
+  const ROOM = MAX_PENDING_SESSIONS - 3;
+
+  test.each([100, 300, 600, 1_200])("with answers %d ms late", async (answerMs) => {
+    const { most, longestMs, rounds: ended } = await together(answerMs, [0]);
+    expect(ended).toBe(ROUND_MACHINES);
+    expect(most).toBeLessThanOrEqual(ROOM);
+    expect(longestMs).toBeLessThan(ROUND_MS);
+  });
+
+  test("when they start at different moments", async () => {
+    const { most, longestMs } = await together(600, [0, 70, 240, 410]);
+    expect(most).toBeLessThanOrEqual(ROOM);
+    expect(longestMs).toBeLessThan(ROUND_MS);
+  });
+
+  test("when one never answers: the others are asked all the same, and only then does the limit end the round", async () => {
+    const { most, longestMs, rounds: ended } = await together(300, [0], new Set([5]));
+    expect(ended).toBe(ROUND_MACHINES - 1);
+    expect(most).toBeLessThanOrEqual(ROOM);
+    expect(longestMs).toBe(ROUND_MS);
+  });
+});
 
 describe("what a round asks the mesh for", () => {
   test("a host has every record another machine held once its round is over", async () => {
@@ -168,14 +249,19 @@ describe("what a round asks the mesh for", () => {
     expect(net.host("m3").records()).toContainEqual(joined);
   });
 
-  test("machines returning at once open one session for each two of them, and leave people room", async () => {
+  test("machines returning at once ask in turn: no two of them ask the same one at the same step", () => {
+    const { hosts } = returning(ROUND_MACHINES);
+    const orders = hosts.map(({ gossip }) => gossip.toAsk().map(({ signPub }) => signPub));
+    for (const [step] of orders[0]?.entries() ?? [])
+      expect(new Set(orders.map((order) => order[step])).size).toBe(ROUND_MACHINES);
+  });
+
+  test("machines returning at once open one session for each two of them", async () => {
     const { clock, hosts } = returning(ROUND_MACHINES);
-    const ended = Promise.all(hosts.map((host, index) => ask(clock, host, index)));
-    await clock.advance(1_000);
-    expect(Math.max(...(await ended))).toBeLessThanOrEqual(300);
+    const ended = Promise.all(hosts.map((host) => ask(clock, host)));
+    await clock.advance(2_000);
+    expect(Math.max(...(await ended))).toBeLessThanOrEqual(LONGEST_MS);
     expect(hosts.reduce((sum, host) => sum + host.dials.length, 0)).toBe((ROUND_MACHINES * (ROUND_MACHINES - 1)) / 2);
-    // Even with every question at one host at once, half of what the relay lets it have unanswered stays free.
-    expect(ROUND_MACHINES - 1).toBeLessThan(MAX_PENDING_SESSIONS / 2);
   });
 
   test("a machine that joins or leaves while a round runs does not hold it", async () => {
@@ -185,8 +271,8 @@ describe("what a round asks the mesh for", () => {
     const during = ask(clock, back);
     const fifth = peer("fifth");
     net.host("m1").admit(fifth);
-    await clock.advance(1_000);
-    expect(await during).toBeLessThanOrEqual(300);
+    await clock.advance(2_000);
+    expect(await during).toBeLessThanOrEqual(LONGEST_MS);
     expect(back.names()).toContain("fifth");
     expect(back.gossip.toAsk()).toEqual([]);
     net.host("m1").write("revoke", { signPubs: [fifth.signPub], reason: "revoke" });
@@ -205,8 +291,8 @@ describe("what a round asks the mesh for", () => {
     // It asks; the others would not, and answer as ever.
     expect(net.host("m1").gossip.toAsk()).toEqual([]);
     const [asked, start] = [ask(clock, back), clock.now()];
-    await clock.advance(1_000);
-    expect((await asked) - start).toBeLessThanOrEqual(300);
+    await clock.advance(2_000);
+    expect((await asked) - start).toBeLessThanOrEqual(LONGEST_MS);
     expect(back.names()).toContain("fifth");
   });
 

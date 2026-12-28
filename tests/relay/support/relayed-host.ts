@@ -1,4 +1,4 @@
-import { HcConnection } from "@doriface/client";
+import { HcConnection, openPairing } from "@doriface/client";
 import {
   type KeyPair,
   type PairingSecret,
@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requestControl } from "../../../apps/host/src/control.ts";
 import { createHcSession, type HcSession, stopLeftoverCores } from "../../../apps/host/src/testing/hc-session.ts";
+import { typingOwner } from "../../../apps/host/src/testing/typing-owner.ts";
 import { RecordingLink, type Tap, taps, tappedHc } from "./byte-tap.ts";
 import { onInterrupt } from "./process-group.ts";
 import { socketFrom, testIp } from "./probe.ts";
@@ -37,7 +38,7 @@ export const RELAYED_STOP_MS = HOST_STOP_MS + CORE_STOP_MS + RELAY_STOP_MS + 1_0
 import { rethrowAfter, settleAll } from "./settle.ts";
 import { within } from "./watch.ts";
 
-const CLI = join(import.meta.dir, "..", "..", "..", "apps", "host", "src", "cli.ts");
+const OFFER = join(import.meta.dir, "..", "..", "..", "apps", "host", "src", "testing", "app-offer.ts");
 
 /** A real doriface-host with its own hc core, keeping an uplink to a local relay (wrangler dev). */
 export interface RelayedHost {
@@ -72,6 +73,8 @@ export interface RelayedHost {
 }
 
 export interface RelayedHostOptions {
+  /** True for a suite that is the owner itself: then nobody else types a device's digits. */
+  readonly asks?: boolean;
   /** For tests of this helper: the relay the host dials, instead of the local one. */
   readonly hostRelayUrl?: string;
   /** For tests of this helper: the CLI the pairing offer runs instead of doriface-host's, e.g. one that never exits. */
@@ -113,8 +116,11 @@ export async function startRelayedHost(prefix: string, options: RelayedHostOptio
   let relayWorker: ReturnType<typeof startRelayWorker> | undefined;
   let session: HcSession | undefined;
   let host: Host | undefined;
+  // This host asks about every device, and its owner types the digits: these suites are about what comes after.
+  const ownerLeaves = options.asks === true ? (): void => undefined : typingOwner();
   // Every step runs, whatever an earlier one threw: a host that fails to stop still has its core and relay stopped.
   const teardown = [
+    () => ownerLeaves(),
     () => host?.stop(),
     () => session?.dispose(),
     // The core runs outside every process group of this test (hc starts it as a daemon, or launchd does on macOS), so
@@ -203,7 +209,7 @@ export async function startRelayedHost(prefix: string, options: RelayedHostOptio
     const e2ee = host.e2ee;
     if (e2ee === undefined) throw new Error("the host has no E2EE endpoint");
     const pending = relayedHost({
-      cli: options.pairCli ?? CLI,
+      cli: options.pairCli ?? OFFER,
       signal: aborted.signal,
       relayUrl: relay.url,
       hostId: e2ee.hostId,
@@ -250,13 +256,10 @@ interface Started {
 async function relayedHost(started: Started): Promise<RelayedHost> {
   const { cli, signal, relayUrl, hostId, stateDir, scratch, createSocket } = started;
   const pairingOffer = async (): Promise<{ readonly url: string; readonly code: string }> => {
-    const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--relay", relayUrl];
-    const proc = Bun.spawn([process.execPath, cli, ...args, "--state-dir", stateDir], { stdout: "pipe", signal });
+    const proc = Bun.spawn([process.execPath, cli, stateDir, relayUrl], { stdout: "pipe", signal });
     const stdout = await new Response(proc.stdout).text();
-    const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-    const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
-    if ((await proc.exited) !== 0 || url === undefined || code === null) throw new Error(`pair failed: ${stdout}`);
-    return { url, code: `${code[1]}${code[2]}` };
+    if ((await proc.exited) !== 0) throw new Error(`the host opened no offer: ${stdout}`);
+    return JSON.parse(stdout);
   };
   const pairingLink = async (): Promise<string> => (await pairingOffer()).url;
   const hostKey = parsePairingUrl(await pairingLink()).noiseStaticPub;
@@ -288,11 +291,12 @@ async function relayedHost(started: Started): Promise<RelayedHost> {
       for (const device of devices.list()) devices.revoke(deviceIdOf(device));
       await requestControl(stateDir, { op: "devices-changed" });
     },
-    dialPairCode: (device, code, name) => open(device, { mode: "code", code, name }),
+    dialPairCode: (device, code, name) => open(device, { mode: "code", code, name, wait: true }),
     async pair(device, name) {
       const { linkSecret } = parsePairingUrl(await pairingLink());
       // The host answers hello on a pairing session only once it stored the device.
-      (await HcConnection.open(await open(device, { mode: "link", linkSecret, name }))).close();
+      const secure = await open(device, { mode: "link", linkSecret, name, wait: true });
+      (await openPairing(secure, { waitMs: 30_000, onWaiting: () => undefined })).close();
     },
     dial: (device, stream) => open(device, undefined, stream),
     connect: async (device) => HcConnection.open(await open(device)),

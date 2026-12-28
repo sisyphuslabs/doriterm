@@ -1,4 +1,4 @@
-import { rawStaticKey, type SecureLink, secureLink, type Stream } from "@doriface/crypto";
+import { rawStaticKey, secureLink, type Stream } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { OPEN_POLICY } from "@doriface/policy";
 import { type ChildLink, createGateway, type GatewayOptions } from "../gateway.ts";
@@ -50,6 +50,8 @@ export interface GatewaySetup {
   readonly serveMcp?: GatewayOptions["mcp"];
   readonly push?: GatewayOptions["push"];
   readonly audit?: GatewayOptions["audit"];
+  readonly preparedHello?: GatewayOptions["preparedHello"];
+  readonly ownState?: GatewayOptions["ownState"];
   /** The mesh's round after a start or a return, which members' sessions wait for. */
   readonly round?: NonNullable<GatewayOptions["e2ee"]>["meshRound"];
 }
@@ -75,6 +77,8 @@ export function gatewayOn(founder: Machine, member: Machine, setup: GatewaySetup
     mcp: setup.serveMcp,
     push: setup.push,
     audit: setup.audit,
+    preparedHello: setup.preparedHello,
+    ownState: setup.ownState,
     openPipe: () => {
       opened++;
       return setup.openPipe?.() ?? pipe.child;
@@ -111,7 +115,7 @@ export async function dial(
     readWhen() {},
   };
   const served = setup.gateway.serveE2ee(wire, { kind: "lan" });
-  const client: SecureLink = await secureLink(clientEnd, {
+  const client = await secureLink(clientEnd, {
     role: "initiator",
     hostId: founder.identity.hostId,
     staticKey: rawStaticKey(key),
@@ -129,5 +133,5 @@ export async function dial(
     answered.resolve();
   });
   const send = (text: string): void => client.send(encoder.encode(text));
-  return { client, hostEnd, send, received, answered: answered.promise, closed: closed.promise };
+  return { client, clientEnd, hostEnd, send, received, answered: answered.promise, closed: closed.promise };
 }

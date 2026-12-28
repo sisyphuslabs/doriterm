@@ -2,9 +2,10 @@
 // pane of any kind is pane-plan.ts). Each one is a `tab.root` op (the tab's tree before and
 // after), so undo and redo replay it like any other change. The tree edits are the Doriterm
 // app's own (vendor/doriterm-layout).
+import { checkChoice } from "./dialect/refusals.ts";
 import type { Plan, Snapshot } from "./commit.ts";
 import type { SpaceView, TabView } from "./doc.ts";
-import { DoritermError } from "./errors.ts";
+import { DoritermError, fail } from "./errors.ts";
 import { sameJson } from "./json.ts";
 import type { Op } from "./ops.ts";
 import {
@@ -29,11 +30,17 @@ import {
 } from "./vendor/doriterm-layout/layout/tree.ts";
 
 export type Side = "left" | "right" | "up" | "down";
-export const EDGE: Readonly<Record<Side, Edge>> = {
+const EDGE: Readonly<Record<Side, Edge>> = {
   left: "left",
   right: "right",
   up: "top",
   down: "bottom",
+};
+
+/** The edge of a pane that `side` names. */
+export const edgeOf = (side: Side = "right"): Edge => {
+  checkChoice(fail, "place", "side", side, Object.keys(EDGE));
+  return EDGE[side];
 };
 
 type Pane = {
@@ -128,7 +135,7 @@ export const planMovePane = (
     throw usage("a pane cannot move beside itself", "name two different panes");
   mayChange(snap, from.tab, given.asked, "rearrange");
   mayChange(snap, to.tab, given.asked, "rearrange");
-  const edge = EDGE[given.side ?? "right"];
+  const edge = edgeOf(given.side);
   if (from.tab.id === to.tab.id) {
     const next = movePane(from.root, idOf(from.block), idOf(to.block), edge, freshId("s"));
     return plan(replaced(from.tab, from.root, next, `cannot move ${source}`));

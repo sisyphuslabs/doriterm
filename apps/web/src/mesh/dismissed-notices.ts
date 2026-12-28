@@ -1,0 +1,71 @@
+import { useSyncExternalStore } from "react";
+import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
+
+const KEY = "doriface.mesh.dismissed-notices";
+/** Far more joins than any mesh sees while their notices last. */
+const KEPT = 200;
+
+function idsIn(text: string | null): readonly string[] {
+  try {
+    const value: unknown = JSON.parse(text ?? "[]");
+    return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The notices of joins and pairings a person put away on this device, each by the id of that one. A dismissal is this device's own: it is kept in its storage alone,
+ * and every other device keeps showing the notice until it is put away there.
+ */
+export class DismissedNotices {
+  readonly #storage: StorageLike;
+  readonly #listeners = new Set<() => void>();
+  #ids: readonly string[];
+
+  constructor(storage: StorageLike) {
+    this.#storage = storage;
+    this.#ids = idsIn(storage.getItem(KEY));
+  }
+
+  get ids(): readonly string[] {
+    return this.#ids;
+  }
+
+  dismissed(id: string): boolean {
+    return this.#ids.includes(id);
+  }
+
+  dismiss(id: string): void {
+    if (this.dismissed(id)) return;
+    this.#ids = [...this.#ids, id].slice(-KEPT);
+    for (const listener of this.#listeners) listener();
+    try {
+      this.#storage.setItem(KEY, JSON.stringify(this.#ids));
+    } catch {
+      // Refused storage: the notice is away until the page is loaded again.
+    }
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+}
+
+const dismissed = new DismissedNotices(guardedLocalStorage());
+
+/** The notices of `notices` that nobody put away on this device, and the way to put one away. */
+export function useOpenNotices<T extends { readonly id: string }>(
+  notices: readonly T[],
+): {
+  readonly open: readonly T[];
+  readonly dismiss: (notice: T) => void;
+} {
+  const kept = () => dismissed.ids;
+  const ids = useSyncExternalStore(dismissed.subscribe, kept, kept);
+  return {
+    open: notices.filter((notice) => !ids.includes(notice.id)),
+    dismiss: (notice) => dismissed.dismiss(notice.id),
+  };
+}

@@ -1,7 +1,17 @@
-import type { HcConnection } from "@doriface/client";
-import type { MeshStatus, PairedDevicesDoc, RelayUsageDoc, SoloJoins } from "@doriface/protocol";
+import type { EventFeed, HcConnection } from "@doriface/client";
+import {
+  isJsonObject,
+  type JsonValue,
+  MESH_STATUS_DOC,
+  type MeshStatus,
+  PAIRED_DEVICES_DOC,
+  type PairedDevicesDoc,
+  type RelayUsageDoc,
+  type SoloJoins,
+} from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./hc-machines.ts";
 import {
+  type DocStore,
   docStoreOf,
   publishMeshStatus,
   publishPairedDevices,
@@ -15,6 +25,23 @@ import {
  * ticks and reopens it if the core restarts or a call fails.
  */
 const TICK_MS = 10_000;
+
+export async function docMatches(
+  store: Pick<DocStore, "get">,
+  current: () => JsonValue | undefined,
+  self: string,
+  name: string = MESH_STATUS_DOC,
+): Promise<boolean> {
+  try {
+    const doc = await store.get(name);
+    const status = current();
+    return status === undefined
+      ? doc.value === null || !isJsonObject(doc.value) || doc.value["self"] !== self
+      : isJsonObject(doc.value) && Bun.deepEquals(doc.value, status);
+  } catch {
+    return false;
+  }
+}
 
 export interface MeshStatusPublisher {
   /** One publish: writes this host's status (or clears the document) over the persistent link. The timer calls it. */
@@ -56,6 +83,8 @@ export function publishMeshStatusOnCore(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastError: string | undefined;
   let running: Promise<void> = Promise.resolve();
+  let follow: EventFeed | undefined;
+  let requestTick: ((written: string) => void) | undefined;
   const stopping = new AbortController();
 
   const dropConnection = async (): Promise<void> => {
@@ -63,6 +92,8 @@ export function publishMeshStatusOnCore(
     const currentChild = child;
     const currentExited = exited;
     open = undefined;
+    follow?.close();
+    follow = undefined;
     currentOpen?.close();
     currentChild?.close();
     await currentExited;
@@ -89,6 +120,23 @@ export function publishMeshStatusOnCore(
       return undefined;
     }
     open = connection;
+    void connection.subscribe().then(
+      (feed) => {
+        if (stopped || open !== connection) {
+          feed.close();
+          return undefined;
+        }
+        follow = feed;
+        feed.onEvent((event) => {
+          if (event.type === "doc" && event.machine === undefined) requestTick?.(event.data.name);
+        });
+        feed.onClose(() => {
+          if (follow === feed) follow = undefined;
+        });
+        return undefined;
+      },
+      () => undefined,
+    );
     return connection;
   };
 
@@ -146,6 +194,20 @@ export function publishMeshStatusOnCore(
       void tick().finally(schedule);
     }, tickMs);
   };
+  // What tells who joined and who was paired is put right as soon as anybody else writes it.
+  const watched = new Map<string, () => JsonValue | undefined>([
+    [MESH_STATUS_DOC, current],
+    [PAIRED_DEVICES_DOC, pairedDevices],
+  ]);
+  requestTick = (written) => {
+    const connection = open;
+    const own = watched.get(written);
+    if (stopped || connection === undefined || own === undefined) return;
+    void docMatches(docStoreOf(connection), own, self, written).then((same) => {
+      if (!same) void tick();
+      return undefined;
+    });
+  };
   void tick().finally(schedule);
 
   return {
@@ -155,6 +217,8 @@ export function publishMeshStatusOnCore(
       stopped = true;
       clearTimeout(timer);
       stopping.abort(new Error("the host is stopping"));
+      follow?.close();
+      follow = undefined;
       open?.close();
       open = undefined;
       child?.close();

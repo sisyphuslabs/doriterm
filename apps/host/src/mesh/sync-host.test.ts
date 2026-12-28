@@ -1,5 +1,4 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { buildPairingUrl } from "@doriface/crypto";
 import { hashOf } from "@doriface/mesh";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,12 +8,12 @@ import { requestControl } from "../control.ts";
 import { type Host, startHost } from "../host.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { MeshStore } from "../state/mesh.ts";
-import { pendingFromWire } from "../state/pairing.ts";
 import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, type HcSession } from "../testing/hc-session.ts";
 import { ownMeshSession } from "../testing/mesh-session.ts";
 import { RUN_MARK, runProcesses } from "../testing/run-cores.ts";
 import { RelayClientBridge } from "../testing/relay-client-bridge.ts";
+import { unaskedLink } from "../testing/unasked-link.ts";
 import { DIAL_LIMITS } from "./dial-policy.ts";
 import { openHcControl } from "./hc-machines.ts";
 import { meshHostOf, shellQuote } from "./via.ts";
@@ -100,17 +99,7 @@ async function start(name: string): Promise<Running> {
 }
 
 async function joinVia(joiner: Running, inviter: Running): Promise<void> {
-  const offer = pendingFromWire(await requestControl(inviter.dir, { op: "mesh-pair", auto: true }));
-  const identity = loadHostIdentity(inviter.dir);
-  const link = buildPairingUrl({
-    webOrigin: "https://doriface.example",
-    hostId: identity.hostId,
-    noiseStaticPub: identity.noise.publicKey,
-    signPub: identity.sign.publicKey,
-    linkSecret: offer.linkSecret,
-    relayUrl: inviter.bridge.url,
-    mesh: true,
-  });
+  const link = await unaskedLink(inviter.dir, inviter.bridge.url);
   await requestControl(joiner.dir, {
     op: "mesh-join",
     target: link,

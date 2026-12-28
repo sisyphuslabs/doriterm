@@ -76,8 +76,10 @@
                   "@doriface/host/**",
                   "@doriface/push-bridge",
                   "@doriface/push-bridge/**",
+                  "!@doriface/host/control-socket-path",
                   "!@doriface/host/hc-install",
                   "!@doriface/host/hc-keep-current",
+                  "!@doriface/host/own-socket",
                   "!@doriface/host/state-dir"
                 ],
                 "message": "Import another package by its name and never an app: see docs/architecture.md, section 3."

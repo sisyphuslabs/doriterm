@@ -2,7 +2,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { relayWebSocketUrl } from "@doriface/crypto";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
+import { fromBase64Url } from "@doriface/relay-client";
+import { FIRST_INCLUDED } from "../../../packages/relay-client/src/first-message.ts";
 import { FAKE_RELAY } from "./capture-relay.ts";
 import { E2E_WEB_PORT } from "./config.ts";
 
@@ -15,8 +17,11 @@ export interface FakeRelayHost {
   readonly pairingLink: () => Promise<string>;
   /** The same offer's typed code, from the same round trip, so a spec can prove the code path without a second offer. */
   readonly pairingOffer: () => Promise<{ readonly link: string; readonly code: string }>;
-  /** Starts a second machine and runs `doriface-host mesh join` there with `link`; resolves with its mesh name. */
-  readonly join: (link: string) => Promise<string>;
+  /**
+   * Starts a second machine and runs `doriface-host mesh join` there with `link`; resolves with its mesh name. `typeDigits` hears
+   * the digits it shows, when the inviting host asks for them.
+   */
+  readonly join: (link: string, typeDigits?: (digits: string) => Promise<void>) => Promise<string>;
   readonly meshOffer: (auto?: boolean) => Promise<{ readonly link: string; readonly code: string }>;
   readonly memberIds: () => Promise<readonly string[]>;
   /** Renames this host's own mesh member, as `doriface-host mesh rename` does; its hc core keeps the name it had. */
@@ -28,6 +33,11 @@ export interface FakeRelayHost {
   readonly devices: () => Promise<readonly PairedDevice[]>;
   /** The pty's size the host's core holds for the terminal at `address`, as "rows cols" (core-size.ts's form). */
   readonly ptySize: (address: string) => Promise<string>;
+  /** The permanent id of this host's own core, as the app lists the computer. */
+  readonly coreId: () => Promise<string>;
+  /** An invite whose host asks before it lets the device in, as `doriface-host pair` opens one in a terminal. */
+  readonly askingLink: () => Promise<string>;
+  /** The request that waits there; `code` is empty when the host keeps the digits to itself. */
   readonly pendingJoin: () => Promise<{ readonly nonce: string; readonly code: string; readonly name: string }>;
   readonly answerJoin: (nonce: string, code: string, approve: boolean) => Promise<void>;
   /** The host's LAN listener, the address a person sets as the Direct address (#446); empty unless `direct` was asked. */
@@ -50,10 +60,34 @@ export interface RelayObserver {
   readonly fromRelay?: (bytes: number, socket: number) => void;
   readonly opened?: (socket: {
     readonly drop: (code: number, reason: string) => void;
+    /** From now on nothing passes either way, and nobody is told: a line that went silent. */
+    readonly silence: () => void;
+    /** Holds what passes either way until `goOn`: a line that stalls and loses nothing. */
+    readonly pause: () => void;
+    /** Holds only what comes from the host until `goOn`: input still arrives, and the page hears nothing of it. */
+    readonly pauseAnswers: () => void;
+    readonly goOn: () => void;
     /** This socket's id, in the order the page opened them, and the relay path it dialed. */
     readonly id: number;
     readonly path: string;
   }) => void;
+}
+
+/**
+ * Dials `url` in the place of the page's `socket`, with what the page offered. A routed socket opens with the first name
+ * it offered, whatever the relay says, so the page takes its first message for delivered: a relay that did not take it
+ * with the dial gets it here, ahead of everything else (#1271).
+ */
+export function dialAsPage(socket: WebSocketRoute, url: string): WebSocket {
+  const [included, , encoded] = socket.protocols();
+  const message = encoded === undefined ? undefined : fromBase64Url(encoded);
+  const relay = new WebSocket(url, socket.protocols());
+  relay.binaryType = "arraybuffer";
+  if (included === FIRST_INCLUDED && message !== undefined)
+    relay.addEventListener("open", () => {
+      if (relay.protocol !== FIRST_INCLUDED) relay.send(Uint8Array.from(message));
+    });
+  return relay;
 }
 
 /**
@@ -96,24 +130,34 @@ export async function routeRelaySockets(
   await page.routeWebSocket(new RegExp(`^(?:${relayPattern})(:\\d+)?/v1/client/${hostId}`), (socket) => {
     const target = new URL(socket.url());
     const id = sockets++;
-    const relay = new WebSocket(`${base}${target.pathname}${target.search}`);
-    relay.binaryType = "arraybuffer";
+    const relay = dialAsPage(socket, `${base}${target.pathname}${target.search}`);
     const early: (string | Uint8Array<ArrayBuffer>)[] = [];
     let dropped = false;
+    let silent = false;
+    let held: (() => void)[] | null = null;
+    let answersOnly = false;
+    /** Delivers a frame now, or behind those the pause holds. */
+    const pass = (deliver: () => void, fromHost = false): void => {
+      if (held === null || (answersOnly && !fromHost)) deliver();
+      else held.push(deliver);
+    };
     relay.addEventListener("open", () => {
       for (const frame of early.splice(0)) relay.send(frame);
     });
     socket.onMessage((message) => {
-      if (dropped) return;
+      if (dropped || silent) return;
       const frame = typeof message === "string" ? message : Uint8Array.from(message);
       if (typeof frame !== "string") observer.toRelay?.(frame.byteLength, id);
-      if (relay.readyState === WebSocket.OPEN) relay.send(frame);
-      else early.push(frame);
+      pass(() => {
+        if (relay.readyState === WebSocket.OPEN) relay.send(frame);
+        else early.push(frame);
+      });
     });
     relay.addEventListener("message", (event: MessageEvent<string | ArrayBuffer>) => {
-      if (dropped) return;
+      if (dropped || silent) return;
       if (typeof event.data !== "string") observer.fromRelay?.(event.data.byteLength, id);
-      socket.send(typeof event.data === "string" ? event.data : Buffer.from(event.data));
+      const { data } = event;
+      pass(() => socket.send(typeof data === "string" ? data : Buffer.from(data)), true);
     });
     relay.addEventListener("close", (event) => {
       if (!dropped) void socket.close({ code: event.code, reason: event.reason });
@@ -122,6 +166,22 @@ export async function routeRelaySockets(
     observer.opened?.({
       id,
       path: target.pathname,
+      silence: () => {
+        silent = true;
+      },
+      pause: () => {
+        answersOnly = false;
+        held ??= [];
+      },
+      pauseAnswers: () => {
+        answersOnly = true;
+        held ??= [];
+      },
+      goOn: () => {
+        const waiting = held ?? [];
+        held = null;
+        for (const deliver of waiting) deliver();
+      },
       drop: (code, reason) => {
         if (dropped) return;
         dropped = true;
@@ -367,6 +427,7 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
         ),
       pairingOffer: readOffer,
       pairingLink: async () => (await readOffer()).link,
+      askingLink: async () => (await readOffer("asking-link")).link,
       meshOffer: (auto = false) => readOffer(auto ? "mesh-link-auto" : "mesh-link"),
       async renameSelf(name: string) {
         input.write(`rename-self ${name}\n`);
@@ -395,28 +456,35 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
         if (typeof size !== "string") throw new Error("the fake relay host printed no pty size");
         return size;
       },
+      async coreId() {
+        input.write("core\n");
+        const { core } = await protocol.next("the host's core id");
+        if (typeof core !== "string" || core === "") throw new Error("the fake relay host printed no core id");
+        return core;
+      },
       async pendingJoin() {
         input.write("pending\n");
         const { pending } = await protocol.next("a pending browser join", 30_000);
-        if (
-          !isLine(pending) ||
-          typeof pending["nonce"] !== "string" ||
-          typeof pending["code"] !== "string" ||
-          typeof pending["name"] !== "string"
-        ) {
+        if (!isLine(pending) || typeof pending["nonce"] !== "string" || typeof pending["name"] !== "string") {
           throw new Error("the host did not publish a committed pending join");
         }
-        return { nonce: pending["nonce"], code: pending["code"], name: pending["name"] };
+        return {
+          nonce: pending["nonce"],
+          code: typeof pending["code"] === "string" ? pending["code"] : "",
+          name: pending["name"],
+        };
       },
       async answerJoin(nonce, code, approve) {
         input.write(`answer ${JSON.stringify({ nonce, code, approve })}\n`);
         const { answered } = await protocol.next("a browser join decision");
         if (!isLine(answered) || answered["decided"] !== true) throw new Error("the host refused the compared code");
       },
-      async join(link) {
+      async join(link, typeDigits) {
         input.write(`join ${link}\n`);
         // A second core, a second host and a join through the relay: more than one startup stage's worth.
-        const { joined } = await protocol.next("a joined machine", 60_000);
+        const said = await protocol.next("a joined machine", 60_000);
+        if (typeof said["digits"] === "string") await typeDigits?.(said["digits"]);
+        const { joined } = said["digits"] === undefined ? said : await protocol.next("a joined machine", 60_000);
         if (typeof joined !== "string") throw new Error("the fake relay host printed no joined machine");
         return joined;
       },
@@ -444,6 +512,8 @@ export function startFakeRelayHost(
     readonly machine?: boolean;
     /** The host's core already runs one shell, named `existing`, before any device pairs. */
     readonly terminal?: boolean;
+    /** Where the host writes its own log, for a spec that reads it. */
+    readonly logFile?: string;
     readonly stageDeadlineMs?: number;
     /** Where the host's first space starts. A capture points this at a plain directory so no git state reaches the shot. */
     readonly cwd?: string;
@@ -464,6 +534,7 @@ export function startFakeRelayHost(
       ...(options.machine === true ? ["--machine"] : []),
       ...(options.terminal === true ? ["--terminal"] : []),
       ...(options.direct === true ? ["--direct"] : []),
+      ...(options.logFile === undefined ? [] : [`--log=${options.logFile}`]),
     ],
     cwd: options.cwd ?? join(import.meta.dirname, ".."),
     stageDeadlineMs: options.stageDeadlineMs ?? STAGE_DEADLINE_MS,

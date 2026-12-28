@@ -27,7 +27,7 @@ class Docs implements DocStore {
 
 test("the host writes its paired devices as the loopback list shows them, with no key, and readers parse it (#2002)", async () => {
   const docs = new Docs();
-  const doc = pairedDevicesDoc("host-1", { list: () => [PHONE] });
+  const doc = pairedDevicesDoc("host-1", { list: () => [PHONE], recent: () => [] });
   expect(await publishPairedDevices(docs, () => doc, "host-1")).toBe("written");
   const read = parsePairedDevicesDoc(docs.value);
   expect(read?.self).toBe("host-1");
@@ -43,11 +43,29 @@ test("the host writes its paired devices as the loopback list shows them, with n
 test("a revoked device leaves the document on the next publish", async () => {
   const docs = new Docs();
   let devices = [PHONE];
-  const current = () => pairedDevicesDoc("host-1", { list: () => devices });
+  const current = () => pairedDevicesDoc("host-1", { list: () => devices, recent: () => [] });
   await publishPairedDevices(docs, current, "host-1");
   devices = [];
   expect(await publishPairedDevices(docs, current, "host-1")).toBe("written");
   expect(parsePairedDevicesDoc(docs.value)?.devices).toEqual([]);
+});
+
+test("the pairings of the last 7 days are in it, a disconnected device's too, and a host before them names none", () => {
+  const paired = {
+    id: "p1",
+    kind: "agent" as const,
+    name: "claude",
+    fingerprint: "3FA9 4C0E 7B21 D855 9E10 0A2B 44C1 9F3E 5D6A 7788",
+    pairedAt: "2026-12-01T09:00:00.000Z",
+  };
+  const doc = pairedDevicesDoc("host-1", { list: () => [], recent: () => [paired] });
+  expect(parsePairedDevicesDoc(JSON.parse(JSON.stringify(doc)))).toEqual({
+    v: 1,
+    self: "host-1",
+    devices: [],
+    recent: [{ ...paired, unasked: false }],
+  });
+  expect(parsePairedDevicesDoc({ v: 1, self: "host-1", devices: [] })?.recent).toEqual([]);
 });
 
 test("a document in another form reads as none", () => {

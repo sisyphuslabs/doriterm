@@ -10,6 +10,7 @@ import { machine, MeshFixture, noiseOf } from "../testing/mesh-history.ts";
 import { serveJoin } from "./invite.ts";
 import { PendingJoins } from "./pending-joins.ts";
 import { finishJoin, JoinResumes } from "./join-resumes.ts";
+import { passOf } from "../testing/passes.ts";
 
 afterEach(removeSides);
 const h = new Uint8Array(32).fill(11);
@@ -24,7 +25,7 @@ async function begin(
 ) {
   const c = side("browser");
   const pending = new PendingJoins();
-  if (auto) pending.setAuto(Date.now() + 60_000);
+  if (auto) pending.setAuto(passOf("script-machine"), Date.now() + 60_000);
   const resumes = new JoinResumes();
   const [hostEnd, clientEnd] = memoryLinkPair(true);
   const client = new MeshLines(clientEnd, ["offer", "reveal", "records", "done", "refused"]);

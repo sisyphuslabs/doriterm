@@ -15,9 +15,6 @@ export function wakeProbeMs(srtt: number | undefined): number {
   return Math.min(WAKE_PROBE_MAX_MS, Math.max(WAKE_PROBE_MIN_MS, 4 * srtt + 500));
 }
 
-/** The smallest question the core answers at once: no terminal makes its answer longer. */
-const QUESTION = "server.status";
-
 /** A connection's smoothed round trip in ms, or undefined before its first sample. */
 export type SrttOf = (connection: HcConnection) => number | undefined;
 
@@ -35,12 +32,8 @@ export interface WakeProbing {
 }
 
 /**
- * A check on an open link, after a wake (#653) or when nothing answers what a person did (acted-check.ts): one call the
- * core answers at once. An answer of any kind, an error included, proves the link; {@link wakeProbeMs} of its round trip
- * without a sign of life goes to `unanswered`, which drops the link. A sign of life (`HcConnection.heardAt`) starts that
- * wait again: behind an upload the question is late, not lost, and dropping the link would lose the upload. While one is
- * out the wait is {@link WAKE_PROBE_MAX_MS}: signs of life are as far apart as the uplink is slow.
- * `unanswered` says whether the session carries on over a new socket; its resume then settles the link.
+ * A wake's check on an open link (#653): one call the core answers at once. An answer of any kind, an error included,
+ * proves the link; no answer within {@link wakeProbeMs} of its round trip goes to `unanswered`, which drops the link.
  * Until the check settles the link is listed as unproven, so typed input waits instead of going into it (#1370).
  */
 export class WakeProbe {
@@ -57,40 +50,27 @@ export class WakeProbe {
   ask(
     connection: HcConnection,
     proving: (on: boolean) => void,
-    unanswered: (reason: WakeProbeUnansweredError) => boolean,
+    unanswered: (reason: WakeProbeUnansweredError) => void,
   ): void {
     if (this.#probing === connection) return;
     this.#probing = connection;
     this.#links.start(connection);
     proving(true);
-    const limit = new AbortController();
-    const waitMs = (): number => (connection.uploading ? WAKE_PROBE_MAX_MS : wakeProbeMs(this.#srttOf(connection)));
-    let heardAt = connection.heardAt;
-    const check = (): void => {
-      if (connection.heardAt === heardAt) return limit.abort(new HcTimeoutError(QUESTION, waitMs()));
-      heardAt = connection.heardAt;
-      timer = setTimeout(check, waitMs());
-    };
-    let timer = setTimeout(check, waitMs());
-    let carried = false;
     void connection
-      .call(QUESTION, {}, { timeoutMs: Infinity, signal: limit.signal })
-      .finally(() => clearTimeout(timer))
+      .call("terminal.list", {}, { timeoutMs: wakeProbeMs(this.#srttOf(connection)) })
       .then(
         () => true,
         (error: unknown) => {
           // A stop, or a newer connection, ended this check's claim on the link while it waited.
           if (error instanceof HcTimeoutError && this.#probing === connection)
-            carried = unanswered(new WakeProbeUnansweredError(error.method, error.timeoutMs));
+            unanswered(new WakeProbeUnansweredError(error.method, error.timeoutMs));
           return !(error instanceof HcTimeoutError) && !connection.closed;
         },
       )
       .then((proven) => {
         if (this.#probing === connection) this.#probing = null;
         proving(false);
-        // Keys typed before the question went into the session and arrive with it. Those that waited go after them, however
-        // long that takes: settled as lost here, they would expire, and a command would arrive cut in two.
-        if (!carried) this.#links.settle(connection, proven);
+        this.#links.settle(connection, proven);
         return proven;
       });
   }

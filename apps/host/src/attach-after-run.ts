@@ -123,7 +123,8 @@ export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): L
   /**
    * Passes every byte on as it comes, in order, except a request frame (channel 0, data), which is read whole first so
    * one that waits for an earlier request can be kept back (and a run can carry its token). A frame whose header arrives
-   * split is passed on without a look, so no byte ever waits for a header to complete; such a run carries no token.
+   * split is passed on without a look, so no byte ever waits here for a header to complete; such a run carries no token.
+   * In the gateway every header comes whole: withoutLateInput has put it together.
    */
   const sendFrames = (bytes: Uint8Array, framedFrom = 0): Promise<void> => {
     const out: Uint8Array[] = [];

@@ -23,6 +23,8 @@ export interface ScenarioRun extends FrameMetrics, AttributionMetrics {
   /** Key -> the host's echo on the grid (not a prediction), median and p95, where the scenario reports it. */
   readonly echoP50Ms: number | null;
   readonly echoP95Ms: number | null;
+  /** Start of the wait -> the person can type, where the scenario is a wait (load.perf.ts), else null. */
+  readonly readyMs: number | null;
   /** Which interaction INP was and which scripts the long frames ran (Event Timing + LoAF, #3459 M4). */
   readonly attribution: Attribution;
 }
@@ -31,6 +33,11 @@ export interface ScenarioRun extends FrameMetrics, AttributionMetrics {
 export interface TypedKeys {
   readonly keyMs: readonly number[];
   readonly echoMs?: readonly number[];
+}
+
+/** What a scenario that is one wait hands back: how long it lasted, in ms. */
+export interface Waited {
+  readonly readyMs: number;
 }
 
 const BUILD = process.env["PERF_BUILD"] ?? "candidate";
@@ -87,7 +94,7 @@ async function heapAfterGc(cdp: CDPSession): Promise<number> {
 export async function measure(
   page: Page,
   scenario: string,
-  action: () => Promise<void | TypedKeys>,
+  action: () => Promise<void | TypedKeys | Waited>,
 ): Promise<ScenarioRun> {
   const engine = engineOf(page);
   const cdp = await cdpOf(page);
@@ -99,10 +106,13 @@ export async function measure(
     });
   let events: TraceEvent[] | null = null;
   let record: ProbeRecord;
-  let typed: TypedKeys | void = undefined;
+  let typed: TypedKeys | undefined;
+  let readyMs: number | null = null;
   try {
     await recording(page, true);
-    typed = await action();
+    const result = await action();
+    if (result && "readyMs" in result) readyMs = result.readyMs;
+    else if (result) typed = result;
     await nextPaint(page);
   } finally {
     // A scenario that throws still ends its trace (tracing is browser-wide, and the next scenario starts its own) and
@@ -128,6 +138,7 @@ export async function measure(
     keyP95Ms: typed ? percentile(typed.keyMs, 95) : null,
     echoP50Ms: typed?.echoMs ? percentile(typed.echoMs, 50) : null,
     echoP95Ms: typed?.echoMs ? percentile(typed.echoMs, 95) : null,
+    readyMs,
     attribution: { inp, top },
   };
   mkdirSync(OUT, { recursive: true });

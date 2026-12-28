@@ -1,8 +1,8 @@
 import { type KeyValueStore, refusesToClone } from "./idb.ts";
-import type { KeyName } from "./key-authority.ts";
+import { type KeyName, OwnKeyError } from "./key-authority.ts";
 
 /** A stored key the browser will not hand back now. It may still be there, so nothing may replace or delete it. */
-export class KeyUnreadableError extends Error {
+export class KeyUnreadableError extends OwnKeyError {
   override readonly name = "KeyUnreadableError";
   readonly key: KeyName;
 

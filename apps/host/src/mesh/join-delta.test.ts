@@ -20,6 +20,7 @@ import { machine, signPubOf } from "../testing/mesh-history.ts";
 import { serveJoin } from "./invite.ts";
 import { INVITER_EXPECTS, JOINER_EXPECTS, type MeshLine, MeshLines } from "./lines.ts";
 import { PendingJoins } from "./pending-joins.ts";
+import { passOf } from "../testing/passes.ts";
 
 afterEach(removeSides);
 
@@ -28,7 +29,7 @@ const types = (s: Side): readonly (string | undefined)[] =>
   (s.mesh.read()?.records ?? []).map((record: Signed) => parseRecord(record)?.type);
 const autoJoins = (): PendingJoins => {
   const pending = new PendingJoins();
-  pending.setAuto(Date.now() + 60_000);
+  pending.setAuto(passOf("script-machine"), Date.now() + 60_000);
   return pending;
 };
 const joined = async (inviter: Side, joiner: Side): Promise<void> => {

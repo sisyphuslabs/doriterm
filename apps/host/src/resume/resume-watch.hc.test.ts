@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HcConnection } from "@doriface/client";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { meshProgram } from "../mesh/program.ts";
-import { createHcSession, resolveHcBin, stopLeftoverCores } from "../testing/hc-session.ts";
+import { createHcSession, type HcSession, resolveHcBin, stopLeftoverCores } from "../testing/hc-session.ts";
 import { readHcVersion } from "../hc-pipe.ts";
 import { compareHcVersions } from "@doriface/protocol";
 import { ResumeStore } from "./records.ts";
@@ -20,13 +20,22 @@ mkdirSync(home);
 mkdirSync(work);
 // A variable only the shell's startup file sets: a resumed program that sees it ran after the startup files.
 writeFileSync(join(home, ".bashrc"), "export FROM_RC=yes\nPS1='$ '\n");
-const session = createHcSession("resume", { SHELL: "/bin/bash", HOME: home });
-const core = { hc: session.hc, session: session.name, env: session.env };
 const nativeCore = compareHcVersions(await readHcVersion(resolveHcBin()), "0.1.23") >= 0;
+
+// Each test has a core of its own: one cut off between the core's stop and its return leaves nothing to the next (#2996).
+const coreOf = (own: HcSession) => ({ hc: own.hc, session: own.name, env: own.env });
+let session: HcSession;
+let core: ReturnType<typeof coreOf>;
 const watches: ResumeWatch[] = [];
-afterAll(async () => {
-  await Promise.all(watches.map((each) => each.stop()));
+beforeEach(() => {
+  session = createHcSession("resume", { SHELL: "/bin/bash", HOME: home });
+  core = coreOf(session);
+});
+afterEach(async () => {
+  await Promise.all(watches.splice(0).map((each) => each.stop()));
   await session.dispose();
+});
+afterAll(async () => {
   await stopLeftoverCores();
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -60,14 +69,23 @@ exec sleep 600
   { mode: 0o755 },
 );
 
-/** Resolves once `check` holds, looking again on every change in `dir`; fails after `ms`. */
-function until(dir: string, check: () => boolean, ms = 4_500): Promise<void> {
+/**
+ * One wait's bound. The events arrive on a host the whole suite is loading, where a program's return (a fresh core, a
+ * shell, and the wrapper's helper processes) takes many times its idle time. 10 s, as the suite's other real-core waits
+ * (host-stop-launch.hc.test.ts).
+ */
+const WAIT_MS = 10_000;
+// No test has more than four waits, so its own bounds speak before the runner's does.
+setDefaultTimeout(4 * WAIT_MS + 5_000);
+
+/** Resolves once `check` holds, looking again on every change in `dir`; fails after {@link WAIT_MS}. */
+function until(dir: string, check: () => boolean): Promise<void> {
   if (check()) return Promise.resolve();
   const done = Promise.withResolvers<void>();
   const watcher = watch(dir, { recursive: true }, () => {
     if (check()) done.resolve();
   });
-  const timer = setTimeout(() => done.reject(new Error(`not reached in ${ms} ms: ${check.toString()}`)), ms);
+  const timer = setTimeout(() => done.reject(new Error(`not reached in ${WAIT_MS} ms: ${check.toString()}`)), WAIT_MS);
   // A change between the first look and the watch starting fires no event: look again now the watch is on.
   if (check()) done.resolve();
   return done.promise.finally(() => {
@@ -75,16 +93,6 @@ function until(dir: string, check: () => boolean, ms = 4_500): Promise<void> {
     watcher.close();
   });
 }
-
-/**
- * The core-stop test's events arrive on a host the whole suite is loading, where the resumed program's return — a
- * fresh core, a shell, and the wrapper's helper processes — takes many times its idle time; the 4.5 s default bound
- * rejected it mid-return. 10 s, as the suite's other real-core waits (host-stop-launch.hc.test.ts).
- */
-const CORE_STOP_MS = 10_000;
-/** A passing run may sit in any of the four CORE_STOP_MS-bound waits, so the test's deadline is their sum plus a
- * margin for the chains between them: derived from those bounds, it moves when they move. */
-const CORE_STOP_TEST_MS = 4 * CORE_STOP_MS + 5_000;
 
 let states = 0;
 /** A watch over a fresh (or the given) state dir, with the addresses it watches and the lines it logged. */
@@ -196,43 +204,37 @@ describe.skipIf(process.platform === "win32" || nativeCore)("resumeWatch with a 
     connection.close();
   });
 
-  // Ratchet: this test's four waits are events, each bounded at CORE_STOP_MS, so its deadline is their sum plus
-  // a margin and moves with those bounds: bun's 5 s default cut it down under load before its own waits could speak.
-  test(
-    "a core that stops under a running host keeps its records, and they come back with it",
-    async () => {
-      const watcher = startWatch();
-      await watcher.instance.ensure();
-      const connection = await HcConnection.open(spawnHcLink(core));
-      const out = join(scratch, "kept.txt");
-      // The program is the terminal's first process, so neither its start nor its resume waits on a typed line. It starts
-      // the moment the run answers, before the host watches its output, so it waits on a FIFO and becomes the wrapper (the
-      // same pid: still the first process) only once the test knows the watch is there: a report before it is lost.
-      const watched = join(scratch, "core-stop-watched");
-      expect(await Bun.spawn(["mkfifo", watched]).exited).toBe(0);
-      const gate = `read line < ${watched}; exec "$0" "$@"`;
-      const shell = await tokenedShell(connection, watcher, "opened-resume4", ["sh", "-c", gate, WRAP, RECORDER, out]);
-      await writeFile(watched, "watched\n");
-      await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record !== undefined, CORE_STOP_MS);
-      await until(scratch, () => existsSync(out), CORE_STOP_MS);
-      rmSync(out);
-      connection.close();
+  test("a core that stops under a running host keeps its records, and they come back with it", async () => {
+    const watcher = startWatch();
+    await watcher.instance.ensure();
+    const connection = await HcConnection.open(spawnHcLink(core));
+    const out = join(scratch, "kept.txt");
+    // The program is the terminal's first process, so neither its start nor its resume waits on a typed line. It starts
+    // the moment the run answers, before the host watches its output, so it waits on a FIFO and becomes the wrapper (the
+    // same pid: still the first process) only once the test knows the watch is there: a report before it is lost.
+    const watched = join(scratch, "core-stop-watched");
+    expect(await Bun.spawn(["mkfifo", watched]).exited).toBe(0);
+    const gate = `read line < ${watched}; exec "$0" "$@"`;
+    const shell = await tokenedShell(connection, watcher, "opened-resume4", ["sh", "-c", gate, WRAP, RECORDER, out]);
+    await writeFile(watched, "watched\n");
+    await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record !== undefined);
+    await until(scratch, () => existsSync(out));
+    rmSync(out);
+    connection.close();
 
-      // The same watch keeps running while the core stops: its owner dies with the core, not by itself. A client comes
-      // back once the core is gone, which its socket going away shows; the watch may not have seen its own link close yet.
-      await stopCore();
-      const socket = session.env["HC_SOCKET"] ?? "";
-      await until(dirname(socket), () => !existsSync(socket), CORE_STOP_MS);
-      expect(watcher.store().entry(shell.address)?.record?.argv).toEqual([WRAP, RECORDER, out]);
+    // The same watch keeps running while the core stops: its owner dies with the core, not by itself. A client comes
+    // back once the core is gone, which its socket going away shows; the watch may not have seen its own link close yet.
+    await stopCore();
+    const socket = session.env["HC_SOCKET"] ?? "";
+    await until(dirname(socket), () => !existsSync(socket));
+    expect(watcher.store().entry(shell.address)?.record?.argv).toEqual([WRAP, RECORDER, out]);
 
-      // A client connects again, the core comes back, and the program with it: ensure settles once the new core
-      // serves and the watch has restored its records, and the program's return is the scratch dir's own event.
-      await watcher.instance.ensure();
-      await until(scratch, () => existsSync(out), CORE_STOP_MS);
-      expect(watcher.store().entry(shell.address)).toBeUndefined();
-    },
-    CORE_STOP_TEST_MS,
-  );
+    // A client connects again, the core comes back, and the program with it: ensure settles once the new core
+    // serves and the watch has restored its records, and the program's return is the scratch dir's own event.
+    await watcher.instance.ensure();
+    await until(scratch, () => existsSync(out));
+    expect(watcher.store().entry(shell.address)).toBeUndefined();
+  });
 
   test("a record of another user, or one whose reported directory is gone, is spent and never runs", async () => {
     const stateDir = join(scratch, "seeded-state");

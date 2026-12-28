@@ -4,7 +4,8 @@ import { cn } from "../lib/cn.ts";
 import { DIRECTION_PAD_WIDTH_PX as PAD_WIDTH_PX, DirectionPad, type DirectionPadProps } from "./direction-pad.tsx";
 import { DEFAULT_EXTRA_KEYS } from "./extra-keys-defaults.tsx";
 import { KeyButton } from "./extra-key-button.tsx";
-import { idleKey, keepFocus, keyTarget as key, latchedKey } from "./extra-key.ts";
+import { idleKey, keyTarget as key, latchedKey } from "./extra-key.ts";
+import { keepFocus } from "../lib/keep-focus.ts";
 import { KeyStrip } from "./key-strip.tsx";
 import type { PadOffset } from "./pad-position.ts";
 

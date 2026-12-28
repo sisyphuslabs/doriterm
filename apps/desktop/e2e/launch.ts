@@ -185,8 +185,10 @@ export async function pressNewTab(page: Page, options: { readonly timeout?: numb
     .getByRole("button", { name: "New tab" })
     .or(page.getByRole("button", { name: "New terminal" }))
     .first();
+  // Read before the press: the press can take the button off the screen, and a read after it then waits for good (#5316).
+  const opensMenu = (await button.getAttribute("aria-haspopup", options)) === "menu";
   await button.click(options);
-  if ((await button.getAttribute("aria-haspopup")) === "menu") {
+  if (opensMenu) {
     await page.getByRole("menuitem", { name: /^Terminal/ }).click(options);
   }
   // + > Terminal starts the terminal on the task after its menu closes, and the new terminal then writes the layout and

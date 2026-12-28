@@ -4,6 +4,7 @@ import { attachedMachineName } from "./hello-name.ts";
 import type { OpenConnection } from "./connect.ts";
 import { MeshConnections, type MemberConnection, type StoreFactory } from "./mesh-connections.ts";
 import { DEFAULT_SETTINGS, loadSettings, lockRelay, type ConnectionSettings, type MemberTarget } from "./settings.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 const member = (hostId: string, hostName = hostId): MemberTarget => ({
   hostId,
@@ -211,6 +212,7 @@ describe("verified view members", () => {
 function provedSession(name = "Build Box"): { readonly opened: OpenConnection; readonly closed: () => number } {
   let closes = 0;
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "core", name } },
     close: () => {
       closes += 1;

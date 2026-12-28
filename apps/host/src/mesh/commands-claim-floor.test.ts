@@ -17,6 +17,7 @@ import { PendingJoins } from "./pending-joins.ts";
 import { syncHooks } from "./sync-hooks.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
 import { headsOfRecords, meshIdOfRecords, meshOf, peer, Signer, storeOf } from "./testing/mesh-peers.ts";
+import { passOf } from "../testing/passes.ts";
 
 const [a, b, c] = [peer("a"), peer("b"), peer("c")];
 const stateDir = mkdtempSync(join(tmpdir(), "dh-claim-floor-"));
@@ -55,7 +56,7 @@ function restoredB(seed: number) {
         runtime: undefined,
         changed: () => undefined,
         formatReady: () => NOT_ASKED,
-        stop: () => undefined,
+        leave: () => undefined,
         live: () => NOT_RUNNING,
       },
       clock,
@@ -81,7 +82,7 @@ function restoredB(seed: number) {
   /** A join that b, as the inviting member, approves on its own (`mesh pair --auto`). */
   const approveJoin = (joiner: string) => {
     const pending = new PendingJoins();
-    pending.setAuto(Date.now() + 60_000);
+    pending.setAuto(passOf("script-machine"), Date.now() + 60_000);
     const joining = side(joiner);
     const inviter = { m: b.machine, dir: stateDir, mesh: store, logs: [] };
     const invite = { ...inviteDeps(inviter, pending, Date.now() + 60_000, OPEN_POLICY), floor: () => gossip.floor() };

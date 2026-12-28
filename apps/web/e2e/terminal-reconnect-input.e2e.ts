@@ -2,6 +2,7 @@ import { devices } from "@playwright/test";
 import { startShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { keyArrived } from "./key-arrived.ts";
 import { paneOf, seedSpaces } from "./layout-doc.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { fakeSoftKeyboard, key } from "./phone-key-bar.ts";
@@ -17,7 +18,9 @@ test("a bound key pressed during a blip reaches the shell in order with the typi
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
-  await page.keyboard.type("echo blip-$((1+2)) WRONG");
+  // What the page shows may be its own prediction, and with the last key in doubt nothing behind it would be sent.
+  const line = "echo blip-$((1+2)) WRONG";
+  await keyArrived(socket, line, () => page.keyboard.type(line));
   await expect(terminal).toContainText("blip-$((1+2)) WRONG");
 
   await socket.drop(true);
@@ -26,6 +29,8 @@ test("a bound key pressed during a blip reaches the shell in order with the typi
   await page.keyboard.type("right-$((2+2))");
   await page.keyboard.press("Enter");
   socket.restore();
+  // By itself the page would dial again when these keys are 9 s old, and at 10 s they are not sent any more (#5286).
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
 
   // Dropping the delete-word while replaying the typing around it would run `echo blip-3 WRONGright-4`.
   await expect(terminal).toContainText("blip-3 right-4", { timeout: 15_000 });
@@ -45,11 +50,19 @@ test("keys typed as the connection was lost are not sent twice, and the person i
   );
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText("tick-9-of");
+  // What the page asks behind its keys stays unanswered: an answer before the drop would settle the doubt.
+  const answer = socket.hold("server.status");
   await page.keyboard.type("ab");
   await socket.drop(true);
-  await expect(page.locator("[data-unsent-input]")).toContainText("Typed input may not have arrived");
+  answer();
+  await expect(page.locator("[data-held-input]")).toContainText("Typed input may not have arrived");
   socket.restore();
   await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toHaveCount(0, { timeout: 20_000 });
+  // Nobody can say whether "ab" arrived, so nothing more goes until the person has looked (#5286).
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-held-input]")).toContainText("Typed input may not have arrived");
+  await expect(terminal).not.toContainText("got-");
+  await page.getByRole("button", { name: "Type on", exact: true }).click();
   await page.keyboard.press("Enter");
   // These two did reach the shell: written again, they would read "abab".
   await expect(terminal).toContainText("got-ab-end", { timeout: 15_000 });
@@ -71,19 +84,22 @@ test.describe("two terminals side by side", () => {
     await expect(first).toContainText("$", { timeout: 15_000 });
     await expect(second).toContainText("$", { timeout: 15_000 });
     await first.getByRole("textbox").focus();
+    const answer = socket.hold("server.status");
     await page.keyboard.type("ab");
     await socket.drop(true);
-    const note = page.locator("[data-unsent-input]");
+    answer();
+    // Each terminal has its own notice, in its pane.
+    const note = first.locator("[data-held-input]");
+    const othersNote = second.locator("[data-held-input]");
     await expect(note).toContainText("Typed input may not have arrived");
-    // The note is about the terminal in focus: with the other one in focus there is none.
     await second.click();
     await second.getByRole("textbox").focus();
-    await expect(note).toHaveCount(0);
+    await expect(othersNote).toHaveCount(0);
     await page.keyboard.type("echo kept-$((40+2))");
     await page.keyboard.press("Enter");
     socket.restore();
     await expect(second).toContainText("kept-42", { timeout: 15_000 });
-    await expect(note).toHaveCount(0);
+    await expect(othersNote).toHaveCount(0);
     await first.click();
     await expect(note).toContainText("Typed input may not have arrived");
   });
@@ -106,6 +122,7 @@ test("a key the program was silent about, long before the connection was lost, i
   await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   await page.keyboard.type("cd");
   socket.restore();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toHaveCount(0, { timeout: 20_000 });
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText("got-abcd-end", { timeout: 15_000 });

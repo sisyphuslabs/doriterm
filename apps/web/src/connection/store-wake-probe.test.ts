@@ -1,9 +1,10 @@
 import { afterEach, expect, jest, test } from "bun:test";
-import type { HcConnection } from "@doriface/client";
+import { type HcConnection, HcTimeoutError } from "@doriface/client";
 import type { OpenConnection } from "./connect.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { ConnectionState } from "./store.ts";
 import { WakeProbeUnansweredError } from "./wake.ts";
+import { silentFrames } from "./silent-frames.test-support.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -40,6 +41,7 @@ function core(answers: boolean | "error", { deafClose = false }: { readonly deaf
   let closed = false;
   let closeCalls = 0;
   const connection = {
+    ...silentFrames,
     hello: { core: { id: "c0re", name: "" } },
     onClose: (listener: (error?: Error) => void) => (listeners.push(listener), () => undefined),
     close: (error?: Error) => {
@@ -50,12 +52,14 @@ function core(answers: boolean | "error", { deafClose = false }: { readonly deaf
       if (deafClose) return;
       for (const listener of listeners) listener(error);
     },
-    call: (method: string, _params: unknown, options: { readonly signal?: AbortSignal } = {}) => {
+    call: (method: string, _params: unknown, options: { readonly timeoutMs?: number } = {}) => {
       calls.push(method);
       if (answers === "error") return Promise.reject(new Error("the core refused the call"));
       if (answers) return Promise.resolve([]);
       return new Promise((_resolve, reject) => {
-        options.signal?.addEventListener("abort", () => reject(options.signal?.reason));
+        if (options.timeoutMs !== undefined) {
+          setTimeout(() => reject(new HcTimeoutError(method, options.timeoutMs ?? 0)), options.timeoutMs);
+        }
       });
     },
   };
@@ -109,7 +113,7 @@ test("a wake with a live link asks the core once and leaves the link alone (#653
   jest.advanceTimersByTime(30_000);
   await flush();
 
-  expect(live.calls).toEqual(["server.status"]);
+  expect(live.calls).toEqual(["terminal.list"]);
   expect(live.closed()).toBe(false);
   expect(attempts).toBe(1);
   expect(store.state.phase).toBe("open");
@@ -167,7 +171,7 @@ test("a probe's drop is reported as the unanswered probe, not as a missing heart
 
   const error = store.state.phase === "failed" ? store.state.error : undefined;
   expect(error).toBeInstanceOf(WakeProbeUnansweredError);
-  expect(error).toMatchObject({ method: "server.status", timeoutMs: 10_000 });
+  expect(error).toMatchObject({ method: "terminal.list", timeoutMs: 10_000 });
   store.stop();
 });
 
@@ -188,7 +192,7 @@ test("a wake whose call the core refuses still leaves the link alone: a refusal 
   jest.advanceTimersByTime(30_000);
   await flush();
 
-  expect(refusing.calls).toEqual(["server.status"]);
+  expect(refusing.calls).toEqual(["terminal.list"]);
   expect(refusing.closed()).toBe(false);
   expect(attempts).toBe(1);
   store.stop();
@@ -209,7 +213,7 @@ test("several wakes while a probe is out cost one call and at most one close (#6
   await flush();
   store.retryNow();
   await flush();
-  expect(quiet.calls).toEqual(["server.status"]);
+  expect(quiet.calls).toEqual(["terminal.list"]);
 
   jest.advanceTimersByTime(10_000);
   await flush();

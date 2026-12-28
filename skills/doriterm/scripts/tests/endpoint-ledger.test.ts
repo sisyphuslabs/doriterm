@@ -126,7 +126,7 @@ describe("ledger rule 6: a row cut mid-run", () => {
     before.store.close();
     let calls = 0;
     const after = rig(table({ work: async () => ++calls }), before.paths);
-    expect(after.ledger.recover()).toBe(1);
+    expect(after.ledger.recover()).toEqual([request.opId]);
     const again = { ...request, requestId: invokeRequest().requestId, waitMs: 1000 };
     const { reply } = await after.dispatch(line(again));
     expect(reply).toMatchObject({

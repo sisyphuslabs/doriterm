@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { showsConnected } from "./connection-notices.ts";
 
-const offline = { label: "Offline", detail: "Offline. Reconnects when the network is back.", offline: true };
-const reconnecting = { label: "Reconnecting in 3 s", detail: "Reconnecting in 3 s", offline: false };
+const offline = { label: "Offline", detail: "Offline. Reconnects when the network is back.", why: null, offline: true };
+const reconnecting = { label: "Reconnecting in 3 s", detail: "Reconnecting in 3 s", why: null, offline: false };
 
 describe("Connected is the healthy session's baseline (#1456)", () => {
   test.each([

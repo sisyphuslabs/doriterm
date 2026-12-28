@@ -18,6 +18,8 @@ let env: Record<string, string>;
 let app: ElectronApplication | undefined;
 let fresh: ElectronApplication | undefined;
 let page: Page;
+/** When the app was ready to use. */
+let ready = 0;
 
 const originOf = (target: Page): string => {
   const url = new URL(target.url());
@@ -49,6 +51,11 @@ test.beforeAll(async ({}, testInfo) => {
   );
   app = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
   page = await app.firstWindow();
+  // The app's own page joins its host's mesh over the relay. Its line is cut here, so no record of the host holds the app
+  // whatever these tests do. add-this-computer.e2e.ts has the page as a member.
+  await page.routeWebSocket(/\/v1\/client\//, (socket) =>
+    socket.close({ code: 1001, reason: "no line for this page" }),
+  );
   const started = page.getByRole("button", { name: "Use this computer" });
   const workspace = page
     .getByRole("button", { name: "New tab" })
@@ -58,7 +65,33 @@ test.beforeAll(async ({}, testInfo) => {
   await expect(started.or(workspace)).toBeVisible({ timeout: 120_000 });
   if (await started.isVisible()) await started.click();
   await expect(workspace).toBeVisible({ timeout: 120_000 });
+  // Loaded anew at once, as a person may do; the browsers below are asked about all the same.
+  await page.reload();
+  await expect(workspace).toBeVisible({ timeout: 120_000 });
+  ready = Date.now();
 });
+
+/** The digits `browser` shows while it waits. No page of the app shows them, and nothing is paired yet. */
+async function digitsOf(browser: Page): Promise<string> {
+  const shown = browser.locator("[data-waiting-digits]");
+  await expect(shown).toHaveText(/^\d{3} \d{3}$/, { timeout: 60_000 });
+  const digits = await shown.innerText();
+  expect((await page.locator("body").innerText()).replaceAll(" ", "")).not.toContain(digits.replace(" ", ""));
+  await expect(browser.getByText("Paired", { exact: true })).toHaveCount(0);
+  return digits;
+}
+
+/** A new browser on the invite `code`, up to its owner's answer. */
+async function another(code: string): Promise<Page> {
+  await fresh?.close();
+  const next = await freshBrowser(rig, `${rig.webUrl}/pair`, env);
+  fresh = next.app;
+  await next.page.getByLabel("Invite link or code").fill(code, { timeout: 60_000 });
+  await next.page.getByRole("button", { name: "Continue", exact: true }).click();
+  await next.page.getByRole("button", { name: "Join", exact: true }).click();
+  await next.page.getByRole("button", { name: "They match", exact: true }).click({ timeout: 60_000 });
+  return next.page;
+}
 
 test.afterAll(async () => {
   await fresh?.close().catch(() => undefined);
@@ -69,7 +102,7 @@ test.afterAll(async () => {
   if (shellHome !== undefined) rmSync(shellHome, { recursive: true, force: true });
 });
 
-test("Settings offers this computer, and a fresh browser pairs with the code it shows", async () => {
+test("Settings offers this computer, and a fresh browser pairs with the code it shows once its digits are typed", async () => {
   if (app === undefined) throw new Error("the app did not launch");
   await page.goto(`${originOf(page)}/settings`);
   await page
@@ -105,6 +138,10 @@ test("Settings offers this computer, and a fresh browser pairs with the code it 
   await browser.page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(browser.page.getByRole("heading", { name: "Check the host's key" })).toBeVisible({ timeout: 60_000 });
   await browser.page.getByRole("button", { name: "They match", exact: true }).click();
+  // The first browser of this computer: its digits are typed too.
+  const digits = await digitsOf(browser.page);
+  await dialog.getByRole("textbox", { name: "Six digits shown on your new device" }).fill(digits, { timeout: 30_000 });
+  await dialog.getByRole("button", { name: "Let it in" }).click();
   await expect(browser.page.getByText("Paired", { exact: true })).toBeVisible({ timeout: 60_000 });
 
   await expect(dialog.getByText(/^Paired with .+/)).toBeVisible({ timeout: 60_000 });
@@ -115,7 +152,34 @@ test("Settings offers this computer, and a fresh browser pairs with the code it 
   await expect(terminal).toContainText("$", { timeout: 60_000 });
   // The pane takes the keys through its own focus; a click that misses during a reflow is not a failure.
   await terminal.click({ timeout: 15_000 }).catch(() => undefined);
-  await browser.page.keyboard.type("echo paired-ok");
+  await browser.page.keyboard.type("echo paired-$((40+2))");
   await browser.page.keyboard.press("Enter");
-  await expect(terminal).toContainText("paired-ok", { timeout: 60_000 });
+  await expect(terminal).toContainText("paired-42", { timeout: 60_000 });
+});
+
+test("more than a minute later the next browser is asked about too, and its digits can be typed with the dialog closed", async () => {
+  const dialog = page.getByRole("dialog", { name: "Pair a device" });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const told = page.locator("[data-pairing-notice]");
+  await expect(told).toHaveCount(1, { timeout: 60_000 });
+  await expect(told.getByRole("button", { name: "Disconnect" })).toBeVisible();
+
+  // How long the app has been open changes nothing about it.
+  await page.waitForTimeout(Math.max(0, ready + 61_000 - Date.now()));
+  await page.getByRole("button", { name: "Pair a device", exact: true }).click();
+  const code = (await dialog.locator("[data-pair-code]").innerText()).replace(/\s/g, "");
+  await expect(dialog.getByText(/^Expires in (2:00|1:\d\d)\.$/)).toBeVisible();
+  const second = await another(code);
+  const digits = await digitsOf(second);
+
+  // The question does not go away with the dialog, nor with the page.
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await page.goto(`${originOf(page)}/`);
+  const card = page.locator("[data-join-request]");
+  await card.getByRole("textbox", { name: "Six digits shown on your new device" }).fill(digits, { timeout: 60_000 });
+  await card.getByRole("button", { name: "Let it in" }).click();
+  await expect(second.getByText("Paired", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await page.goto(`${originOf(page)}/settings#device`);
+  await expect(told).toHaveCount(2, { timeout: 60_000 });
+  await expect(told.filter({ hasText: "nobody was asked" })).toHaveCount(0);
 });

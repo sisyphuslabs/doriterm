@@ -1,4 +1,4 @@
-import { HcConnection } from "@doriface/client";
+import { HcConnection, openPairing } from "@doriface/client";
 import { CloseCode, generateX25519, parsePairingUrl, type SecureLink, SecureLinkError } from "@doriface/crypto";
 import { lookupPairSlot } from "@doriface/relay-client";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -44,7 +44,8 @@ setUpOnce(async () => {
   const record = await lookupPairSlot({ relayUrl: relayed.relayUrl, code, fetch: fetchFrom });
   if (record === undefined) throw new Error("the relay has no host on the code's slot");
   paired = { noiseStaticPub: record.noiseStaticPub, lookedUp: parsePairingUrl(url).noiseStaticPub };
-  (await HcConnection.open(await relayed.dialPairCode(phone, code, "relay e2e"))).close();
+  const pairing = await relayed.dialPairCode(phone, code, "relay e2e");
+  (await openPairing(pairing, { waitMs: 30_000, onWaiting: () => undefined })).close();
 }, 120_000);
 
 afterAll(async () => {

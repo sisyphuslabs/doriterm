@@ -124,3 +124,9 @@ export function corePids(core: Core): number[] {
   const pids = [status.pid, ...(status.holders ?? []).map((holder) => holder.pid)];
   return [...new Set(pids.filter((pid): pid is number => typeof pid === "number"))];
 }
+
+/** Ends the core's terminals and the core: it outlives the app, and a terminal's holder would outlive the core. */
+export function stopCore(core: Core): void {
+  for (const terminal of liveTerminals(core)) killTerminal(core, terminal);
+  coreCall(core, "server.stop", {});
+}

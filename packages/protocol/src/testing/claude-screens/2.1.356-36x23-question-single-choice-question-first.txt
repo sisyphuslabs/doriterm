@@ -1,0 +1,22 @@
+
+           Claude Code v2.1.356
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/approval-work/work
+
+
+❯ ASK 104 q8bb128c
+
+
+
+────────────────────────────────────
+  Ask · Database
+
+  Which database should it use?
+  ❯ 1. Postgres
+       A server of its own
+    2. SQLite
+       One file
+    3. Type something else
+
+  enter to select · esc to cancel

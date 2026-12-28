@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
 import { switchConnectTab } from "./connect-tabs.ts";
+import { typeDigitsIn } from "./type-digits.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
@@ -40,7 +41,8 @@ test("this app's own line pasted back into its invite field is refused, and stil
     await expect(page.getByRole("heading", { name: "Join this mesh", exact: true })).toHaveCount(0);
     // Not spent: the same line, run where it belongs, joins.
     const link = /DORIFACE_JOIN='(doriface:\/\/pair#[^']+)'/.exec(line)?.[1] ?? "";
-    expect(await host.join(link)).toBe("joiner");
+    // A device is connected already, this browser: the new machine shows six digits, typed here.
+    expect(await host.join(link, typeDigitsIn(dialog))).toBe("joiner");
     await expect(dialog.getByText("joiner joined this host's mesh")).toBeVisible({ timeout: 60_000 });
   } finally {
     await host.stop();

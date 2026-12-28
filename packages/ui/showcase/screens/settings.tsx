@@ -1,19 +1,17 @@
-import { ChevronLeft, Keyboard, Link2, MonitorSmartphone, Palette, SquareTerminal, X } from "lucide-react";
+import { ChevronLeft, Link2, MonitorSmartphone, Palette, SquareTerminal, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { IconButton, ScrollArea, Tab, TabList, Tabs, cn } from "../../src/index.ts";
 import { DeviceSection } from "./settings-device.tsx";
-import { KeyboardSection } from "./settings-keyboard.tsx";
 import { AppearanceSection, ConnectionSection } from "./settings-sections.tsx";
 import { TerminalSection } from "./settings-terminal.tsx";
 
-export type SettingsSection = "connection" | "appearance" | "device" | "terminal" | "keyboard";
+export type SettingsSection = "connection" | "appearance" | "device" | "terminal";
 
 const SECTIONS = [
   { id: "connection", label: "Connection", icon: <Link2 /> },
   { id: "appearance", label: "Appearance", icon: <Palette /> },
   { id: "device", label: "Device", icon: <MonitorSmartphone /> },
   { id: "terminal", label: "Terminal", icon: <SquareTerminal /> },
-  { id: "keyboard", label: "Keyboard", icon: <Keyboard /> },
 ] as const;
 
 const BODY: Readonly<Record<SettingsSection, () => ReactNode>> = {
@@ -21,7 +19,6 @@ const BODY: Readonly<Record<SettingsSection, () => ReactNode>> = {
   appearance: () => <AppearanceSection />,
   device: () => <DeviceSection />,
   terminal: () => <TerminalSection />,
-  keyboard: () => <KeyboardSection />,
 };
 
 /**
@@ -104,8 +101,4 @@ export function SettingsDeviceScreen() {
 
 export function SettingsTerminalScreen() {
   return <SettingsScreen section="terminal" />;
-}
-
-export function SettingsKeyboardScreen() {
-  return <SettingsScreen section="keyboard" />;
 }

@@ -1,10 +1,16 @@
 // hc's file.read, file.write and file.edit on real files under a machine's home, with hc's rules:
 // lines from `offset` (1-based) for `limit`, parents created on write, and each edit's old text
 // found exactly once in the file as it was, all edits or none.
+import { isUtf8 } from "node:buffer";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { coreError } from "../../src/errors.ts";
 import { count, list, rawOf, text, type Raw } from "../../src/json.ts";
+import { replyError } from "../../src/rpc.ts";
+
+// As a core's reply arrives through the SDK's own rpc.
+const notText = (message: string): Error =>
+  replyError("file.read", { message, data: { kind: "not_text", hint: "for bytes: hc exec cat" } });
 
 const LINES = /[^\n]*\n|[^\n]+$/g;
 
@@ -16,7 +22,9 @@ export const fileHandlers = (homeOf: (on: string | undefined) => string) => {
   const contentOf = (params: Raw): string => {
     const path = pathOf(params);
     if (!existsSync(path)) throw coreError("not_found", `hc file.read: no file ${path}`);
-    return readFileSync(path, "utf8");
+    const bytes = readFileSync(path);
+    if (!isUtf8(bytes)) throw notText(`${path} is not UTF-8 text`);
+    return bytes.toString();
   };
   return {
     "file.read": (params: Raw) => {

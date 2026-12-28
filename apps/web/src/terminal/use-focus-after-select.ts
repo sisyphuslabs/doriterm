@@ -88,6 +88,8 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       event.stopPropagation();
       const copied = copiedText(held.text, trimCopy);
       if (copied !== "") void navigator.clipboard?.writeText(copied).catch(() => undefined);
+      // The next Ctrl+C is the program's again. Not before the key is up: its repeats would stop the program.
+      if (event.ctrlKey && !event.shiftKey) document.addEventListener("keyup", drop, { once: true });
     };
     // Text no key came with (dictated, picked, suggested) ends the selection as a typed key does, once it is committed:
     // what is still composing leaves it (#592).
@@ -115,6 +117,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       document.removeEventListener("mouseup", restore);
       document.removeEventListener("mousedown", buttonDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("keyup", drop);
       element.removeEventListener("input", onInput);
       element.removeEventListener("compositionend", onComposed);
       document.removeEventListener("selectionchange", selectionChanged);

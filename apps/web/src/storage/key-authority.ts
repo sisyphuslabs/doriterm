@@ -1,5 +1,10 @@
 import type { KeyValueStore } from "./idb.ts";
 
+/** This browser would not or could not use a key of its own; it says nothing about the machine being talked to. */
+export class OwnKeyError extends Error {
+  override readonly name: string = "OwnKeyError";
+}
+
 export type KeyName = "device-key" | "mesh-sign-key";
 /** The public halves of keys a loader holds, by the name they are stored under. */
 export type PublicHalves = { readonly [Name in KeyName]?: Uint8Array };
@@ -30,6 +35,16 @@ export function governKeys(store: KeyValueStore, authority: KeyAuthority): void 
 
 export const authorityOf = (store: KeyValueStore): KeyAuthority | undefined => authorities.get(store);
 
+/** `check`, with whatever stops it told as this browser's own error and never as one of the handshake it stops (#5529). */
+async function checked(grant: KeyGrant, name: KeyName, publicKey: Uint8Array): Promise<void> {
+  try {
+    await grant.check(name, publicKey);
+  } catch (cause) {
+    if (cause instanceof OwnKeyError) throw cause;
+    throw new OwnKeyError("This browser's storage did not answer. Try again.", { cause });
+  }
+}
+
 /** A Noise static key whose every DH is checked first; a handshake in flight stops at its next one. */
 export const checkedStatic = <K extends { readonly publicKey: Uint8Array; dh(peer: Uint8Array): Promise<Uint8Array> }>(
   key: K,
@@ -37,7 +52,7 @@ export const checkedStatic = <K extends { readonly publicKey: Uint8Array; dh(pee
 ): K => ({
   ...key,
   dh: async (peer: Uint8Array) => {
-    await grant.check("device-key", key.publicKey);
+    await checked(grant, "device-key", key.publicKey);
     return key.dh(peer);
   },
 });
@@ -50,7 +65,7 @@ export const checkedSigner = <
 ): K => ({
   ...key,
   sign: async (message: Uint8Array) => {
-    await grant.check("mesh-sign-key", key.publicKey);
+    await checked(grant, "mesh-sign-key", key.publicKey);
     return key.sign(message);
   },
 });

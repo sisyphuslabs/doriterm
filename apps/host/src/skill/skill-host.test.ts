@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { StartTimer } from "../telemetry/daily-active.ts";
+import { SKILL_RECHECK_MS } from "./skill-recheck.ts";
 import { answerSkillRequest, skillHooks } from "./skill-host.ts";
 import { skillTargets } from "./skill-targets.ts";
 
@@ -106,6 +108,81 @@ describe("a directory that failed", () => {
     await hooks.answer(store({ request: "r6", done: DONE }));
     await hooks.answer(store(null));
     expect(refreshed).toBe(0);
+  });
+});
+
+function armedTimer() {
+  const armed = new Map<number, { readonly run: () => void; readonly ms: number }>();
+  let next = 0;
+  const timer: StartTimer = (run, ms) => {
+    const id = ++next;
+    armed.set(id, { run, ms });
+    return () => void armed.delete(id);
+  };
+  return {
+    timer,
+    arms: () => [...armed.values()],
+    fire: async (): Promise<void> => {
+      const first = armed.entries().next().value;
+      if (first === undefined) throw new Error("no timer is armed");
+      armed.delete(first[0]);
+      await Promise.resolve(first[1].run());
+    },
+  };
+}
+
+describe("the recheck of a waiting update", () => {
+  const waiting = { skill: "doriterm-dsp", results: [{ dir: "~/.omo/agent/extensions", action: "waiting" as const }] };
+  const updated = { skill: "doriterm-dsp", results: [{ dir: "~/.omo/agent/extensions", action: "updated" as const }] };
+  const host = (refreshes: () => readonly (typeof waiting | typeof updated)[]) => ({
+    status: async () => DONE,
+    install: async () => ({ status: DONE, failures: [] }),
+    refreshOutdated: async () => refreshes(),
+  });
+
+  test("a waiting refresh arms one timer at the recheck period, and stop ends it", async () => {
+    const clock = armedTimer();
+    let refreshed = 0;
+    const hooks = skillHooks(
+      host(() => [waiting]),
+      () => (refreshed += 1),
+      () => {},
+      clock.timer,
+    );
+
+    await hooks.refreshOutdated();
+
+    expect(clock.arms().map((arm) => arm.ms)).toEqual([SKILL_RECHECK_MS]);
+    expect(refreshed).toBe(1);
+
+    const armed = clock.arms()[0]?.run;
+    await hooks.stop();
+    expect(clock.arms()).toHaveLength(0);
+    await Promise.resolve(armed?.());
+    expect(refreshed).toBe(1);
+  });
+
+  test("a tick that still waits re-arms quietly; one that no longer waits reports the update and disarms", async () => {
+    const clock = armedTimer();
+    let waitingNow = true;
+    let refreshed = 0;
+    const hooks = skillHooks(
+      host(() => [waitingNow ? waiting : updated]),
+      () => (refreshed += 1),
+      () => {},
+      clock.timer,
+    );
+
+    await hooks.refreshOutdated();
+    expect([clock.arms().length, refreshed]).toEqual([1, 1]);
+
+    await clock.fire();
+    expect([clock.arms().length, refreshed]).toEqual([1, 1]);
+
+    waitingNow = false;
+    await clock.fire();
+    expect([clock.arms().length, refreshed]).toEqual([0, 2]);
+    await hooks.stop();
   });
 });
 

@@ -62,7 +62,8 @@ test("a Claude Code prompt with no dialog gets the strip while every core screen
     const strip = page.locator(`[data-waiting-keys="${agent.address}"]`);
     await expect(strip).toBeVisible({ timeout: 2_000 });
     release();
-    await strip.getByRole("button", { name: "Enter" }).click();
+    await output.locator("textarea").focus();
+    await page.keyboard.press("Enter");
     await expect(output).toContainText("continuing", { timeout: 10_000 });
     await expect(strip).toHaveCount(0, { timeout: 10_000 });
   } finally {

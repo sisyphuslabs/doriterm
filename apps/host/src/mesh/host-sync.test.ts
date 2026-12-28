@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type SecureLink, SessionKind } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RelayProofs } from "@doriface/relay-client";
@@ -115,6 +115,28 @@ describe("this host's own uplink returning (section 5.1)", () => {
   });
 });
 
+describe("a host that leaves its mesh and joins another without a restart (#5263)", () => {
+  test("the next mesh runs, with none of the first one's session", async () => {
+    const [b, dir] = [peer("b"), mkdtempSync(join(tmpdir(), "dh-leave-join-"))];
+    const store = new MeshStore(dir, { log: () => undefined, durable: false });
+    const own = { name: b.name, hcId: b.machine.hcId };
+    const { sync, logs } = hostSyncOver(b, store, undefined, dir);
+    const started = () => logs.filter((line) => line.startsWith("mesh: sync started"));
+    store.found(b.machine.identity, own);
+    sync.changed();
+    const first = sync.runtime;
+    rmSync(join(dir, "mesh.json"));
+    await sync.leave();
+    expect(sync.runtime).toBeUndefined();
+    store.found(b.machine.identity, own);
+    sync.changed();
+    expect(sync.runtime).not.toBe(first);
+    expect(started()).toHaveLength(2);
+    expect(started()[1]).toBe(`mesh: sync started for mesh ${store.read()?.meshId}`);
+    await sync.stop();
+  });
+});
+
 describe("a member's sync session (section 8.2)", () => {
   test("is its presence when no round runs", async () => {
     const members = Array.from({ length: ROUND_MACHINES + 1 }, (_, index) => peer(`m${index}`));
@@ -132,7 +154,10 @@ describe("a member's sync session (section 8.2)", () => {
     expect(sync.round.running).toBe(false);
     expect(dialed).toHaveLength(before);
     sync.runtime?.presence(other.signPub, "mesh");
-    const line = await sync.runtime?.policy.acquire(other.signPub, "line");
+    const granted = sync.runtime?.policy.acquire(other.signPub, "line");
+    // Granted within one window.
+    await clock.advance(60_000);
+    const line = await granted;
     expect(line?.ok).toBe(true);
     await sync.stop();
   });

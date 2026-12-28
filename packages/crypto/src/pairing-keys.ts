@@ -1,7 +1,7 @@
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { lvCat } from "./cpace.ts";
-import { utf8 } from "./encoding.ts";
+import { base64urlEncode, utf8 } from "./encoding.ts";
 import { LINK_SECRET_LENGTH, normalizePairingCode, pairingSlotOf } from "./pairing.ts";
 
 const EMPTY = new Uint8Array(0);
@@ -31,6 +31,13 @@ export function agentPairingCode(handshakeHash: Uint8Array): string {
   ).padStart(6, "0");
   return `${digits.slice(0, 3)} ${digits.slice(3)}`;
 }
+
+/**
+ * Names one invite without giving its link secret away: who fetched the invite and the host that opened it both derive it, so
+ * an answer can say which invite it is about.
+ */
+export const inviteIdOf = (linkSecret: Uint8Array): string =>
+  base64urlEncode(hkdf(sha512, linkSecret, EMPTY, utf8("doriface/1.3 invite id"), 16));
 
 /** CPace PRS and CI for `code`, typed for the host `hostId` whose Noise static key is `noiseStaticPub`. */
 export function codePairingInputs(code: string, hostId: string, noiseStaticPub: Uint8Array) {

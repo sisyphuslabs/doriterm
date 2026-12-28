@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_PLAINTEXT } from "@doriface/crypto";
+import { encodeFrame, FrameKind, RPC_CHANNEL } from "@doriface/protocol";
 import {
   COALESCE_WINDOW_MS,
   IDLE_COALESCE_WINDOW_MS,
@@ -163,5 +164,91 @@ describe("OutputCoalescer interactive and unattended modes", () => {
     await clock.advance(1_000);
     expect(sent).toEqual([{ at: 1_000, bytes: [1, 2] }]);
     expect(clock.activeTimers()).toBe(0);
+  });
+});
+
+const answer = (id: number): Uint8Array =>
+  encodeFrame(RPC_CHANNEL, FrameKind.Data, new TextEncoder().encode(`{"jsonrpc":"2.0","id":${id},"result":{}}\n`));
+const output = (text: string): Uint8Array => encodeFrame(2, FrameKind.Data, new TextEncoder().encode(text));
+
+describe("OutputCoalescer answers and output", () => {
+  test("an answer does not take the place of the key's echo behind it: both leave at 0 ms", async () => {
+    const { clock, sent, coalescer } = rig();
+    await clock.advance(100);
+    await coalescer.push(answer(1));
+    await clock.advance(5);
+    await coalescer.push(output("a"));
+    expect(sent).toEqual([
+      { at: 100, bytes: [...answer(1)] },
+      { at: 105, bytes: [...output("a")] },
+    ]);
+  });
+
+  test("an answer right behind output leaves at once, and output behind both keeps its window", async () => {
+    const { clock, sent, coalescer } = rig();
+    await clock.advance(100);
+    await coalescer.push(output("a"));
+    await clock.advance(5);
+    await coalescer.push(answer(1));
+    await coalescer.push(output("b"));
+    await clock.advance(COALESCE_WINDOW_MS);
+    expect(sent.map(({ at }) => at)).toEqual([100, 105, 100 + COALESCE_WINDOW_MS]);
+  });
+
+  test("an echo does not wait for answers held back before it: they leave with it, in order", async () => {
+    const { clock, sent, coalescer } = rig();
+    await clock.advance(100);
+    await coalescer.push(answer(1));
+    await clock.advance(2);
+    await coalescer.push(answer(2));
+    await clock.advance(3);
+    await coalescer.push(output("a"));
+    expect(sent).toEqual([
+      { at: 100, bytes: [...answer(1)] },
+      { at: 105, bytes: [...answer(2), ...output("a")] },
+    ]);
+    expect(clock.activeTimers()).toBe(0);
+  });
+
+  test("answers that left by their own timer do not hold the echo behind them", async () => {
+    const { clock, sent, coalescer } = rig();
+    await clock.advance(100);
+    await coalescer.push(answer(1));
+    await clock.advance(2);
+    await coalescer.push(answer(2));
+    await clock.advance(COALESCE_WINDOW_MS);
+    await coalescer.push(output("a"));
+    expect(sent.map(({ at }) => at)).toEqual([100, 100 + COALESCE_WINDOW_MS, 102 + COALESCE_WINDOW_MS]);
+  });
+
+  test("answers one after another share a window of their own", async () => {
+    const { clock, sent, coalescer } = rig();
+    await clock.advance(100);
+    for (let id = 0; id < 100; id += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential stdout pump
+      await coalescer.push(answer(id));
+      // oxlint-disable-next-line no-await-in-loop -- reads arrive one after another on the virtual clock
+      await clock.advance(1);
+    }
+    await clock.advance(COALESCE_WINDOW_MS);
+    expect(sent.length).toBeLessThanOrEqual(2 * Math.ceil(100 / COALESCE_WINDOW_MS) + 1);
+    expect(sent.flatMap(({ bytes }) => bytes)).toEqual(Array.from({ length: 100 }, (_, id) => [...answer(id)]).flat());
+  });
+
+  test("whatever the reads cut the stream into, every byte leaves once and in order", async () => {
+    let seed = 7;
+    const next = (below: number): number => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    const frames = Array.from({ length: 400 }, (_, at) => [...(next(2) === 0 ? answer(at) : output(`x${at}`))]).flat();
+    const { clock, sent, coalescer } = rig();
+    for (let at = 0; at < frames.length;) {
+      const size = 1 + next(120);
+      // oxlint-disable-next-line no-await-in-loop -- sequential stdout pump
+      await coalescer.push(Uint8Array.from(frames.slice(at, at + size)));
+      at += size;
+      // oxlint-disable-next-line no-await-in-loop -- reads arrive one after another on the virtual clock
+      await clock.advance(next(12));
+    }
+    await coalescer.flush();
+    expect(sent.flatMap(({ bytes }) => bytes)).toEqual(frames);
   });
 });

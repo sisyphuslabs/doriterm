@@ -1,7 +1,16 @@
 import type { Terminal } from "@doriface/protocol";
 import { type Dispatch, type RefObject, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { stillClosing } from "./close-set.ts";
-import { borrowed, endedWith, findTerminal, type LayoutTab, TRANSIENT } from "./layout-model.ts";
+import {
+  borrowed,
+  endedWith,
+  findTabByKeyOrInstance,
+  findTerminal,
+  type LayoutTab,
+  TAB_NOT_TOLD_APART,
+  tabInstance,
+  TRANSIENT,
+} from "./layout-model.ts";
 import { expectToGo } from "./session-actions.ts";
 import type { SessionAsk } from "./session-context.ts";
 import type { Layout } from "./use-layout.ts";
@@ -50,7 +59,7 @@ export interface TabClosing {
 
 /** Closing panes and tabs as herdr-app does: what asks first, what goes at once, and what waits for its tab. */
 export function useTabClosing(
-  layout: Pick<Layout, "tabs" | "closeTab" | "dropPane">,
+  layout: Pick<Layout, "tabs" | "closeTab" | "closeTabSet" | "dropPane">,
   terminals: readonly Pick<Terminal, "address" | "state">[],
   setAsk: Dispatch<SetStateAction<SessionAsk | null>>,
   /** Whether this page's start of the terminal has not settled yet (useMachineRuns). */
@@ -78,41 +87,47 @@ export function useTabClosing(
     afterClose.current = null;
     after.leave();
   };
-  const closeTab = (key: string): void => {
-    const tab = layout.tabs.find((each) => each.key === key);
-    const alone = tab?.key === TRANSIENT ? tab.panes[0]?.address : undefined;
+  const closeTab = (id: string): void => {
+    const tab = findTabByKeyOrInstance(layout.tabs, id);
+    if (tab === undefined) {
+      // A bare key shared by two tabs cannot say which one: the strip, keys and dialogs name the instance (#5388).
+      if (layout.tabs.some((each) => each.key === id)) told(TAB_NOT_TOLD_APART);
+      return;
+    }
+    const identity = tabInstance(tab);
+    const alone = tab.key === TRANSIENT ? tab.panes[0]?.address : undefined;
     if (alone != null && opening(alone)) {
       pending.current = { address: alone, after: afterClose.current };
       setHolding(alone);
       return;
     }
-    if (lastOfSpace(tab)) return setClosingTab(key);
-    const shown = tab === undefined ? [] : endedWith(tab);
+    if (lastOfSpace(tab)) return setClosingTab(identity);
+    const shown = endedWith(tab);
     const [only] = shown;
     // One terminal to end beside panes borrowed from other machines is still a whole tab to close: the question about
     // that one session would end it and leave the tab standing with the borrowed panes (#3695).
-    const mixed = tab !== undefined && tab.panes.some((pane) => borrowed(tab, pane));
+    const mixed = tab.panes.some((pane) => borrowed(tab, pane));
     if (shown.length === 1 && only !== undefined && !mixed) setAsk({ kind: "close", address: only });
-    else if (shown.length > 0) setClosingTab(key);
+    else if (shown.length > 0) setClosingTab(identity);
     else {
-      closed(key);
-      layout.closeTab(key);
+      closed(identity);
+      layout.closeTab(identity);
     }
   };
   // "Close tabs to the right" and "Close other tabs" (#1561): at once when nothing runs in them, else one question for
-  // all of them, as closing one tab of several panes asks once.
+  // all of them, as closing one tab of several panes asks once. The keys are tab instances when ids are shared (#5388).
   const closeTabs = (keys: readonly string[]): void => {
     const selected = new Set(keys);
-    const closing = layout.tabs.filter((tab) => selected.has(tab.key));
+    const closing = layout.tabs.filter((tab) => selected.has(tabInstance(tab)));
     const running = closing.some((tab) => endedWith(tab).length > 0);
-    if (running) setClosingSet(closing.map((tab) => tab.key));
-    else for (const tab of closing) layout.closeTab(tab.key);
+    if (running) setClosingSet(closing.map(tabInstance));
+    else layout.closeTabSet(closing);
   };
   // A tab's only pane closes as its tab, as herdr-app's pane.close does. A pane borrowed from another machine only
   // leaves the tab: its terminal keeps running and its own machine's layout shows it again (endedWith).
   const closePane = (address: string): void => {
     const found = findTerminal(layout.tabs, address);
-    if (found !== null && found.tab.panes.length === 1) closeTab(found.tab.key);
+    if (found !== null && found.tab.panes.length === 1) closeTab(tabInstance(found.tab));
     else if (found !== null && borrowed(found.tab, found.pane)) {
       expectToGo(address);
       layout.dropPane(address);

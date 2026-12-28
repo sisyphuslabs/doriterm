@@ -38,16 +38,19 @@ export function startCoreFeed(
     if (!stopped) timer = setTimeout(() => void open(), RETRY_MS);
   };
   const open = async (): Promise<void> => {
-    const child = openLink(target);
-    const gone = Promise.withResolvers<void>();
-    child.onClose(() => {
-      if (link === child) linkOpen = false;
-      gone.resolve();
-    });
-    link = child;
-    linkOpen = true;
-    exited = gone.promise;
+    let started: FeedLink | undefined;
     try {
+      // Inside the try: a spawn that fails (hc gone, no descriptors left) is a failed attempt, tried again like any other.
+      const child = openLink(target);
+      started = child;
+      const gone = Promise.withResolvers<void>();
+      child.onClose(() => {
+        if (link === child) linkOpen = false;
+        gone.resolve();
+      });
+      link = child;
+      linkOpen = true;
+      exited = gone.promise;
       const connection = await openOnCore(child, target);
       if (stopped) return connection.close();
       current = connection;
@@ -55,7 +58,10 @@ export function startCoreFeed(
       service.baseline(feed.snapshot.terminals);
       first.resolve();
       feed.onSnapshot((snapshot) => service.baseline(snapshot.terminals));
-      feed.onEvent((event) => void service.event(event));
+      feed.onEvent((event) => {
+        // A state file that cannot be read costs this notice, never the host.
+        service.event(event).catch((error: unknown) => log(`push: cannot send a notice: ${String(error)}`));
+      });
       feed.onClose(() => {
         if (current !== connection) return;
         connection.close();
@@ -64,7 +70,7 @@ export function startCoreFeed(
       service.attach(coreOf(connection));
     } catch (error) {
       // The child of a failed attempt goes before the next one starts its own.
-      child.close();
+      started?.close();
       if (stopped) return;
       log(`push: cannot follow this host's core: ${String(error)}`);
       first.resolve();

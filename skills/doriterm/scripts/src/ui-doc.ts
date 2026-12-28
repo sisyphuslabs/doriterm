@@ -1,13 +1,13 @@
 // The `doriterm.ui` document beside `herdr-app` (doriterm packages/protocol/src/panels/ui-doc.ts):
 // per-space inspector state and pane holds. hc stores it as opaque JSON; writes are
 // compare-and-set at the version read, and every field this SDK does not touch goes back as read.
-import { DoritermError, hasCode, REPORT_HC } from "./errors.ts";
+import { untilWritten } from "./doc-write.ts";
+import { DoritermError, REPORT_HC } from "./errors.ts";
 import { count, rawOf, type Raw } from "./json.ts";
 import { onOf, type Rpc } from "./rpc.ts";
 
 export const UI_DOC = "doriterm.ui";
 const LOCAL_KEY = "local";
-const WRITE_ATTEMPTS = 4;
 
 export type UiDoc = { readonly version: number; readonly value: Raw };
 
@@ -21,27 +21,21 @@ export const readUiDoc = async (rpc: Rpc, machine: string): Promise<UiDoc> => {
 };
 
 /**
- * Writes `edit` of the document as read; on a conflict reads it again and makes the edit once more.
+ * Writes `edit` of the document as read; on a conflict reads it again and makes the edit anew.
  * `edit` returns null when nothing changes, and then nothing is written. Resolves whether it wrote.
  */
 export const editUiDoc = async (
   rpc: Rpc,
   machine: string,
-  edit: (value: Raw) => Raw | null,
-): Promise<boolean> => {
-  for (let attempt = 1; ; attempt += 1) {
+  edit: (value: Raw) => Raw | null | Promise<Raw | null>,
+): Promise<boolean> =>
+  untilWritten(async () => {
     const doc = await readUiDoc(rpc, machine);
-    const next = edit(doc.value);
+    const next = await edit(doc.value);
     if (next === null) return false;
-    try {
-      await rpc("doc.set", { name: UI_DOC, version: doc.version, value: next, ...onOf(machine) });
-      return true;
-    } catch (error) {
-      if (hasCode(error, "conflict") && attempt < WRITE_ATTEMPTS) continue;
-      throw error;
-    }
-  }
-};
+    await rpc("doc.set", { name: UI_DOC, version: doc.version, value: next, ...onOf(machine) });
+    return true;
+  });
 
 /**
  * Where the hold on pane `"<machine>/<tab>/<pane>"` lives: in that machine's document, keyed

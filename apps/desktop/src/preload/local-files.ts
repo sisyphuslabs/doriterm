@@ -15,9 +15,16 @@ export const localFiles: LocalFilesBridge & OpenPathBridge & MeshJoinBridge & Me
     const answer: unknown = await ipcRenderer.invoke(OpenPathChannel.openPath, path, mode);
     return isOpenPathAnswer(answer) ? answer : { refused: "failed", reason: "the shell returned no answer" };
   },
-  async meshJoin(link, name) {
-    const answer: unknown = await ipcRenderer.invoke(MeshJoinChannel.meshJoin, link, name);
+  async meshJoin(link, name, from) {
+    const answer: unknown = await ipcRenderer.invoke(MeshJoinChannel.meshJoin, link, name, from);
     return isMeshJoinAnswer(answer) ? answer : { refused: "failed", reason: "the shell returned no answer" };
+  },
+  onMeshJoinDigits(listener) {
+    const take = (_event: unknown, digits: unknown): void => {
+      if (typeof digits === "string") listener(digits);
+    };
+    ipcRenderer.on(MeshJoinChannel.digits, take);
+    return () => void ipcRenderer.removeListener(MeshJoinChannel.digits, take);
   },
   async meshRevoke(member, expect) {
     const answer: unknown = await ipcRenderer.invoke(MeshRevokeChannel.meshRevoke, member, expect);

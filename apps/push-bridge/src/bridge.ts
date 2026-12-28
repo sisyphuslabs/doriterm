@@ -34,6 +34,10 @@ export async function tokenKey(provider: string, token: string): Promise<string>
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** Says that the bridge runs and which providers it has credentials for, never whether they accept them (#3044). */
+const HEALTH_PATH = "/healthz";
+const state = (sender: object | undefined): string => (sender === undefined ? "not configured" : "configured");
+
 /** APNs and FCM both keep a push for at most four weeks. */
 const MAX_TTL_S = 28 * 24 * 60 * 60;
 
@@ -108,6 +112,13 @@ export function createBridge(config: BridgeConfig, deps: BridgeDeps = {}): (requ
   };
   return async (request) => {
     const url = new URL(request.url);
+    if (url.pathname === HEALTH_PATH) {
+      if (request.method !== "GET") return reply(405);
+      return Response.json(
+        { ok: true, apns: state(apns), fcm: state(fcm) },
+        { headers: { "cache-control": "no-store" } },
+      );
+    }
     const target = targetOf(url);
     if (target === undefined) return reply(404);
     if (request.method !== "POST") return reply(405);

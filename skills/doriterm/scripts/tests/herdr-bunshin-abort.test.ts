@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import type { CommandHandle } from "../src/bunshin/command.ts";
 import { BunshinSessionError } from "../src/bunshin/errors.ts";
-import type { Schedule } from "../src/bunshin/fanout.ts";
+import type { Schedule } from "../src/schedule.ts";
 import type { StandaloneMachine } from "../src/bunshin/machine.ts";
 import { rawOf, text } from "../src/json.ts";
 import { localCore } from "./support/local-core.ts";

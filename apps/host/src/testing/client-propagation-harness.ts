@@ -119,7 +119,7 @@ export async function twoHosts(seedClients = false) {
 }
 
 export async function beginClient(f: ReturnType<typeof fixture>) {
-  await f.host.pair(false);
+  await f.host.pair();
   const dial = await open(f, "pair");
   const lines = new MeshLines(required(dial.joined), ["offer", "reveal", "records", "done", "refused"]);
   f.host.serve(required(dial.host));

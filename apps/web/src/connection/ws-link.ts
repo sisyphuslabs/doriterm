@@ -1,3 +1,4 @@
+import { CloseCode } from "@doriface/crypto";
 import type { ByteLink, Unsubscribe } from "@doriface/client";
 
 type DataListener = (bytes: Uint8Array) => void;
@@ -86,7 +87,8 @@ export function openWebSocketLink(
         return off;
       },
       onClose: (listener) => listen(closes, listener),
-      close: () => socket.close(1000),
+      // A link given up as silent may be sound: at 1000 the host would end the session that is to go on over the next one.
+      close: (code) => socket.close(code === CloseCode.IdleTimeout ? code : 1000),
     };
 
     socket.addEventListener("open", () => {

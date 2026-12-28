@@ -25,12 +25,25 @@ const view = (device: PairedDevice): DeviceView => ({
 
 /**
  * The `doriface-devices` document this host writes on its own core (#2002): the same rows the loopback list answers,
- * read by any client of the host over any transport. No key is in it: the short id is what a person reads out.
+ * read by any client of the host over any transport, and the pairings of the last 7 days, so each of the owner's devices can
+ * tell of a new one. No key is in it: the short id and the fingerprint are what a person reads out.
  */
-export const pairedDevicesDoc = (self: string, devices: Pick<DeviceStore, "list">): PairedDevicesDoc => ({
+export const pairedDevicesDoc = (
+  self: string,
+  devices: Pick<DeviceStore, "list" | "recent">,
+  now = new Date(),
+): PairedDevicesDoc => ({
   v: 1,
   self,
   devices: devices.list().map(view),
+  recent: devices.recent(now).map(({ id, kind, name, fingerprint, pairedAt, unasked }) => ({
+    id,
+    kind,
+    name,
+    fingerprint,
+    pairedAt,
+    unasked: unasked === true,
+  })),
 });
 
 /** No device has the handle that was given; the routes answer 404 rather than 500. */

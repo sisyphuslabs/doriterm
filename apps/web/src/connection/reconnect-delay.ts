@@ -1,4 +1,4 @@
-import { jittered } from "@doriface/relay-client";
+import { jittered, SLOWEST_REDIAL_MS } from "@doriface/relay-client";
 
 /**
  * The first second is retried every 250 ms, whether the ladder starts over (a link that had been up) or goes on from its
@@ -19,7 +19,7 @@ export const HOST_OFFLINE_BACKOFF_MS = [5_000, 10_000, 20_000, 40_000, 60_000] a
  * the relay every 10 s while nobody is viewing that machine. Selecting the machine or hearing an online peer's presence
  * wakes it immediately (0 ms) via `retryNow()`.
  */
-export const BACKGROUND_OFFLINE_BACKOFF_MS = [30_000, 60_000, 120_000] as const;
+export const BACKGROUND_OFFLINE_BACKOFF_MS = [30_000, 60_000, SLOWEST_REDIAL_MS] as const;
 
 export interface DelayFacts {
   /** The attempt the wait comes before; it walks {@link BACKOFF_MS} for every failure but 4404. */

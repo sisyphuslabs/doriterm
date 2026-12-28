@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SETTLING } from "./line-grants.ts";
 import { LIVE_LINES_MS } from "./listed-lines.ts";
 import { Reconciler } from "./reconciler.ts";
 import { FakeClock } from "./testing/fake-clock.ts";
@@ -33,6 +34,8 @@ function reconciler(): { clock: FakeClock; machines: FakeMachines; reconcile: Re
   return { clock, machines, reconcile: new Reconciler(options), logs };
 }
 
+const settling = () =>
+  hcError("unreachable", `doriface-host connect: b: ${SETTLING} for 17 s after this host reconnected`);
 const budget = () => hcError("unreachable", "doriface-host connect: waiting for the dial budget");
 
 describe("a member that could not be added (section 8.1, H-54-1)", () => {
@@ -98,6 +101,56 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b", "30000 add b", "31000 add b"]);
     expect(reconcile.status.get(b.hostId)?.state).toBe("ok");
+  });
+
+  test("an add refused while this host settles lands when the settle ends, not on the 30 s backoff", async () => {
+    const { clock, machines, reconcile } = reconciler();
+    machines.failAdds.set("b", [settling()]);
+    await reconcile.reconcile(viewOf(b));
+    await clock.advance(17_000);
+    await reconcile.settled(b.hostId);
+    expect(machines.calls).toEqual(["0 add b", "17000 add b"]);
+    expect(reconcile.status.get(b.hostId)?.state).toBe("ok");
+  });
+
+  test("a settle that ends while its refusal is still on the way retries the add at once", async () => {
+    const { clock, machines, reconcile } = reconciler();
+    machines.failAdds.set("b", [settling()]);
+    const add = machines.add.bind(machines);
+    let ended = false;
+    machines.add = (name, via) => {
+      if (!ended) {
+        ended = true;
+        void reconcile.settled(b.hostId);
+      }
+      return add(name, via);
+    };
+    await reconcile.reconcile(viewOf(b));
+    await clock.advance(1_000);
+    await reconcile.idle();
+    expect(machines.calls).toEqual(["0 add b", "0 add b"]);
+  });
+
+  test("the settle's end leaves an unreachable member on its backoff, and a settle does not lengthen it", async () => {
+    const { clock, machines, reconcile } = reconciler();
+    machines.failAdds.set("b", [settling(), hcError("unreachable"), hcError("unreachable")]);
+    await reconcile.reconcile(viewOf(b));
+    await clock.advance(17_000);
+    await reconcile.settled(b.hostId);
+    await clock.advance(1_000);
+    await reconcile.settled(b.hostId);
+    await clock.advance(200_000);
+    await reconcile.idle();
+    expect(machines.calls).toEqual(["0 add b", "17000 add b", "47000 add b", "107000 add b"]);
+  });
+
+  test("an add refused for a settle whose end is never heard is still tried again after 30 s", async () => {
+    const { clock, machines, reconcile } = reconciler();
+    machines.failAdds.set("b", [settling()]);
+    await reconcile.reconcile(viewOf(b));
+    await clock.advance(60_000);
+    await reconcile.idle();
+    expect(machines.calls).toEqual(["0 add b", "30000 add b"]);
   });
 
   test("presence of a member with no machine entry adds it at once; a view change alone waits (#1470)", async () => {

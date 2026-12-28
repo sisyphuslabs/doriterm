@@ -1,0 +1,23 @@
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ touch probe-q2e8ef39-1.txt
+ │ touch probe-q2e8ef39-2.txt
+ │ touch probe-q2e8ef39-3.txt
+ │ touch probe-q2e8ef39-4.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      touch probe-q2e8ef39-1.txt,
+      touch probe-q2e8ef39-2.txt,
+      touch probe-q2e8ef39-3.txt,
+      and touch
+      probe-q2e8ef39-4.txt commands
+      in /home/someone/projects/ap
+      proval-work/work
+   3. Yes, and switch to auto mode
+      · auto mode handles these
+      prompts for you
+   4. No
+ ↑ 4 more lines
+ tab to amend · esc to cancel

@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { JOB_LABEL, startJob, stopJob, waitForExit, waitProgram } from "../examples/long-job.ts";
+import { waitForExit, waitProgram } from "../examples/long-job.ts";
 import { connect } from "../sdk.ts";
-import { isKind } from "../src/errors.ts";
-import { fakeCore } from "./support/fake-core.ts";
 import { localCore } from "./support/local-core.ts";
 
 const started = async () => {
@@ -14,7 +12,7 @@ const started = async () => {
 describe("a long job", () => {
   test("ends with its exit code and its last lines", async () => {
     const { box } = await started();
-    const term = await startJob(box, "job-a", "printf 'one\\ntwo\\nthree\\n'; exit 7");
+    const term = await box.spawn("printf 'one\\ntwo\\nthree\\n'; exit 7", { name: "job-a" });
 
     const end = await waitForExit(term, { lines: 2 });
 
@@ -26,7 +24,7 @@ describe("a long job", () => {
 
   test("a wait that checks in before the job ends is followed by another wait", async () => {
     const { core, box } = await started();
-    const term = await startJob(box, "job-b", "read line; exit 4");
+    const term = await box.spawn("read line; exit 4", { name: "job-b" });
     const first = core.nextRunning("terminal.wait");
     const ending = waitForExit(term);
     await first;
@@ -40,10 +38,22 @@ describe("a long job", () => {
   });
 });
 
+test("a message to whoever waits does not end the wait for the job", async () => {
+  const core = localCore();
+  const waits = [{ ended: false, reason: "message", from: "t9", children: [] }];
+  const dt = connect({
+    rpc: async (method, params) =>
+      (method === "terminal.wait" ? waits.shift() : undefined) ?? core.rpc(method, params),
+  });
+  const term = await (await dt.machines.get("box")).spawn("exit 3", { name: "job-e" });
+
+  expect(await waitForExit(term)).toMatchObject({ reason: "exit", exitCode: 3 });
+});
+
 describe("the wait program", () => {
   test("exits 0 once the job has ended non-zero, and its line carries the job's code", async () => {
     const { box } = await started();
-    const term = await startJob(box, "job-c", "exit 7");
+    const term = await box.spawn("exit 7", { name: "job-c" });
 
     const report = await waitProgram(term);
 
@@ -64,7 +74,7 @@ describe("the wait program", () => {
       rpc: (method, params) =>
         method === "terminal.wait" ? Promise.resolve(blocked) : core.rpc(method, params),
     });
-    const term = await startJob(await dt.machines.get("box"), "job-d", "read line");
+    const term = await (await dt.machines.get("box")).spawn("read line", { name: "job-d" });
 
     const report = await waitProgram(term);
 
@@ -74,38 +84,5 @@ describe("the wait program", () => {
       state: "live",
     });
     await term.kill();
-  });
-});
-
-describe("stopping a job by name", () => {
-  const jobs = (extra: readonly { readonly address: string; readonly name: string }[] = []) =>
-    fakeCore({
-      terminals: [
-        { address: "build/t1", name: "job-a", labels: { [JOB_LABEL]: "job-a" } },
-        { address: "build/t2", name: "job-a", labels: { [JOB_LABEL]: "job-a" }, state: "finished" },
-        { address: "t9", name: "job-b", labels: { [JOB_LABEL]: "job-b" } },
-        ...extra.map((each) => ({ ...each, labels: { [JOB_LABEL]: "job-a" } })),
-      ],
-    });
-
-  test("closes every terminal of that job, live or finished, and no other", async () => {
-    const core = jobs();
-
-    const stopped = await stopJob(connect({ rpc: core.rpc }), "job-a");
-
-    expect(stopped).toEqual(["build/t1", "build/t2"]);
-    expect(core.addresses()).toEqual(["t9"]);
-  });
-
-  test("a terminal of the person's that carries the label is refused, not closed", async () => {
-    const core = jobs([{ address: "t5", name: "opened-3" }]);
-
-    const failure = await stopJob(connect({ rpc: core.rpc }), "job-a").then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-
-    expect(isKind(failure, "protected")).toBe(true);
-    expect(core.addresses()).toContain("t5");
   });
 });

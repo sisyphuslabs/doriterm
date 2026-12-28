@@ -120,6 +120,10 @@ function askOf(prompt: ScreenPrompt): string | undefined {
  * `prompt` the dialog it shows now, if any.
  */
 export function noticeContextOf(terminal: Terminal, machine: string, prompt?: ScreenPrompt): NoticeContext {
+  // A sign-in's words, on the screen, in the title or in the status, can be a code: a notice says only where it waits.
+  if (terminal.status?.kind === "auth") {
+    return cleaned({ machine, space: terminalSpaceName(terminal), agent: nonEmpty(terminal.status.app) }) ?? {};
+  }
   const name = nameOf(terminal);
   const session = nonEmpty(terminal.status?.title);
   return (
@@ -158,4 +162,17 @@ export function noticeText(kind: NoticeKind, context?: NoticeContext): NoticeTex
     title: who === "" ? "Doriterm" : clipText(who, MAX_NOTICE_TITLE),
     body: ask === undefined ? first : `${first}\n${ask}`,
   };
+}
+
+/** A permission a notice can show whole: the command itself. An edit names its file, a plan its first line, no more. */
+const RUNS = "wants to run: ";
+
+/**
+ * Whether a notice shows all of what it asks: only then may a yes stand beside it. One that names no question, cuts it
+ * short, or asks for more than a command (an edit, a plan) offers no more than a no, and a tap on it opens the terminal.
+ */
+export function noticeShowsAsk(kind: NoticeKind, context: NoticeContext | undefined): boolean {
+  const ask = context === undefined ? undefined : cleaned(context)?.ask;
+  if (ask === undefined || (kind === "permission" && !ask.startsWith(RUNS))) return false;
+  return !ask.endsWith("…") && noticeText(kind, context).body.endsWith(`“${ask}”`);
 }

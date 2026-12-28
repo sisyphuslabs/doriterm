@@ -28,6 +28,33 @@ export const browserOps = (dt: Doriterm) => ({
     annotations: { idempotent: true, destructive: false },
     run: ({ url, ...given }) => dt.browser.open(url, defined(given)),
   }),
+  handOver: op({
+    description:
+      "Give a browser pane of the desktop app to the person with a one-line reason, for a sign-in or a last press that pays or publishes. Until they give it back no agent can act on the page or read it. Then wait with browser_waitForReturn.",
+    input: s.object({
+      pane: s.string({
+        description: "The pane address, <machine>/<tab>/<pane>, as browser_open returns it.",
+      }),
+      reason: s.string({
+        description: "What the person should do, in one line; it is shown to them.",
+      }),
+    }),
+    annotations: { idempotent: true, destructive: false },
+    run: ({ pane, reason }) => dt.browser.handOver(pane, reason),
+  }),
+  waitForReturn: op({
+    description:
+      "Wait until the person gives a handed-over page back. outcome: returned, cancelled, ended, or with_person when the time ran out first; a wait can be made again and misses nothing.",
+    input: s.object({
+      pane: s.string({ description: "The pane address given to browser_handOver." }),
+      handover: s.optional(
+        s.string({ description: "The hand-over to wait on; by default the pane's current one." }),
+      ),
+      timeoutSeconds: s.optional(s.number({ description: "180 by default." })),
+    }),
+    annotations: { idempotent: true, destructive: false },
+    run: ({ pane, ...given }) => dt.browser.waitForReturn(pane, defined(given)),
+  }),
   zoom: op({
     description:
       "Set a browser pane's page zoom (props.zoom on its doriterm.browser block): the desktop app shows the page at that factor on every device and keeps it as the page navigates. workspace_undo takes it back.",

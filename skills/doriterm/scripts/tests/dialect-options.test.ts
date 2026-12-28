@@ -108,6 +108,73 @@ describe("workspace calls refuse a key they do not take (#24 gap 1)", () => {
   });
 });
 
+const shown = (id: string, mod: string, props: object) => ({
+  id: `tb-${id}`,
+  name: id,
+  root: {
+    id: `tb-${id}`,
+    type: "row",
+    children: [{ id: `p-${id}`, type: "block", content: { mod: `doriterm.${mod}`, props } }],
+  },
+});
+
+const DRAWN: readonly (readonly [string, string, readonly unknown[]])[] = [
+  ["viewer", "open", ["/new.png"]],
+  ["viewer", "close", ["p-text"]],
+  ["viewer", "list", []],
+  ["viewer", "setZoom", ["p-image", 2]],
+  ["viewer", "rotate", ["p-image", 90]],
+  ["viewer", "gotoPage", ["p-pdf", 2]],
+  ["viewer", "gotoLine", ["p-text", 2]],
+  ["viewer", "scrollTo", ["p-text", { x: 1, y: 1 }]],
+  ["viewer", "wrap", ["p-text", true]],
+  ["viewer", "find", ["p-text", ""]],
+  ["viewer", "select", ["p-text", { startLine: 1, endLine: 2 }]],
+  ["browser", "open", ["https://example.com/new"]],
+  ["browser", "zoom", ["p-browser", 2]],
+  ["devices", "show", []],
+  ["devices", "close", []],
+  ["palette", "run", ["space.new", { name: "x-dori" }]],
+  ["inspector", "state", []],
+  ["inspector", "show", []],
+  ["inspector", "hide", []],
+  ["files", "expand", ["src"]],
+  ["files", "collapse", ["src"]],
+  ["files", "select", ["src"]],
+  ["files", "reveal", ["src/a.ts"]],
+  ["files", "filter", ["a"]],
+  ["git", "show", ["src/a.ts"]],
+];
+
+describe("every other call on the window refuses a key it does not take", () => {
+  test.each(DRAWN)(
+    "%s.%s with { dryrun: true } is usage and writes nothing",
+    async (group, name, args) => {
+      const home = space("sp-home", "Home", [
+        tab("tb-api", "api", "t1"),
+        shown("text", "file", { path: "/a.txt", find: "x" }),
+        shown("image", "image", { path: "/a.png" }),
+        shown("pdf", "pdf", { path: "/a.pdf" }),
+        shown("browser", "browser", { url: "https://example.com/" }),
+        ...(name === "close" ? [shown("devices", "devices", {})] : []),
+      ]);
+      const core = fakeCore({ spaces: [{ ...home, folder: "/w" }] });
+      const dir = scratchDir();
+      const dt = connect({ rpc: core.rpc, home: dir, skillStateDir: dir, caller: "t9" });
+      const last = args.at(-1);
+      const given =
+        group === "palette" && typeof last === "object"
+          ? [...args.slice(0, -1), { ...last, dryrun: true }]
+          : [...args, { dryrun: true }];
+
+      const refused = await refusalOf(() => call(Reflect.get(dt, group), name, ...given));
+
+      expect(refused).toMatchObject({ kind: "usage", code: "unknown_option" });
+      expect(core.calls().filter((each) => each.method === "doc.set")).toEqual([]);
+    },
+  );
+});
+
 describe("host calls refuse options they do not take (#24 gap 1)", () => {
   test.each(["status", "devices"])(
     "host.%s({ bogus: 1 }) is usage and asks the host nothing",
@@ -159,5 +226,48 @@ describe("dt.hc typed calls refuse a param the schema does not name (#24 gap 2)"
 
     expect(listed.terminals.map((each) => each.address)).toEqual(["t1", "t2"]);
     expect(raw).toBe("resolved");
+  });
+});
+
+describe("the other calls refuse a key they do not take", () => {
+  const CALLS: readonly (readonly [string, readonly unknown[]])[] = [
+    ["events", [{ child: "t1" }]],
+    ["net.forward", [3000, { machine: "box" }]],
+    ["net.connect", [3000, { machine: "box" }]],
+    ["agents.children", ["t1", { depth: 2 }]],
+    ["agents.waiting", [{ machine: "box" }]],
+    ["agents.answer", ["t1", "yes", { ask: "yes" }]],
+    ["panels.holds", [{ machine: "box" }]],
+    ["browser.host", ["local/tb/p", { page: "x" }]],
+    ["browser.stream", ["local/tb/p", { onBytes: () => undefined }]],
+    ["browser.list", [{ machine: "box" }]],
+    ["box.git.diff", ["/r", { file: "a" }]],
+    ["box.git.commit", ["/r", { message: "m", files: [] }]],
+    ["box.git.checkout", ["/r", "b", { new: true }]],
+    ["box.git.worktrees.add", ["/r", "/w", { branch: "b", new: true }]],
+    ["box.git.worktrees.remove", ["/r", "/w", { forced: true }]],
+  ];
+
+  test.each(CALLS)("%s", async (path, args) => {
+    const sent: string[] = [];
+    const dt = connect({
+      rpc: async (method) => {
+        sent.push(method);
+        return {};
+      },
+      home: scratchDir(),
+      skillStateDir: scratchDir(),
+    });
+    const box = await dt.machines.get("local");
+    const names = path.split(".");
+    const name = names.pop() ?? "";
+    const target = names.reduce((at: object, key) => Object(Reflect.get(at, key)), { ...dt, box });
+    sent.length = 0;
+
+    expect(await refusalOf(() => call(target, name, ...args))).toMatchObject({
+      kind: "usage",
+      code: "unknown_option",
+    });
+    expect(sent).toEqual([]);
   });
 });

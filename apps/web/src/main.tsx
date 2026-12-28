@@ -1,6 +1,6 @@
 import { ToastProvider, ToastViewport, TooltipProvider } from "@doriface/ui";
 import { RouterProvider } from "@tanstack/react-router";
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
 import { appearanceStore, startAppearance } from "./appearance/appearance.ts";
@@ -27,7 +27,7 @@ import {
 import { bootConnection, opensOnWorkspace, pairRunningHost, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
-import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
+import { keepPairingLinkForReload, PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
 import { watchInteractions } from "./perf/interaction-watch.ts";
 import { watchPointerKind } from "./layout/pointer-kind.ts";
 import { startEdgeProbe } from "./pwa/edge-probe.ts";
@@ -99,6 +99,14 @@ if (!native && (location.protocol === "https:" || location.protocol === "http:")
     storage: guardedSessionStorage(),
     after: (ms: number, run: () => void) => void setTimeout(run, ms),
   };
+  // A recovery reload keeps the invite for this one page load; the next boot removes it from storage as it restores it.
+  const chunkDeps = {
+    ...updateDeps,
+    reload: () => {
+      keepPairingLinkForReload(updateDeps.storage);
+      updateDeps.reload();
+    },
+  };
   const leaving = trackPageExit(window);
   window.addEventListener("vite:preloadError", (event) => {
     if (!navigator.onLine) return;
@@ -107,7 +115,7 @@ if (!native && (location.protocol === "https:" || location.protocol === "http:")
       import.meta.url,
       updateDeps.storage,
       () => {
-        void reloadAfterChunkFailure(updateDeps).catch(updateDeps.reload);
+        void reloadAfterChunkFailure(chunkDeps).catch(chunkDeps.reload);
       },
       leaving(),
     );
@@ -245,6 +253,8 @@ if (import.meta.env.DEV) void import("./dev-tools.ts");
 
 const container = document.getElementById("root");
 if (container === null) throw new Error("index.html has no #root");
+/** Only the desktop app shows an agent's pages, so only there one can be the person's (#5510). */
+const HandedRowPlace = lazy(() => import("./browser/handed-row-place.tsx"));
 function Keys() {
   useKeymapDispatcher();
   return null;
@@ -260,6 +270,11 @@ createRoot(container).render(
           <TerminalStyle />
           <Keys />
           <DesktopUpdateToasts />
+          {desktop === null ? null : (
+            <Suspense>
+              <HandedRowPlace />
+            </Suspense>
+          )}
           <KeyGate vault={keyVault}>
             <RouterProvider router={router} />
           </KeyGate>

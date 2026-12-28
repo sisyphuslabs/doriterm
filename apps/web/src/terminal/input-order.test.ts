@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import type { InputKind } from "../connection/session-input.ts";
 import { inputOrder } from "./input-order.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
@@ -42,24 +43,24 @@ test("a key sent while Ctrl+V's ^V is not known yet is written after it", async 
 });
 
 test("an answer the terminal gives keeps its mark when it waits behind a bound key's input (#2794)", async () => {
-  const marked: [TerminalInput, boolean][] = [];
+  const marked: [TerminalInput, InputKind][] = [];
   const all = Promise.withResolvers<void>();
-  const order = inputOrder((data, person) => {
-    marked.push([data, person]);
+  const order = inputOrder((data, kind) => {
+    marked.push([data, kind]);
     if (marked.length === 4) all.resolve();
   });
   order.send("a");
   const vee = Promise.withResolvers<TerminalInput | null>();
   order.later(vee.promise);
-  order.send("\u001b[?62c", false);
+  order.send("\u001b[?62c", "answer");
   order.send("b");
   vee.resolve("\u0016");
   await all.promise;
   expect(marked).toEqual([
-    ["a", true],
-    ["\u0016", true],
-    ["\u001b[?62c", false],
-    ["b", true],
+    ["a", "key"],
+    ["\u0016", "key"],
+    ["\u001b[?62c", "answer"],
+    ["b", "key"],
   ]);
 });
 

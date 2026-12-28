@@ -27,6 +27,8 @@ export const CloseCode = {
   ResumeRefused: 4413,
   /** A session-pq first message whose kemId names no static ML-KEM key the host holds (contract v1.14). */
   StaleSuiteRecord: 4414,
+  /** The hello answer sent before the client confirmed its keys was out of date (contract v1.16): dial again at once. */
+  StaleHello: 4415,
   RateLimited: 4429,
 } as const;
 
@@ -42,6 +44,12 @@ export class SecureLinkError extends Error {
     this.code = code;
   }
 }
+
+/**
+ * A send throws as soon as the peer has begun to close the link, a moment before the close itself says why. How long to wait
+ * for that word: a browser gives a closing WebSocket 2 s to end.
+ */
+export const LAST_WORD_MS = 3_000;
 
 /** The close code a transport attached to its close error, if any (e.g. `{ code: 4401 }`). */
 export function closeCodeOf(error: Error | undefined): number | undefined {
