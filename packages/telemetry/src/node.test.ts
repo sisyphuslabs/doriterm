@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DiskTelemetryQueue, FileInstallIdStore, FilePreferencesStore } from "./node.ts";
@@ -37,6 +37,24 @@ describe("Node filesystem telemetry stores", () => {
 
       store.remove();
       expect(store.read()).toBeUndefined();
+    });
+  });
+
+  test("FilePreferencesStore round trips crashId, reads an unknown value as absent, and keeps the notice flag", () => {
+    withTempDir((dir) => {
+      const store = new FilePreferencesStore(dir);
+      store.write({ consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true, crashId: "agreed" });
+      expect(store.read().crashId).toBe("agreed");
+      store.markCrashIdNoticeShown();
+      expect(store.crashIdNoticeShown()).toBe(true);
+      store.write({ consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true, crashId: "declined" });
+      expect(store.read().crashId).toBe("declined");
+      expect(store.crashIdNoticeShown()).toBe(true);
+      writeFileSync(
+        store.filePath,
+        JSON.stringify({ consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true, crashId: "bogus" }),
+      );
+      expect(store.read()).toEqual({ consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true });
     });
   });
 

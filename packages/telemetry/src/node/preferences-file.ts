@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type CrashIdConsent,
   DEFAULT_TELEMETRY_PREFERENCES,
+  isCrashIdConsent,
   isRecord,
   type PreferencesStore,
   type TelemetryConsentState,
@@ -16,8 +18,10 @@ interface PersistedPreferencesDocument {
   readonly consent: TelemetryConsentState;
   readonly analyticsEnabled: boolean;
   readonly crashReportingEnabled: boolean;
+  readonly crashId?: CrashIdConsent | undefined;
   readonly updatedAt?: string | undefined;
   readonly headlessNoticeShown?: boolean | undefined;
+  readonly crashIdNoticeShown?: boolean | undefined;
 }
 
 const isConsent = (value: unknown): value is TelemetryConsentState =>
@@ -29,14 +33,18 @@ function parseDocument(raw: unknown): PersistedPreferencesDocument {
   const analyticsEnabled = typeof raw["analyticsEnabled"] === "boolean" ? raw["analyticsEnabled"] : false;
   const crashReportingEnabled =
     typeof raw["crashReportingEnabled"] === "boolean" ? raw["crashReportingEnabled"] : false;
+  const crashId = isCrashIdConsent(raw["crashId"]) ? raw["crashId"] : undefined;
   const updatedAt = typeof raw["updatedAt"] === "string" ? raw["updatedAt"] : undefined;
   const headlessNoticeShown = raw["headlessNoticeShown"] === true;
+  const crashIdNoticeShown = raw["crashIdNoticeShown"] === true;
   return {
     consent,
     analyticsEnabled,
     crashReportingEnabled,
+    ...(crashId === undefined ? {} : { crashId }),
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(headlessNoticeShown ? { headlessNoticeShown: true } : {}),
+    ...(crashIdNoticeShown ? { crashIdNoticeShown: true } : {}),
   };
 }
 
@@ -68,6 +76,7 @@ export class FilePreferencesStore implements PreferencesStore {
       consent: doc.consent,
       analyticsEnabled: doc.analyticsEnabled,
       crashReportingEnabled: doc.crashReportingEnabled,
+      ...(doc.crashId === undefined ? {} : { crashId: doc.crashId }),
       ...(doc.updatedAt === undefined ? {} : { updatedAt: doc.updatedAt }),
     };
   }
@@ -77,6 +86,7 @@ export class FilePreferencesStore implements PreferencesStore {
     writeAtomicJson(this.filePath, {
       ...preferences,
       ...(existing.headlessNoticeShown === true ? { headlessNoticeShown: true } : {}),
+      ...(existing.crashIdNoticeShown === true ? { crashIdNoticeShown: true } : {}),
     });
   }
 
@@ -88,6 +98,16 @@ export class FilePreferencesStore implements PreferencesStore {
     const existing = this.#readDocument();
     if (existing.headlessNoticeShown === true) return;
     writeAtomicJson(this.filePath, { ...existing, headlessNoticeShown: true });
+  }
+
+  crashIdNoticeShown(): boolean {
+    return this.#readDocument().crashIdNoticeShown === true;
+  }
+
+  markCrashIdNoticeShown(): void {
+    const existing = this.#readDocument();
+    if (existing.crashIdNoticeShown === true) return;
+    writeAtomicJson(this.filePath, { ...existing, crashIdNoticeShown: true });
   }
 
   #readDocument(): PersistedPreferencesDocument {

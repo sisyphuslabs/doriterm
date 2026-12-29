@@ -109,7 +109,8 @@ export function TelemetryConsentDialog({
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-foreground">Crash reports</p>
               <p className="mt-0.5 text-xs leading-5 text-pretty text-muted-foreground">
-                Error and crash diagnostics only. Performance traces, terminal buffers, and IP addresses are never sent.
+                Error and crash diagnostics only, with a random id made for crash reports only. Performance traces,
+                terminal buffers, and IP addresses are never sent.
               </p>
               {crashDisabledReason === undefined ? null : (
                 <p className="mt-1 text-xs text-muted-foreground">{crashDisabledReason}</p>

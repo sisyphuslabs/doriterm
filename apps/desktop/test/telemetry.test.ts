@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  type HttpFetch,
   MemoryInstallIdStore,
   MemoryTelemetryQueue,
   TelemetryClient,
   type TelemetryPreferences,
 } from "@doriface/telemetry";
+import { readSavedDesktopTelemetry, saveDesktopTelemetry } from "../src/main/telemetry.ts";
 import { isAllowedExternal } from "../src/config/external.ts";
 import { APP_ORIGIN } from "../src/config/origin.ts";
 import { telemetryHandlers } from "../src/main/ipc-telemetry-handlers.ts";
@@ -22,12 +27,14 @@ const fromApp = { senderFrame: { url: `${APP_ORIGIN}/index.html` } };
 const fromEvil = { senderFrame: { url: "https://evil.example/" } };
 const launch = { "omo.channel": "stable", "omo.launch_kind": "cold" };
 
-function setup() {
+function setup(options: { fetch?: HttpFetch } = {}) {
   let preferences: TelemetryPreferences = { consent: "unset", analyticsEnabled: false, crashReportingEnabled: false };
   const saved: TelemetryPreferences[] = [];
   let flushes = 0;
   let hostForgets = 0;
   const queue = new MemoryTelemetryQueue();
+  const installIds = new MemoryInstallIdStore();
+  const crashIds = new MemoryInstallIdStore();
   const client = new TelemetryClient({
     surface: "desktop",
     serviceVersion: "0.1.38",
@@ -35,11 +42,12 @@ function setup() {
     hostArch: "arm64",
     env: {},
     featureEnabled: true,
-    installIdStore: new MemoryInstallIdStore(),
+    installIdStore: installIds,
+    crashIdStore: crashIds,
     queue,
     preferencesStore: { read: () => preferences, write: (next) => (preferences = next) },
     hashInstallId: (id) => id,
-    fetch: async () => Response.json({}, { status: 202 }),
+    fetch: options.fetch ?? (async () => Response.json({}, { status: 202 })),
   });
   const handlers = telemetryHandlers({
     origin: APP_ORIGIN,
@@ -57,7 +65,7 @@ function setup() {
       flushes += 1;
     },
   });
-  return { handlers, queue, saved, counts: () => ({ flushes, hostForgets }) };
+  return { handlers, queue, saved, installIds, crashIds, counts: () => ({ flushes, hostForgets }) };
 }
 
 describe("desktop telemetry IPC through the main-process SDK client", () => {
@@ -122,5 +130,35 @@ describe("desktop telemetry IPC through the main-process SDK client", () => {
     expect(answer.result).toMatchObject({ kind: "forgotten", hadInstallId: false });
     expect(answer.hostForgotten).toBe(true);
     expect(counts().hostForgets).toBe(1);
+  });
+
+  test("forget deletes the crash report id locally even when the collector request fails", async () => {
+    const { handlers, installIds, crashIds, counts } = setup({
+      fetch: async () => new Response(null, { status: 503 }),
+    });
+    installIds.readOrCreate();
+    crashIds.readOrCreate();
+    const answer = await handlers.forget(fromApp);
+    expect(answer.result).toMatchObject({ kind: "remote_failed" });
+    expect(crashIds.read()).toBeUndefined();
+    expect(counts().hostForgets).toBe(1);
+  });
+});
+
+describe("desktop saved preferences carry the crash id answer", () => {
+  test("round trips agreed and declined, and reads an unknown value as never asked", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dd-tel-prefs-"));
+    try {
+      const file = join(dir, "telemetry.json");
+      const base = { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true } as const;
+      saveDesktopTelemetry(file, { ...base, crashId: "agreed" });
+      expect(readSavedDesktopTelemetry(file)).toMatchObject({ ...base, crashId: "agreed" });
+      saveDesktopTelemetry(file, { ...base, crashId: "declined" });
+      expect(readSavedDesktopTelemetry(file)).toMatchObject({ ...base, crashId: "declined" });
+      writeFileSync(file, JSON.stringify({ ...base, crashId: "maybe" }));
+      expect(readSavedDesktopTelemetry(file)).toEqual(base);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

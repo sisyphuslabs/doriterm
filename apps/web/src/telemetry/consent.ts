@@ -1,5 +1,6 @@
 import {
   type ClientForgetResult,
+  type CrashIdConsent,
   DEFAULT_TELEMETRY_PREFERENCES,
   type TelemetryAttributes,
   type TelemetryPreferences,
@@ -50,17 +51,22 @@ export interface TelemetryConsentSnapshot {
   readonly usageOn: boolean;
   readonly crashOn: boolean;
   readonly showFirstRunConsent: boolean;
+  /** Asked once when crash reports are on and allowed and the crash id was never answered. */
+  readonly showCrashIdQuestion: boolean;
 }
 
 function snapshotOf(status: TelemetryStatus, hostSync: HostSyncStatus): TelemetryConsentSnapshot {
   const accepted = status.consent === "accepted";
+  const showFirstRunConsent =
+    status.featureEnabled && status.consent === "unset" && !(status.envDisabled && status.sentryEnvDisabled);
   return {
     status,
     hostSync,
     usageOn: accepted && status.analyticsEnabled && !status.envDisabled,
     crashOn: accepted && status.crashReportingEnabled && !status.sentryEnvDisabled,
-    showFirstRunConsent:
-      status.featureEnabled && status.consent === "unset" && !(status.envDisabled && status.sentryEnvDisabled),
+    showFirstRunConsent,
+    showCrashIdQuestion:
+      status.featureEnabled && !showFirstRunConsent && status.sentryAllowed && status.crashId === undefined,
   };
 }
 
@@ -93,25 +99,59 @@ export class TelemetryConsentStore {
   }
 
   async choose(choice: { readonly usageAnalytics: boolean; readonly crashReporting: boolean }): Promise<void> {
+    // The first-run dialog's acceptance of crash reports is a yes to the crash id; a no leaves it never asked.
+    await this.#write({
+      usageAnalytics: choice.usageAnalytics,
+      crashReporting: choice.crashReporting,
+      crashId: choice.crashReporting ? "agreed" : undefined,
+    });
+  }
+
+  setUsageAnalytics(on: boolean): Promise<void> {
+    const { status } = this.#snapshot;
+    return this.#write({
+      usageAnalytics: on,
+      crashReporting: status.crashReportingEnabled,
+      crashId: status.crashId,
+    });
+  }
+
+  setCrashReporting(on: boolean): Promise<void> {
+    const { status } = this.#snapshot;
+    return this.#write({
+      usageAnalytics: status.analyticsEnabled,
+      crashReporting: on,
+      crashId: on ? "agreed" : undefined,
+    });
+  }
+
+  /** The one-time crash id question's answer; it changes neither switch. */
+  setCrashId(crashId: CrashIdConsent): Promise<void> {
+    const { status } = this.#snapshot;
+    return this.#write({
+      usageAnalytics: status.analyticsEnabled,
+      crashReporting: status.crashReportingEnabled,
+      crashId,
+    });
+  }
+
+  declineAll(): Promise<void> {
+    return this.#write({ usageAnalytics: false, crashReporting: false, crashId: undefined });
+  }
+
+  async #write(choice: {
+    readonly usageAnalytics: boolean;
+    readonly crashReporting: boolean;
+    readonly crashId: CrashIdConsent | undefined;
+  }): Promise<void> {
     const answer = await this.#backend.setPreferences({
       consent: choice.usageAnalytics || choice.crashReporting ? "accepted" : "declined",
       analyticsEnabled: choice.usageAnalytics,
       crashReportingEnabled: choice.crashReporting,
+      ...(choice.crashId === undefined ? {} : { crashId: choice.crashId }),
       updatedAt: new Date().toISOString(),
     });
     this.#publish(answer.status, answer.hostSync ?? this.#snapshot.hostSync);
-  }
-
-  setUsageAnalytics(on: boolean): Promise<void> {
-    return this.choose({ usageAnalytics: on, crashReporting: this.#snapshot.crashOn });
-  }
-
-  setCrashReporting(on: boolean): Promise<void> {
-    return this.choose({ usageAnalytics: this.#snapshot.usageOn, crashReporting: on });
-  }
-
-  declineAll(): Promise<void> {
-    return this.choose({ usageAnalytics: false, crashReporting: false });
   }
 
   async forget(): Promise<TelemetryForgetAnswer> {

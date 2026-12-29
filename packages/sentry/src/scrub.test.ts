@@ -126,6 +126,13 @@ describe("scrubEvent", () => {
     expect(leaksIn(scrubEvent(hostileEvent(), "desktop-main"))).toEqual([]);
   });
 
+  test("the only user field is the id it is given, and Sentry is told not to add an address", () => {
+    const event = scrubEvent({ ...hostileEvent(), sdk: { name: "sentry", version: "1" } }, "web", "c".repeat(64));
+    expect(event.user).toEqual({ id: "c".repeat(64) });
+    expect(event.sdk?.settings).toEqual({ infer_ip: "never" });
+    expect(leaksIn(event)).toEqual([]);
+  });
+
   test("keeps what makes the error useful and tags its surface", () => {
     const event = scrubEvent(hostileEvent(), "desktop-main");
     expect(event.exception?.values?.[0]?.type).toBe("Error");

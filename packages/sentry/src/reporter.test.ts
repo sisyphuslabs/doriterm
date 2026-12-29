@@ -7,6 +7,7 @@ import {
   type SentryBuild,
 } from "./reporter.ts";
 import { EventEmitter } from "node:events";
+import { type InstallIdStore, MemoryInstallIdStore } from "@doriface/telemetry";
 
 const DSN = "https://publickey@o1.ingest.us.sentry.io/42";
 const BUILD: SentryBuild = {
@@ -16,7 +17,8 @@ const BUILD: SentryBuild = {
   environment: "production",
   surface: "web",
 };
-const ALLOWED: CrashReportingState = { featureEnabled: true, sentryAllowed: true };
+const ALLOWED: CrashReportingState = { featureEnabled: true, sentryAllowed: true, crashIdAllowed: true };
+const REPORTS_ON: CrashReportingState = { featureEnabled: true, sentryAllowed: true, crashIdAllowed: false };
 const SECRET = "OPENAI_API_KEY=sk-live-0123456789abcdefghijklmnop";
 
 interface Sent {
@@ -54,10 +56,13 @@ const spyFetch = async (url: string, init: RequestInit): Promise<Response> => {
   return new Response(null, { status: 200 });
 };
 
-function reporter(options: { build?: Partial<SentryBuild>; env?: Record<string, string> } = {}): CrashReporter {
+function reporter(
+  options: { build?: Partial<SentryBuild>; env?: Record<string, string>; crashIds?: InstallIdStore } = {},
+): CrashReporter {
   const created = createCrashReporter({
     build: { ...BUILD, ...options.build },
     env: options.env ?? {},
+    crashIds: options.crashIds ?? new MemoryInstallIdStore(),
     fetch: spyFetch,
   });
   reporters.push(created);
@@ -79,8 +84,8 @@ describe("zero network before opt-in", () => {
   });
 
   const blocked: readonly [string, CrashReportingState, Partial<SentryBuild>, Record<string, string>][] = [
-    ["consent unset or declined", { featureEnabled: true, sentryAllowed: false }, {}, {}],
-    ["the feature flag off", { featureEnabled: false, sentryAllowed: true }, {}, {}],
+    ["consent unset or declined", { featureEnabled: true, sentryAllowed: false, crashIdAllowed: false }, {}, {}],
+    ["the feature flag off", { featureEnabled: false, sentryAllowed: true, crashIdAllowed: false }, {}, {}],
     ["a development build", ALLOWED, { production: false }, {}],
     ["a build without a DSN", ALLOWED, { dsn: undefined }, {}],
     ["DORITERM_DISABLE_SENTRY=1", ALLOWED, {}, { DORITERM_DISABLE_SENTRY: "1" }],
@@ -123,7 +128,7 @@ describe("zero network after opt-out", () => {
   test("nothing is sent once crash reports are turned off", async () => {
     const target = reporter();
     target.apply(ALLOWED);
-    target.apply({ featureEnabled: true, sentryAllowed: false });
+    target.apply({ featureEnabled: true, sentryAllowed: false, crashIdAllowed: false });
     await captureAndFlush(target);
     expect(target.running).toBe(false);
     expect(sent).toEqual([]);
@@ -133,7 +138,7 @@ describe("zero network after opt-out", () => {
     const target = reporter();
     target.apply(ALLOWED);
     target.capture(new Error("while on"));
-    target.apply({ featureEnabled: true, sentryAllowed: false });
+    target.apply({ featureEnabled: true, sentryAllowed: false, crashIdAllowed: false });
     target.capture(new Error("after off"));
     await target.flush();
     expect(sent.map(({ body }) => body.includes("while on"))).toEqual([true]);
@@ -146,6 +151,7 @@ describe("zero network after opt-out", () => {
     const target = createCrashReporter({
       build: BUILD,
       env: {},
+      crashIds: new MemoryInstallIdStore(),
       fetch: spyFetch,
       handlers: (report) => {
         installs.push("install");
@@ -157,9 +163,106 @@ describe("zero network after opt-out", () => {
     expect(installs).toEqual([]);
     target.apply(ALLOWED);
     await target.flush();
-    target.apply({ featureEnabled: true, sentryAllowed: false });
+    target.apply({ featureEnabled: true, sentryAllowed: false, crashIdAllowed: false });
     expect(installs).toEqual(["install", "uninstall"]);
     expect(sent.length).toBe(1);
+  });
+});
+
+const eventsOf = (): readonly Record<string, unknown>[] =>
+  sent.flatMap(({ body }) =>
+    body
+      .split("\n")
+      .flatMap((line) => (line.includes('"exception"') ? [JSON.parse(line) as Record<string, unknown>] : [])),
+  );
+
+const usersOf = (): unknown[] => eventsOf().map((event) => event["user"]);
+
+describe("the install's id for crash reports", () => {
+  const OFF: CrashReportingState = { featureEnabled: true, sentryAllowed: false, crashIdAllowed: false };
+
+  test("an existing opted-in install sends no user until a yes, then exactly { id }, and none after declined", async () => {
+    const crashIds = new MemoryInstallIdStore();
+    const leftover = crashIds.readOrCreate();
+    const target = reporter({ crashIds });
+    target.apply(REPORTS_ON);
+    expect(crashIds.read()).toBeUndefined();
+    target.capture(new Error("before yes"));
+    await target.flush();
+    expect(eventsOf().length).toBe(1);
+    expect("user" in (eventsOf()[0] ?? {})).toBe(false);
+
+    // The same reporter, with no restart, carries exactly the new id after a yes.
+    target.apply({ ...REPORTS_ON, crashIdAllowed: true });
+    target.capture(new Error("after yes"));
+    await target.flush();
+    const id = crashIds.read();
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(id).not.toBe(leftover);
+    expect(usersOf()).toEqual([undefined, { id }]);
+
+    // A decline stops the id and removes it; a later yes makes a new one, still in the same client.
+    target.apply(REPORTS_ON);
+    expect(crashIds.read()).toBeUndefined();
+    target.capture(new Error("after declined"));
+    await target.flush();
+    expect(usersOf()).toEqual([undefined, { id }, undefined]);
+
+    target.apply({ ...REPORTS_ON, crashIdAllowed: true });
+    target.capture(new Error("yes again"));
+    await target.flush();
+    const next = crashIds.read();
+    expect(next).toMatch(/^[0-9a-f]{64}$/);
+    expect(next).not.toBe(id);
+    expect(usersOf()).toEqual([undefined, { id }, undefined, { id: next }]);
+  });
+
+  test("is made with the first report, stays the same, and is the only thing said about the person", async () => {
+    const crashIds = new MemoryInstallIdStore();
+    const target = reporter({ crashIds });
+    target.apply(OFF);
+    expect(crashIds.read()).toBeUndefined();
+    target.apply(ALLOWED);
+    expect(crashIds.read()).toBeUndefined();
+    target.capture(new Error("first"));
+    target.capture(new TypeError("second"));
+    await target.flush();
+    const id = crashIds.read();
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(usersOf()).toEqual([{ id }, { id }]);
+  });
+
+  test("is deleted when crash reports are turned off, and a later yes starts with a new one", async () => {
+    const crashIds = new MemoryInstallIdStore();
+    const target = reporter({ crashIds });
+    target.apply(ALLOWED);
+    await captureAndFlush(target);
+    const first = crashIds.read();
+    target.apply(OFF);
+    await captureAndFlush(target);
+    expect(crashIds.read()).toBeUndefined();
+    target.apply(ALLOWED);
+    await captureAndFlush(target);
+    expect(crashIds.read()).toBeDefined();
+    expect(crashIds.read()).not.toBe(first);
+  });
+
+  test("does not come back with a report that was on its way when crash reports were turned off", async () => {
+    const crashIds = new MemoryInstallIdStore();
+    const target = reporter({ crashIds });
+    target.apply(ALLOWED);
+    target.capture(new Error("while on"));
+    target.apply(OFF);
+    await target.flush();
+    expect(sent.length).toBe(1);
+    expect(crashIds.read()).toBeUndefined();
+  });
+
+  test("left from an earlier run is deleted at the start when crash reports are off", () => {
+    const crashIds = new MemoryInstallIdStore();
+    crashIds.readOrCreate();
+    reporter({ crashIds }).apply(OFF);
+    expect(crashIds.read()).toBeUndefined();
   });
 });
 

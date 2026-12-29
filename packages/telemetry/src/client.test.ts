@@ -13,6 +13,7 @@ function makeClient(options: {
   fetch: HttpFetch;
 }) {
   const installIds = new MemoryInstallIdStore();
+  const crashIds = new MemoryInstallIdStore();
   const queue = new MemoryTelemetryQueue(100);
   let prefs = options.preferences;
   const client = new TelemetryClient({
@@ -24,6 +25,7 @@ function makeClient(options: {
     env: options.env ?? {},
     endpoint: "https://t.omo.dev",
     installIdStore: installIds,
+    crashIdStore: crashIds,
     queue,
     preferencesStore: {
       read: () => prefs,
@@ -37,7 +39,7 @@ function makeClient(options: {
     random: () => 0,
     now: () => 1_700_000_000_000,
   });
-  return { client, installIds, queue };
+  return { client, installIds, crashIds, queue };
 }
 
 describe("TelemetryClient lifecycle, zero-send, opt-out purge, and forget", () => {
@@ -213,6 +215,58 @@ describe("TelemetryClient lifecycle, zero-send, opt-out purge, and forget", () =
     const afterRotate = installIds.read();
     expect(afterRotate).toBeDefined();
     expect(afterRotate).not.toBe(secondId);
+  });
+});
+
+describe("crash id consent in the telemetry client", () => {
+  test("a usage-only change keeps crashId; turning crash reports off clears it", () => {
+    const { client } = makeClient({
+      preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true, crashId: "agreed" },
+      featureEnabled: true,
+      fetch: async () => new Response("{}", { status: 200 }),
+    });
+    expect(client.status().crashId).toBe("agreed");
+    client.updatePreferences({
+      consent: "accepted",
+      analyticsEnabled: false,
+      crashReportingEnabled: true,
+      crashId: "agreed",
+    });
+    expect(client.status()).toMatchObject({
+      analyticsEnabled: false,
+      crashReportingEnabled: true,
+      crashId: "agreed",
+    });
+    client.updatePreferences({
+      consent: "accepted",
+      analyticsEnabled: false,
+      crashReportingEnabled: false,
+      crashId: "declined",
+    });
+    expect(client.status().crashId).toBeUndefined();
+    expect(client.status().crashReportingEnabled).toBe(false);
+  });
+
+  test("status carries the saved answer, including a no", () => {
+    const { client } = makeClient({
+      preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true, crashId: "declined" },
+      featureEnabled: true,
+      fetch: async () => new Response("{}", { status: 200 }),
+    });
+    expect(client.status()).toMatchObject({ crashId: "declined", crashReportingEnabled: true });
+  });
+
+  test("forget deletes the crash report id even when the remote erasure fails", async () => {
+    const { client, installIds, crashIds } = makeClient({
+      preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: true, crashId: "agreed" },
+      featureEnabled: true,
+      fetch: async () => new Response(null, { status: 503 }),
+    });
+    installIds.readOrCreate();
+    crashIds.readOrCreate();
+    const result = await client.forget();
+    expect(result.kind).toBe("remote_failed");
+    expect(crashIds.read()).toBeUndefined();
   });
 });
 

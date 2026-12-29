@@ -11,6 +11,8 @@ export interface ForgetOptions {
 export interface ExecuteForgetContext {
   readonly endpoint: string;
   readonly installIdStore: InstallIdStore;
+  /** Local only: removed even when the collector request fails. */
+  readonly crashIdStore?: InstallIdStore | undefined;
   readonly preferencesStore: PreferencesStore;
   readonly purgeQueue: () => number;
   readonly fetch: HttpFetch;
@@ -26,6 +28,8 @@ export async function executeForget(
   ctx: ExecuteForgetContext,
   options: ForgetOptions = {},
 ): Promise<ClientForgetResult> {
+  // The crash id is local only, so it goes before the network: a failed erasure must not keep it.
+  ctx.crashIdStore?.remove();
   const purgedQueueCount = ctx.purgeQueue();
   const existingId = ctx.installIdStore.read();
 

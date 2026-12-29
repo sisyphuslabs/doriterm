@@ -47,8 +47,10 @@ export {
   type OtlpResourceInput,
 } from "./resource-builder.ts";
 export {
+  type CrashIdConsent,
   DEFAULT_TELEMETRY_PREFERENCES,
   INSTALL_ID_PATTERN,
+  isCrashIdConsent,
   isInstallId,
   isRecord,
   type ClientForgetResult,

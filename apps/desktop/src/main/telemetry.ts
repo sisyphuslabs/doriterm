@@ -4,6 +4,7 @@ import {
   type ClientForgetResult,
   DEFAULT_TELEMETRY_PREFERENCES,
   type ForgetOptions,
+  isCrashIdConsent,
   isRecord,
   parseClientForgetResult,
   parseTelemetryStatus,
@@ -15,6 +16,7 @@ import {
   type TelemetryStatus,
 } from "@doriface/telemetry";
 import {
+  CRASH_ID_FILENAME,
   detectHostArch,
   detectOsType,
   DiskTelemetryQueue,
@@ -46,11 +48,13 @@ export function readSavedDesktopTelemetry(file: string, log: Log = console.error
   const analyticsEnabled = typeof saved["analyticsEnabled"] === "boolean" ? saved["analyticsEnabled"] : false;
   const crashReportingEnabled =
     typeof saved["crashReportingEnabled"] === "boolean" ? saved["crashReportingEnabled"] : false;
+  const crashId = isCrashIdConsent(saved["crashId"]) ? saved["crashId"] : undefined;
   const updatedAt = typeof saved["updatedAt"] === "string" ? saved["updatedAt"] : undefined;
   return {
     consent,
     analyticsEnabled,
     crashReportingEnabled,
+    ...(crashId === undefined ? {} : { crashId }),
     ...(updatedAt === undefined ? {} : { updatedAt }),
   };
 }
@@ -167,6 +171,7 @@ export function createDesktopTelemetryClient(input: {
     hostArch: detectHostArch(),
     env: input.env,
     installIdStore: new FileInstallIdStore(stateDir),
+    crashIdStore: new FileInstallIdStore(stateDir, CRASH_ID_FILENAME),
     queue: new DiskTelemetryQueue(stateDir),
     preferencesStore: desktopPreferencesStore(input.file),
     hashInstallId: sha256Hex,
