@@ -9,6 +9,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { useUncontained } from "./use-uncontained.ts";
 
 export interface PopoverRect {
   readonly left: number;
@@ -73,6 +74,8 @@ export function Popover({
   const pressedAt = useRef(0);
   const trigger = anchor.trigger ?? null;
   const handleClose = useEffectEvent(onClose);
+  // Before the panel is measured below: contained, it would stand elsewhere.
+  useUncontained(panelRef);
 
   // A panel wider than the room beside its anchor (a phone) is moved back inside the window, its left edge first;
   // one that would run past the bottom edge (the dock, pinned to the viewport's bottom) flips above its anchor

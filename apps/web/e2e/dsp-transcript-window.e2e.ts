@@ -194,6 +194,84 @@ test("a fold above the screen that takes the keyboard is shown, and the end does
   await expect(jump).toBeVisible();
 });
 
+/** The rows that are fully drawn: the others are their text only. */
+const drawn = (surface: Locator): Locator => surface.locator("[data-drawn]");
+
+const selected = (page: Page): Promise<string> => page.evaluate(() => window.getSelection()?.toString() ?? "");
+
+test("only the rows near the screen are drawn, and the browser's find reaches the others and stays on its match", async ({
+  page,
+}) => {
+  const { surface } = await start(page);
+  const first = surface.getByText("question 3.", { exact: true });
+  const firstDrawn = drawn(surface).filter({ hasText: /^question 3\.$/ });
+  await expect(first).toHaveCount(1);
+  expect(await drawn(surface).count()).toBeLessThan(TURNS / 2);
+  await expect(firstDrawn).toHaveCount(0);
+
+  expect(await page.evaluate(() => "find" in window && (window.find as (text: string) => boolean)("question 3."))).toBe(
+    true,
+  );
+  // Not every browser scrolls to what a page asks it to find. The row stays when its text is drawn anew.
+  await surface
+    .locator("[data-row-key]")
+    .filter({ hasText: /^question 3\.$/ })
+    .scrollIntoViewIfNeeded();
+  await expect(firstDrawn).toHaveCount(1);
+  expect(await selected(page)).toBe("question 3.");
+});
+
+test("select all takes the whole transcript, in order, without what is folded", async ({ page }) => {
+  const { surface } = await start(page);
+  await surface.evaluate((all) => window.getSelection()?.selectAllChildren(all));
+  const asked = Array.from({ length: TURNS }, (_, at) => `question ${at + 1}.`);
+  await expect.poll(async () => (await selected(page)).match(/question \d+\./g) ?? []).toEqual(asked);
+  expect(await selected(page)).not.toContain("line 3");
+});
+
+test("a selection keeps its letters while its row becomes text and is drawn again", async ({ page }) => {
+  const { surface, jump } = await start(page);
+  await wheelTo(page, surface, "question 190.", -400);
+  const row = drawn(surface).filter({ hasText: "question 190." });
+  await surface.getByText("question 190.", { exact: true }).evaluate((text) => {
+    const letters = text.firstChild;
+    if (letters !== null) window.getSelection()?.setBaseAndExtent(letters, 4, letters, 12);
+  });
+  expect(await selected(page)).toBe("tion 190");
+  await wheelTo(page, surface, "question 160.", -400);
+  await expect(row).toHaveCount(0);
+  expect(await selected(page)).toBe("tion 190");
+  await jump.click();
+  await wheelTo(page, surface, "question 190.", -400);
+  await expect(row).toHaveCount(1);
+  expect(await selected(page)).toBe("tion 190");
+});
+
+test("what is read stays in its place when the rows above turn out to be of another height", async ({ page }) => {
+  const { surface } = await start(page);
+  await wheelTo(page, surface, "question 197.", -200);
+  const read = surface.getByText("question 197.", { exact: true });
+  // Every prompt here is one line. Those never measured have the height their text was guessed to have.
+  const measured = () =>
+    surface.locator("[data-row-key^=u]").evaluateAll((rows) => new Set(rows.map((row) => row.clientHeight)).size === 1);
+  await expect.poll(measured, { timeout: 20_000 }).toBe(true);
+  // The wheel's own animation has ended.
+  let before = Number.NaN;
+  await expect
+    .poll(async () => {
+      const last = before;
+      before = await top(read);
+      return before - last;
+    })
+    .toBe(0);
+  // In a window of another width every height is a guess again, though a line of text is as wide as it was.
+  await page.setViewportSize({ width: 1100, height: page.viewportSize()?.height ?? 720 });
+  await expect.poll(measured, { intervals: [20] }).toBe(false);
+  expect(Math.abs((await top(read)) - before), "while they are guessed").toBeLessThan(2);
+  await expect.poll(measured, { timeout: 20_000 }).toBe(true);
+  expect(Math.abs((await top(read)) - before), "once they are measured").toBeLessThan(2);
+});
+
 test.describe("on a phone", () => {
   test.use(PHONE);
 

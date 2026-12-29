@@ -2,6 +2,7 @@ import { cn } from "@doriface/ui";
 import {
   memo,
   useEffect,
+  useRef,
   useState,
   type MouseEvent,
   type ReactElement,
@@ -14,6 +15,7 @@ import { useSurface, type SurfaceAccess } from "./interaction.tsx";
 import { Glyph, Icon } from "./icons.tsx";
 import { Message, Questions } from "./kinds-chat.tsx";
 import { useAsked } from "./popover.tsx";
+import { useUncontained } from "./use-uncontained.ts";
 import { Buttons, Select, Slider, Switch } from "./kinds-controls.tsx";
 import { AnsiText, DATA_RENDERERS } from "./kinds-data.tsx";
 import { Doc } from "./kinds-doc.tsx";
@@ -39,9 +41,9 @@ const IMAGE_TYPES: ReadonlySet<string> = new Set([
   "image/webp",
   "image/svg+xml",
 ]);
-const CODE_FENCE = /^```.*$/m;
-const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
-const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
+export const CODE_FENCE = /^```.*$/m;
+export const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
+export const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
 
 const tone = (p: DspProps): string | undefined => TONES[str(p["tone"]) ?? ""];
 
@@ -115,6 +117,28 @@ export function groupTurnChildren(children: readonly DspNode[]): readonly TurnSe
   return sections;
 }
 
+/** One thing a turn draws: a message, or a run of tool calls. */
+export interface TurnRow {
+  readonly key: string;
+  readonly section: TurnSection;
+  readonly finished: boolean;
+}
+
+export const turnRows = (turn: DspNode): readonly TurnRow[] =>
+  groupTurnChildren(turn.c).map((section, index) => ({
+    key: section.kind === "message" ? section.node.id : `${turn.id}/aside${index}`,
+    section,
+    finished: turn.p["collapsed"] === true,
+  }));
+
+export function TurnRowView({ row: { section, finished } }: { readonly row: TurnRow }): ReactNode {
+  return section.kind === "message" ? (
+    <NodeView node={section.node} />
+  ) : (
+    <TurnAside nodes={section.nodes} finished={finished} />
+  );
+}
+
 function TurnAside({ nodes, finished }: { readonly nodes: readonly DspNode[]; readonly finished: boolean }): ReactNode {
   const [asked, ask] = useAsked<boolean>(finished);
   const open = asked ?? !finished;
@@ -134,17 +158,11 @@ function TurnAside({ nodes, finished }: { readonly nodes: readonly DspNode[]; re
 
 /** One user prompt and every one of the assistant's replies to it, always visible; only the tool calls between them fold. */
 function Turn({ node }: { readonly node: DspNode }): ReactNode {
-  const finished = node.p["collapsed"] === true;
-  const sections = groupTurnChildren(node.c);
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {sections.map((section, index) =>
-        section.kind === "message" ? (
-          <NodeView key={section.node.id} node={section.node} />
-        ) : (
-          <TurnAside key={`${node.id}/aside${index}`} nodes={section.nodes} finished={finished} />
-        ),
-      )}
+      {turnRows(node).map((row) => (
+        <TurnRowView key={row.key} row={row} />
+      ))}
     </div>
   );
 }
@@ -560,17 +578,17 @@ function El({ node }: { readonly node: DspNode }): ReactNode {
   }
 }
 
-function useObjectUrl(blob: DspBlob | undefined): string | undefined {
-  const [url, setUrl] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    if (blob === undefined || !IMAGE_TYPES.has(blob.mime)) {
-      setUrl(undefined);
-      return undefined;
-    }
-    const made = URL.createObjectURL(new Blob([blob.bytes as Uint8Array<ArrayBuffer>], { type: blob.mime }));
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
-  }, [blob]);
+const pictureUrls = new WeakMap<DspBlob, string>();
+const dropped = new FinalizationRegistry<string>((url) => URL.revokeObjectURL(url));
+
+/** A picture's address, kept for as long as the picture is: made as it is first drawn, its row has its height at once. */
+function pictureUrl(blob: DspBlob | undefined): string | undefined {
+  if (blob === undefined || !IMAGE_TYPES.has(blob.mime)) return undefined;
+  const known = pictureUrls.get(blob);
+  if (known !== undefined) return known;
+  const url = URL.createObjectURL(new Blob([blob.bytes as Uint8Array<ArrayBuffer>], { type: blob.mime }));
+  pictureUrls.set(blob, url);
+  dropped.register(blob, url);
   return url;
 }
 
@@ -583,6 +601,8 @@ function Zoomed({
   readonly alt: string;
   readonly onClose: () => void;
 }): ReactNode {
+  const panel = useRef<HTMLDivElement | null>(null);
+  useUncontained(panel);
   useEffect(() => {
     const close = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
@@ -594,6 +614,7 @@ function Zoomed({
   }, [onClose]);
   return (
     <div
+      ref={panel}
       className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/80 p-6"
       onClick={onClose}
     >
@@ -606,7 +627,7 @@ function Image({ node: { p } }: { readonly node: DspNode }): ReactNode {
   const surface = useSurface();
   const id = str(p["blob"]);
   const blob = id === undefined ? undefined : surface?.blobs.get(id);
-  const url = useObjectUrl(blob);
+  const url = pictureUrl(blob);
   const [zoomed, setZoomed] = useState(false);
   const alt = str(p["alt"]) ?? "";
   const ownClick = typeof p["actions"] === "object" && p["actions"] !== null && "click" in p["actions"];

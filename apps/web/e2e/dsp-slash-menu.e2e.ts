@@ -142,12 +142,18 @@ test("a slash menu with more than 8 matches scrolls to reveal /rename on 8 Arrow
   if (menuBox === null) throw new Error("slash menu has no bounding box");
   await page.mouse.move(menuBox.x + menuBox.width / 2, menuBox.y + menuBox.height / 2);
   await page.mouse.wheel(0, 600);
-  await expect.poll(() => menu.evaluate((el) => el.scrollTop), { timeout: 5_000 }).toBeGreaterThan(0);
-
   const treeOption = menu.getByRole("option", { name: /tree/ });
-  const treeBox = await treeOption.boundingBox();
-  if (treeBox === null) throw new Error("tree option has no bounding box");
-  expect(treeBox.y + treeBox.height).toBeLessThanOrEqual(menuBox.y + menuBox.height + 2);
+  // WebKit scrolls there over some frames.
+  await expect
+    .poll(
+      async () => {
+        const treeBox = await treeOption.boundingBox();
+        return treeBox === null ? Number.POSITIVE_INFINITY : treeBox.y + treeBox.height;
+      },
+      { timeout: 5_000 },
+    )
+    .toBeLessThanOrEqual(menuBox.y + menuBox.height + 2);
+  expect(await menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await treeOption.click();
   await expect(terminal).toContainText("click-pick-11", { timeout: 10_000 });
 
