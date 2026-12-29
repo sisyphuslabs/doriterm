@@ -10,6 +10,8 @@ const build = {
   outdir: "/app/dist/native",
 };
 
+const ADDON = { missing: "speech.node", without: "it can't dictate" };
+
 describe("the Windows addon build (#749)", () => {
   test("the addon delay-loads node.exe through the hook, so the executable renamed Doriterm.exe can load it", () => {
     const hook = join("/app", "native", "speech", "win-delay-load-hook.cc");
@@ -39,11 +41,13 @@ describe("the Windows addon is optional on a contributor's PC (#749)", () => {
       "/app",
       () => Promise.reject(new Error("Electron import library: HTTP 404")),
       (line) => lines.push(line),
+      ADDON,
     );
     await buildWindowsSpeechOptional(
       "/app",
       () => Promise.resolve(false),
       (line) => lines.push(line),
+      ADDON,
     );
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("Electron import library: HTTP 404");
@@ -61,6 +65,7 @@ describe("the Windows addon is optional on a contributor's PC (#749)", () => {
         return Promise.resolve(true);
       },
       (line) => lines.push(line),
+      ADDON,
     );
     expect(roots).toEqual(["/app"]);
     expect(lines).toEqual([]);

@@ -22,20 +22,37 @@ describe("the macOS app's dictation through the system recognizer", () => {
     expect(shell.starts).toEqual([]);
   });
 
-  test.each(["mic-system", "speech-system", "device-mac", "mic-windows", "device-windows"] as const)(
-    "a start refused with %s shows that reason, and Try again starts afresh",
-    async (refused) => {
-      const shell = new Shell();
-      const { dictation, open } = desktop(shell);
-      await dictation.start();
-      const failed = until(dictation, (state) => state.kind === "error");
-      shell.reply({ refused });
-      expect(await failed).toEqual({ kind: "error", reason: refused });
-      await dictation.start();
-      await open({ session: 2 });
-      expect(dictation.state.kind).toBe("listening");
-    },
-  );
+  test.each([
+    "mic-system",
+    "speech-system",
+    "device-mac",
+    "mic-windows",
+    "device-windows",
+    "model-downloading",
+  ] as const)("a start refused with %s shows that reason, and Try again starts afresh", async (refused) => {
+    const shell = new Shell();
+    const { dictation, open } = desktop(shell);
+    await dictation.start();
+    const failed = until(dictation, (state) => state.kind === "error");
+    shell.reply({ refused });
+    expect(await failed).toEqual({ kind: "error", reason: refused });
+    await dictation.start();
+    await open({ session: 2 });
+    expect(dictation.state.kind).toBe("listening");
+  });
+
+  test("a language whose model is not downloaded yet still reaches the shell, and its refusal starts nothing", async () => {
+    const shell = new Shell();
+    shell.reachOf = "download";
+    const { dictation } = desktop(shell);
+    await dictation.start();
+    expect(shell.starts).toEqual(["ko-KR"]);
+    expect(shell.servers).toEqual([false]);
+    const refused = until(dictation, (state) => state.kind === "error");
+    shell.reply({ refused: "model-downloading" });
+    expect(await refused).toEqual({ kind: "error", reason: "model-downloading" });
+    expect(shell.starts).toHaveLength(1);
+  });
 
   test("a recognizer that fails to start shows its own message", async () => {
     const shell = new Shell();

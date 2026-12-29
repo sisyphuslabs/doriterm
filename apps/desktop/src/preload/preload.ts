@@ -3,6 +3,7 @@ import {
   Channel,
   DICTATION_ARG,
   isDictationEvent,
+  isDictationModel,
   isDictationReach,
   isDictationStartAnswer,
   isDirectForward,
@@ -46,7 +47,14 @@ const relayTraffic = rawRelayTraffic === "test" || rawRelayTraffic === "internal
 /** Dictation through the system recognizer, offered only when the main process loaded it (#726). */
 const dictation: Pick<
   DorifaceBridge,
-  "dictationAvailable" | "dictationStart" | "dictationStop" | "dictationAbort" | "onDictationEvent"
+  | "dictationAvailable"
+  | "dictationStart"
+  | "dictationStop"
+  | "dictationAbort"
+  | "onDictationEvent"
+  | "dictationModel"
+  | "dictationModelDownload"
+  | "onDictationModel"
 > = process.argv.includes(DICTATION_ARG)
   ? {
       async dictationAvailable(lang) {
@@ -68,6 +76,18 @@ const dictation: Pick<
       onDictationEvent(listener) {
         ipcRenderer.on(Channel.dictationEvent, (_event, value: unknown) => {
           if (isDictationEvent(value)) listener(value);
+        });
+      },
+      async dictationModel() {
+        const model: unknown = await ipcRenderer.invoke(Channel.dictationModel);
+        return isDictationModel(model) ? model : null;
+      },
+      async dictationModelDownload() {
+        await ipcRenderer.invoke(Channel.dictationModelDownload);
+      },
+      onDictationModel(listener) {
+        ipcRenderer.on(Channel.dictationModelChanged, (_event, value: unknown) => {
+          if (isDictationModel(value)) listener(value);
         });
       },
     }

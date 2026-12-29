@@ -1,25 +1,31 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { checkRuntime, checkSpeech } from "../scripts/check-installer-speech.ts";
+import { checkRuntime, checkSpeech, SPEECH_FILES } from "../scripts/check-installer-speech.ts";
 
 /** A native file that loads these libraries. */
 const pe = (...imports: string[]): Buffer => Buffer.from(`MZ\0${imports.join("\0")}\0`, "latin1");
 /** One file as `7z l -slt` lists it. */
 const entry = (path: string, size: number): string => `Path = ${path}\nSize = ${size}\nPacked Size = \n`;
 const asar = entry("resources/app.asar", 9000);
+/** Every file dictation needs, except those named, which are `size` bytes long. */
+const speech = (size = 180_000, except: readonly string[] = SPEECH_FILES): string =>
+  SPEECH_FILES.map((file) => entry(file, except.includes(file) ? size : 180_000)).join("\n");
 
 describe("the Windows installer carries the dictation addon (#749)", () => {
   test("passes an app archive with the addon, whichever separator and line ending 7-Zip prints", () => {
-    const unix = [asar, entry("resources/native/speech.node", 180_000)].join("\n");
-    const windows = [asar, entry("resources\\native\\speech.node", 180_000)].join("\n").replaceAll("\n", "\r\n");
+    const unix = [asar, speech()].join("\n");
+    const windows = unix.replaceAll("/", "\\").replaceAll("\n", "\r\n");
     expect(checkSpeech({ "app-64.7z": unix }, "setup.exe")).toEqual({ ok: true, lines: ["SPEECH_OK setup.exe"] });
     expect(checkSpeech({ "app-arm64.7z": windows }, "setup.exe").ok).toBe(true);
   });
 
-  test("fails an archive without it, with an empty one, or with one in another place", () => {
-    const missing = { ok: false, lines: ["SPEECH_MISSING setup.exe: app-64.7z has no resources/native/speech.node"] };
-    for (const listing of [asar, entry("resources/native/speech.node", 0), entry("speech.node", 180_000)])
-      expect(checkSpeech({ "app-64.7z": listing }, "setup.exe")).toEqual(missing);
+  test("fails an archive without one of them, or with an empty one, and names it", () => {
+    for (const file of SPEECH_FILES)
+      expect(checkSpeech({ "app-64.7z": [asar, speech(0, [file])].join("\n") }, "setup.exe")).toEqual({
+        ok: false,
+        lines: [`SPEECH_MISSING setup.exe: app-64.7z has no ${file}`],
+      });
+    expect(checkSpeech({ "app-64.7z": asar }, "setup.exe").lines).toHaveLength(SPEECH_FILES.length);
   });
 
   test("fails an installer with no app archive", () => {
