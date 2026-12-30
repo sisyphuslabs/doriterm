@@ -75,6 +75,14 @@ function feedLink(): ByteLink & { push(bytes: Uint8Array): void; readonly closes
 const never = (): Promise<LineGrant> => Promise.withResolvers<LineGrant>().promise;
 
 describe("line.sock bounds what it holds (section 7.2)", () => {
+  // An error nobody catches ends the host, so it runs as a program of its own here, as the host does.
+  test("a line that closed before the bridge's first bytes went to it ends that bridge, and the host goes on", async () => {
+    const program = join(import.meta.dir, "..", "testing", "closed-line-host.ts");
+    const host = Bun.spawn([process.execPath, program, socketPath()], { stdout: "pipe", stderr: "pipe" });
+    const [said, exit] = await Promise.all([new Response(host.stdout).text(), host.exited]);
+    expect({ said, exit }).toEqual({ said: "bridge closed\nanother is answered\n", exit: 0 });
+  });
+
   test("a request longer than one request line is cut off, and no grant is asked", async () => {
     const asked: string[] = [];
     const path = socketPath();

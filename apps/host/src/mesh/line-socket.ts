@@ -113,7 +113,14 @@ async function respond(
   link.onData((bytes) => send(socket, bytes));
   link.onClose(() => socket.end());
   socket.data.link = link;
-  for (const bytes of socket.data.early.splice(0)) link.send(bytes);
+  try {
+    for (const bytes of socket.data.early.splice(0)) link.send(bytes);
+  } catch (error) {
+    // The line closed after its grant. That ends its bridge, and nothing else of this host.
+    log(`mesh: the line to ${request.hostId} closed as its bridge opened: ${String(error)}`);
+    link.close();
+    socket.end();
+  }
 }
 
 /**
