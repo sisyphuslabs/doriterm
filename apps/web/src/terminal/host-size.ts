@@ -306,8 +306,24 @@ export class HostSize {
    * Without it the press is about to focus the field. A watching view still claims nothing (D1).
    */
   pressed(stream: SizedStream | null): void {
+    if (this.#focused) this.#claim(stream);
+  }
+
+  /**
+   * The person is at this view again without the keyboard in it: its window came to the front, or they pressed something
+   * else in the app, while the pty has another viewer's size. The size alone says so to the core, as a press's does: the
+   * program is told of no focus, since the keyboard is still elsewhere. A view whose size the pty has sends nothing.
+   */
+  reclaim(stream: SizedStream | null): void {
+    const [view, pty] = [this.#view, this.#sent];
+    if (view === null || pty === null) return;
+    if (this.#background || this.#followingPty || view.cols !== pty.cols || view.rows !== pty.rows) this.#claim(stream);
+  }
+
+  /** Takes the host's size for this view's own box. A watching view claims nothing (D1). */
+  #claim(stream: SizedStream | null): void {
     const view = this.#view;
-    if (!this.#focused || this.#watching || view === null) return;
+    if (this.#watching || view === null) return;
     this.#background = false;
     this.#unsent = null;
     if (this.#followingPty) {
@@ -319,15 +335,6 @@ export class HostSize {
     // A size the pty has already is only a sign of use: the program redraws nothing for it.
     else if (own.cols === this.#sent?.cols && own.rows === this.#sent.rows) stream?.resize(own.cols, own.rows);
     else this.#send(stream, own);
-  }
-
-  /**
-   * The person is on this view again (its window gained focus while it is the focused pane, or they pressed it) while it
-   * draws another viewer's size or holds its own in the background: its focus makes it the view in use, as the
-   * terminal's own focus does. A view in use already sends nothing, and a watching one keeps watching (D1).
-   */
-  reclaim(stream: SizedStream | null): void {
-    if (this.#background || this.#followingPty) this.focus(stream, true);
   }
 
   /**

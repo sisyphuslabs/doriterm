@@ -8,8 +8,8 @@ import { useInUseReclaim } from "./use-size-reclaim.ts";
 
 /**
  * A desk pane whose first attach was answered while it was not in use draws another viewer's wider grid shrunk to fit
- * (pty-fit-scale.ts). Its window gaining focus while it is the focused pane, or a press on it, takes its own size back;
- * a pane that is not the focused one, and a phone only watching, keep drawing at the pty's grid (#3594, #3406).
+ * (pty-fit-scale.ts). Its window gaining focus while it is the focused pane, or a press anywhere in the app, takes its own size
+ * back; a pane that is not the focused one, and a phone only watching, keep drawing at the pty's grid (#3594, #3406).
  */
 
 const globals = ["IS_REACT_ACT_ENVIRONMENT", "window", "document"] as const;
@@ -72,7 +72,14 @@ async function followingPane(touch: boolean, focused: boolean) {
   root = createRoot(container);
   await act(async () => root?.render(createElement(Pane)));
   expect(hostSize.followingPty).toBe(true);
-  return { host, element, hostSize, box, frames };
+  return { host, sized, hostSize, box, frames, isFocused };
+}
+
+/** A press in the app, once the app has acted on it. */
+async function press(host: EventTarget, acts?: () => void): Promise<void> {
+  host.dispatchEvent(new Event("click"));
+  acts?.();
+  await Promise.resolve();
 }
 
 test("the focused pane takes its own size back when its window gains focus", async () => {
@@ -80,29 +87,52 @@ test("the focused pane takes its own size back when its window gains focus", asy
   host.dispatchEvent(new Event("focus"));
   expect(hostSize.followingPty).toBe(false);
   expect([box.autoResize, box.cols, box.rows]).toEqual([true, 89, 40]);
-  // The core still holds the size this view's attach gave it: its focus alone makes the view the one in use.
-  expect(frames).toEqual(["focus true"]);
+  // The size alone: the keyboard is not in the terminal, so its program hears of no focus.
+  expect(frames).toEqual(["resize 89x40"]);
 });
 
-test("a press on the pane takes its own size back", async () => {
-  const { element, hostSize, box, frames } = await followingPane(false, true);
-  element.dispatchEvent(new Event("pointerdown"));
+test("a press anywhere in the app takes the focused pane's own size back", async () => {
+  const { host, hostSize, box, frames } = await followingPane(false, true);
+  await press(host);
   expect(hostSize.followingPty).toBe(false);
   expect([box.cols, box.rows]).toEqual([89, 40]);
-  expect(frames).toEqual(["focus true"]);
+  expect(frames).toEqual(["resize 89x40"]);
+  await press(host);
+  expect(frames).toEqual(["resize 89x40"]);
+});
+
+test("a press takes the size back for a pane that kept its own grid while another viewer sized the pty", async () => {
+  const { host, sized, hostSize, box, frames } = await followingPane(false, true);
+  hostSize.focus(sized, true);
+  hostSize.ptySized(sized, box, { cols: 68, rows: 30 });
+  hostSize.focus(sized, false);
+  expect([box.cols, box.rows]).toEqual([89, 40]);
+  frames.length = 0;
+  await press(host);
+  expect(frames).toEqual(["resize 89x40"]);
+});
+
+test("a press that opens another session takes nothing back for the one it leaves", async () => {
+  const { host, hostSize, frames, isFocused } = await followingPane(false, true);
+  await press(host, () => {
+    isFocused.current = false;
+  });
+  expect(hostSize.followingPty).toBe(true);
+  expect(frames).toEqual([]);
 });
 
 test("a pane that is not the focused one keeps the pty's grid when its window gains focus (#3594)", async () => {
   const { host, hostSize, box, frames } = await followingPane(false, false);
   host.dispatchEvent(new Event("focus"));
+  await press(host);
   expect(hostSize.followingPty).toBe(true);
   expect([box.cols, box.rows]).toEqual([137, 40]);
   expect(frames).toEqual([]);
 });
 
 test("a phone only watching keeps watching when pressed or its window gains focus (#3406, D1)", async () => {
-  const { host, element, hostSize, box, frames } = await followingPane(true, true);
-  element.dispatchEvent(new Event("pointerdown"));
+  const { host, hostSize, box, frames } = await followingPane(true, true);
+  await press(host);
   host.dispatchEvent(new Event("focus"));
   expect(hostSize.followingPty).toBe(true);
   expect([box.cols, box.rows]).toEqual([137, 40]);
