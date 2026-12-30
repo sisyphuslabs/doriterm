@@ -1,4 +1,4 @@
-import { Button, VOICE_ERROR_COPY, VoiceServerConsent } from "@doriface/ui";
+import { Button, cutNote, VOICE_ERROR_COPY, VoiceServerConsent } from "@doriface/ui";
 import { Mic, Square } from "lucide-react";
 import type { DictationState } from "../voice/dictation.ts";
 import { useDictation } from "../voice/use-dictation.ts";
@@ -24,12 +24,15 @@ function Outcome({ state, language }: { readonly state: DictationState; readonly
       return <p className={lineClass}>Transcribing…</p>;
     case "ready":
       return (
-        <p
-          data-test-transcript
-          className="px-(--settings-caption-inset) text-(length:--settings-row-title) text-foreground"
-        >
-          {state.transcript}
-        </p>
+        <>
+          <p
+            data-test-transcript
+            className="px-(--settings-caption-inset) text-(length:--settings-row-title) text-foreground"
+          >
+            {state.transcript}
+          </p>
+          {state.cut === undefined ? null : <p className={lineClass}>{cutNote(state.cut.reason, language)}</p>}
+        </>
       );
     case "error": {
       const copy = VOICE_ERROR_COPY[state.reason];

@@ -194,6 +194,21 @@ describe("Soniox dictation", () => {
     expect(errorOf()).toBe("network");
   });
 
+  test.each(["while listening", "after Done"] as const)(
+    "a socket that closes %s before Soniox finished is a network failure, whatever was heard (#5291)",
+    async (when) => {
+      const { session, ended, configured, recording, errorOf } = rig();
+      session.start();
+      const socket = await configured;
+      await recording;
+      socket.answer({ tokens: [{ text: "half of it", is_final: true }] });
+      if (when === "after Done") session.stop();
+      socket.dispatchEvent(new Event("close"));
+      await ended;
+      expect(errorOf()).toBe("network");
+    },
+  );
+
   test("Done before the socket opens sends nothing on it, and ends the stream once it is up", async () => {
     const { session, capture, ended, dialed, configured } = rig({ opens: false });
     session.start();

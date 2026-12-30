@@ -134,8 +134,9 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
       this.#socket = socket;
       socket.addEventListener("message", (event) => this.#hear(Reflect.get(event, "data")));
       socket.addEventListener("error", () => this.#finish("network"));
-      // Closed before Soniox said `finished`, with nothing heard and no Done: the service went away, not the speaker.
-      socket.addEventListener("close", () => this.#finish(this.#heard || this.#stopping ? null : "network"));
+      // Closed before Soniox said `finished`: the service went away, not the speaker, and words may be missing. Only a
+      // Done with nothing heard has nothing to miss.
+      socket.addEventListener("close", () => this.#finish(this.#stopping && !this.#heard ? null : "network"));
       const opened = new Promise<void>((resolve) => socket.addEventListener("open", () => resolve(), { once: true }));
       // The mic and the socket open together, so the permission prompt does not wait on the connection.
       await Promise.all([opened, capture.open()]);

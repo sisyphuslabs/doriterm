@@ -2,7 +2,9 @@ import { devices, type Page } from "@playwright/test";
 import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { seedLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
+import { openTabSwitch } from "./phone-key-bar.ts";
 import { stubSpeech } from "./speech-stub.ts";
 import { openSettingsSection } from "./settings-sections.ts";
 
@@ -62,10 +64,10 @@ test("dictation asks first, listens, transcribes, and types the edited transcrip
   await speech.say(["echo voice", false]);
   await expect(page.getByText("echo voice", { exact: true })).toBeVisible();
 
-  // Transcribing: Done stops the recognizer, which still owes its last words.
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  // Transcribing: the utterance is over on its own, and the recognizer still owes its last words.
+  await speech.speechEnd();
   await expect(announced(page, "Transcribing")).toBeVisible();
-  expect(await speech.stops()).toBe(1);
+  expect(await speech.stops()).toBe(0);
 
   // Transcript ready: editable, and nothing has reached the terminal yet.
   await speech.say(["echo voice-$((40+1))", true]);
@@ -180,3 +182,59 @@ test("listening ends when the recognizer ends the utterance, with no Done, and t
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(keyBar(page).first()).toBeVisible();
 });
+
+/** What happens to a dictation under way when the phone shows another terminal, by the way there. */
+const AWAY = [
+  {
+    to: "the other pane of a split tab",
+    split: true,
+    go: (page: Page, other: string) => page.locator(`[data-split-half="${other}"] [data-terminal]`).tap(),
+  },
+  {
+    to: "another tab",
+    split: false,
+    go: async (page: Page) => {
+      await openTabSwitch(page);
+      await page
+        .getByRole("dialog", { name: "Switch" })
+        .getByRole("button", { name: /^(?!Close )/ })
+        .filter({ hasText: "dictate-away" })
+        .click();
+    },
+  },
+] as const;
+
+for (const { to, split, go } of AWAY)
+  for (const ended of [false, true])
+    test(`going to ${to} ${ended ? "after Return to send, before the words arrive," : "while listening"} types and sends nothing (#5291)`, async ({
+      page,
+    }) => {
+      const other = startIdleShell("host", "dictate-away");
+      try {
+        const panes = [address, other].map((terminal, index) => ({ pane: `p${index}`, terminal, weight: 0.5 }));
+        seedLayout(
+          split ? [{ id: "tb-both", root: panes }] : panes.map((pane, index) => ({ id: `tb-${index}`, root: [pane] })),
+        );
+        const speech = await stubSpeech(page);
+        const link = await routeHcSocket(page);
+        await openShell(page);
+        await startListening(page);
+        await speech.say(["echo stray", true]);
+        if (ended) {
+          await page.keyboard.press("Control+Enter");
+          await expect(announced(page, "Transcribing")).toBeVisible();
+        }
+        await go(page, other);
+        await expect(page.locator(`[data-terminal="${other}"]`)).toContainText("$", { timeout: 15_000 });
+        await expect(page.getByRole("button", { name: "Dictate into dictate-away" })).toBeVisible();
+
+        await speech.say(["echo stray", true]);
+        await speech.end();
+        await expect(page.locator("[data-voice-strip]")).toHaveCount(0);
+        expect(link.sent().some((frame) => frame.includes("echo stray"))).toBe(false);
+        for (const shell of [address, other]) expect(hcOn("host", ["read", shell])).not.toContain("stray");
+        expect(await speech.aborts()).toBe(1);
+      } finally {
+        endAgent("host", other);
+      }
+    });

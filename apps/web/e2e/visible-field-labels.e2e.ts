@@ -148,7 +148,8 @@ for (const width of [390, 1440] as const) {
         await page.getByRole("button", { name: `Dictate into ${name}` }).click();
         await page.getByRole("button", { name: "Allow" }).click();
         await speech.say(["echo labelled", true]);
-        await page.getByRole("button", { name: "Done", exact: true }).click();
+        // The recognizer ends the utterance itself: only then does the transcript wait to be edited.
+        await speech.speechEnd();
         await speech.end();
         await expectVisibleLabel(page.getByRole("textbox", { name: `Transcript for ${name}` }));
       } finally {

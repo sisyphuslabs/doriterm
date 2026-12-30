@@ -4,7 +4,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { openSettingsSection } from "./settings-sections.ts";
-import { stubSoniox } from "./soniox-stub.ts";
+import { saveSonioxKey, stubSoniox } from "./soniox-stub.ts";
 import { removeSpeech, stubSpeech } from "./speech-stub.ts";
 
 const SECRET = "sk-e2e-not-a-real-soniox-key";
@@ -34,14 +34,7 @@ const box = async (locator: Locator) => {
 
 const right = (found: { readonly x: number; readonly width: number }): number => found.x + found.width;
 
-async function saveKey(page: Page): Promise<void> {
-  await segment(page, "Soniox").click();
-  await expect(row(page, "API key")).toContainText("Not set");
-  await row(page, "API key").click();
-  await page.getByLabel("API key", { exact: true }).fill(SECRET);
-  await page.getByRole("button", { name: "Save to mesh vault" }).click();
-  await expect(row(page, "API key")).toContainText("In the mesh vault · 1 device can open it");
-}
+const saveKey = (page: Page): Promise<void> => saveSonioxKey(page, SECRET);
 
 test("finishing a save leaves a reopened Soniox sheet editable with the saved model and a blank key", async ({
   page,
@@ -206,10 +199,14 @@ test("the languages are picked in order, Soniox hears every one, and the Test di
   await reload(page);
   await expect(row(page, "Languages")).toContainText("Korean, English");
   await testButton(page).click();
+  // Soniox keeps listening through the pause its endpoint marks: the words show, and Stop ends the take.
+  await expect(page.getByText("안녕하세요 hello")).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
   await expect(heard(page)).toHaveText("안녕하세요 hello");
   const [call] = await soniox.calls();
   expect(call?.protocols).toEqual(["soniox-api-key", SECRET]);
   expect(call?.start).toMatchObject({ model: "stt-rt-v6", language_hints: ["ko", "en"] });
+  expect(call?.start).not.toHaveProperty("enable_endpoint_detection");
 });
 
 test("where the browser has no speech recognition, the page says so while leaving Soniox selectable", async ({

@@ -13,17 +13,23 @@ import { VoiceServerConsent } from "./voice-server-consent.tsx";
  * unavailable: no recognizer here, with why. consent: before the browser's speech service hears anything (device:
  * on-device recognition is offered too). server-consent: before Apple's servers hear a language this Mac cannot
  * recognize on the device (the macOS app). preparing: the on-device language pack installs. listening: recording, with
- * what has been heard so far. transcribing: the speech ended or Done was pressed, the last words still owed. ready: the transcript, editable,
- * not yet typed. error: what went wrong and the next step, with the system's own error code where it gave one.
+ * what has been heard so far (`before`: the words that waited, which this take adds to). transcribing: the speech ended or Done was pressed, the last words still owed. ready: the transcript, editable,
+ * not yet typed (`cut`: what ended the take in the person's place). error: what went wrong and the next step, with the system's own error code where it gave one.
  */
 export type VoiceState =
   | { readonly kind: "unavailable"; readonly why: string }
   | { readonly kind: "consent"; readonly device: boolean }
   | { readonly kind: "server-consent" }
   | { readonly kind: "preparing" }
-  | { readonly kind: "listening"; readonly seconds: number; readonly heard: boolean; readonly text: string }
-  | { readonly kind: "transcribing"; readonly seconds: number }
-  | { readonly kind: "ready"; readonly transcript: string }
+  | {
+      readonly kind: "listening";
+      readonly seconds: number;
+      readonly heard: boolean;
+      readonly text: string;
+      readonly before?: string;
+    }
+  | { readonly kind: "transcribing"; readonly seconds: number; readonly before?: string }
+  | { readonly kind: "ready"; readonly transcript: string; readonly cut?: { readonly reason: VoiceCut } }
   | { readonly kind: "error"; readonly reason: VoiceError; readonly detail?: string };
 
 export interface VoiceStripProps {
@@ -52,6 +58,17 @@ export interface VoiceStripProps {
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const WRAP_ACTIONS = "coarse:flex-wrap [&>div:last-child]:coarse:w-full [&>div:last-child]:coarse:justify-end";
+
+/** What can end a take in the person's place: a failure, the time a take may last, or a page out of sight. */
+type VoiceCut = VoiceError | "limit" | "hidden";
+const CUT_COPY = {
+  limit: "Dictation stopped after 5 minutes",
+  hidden: "Dictation stopped when Doriterm went out of view",
+} as const;
+
+/** Why the words wait although nobody ended the take: what happened, and that these are the words from before it. */
+export const cutNote = (reason: VoiceCut, language: string): string =>
+  `${reason === "limit" || reason === "hidden" ? CUT_COPY[reason] : VOICE_ERROR_COPY[reason].title(language)}. These are the words heard before that. Nothing was typed.`;
 
 /** Dictation for a terminal: docked where the key bar sits on phones, and under the focused pane on desktop. */
 export function VoiceStrip(props: VoiceStripProps) {
@@ -128,18 +145,23 @@ export function VoiceStrip(props: VoiceStripProps) {
     );
   }
   if (state.kind === "error") return frame(voiceFailure(props, state));
-  if (state.kind === "ready") return frame(transcriptEditor(props, transcriptId, state.transcript));
+  if (state.kind === "ready") return frame(transcriptEditor(props, transcriptId, state));
   return frame(captureStatus(props, state));
 }
 
 function transcriptEditor(
-  { target, onType, onEdit, onCancel, focusTranscript = false }: VoiceStripProps,
+  { target, language, onType, onEdit, onCancel, focusTranscript = false }: VoiceStripProps,
   transcriptId: string,
-  transcript: string,
+  { transcript, cut }: Extract<VoiceState, { readonly kind: "ready" }>,
 ) {
   const typed = transcript.trim() !== "";
   return (
     <>
+      {cut === undefined ? null : (
+        <p role="alert" data-voice-cut className="px-1 text-prose text-pretty text-foreground">
+          {cutNote(cut.reason, language)}
+        </p>
+      )}
       <label className={cn("px-1", fieldLabelClass)} htmlFor={transcriptId}>
         Transcript for {target}
       </label>
@@ -193,6 +215,15 @@ function captureStatus(
           </span>
         )}
       </p>
+      {state.kind === "preparing" || state.before === undefined ? null : (
+        // Reversed, so that long words show their end, where the new ones join on.
+        <p
+          data-voice-before
+          className="flex max-h-16 flex-col-reverse overflow-y-auto px-1 text-base break-words text-muted-foreground"
+        >
+          <span>{state.before}</span>
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <IconButton label="Cancel dictation" icon={<X />} size="md" onClick={onCancel} />
         <span className="flex min-h-(--control) min-w-0 flex-1 items-center gap-2.5 rounded-md bg-raised px-2.5 py-1">
@@ -216,7 +247,9 @@ function captureStatus(
           <span
             className={cn("line-clamp-2 min-w-0 flex-1 text-base break-words", !listening && "text-muted-foreground")}
           >
-            {listening ? state.text || "Speak now" : "Turning speech into text"}
+            {listening
+              ? state.text || (state.before === undefined ? "Speak now" : "Speak now to go on")
+              : "Turning speech into text"}
           </span>
         </span>
         {state.kind === "preparing" ? null : (

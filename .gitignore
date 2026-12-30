@@ -17,3 +17,5 @@ test-results/
 .omo/
 bench-out/
 evidence-out/
+# The recordings scripts/soniox-real.ts fetches.
+.soniox-speech/

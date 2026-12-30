@@ -40,6 +40,7 @@ function fakeHandle(onStart?: () => DictationState): {
     chooseSoniox: noopAsync,
     stop: noop,
     cancel: () => handle.close(),
+    back: () => handle.close(),
     close: () => setState({ kind: "idle" }),
     edit: noop,
     take: () => null,

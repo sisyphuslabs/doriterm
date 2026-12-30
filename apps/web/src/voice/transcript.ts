@@ -32,3 +32,15 @@ export function toTerminalInput(transcript: string): string {
     .join("")
     .trim();
 }
+
+const CLOSES = /^[.,!?;:…)\]}%]/;
+/** Chinese and Japanese are written without spaces between words; Korean is not. */
+const UNSPACED_END = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー、。！？]$/u;
+const UNSPACED_START = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー、。！？]/u;
+
+/** The words of two takes as one text: a space between them, unless the second goes on with a mark or a script without spaces. */
+export function joined(before: string, heard: string): string {
+  if (before === "" || heard === "") return before + heard;
+  const close = CLOSES.test(heard) || (UNSPACED_END.test(before) && UNSPACED_START.test(heard));
+  return `${before}${close ? "" : " "}${heard}`;
+}

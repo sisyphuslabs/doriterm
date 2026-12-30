@@ -34,6 +34,14 @@ const watchChoice = (listener: () => void): (() => void) => {
   };
 };
 
+const watchHidden = (listener: () => void): (() => void) => {
+  const onChange = (): void => {
+    if (document.visibilityState === "hidden") listener();
+  };
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+};
+
 /**
  * Builds the runtime `Dictation` controller; `takeAudio` consumes an `AudioContext` primed synchronously inside the
  * first tap/key gesture before this module finished loading.
@@ -57,7 +65,9 @@ export function createDictation(takeAudio?: () => AudioContext | undefined): Dic
         language,
         engine: () => "service",
         remember: () => undefined,
+        keepsListening: true,
         watch: watchChoice,
+        watchHidden,
       };
     }
     const recognizer = blocked === null ? desktopShellRecognizer() : null;

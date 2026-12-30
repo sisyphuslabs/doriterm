@@ -1,7 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { voiceBlocked } from "./voice-support.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
-import type { DictationHandle, DictationState } from "./dictation.ts";
+import type { Delivery, DictationHandle, DictationState } from "./dictation.ts";
 import type { Unavailable } from "./recognizer.ts";
 import { voiceStore } from "./voice-store.ts";
 import { Listeners } from "../storage/listeners.ts";
@@ -11,7 +11,10 @@ export interface Voice {
   readonly state: DictationState;
   /** Why the mic cannot listen in this browser at all, or null when it can. */
   readonly unavailable: Unavailable | null;
-  /** The mic, the palette row and a bound key: start a dictation, or end the one under way. */
+  /**
+   * The mic, the palette row and a bound key: start a dictation, behind the words that wait in the strip where something
+   * else than the person ended them; end a listening one as Done does; else close.
+   */
   readonly toggle: () => void;
 }
 
@@ -86,10 +89,10 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
       return real !== null ? real.state : localState;
     },
     subscribe: listeners.subscribe,
-    start: async (): Promise<void> => {
+    start: async (append?: boolean): Promise<void> => {
       turn += 1;
       const myTurn = turn;
-      if (real !== null) return real.start();
+      if (real !== null) return real.start(append);
       voiceStore.refresh();
       const blocked = computeUnavailable();
       if (blocked !== null) {
@@ -129,8 +132,9 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
     keepOnDevice: async (): Promise<void> => real?.keepOnDevice(),
     useServer: (): void => real?.useServer(),
     chooseSoniox: async (): Promise<void> => real?.chooseSoniox(),
-    stop: (): void => real?.stop(),
+    stop: (deliver?: Delivery): void => real?.stop(deliver),
     cancel: (): void => handle.close(),
+    back: (): void => (real !== null ? real.back() : handle.close()),
     close: (): void => {
       turn += 1;
       releaseAudio();
@@ -151,18 +155,35 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
 /**
  * One dictation for one surface (the phone terminal, the desktop's focused pane); it ends when the surface goes. It reads
  * how to run at each start, so Choose Soniox in the macOS app's question takes effect in the same dictation.
+ *
+ * A dictation belongs to the terminal it started in, `address`: showing another one ends it, typing nothing. Its state
+ * reads as idle from the very render that shows the other one, so words arriving just then find no strip to type them.
+ * A tab's or a pane's key would not do: a new tab gets others when the layout is saved.
  */
-export function useDictation(): Voice {
+export function useDictation(address: string | null = null): Voice {
   const [voice] = useState(() => {
     const dictation = createLazyDictation();
-    const start = (): void => {
+    const start = (append: boolean): void => {
       trackFeatureUsed("dictation");
-      void dictation.start();
+      void dictation.start(append);
     };
-    const toggle = (): void => (dictation.state.kind === "idle" ? start() : dictation.close());
+    const toggle = (): void => {
+      const { state } = dictation;
+      const { kind } = state;
+      if (kind === "idle") return start(false);
+      // A second press never throws away what was said: it ends the take as Done does.
+      if (kind === "listening" || kind === "transcribing") return dictation.stop();
+      // Nor do words that wait because something else ended their take: only Cancel or Discard clears those.
+      if (kind === "ready" && (state.cut !== undefined || state.kept === true)) return start(true);
+      return dictation.back();
+    };
     return { dictation, unavailable: computeUnavailable(), toggle };
   });
   const state = useSyncExternalStore(voice.dictation.subscribe, () => voice.dictation.state);
-  useEffect(() => () => voice.dictation.close(), [voice]);
-  return { ...voice, state };
+  const [current, setCurrent] = useState(address);
+  useLayoutEffect(() => {
+    setCurrent(address);
+    return () => voice.dictation.close();
+  }, [voice, address]);
+  return { ...voice, state: current === address ? state : IDLE };
 }

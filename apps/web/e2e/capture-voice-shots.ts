@@ -40,7 +40,8 @@ export const VOICE_SHOTS: readonly Shot[] = [
     start: "connected",
     run: async (page, width) => {
       const speech = await listening(page, width);
-      await page.getByRole("button", { name: "Done", exact: true }).click();
+      // The recognizer ends the utterance itself: only then does the transcript wait to be edited.
+      await speech.speechEnd();
       await speech.say(["마이그레이션 롤백 스크립트부터 보여줘.", true], [" Then run the db tests again.", true]);
       await speech.end();
       await expect(page.getByRole("textbox", { name: "Transcript for shell" })).toBeVisible();

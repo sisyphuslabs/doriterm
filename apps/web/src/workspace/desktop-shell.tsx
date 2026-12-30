@@ -163,13 +163,10 @@ export function DesktopShell(props: DesktopShellProps) {
   const moveRightKeys = useActionKeys("tab.move:right");
   const focusSidebar = useFocusSidebar(shown, () => setSidebar(true));
   const focusedAddress = layout.focused?.address ?? null;
-  const voice = useDictation();
+  const voice = useDictation(focusedAddress);
+  const { dictation } = voice;
   const sends = usePaneSends();
   const mic = useRef<HTMLButtonElement>(null);
-  // A dictation belongs to the terminal it started in: moving focus to another tab or pane ends it, typing nothing. The
-  // keys of a tab and a pane do not say that: a new tab gets others when the layout is saved.
-  const { dictation } = voice;
-  useEffect(() => dictation.close(), [dictation, focusedAddress]);
   // Views that showed their program had already ended (a restarted program has a new pid, so its view counts afresh).
   const [endedViews, setEndedViews] = useState<ReadonlySet<string>>(() => new Set());
   const onEnded = useCallback((address: string, pid: number | null) => {

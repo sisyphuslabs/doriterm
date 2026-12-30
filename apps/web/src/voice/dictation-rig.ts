@@ -43,6 +43,12 @@ export interface Rig {
   readonly installs: number[];
   readonly state: () => DictationState;
   readonly last: () => Fake;
+  /** Moves the test's clock: every timer due by then runs, in order. */
+  readonly pass: (ms: number) => void;
+  /** The page goes out of sight. */
+  readonly hide: () => void;
+  /** Timers and page watchers still held; none once a take is over. */
+  readonly held: () => number;
 }
 
 export function rig(options: {
@@ -50,6 +56,7 @@ export function rig(options: {
   readonly local?: Availability;
   readonly install?: () => Promise<boolean>;
   readonly support?: Support;
+  readonly keepsListening?: boolean;
 }): Rig {
   const made: Fake[] = [];
   const remembered: Engine[] = [];
@@ -73,7 +80,20 @@ export function rig(options: {
           },
         };
   const recognizer: RecognizerClass = Object.assign(Recognizer, statics);
+  let clock = 0;
+  const timers = new Set<{ readonly at: number; readonly run: () => void }>();
+  const watchers = new Set<() => void>();
   const dictation = new Dictation({
+    timer: (run, ms) => {
+      const timer = { at: clock + ms, run };
+      timers.add(timer);
+      return () => void timers.delete(timer);
+    },
+    watchHidden: (listener) => {
+      watchers.add(listener);
+      return () => void watchers.delete(listener);
+    },
+    ...(options.keepsListening === undefined ? {} : { keepsListening: options.keepsListening }),
     support: options.support ?? { kind: "ok", recognizer },
     language: () => "ko-KR",
     engine: () => engine,
@@ -89,6 +109,17 @@ export function rig(options: {
     remembered,
     installs,
     state: () => dictation.state,
+    pass: (ms) => {
+      clock += ms;
+      for (const timer of [...timers].toSorted((a, b) => a.at - b.at)) {
+        if (timer.at > clock || !timers.delete(timer)) continue;
+        timer.run();
+      }
+    },
+    hide: () => {
+      for (const listener of watchers) listener();
+    },
+    held: () => timers.size + watchers.size,
     last: () => {
       const fake = made.at(-1);
       if (fake === undefined) throw new Error("no recognizer was made");
