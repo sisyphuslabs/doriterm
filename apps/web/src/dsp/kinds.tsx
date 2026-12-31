@@ -152,6 +152,30 @@ export function spaceTurnSections(sections: readonly TurnSection[]): readonly Sp
   return spaced;
 }
 
+/** One thing a turn draws: a message, or a run of tool calls. `tight` rows sit close under the line above. */
+export interface TurnRow {
+  readonly key: string;
+  readonly section: TurnSection;
+  readonly finished: boolean;
+  readonly tight: boolean;
+}
+
+export const turnRows = (turn: DspNode): readonly TurnRow[] =>
+  spaceTurnSections(groupTurnChildren(turn.c)).map(({ section, tight }, index) => ({
+    key: section.kind === "message" ? section.node.id : `${turn.id}/aside${index}`,
+    section,
+    finished: turn.p["collapsed"] === true,
+    tight,
+  }));
+
+export function TurnRowView({ row: { section, finished } }: { readonly row: TurnRow }): ReactNode {
+  return section.kind === "message" ? (
+    <NodeView node={section.node} />
+  ) : (
+    <TurnAside nodes={section.nodes} finished={finished} />
+  );
+}
+
 function TurnAside({ nodes, finished }: { readonly nodes: readonly DspNode[]; readonly finished: boolean }): ReactNode {
   const [asked, ask] = useAsked<boolean>(finished);
   const open = asked ?? !finished;
@@ -171,20 +195,12 @@ function TurnAside({ nodes, finished }: { readonly nodes: readonly DspNode[]; re
 
 /** One user prompt and every one of the assistant's replies to it, always visible; only the tool calls between them fold. */
 function Turn({ node }: { readonly node: DspNode }): ReactNode {
-  const finished = node.p["collapsed"] === true;
-  const sections = spaceTurnSections(groupTurnChildren(node.c));
+  const rows = turnRows(node);
   return (
     <div className="flex min-w-0 flex-col">
-      {sections.map(({ section, tight }, index) => (
-        <div
-          key={section.kind === "message" ? section.node.id : `${node.id}/aside${index}`}
-          className={cn("min-w-0 empty:hidden", index > 0 && !tight && "mt-5")}
-        >
-          {section.kind === "message" ? (
-            <NodeView node={section.node} />
-          ) : (
-            <TurnAside nodes={section.nodes} finished={finished} />
-          )}
+      {rows.map((row, index) => (
+        <div key={row.key} className={cn("min-w-0 empty:hidden", index > 0 && !row.tight && "mt-5")}>
+          <TurnRowView row={row} />
         </div>
       ))}
     </div>

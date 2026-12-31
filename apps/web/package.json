@@ -38,6 +38,7 @@
     "@pierre/words": "0.3.0",
     "@scure/base": "2.5.1",
     "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-virtual": "3.15.4",
     "@wterm/dom": "0.6.1",
     "@wterm/ghostty": "0.6.1",
     "@wterm/react": "0.6.1",

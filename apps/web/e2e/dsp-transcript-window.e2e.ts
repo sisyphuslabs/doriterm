@@ -4,7 +4,8 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 
-// A long transcript follows new output while it is at its end, and offers a button back to the end while it is not.
+// A long transcript draws only the rows near the screen, follows new output while it is at its end, and offers a
+// button back to the end while it is not.
 test.use({ serviceWorkers: "block" });
 
 const SETTING = "doriface.terminal.native-surfaces";
@@ -116,6 +117,18 @@ async function wheelTo(page: Page, surface: Locator, text: string, step: number)
   }).toPass({ intervals: [0], timeout: 30_000 });
 }
 
+test("a long transcript opens at its end and draws only the rows near the screen", async ({ page }) => {
+  const { surface, jump } = await start(page);
+  const rows = surface.locator("[data-row-key]");
+  expect(await rows.count()).toBeLessThan(40);
+  await expect(surface.getByText("question 1.", { exact: true })).toHaveCount(0);
+  await expect(jump).toHaveCount(0);
+
+  await wheelTo(page, surface, "question 1.", -4000);
+  expect(await rows.count()).toBeLessThan(40);
+  await expect(surface.getByText("question 200.", { exact: true })).toHaveCount(0);
+});
+
 test("the button goes back to the end, marks output that came meanwhile, and leaves the terminal its keyboard", async ({
   page,
 }) => {
@@ -210,8 +223,15 @@ test.describe("on a phone", () => {
     for (const open of [true, false]) {
       // oxlint-disable-next-line no-await-in-loop -- one state of the keyboard after the other
       await (open ? input.focus() : input.blur());
+      // Moved by its scroller: a row far above is not drawn to scroll to.
       // oxlint-disable-next-line no-await-in-loop -- as above
-      await surface.getByText("question 190.", { exact: true }).evaluate((row) => row.scrollIntoView());
+      await last.evaluate((row) => {
+        let view = row.parentElement;
+        while (view !== null && view.scrollHeight <= view.clientHeight) view = view.parentElement;
+        view?.scrollBy(0, -1500);
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await expect(jump).toBeVisible();
       // oxlint-disable-next-line no-await-in-loop -- as above
       await jump.tap();
       // oxlint-disable-next-line no-await-in-loop -- as above
