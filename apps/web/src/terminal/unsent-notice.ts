@@ -23,3 +23,9 @@ export const MAY_BE_LATE: UnsentNote = {
   label: "Typed input may have arrived late",
   detail: "The connection stalled just after you typed. Check this terminal: what you typed may have run only now.",
 };
+
+/** Done on a program's native view (../dsp) while the terminal stopped answering in the middle of a frame. */
+export const ACTION_NOT_SENT: UnsentNote = {
+  label: "Your last action was not sent",
+  detail: "This terminal stopped answering. Check it, then do it again if you still want to.",
+};

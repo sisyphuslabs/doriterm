@@ -1,14 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { DspSession, type DspHost } from "./session.ts";
 
 const decoder = new TextDecoder();
+const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+const PROMPT = encode("\x1b]133;A\x07$ ");
 const apc = (verb: string, body: unknown): Uint8Array =>
   new TextEncoder().encode(`\x1b_dsp;${verb};${JSON.stringify(body)}\x1b\\`);
 
 function peer(line: () => number | null = () => 10) {
   const sent: { verb: string; body: Record<string, unknown> }[] = [];
+  const dropped = jest.fn();
   const host: DspHost = {
+    dropped,
     reply: (bytes) => {
       const text = decoder.decode(bytes);
       expect(text.startsWith("\u001b_dsp;") && text.endsWith("\u001b\\")).toBe(true);
@@ -18,12 +22,14 @@ function peer(line: () => number | null = () => 10) {
     dark: () => true,
     line,
   };
-  return { session: new DspSession(host, ["col", "text"]), sent };
+  return { session: new DspSession(host, ["col", "text"]), sent, dropped };
 }
 
 const open = (id: string, extra: object = {}) =>
   apc("o", { id, mode: "inline", title: "omo", role: "omo.session", ...extra });
 const frame = (sf: string, s: number, ops: unknown[]) => apc("f", { sf, s, ops });
+
+afterEach(() => jest.useRealTimers());
 
 describe("DspSession", () => {
   test("answers hello with the kinds it draws and the pane's size", () => {
@@ -87,8 +93,72 @@ describe("DspSession", () => {
     session.read(apc("x", { id: "a", keep: true }));
     expect(session.getSnapshot().surface).toBeNull();
     session.read(open("b"));
-    session.read(new TextEncoder().encode("\x1b]133;A\x07$ "));
+    session.read(PROMPT);
     expect(session.getSnapshot().surface).toBeNull();
+  });
+
+  test.each([
+    ["at its prompt", "\x1b]133;D;137\x1b\\\x1b]133;A\x1b\\$ \x1b]133;B\x1b\\"],
+    ["with a command typed ahead", "\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07"],
+  ])("a key pressed after the program died sends the shell nothing, %s", (_, prompt) => {
+    const { session, sent } = peer();
+    session.read(open("omo"));
+    session.read(encode(prompt));
+    session.event("omo", { ev: "key", key: "l" });
+    expect(session.getSnapshot().surface).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test.each([
+    ["a whole message", "\x1b]133;A\x07one\r\n\x1b]133;B\x07\x1b]133;C\x07two"],
+    ["a message's first row alone", "\x1b]133;A\x07one"],
+  ])("omo's own prompt mark around %s leaves the surface drawn and its keys flowing", (_, message) => {
+    const output = encode(`\x1b[?2026h\x1b[?7l${message}\x1b[?7h\x1b[?2026l`);
+    for (let cut = 0; cut <= output.length; cut += 1) {
+      const { session, sent } = peer();
+      session.read(open("omo"));
+      const drawn: boolean[] = [];
+      session.subscribe(() => drawn.push(session.getSnapshot().surface !== null));
+      session.read(output.slice(0, cut));
+      session.event("omo", { ev: "key", key: "a" });
+      session.read(output.slice(cut));
+      session.event("omo", { ev: "key", key: "b" });
+      expect(drawn).not.toContain(false);
+      expect(session.getSnapshot().surface?.id).toBe("omo");
+      expect(sent.map(({ body }) => body["key"])).toEqual(["a", "b"]);
+    }
+  });
+
+  test("a program killed in the middle of a frame leaves no surface, and its keys never reach the shell", () => {
+    jest.useFakeTimers();
+    const { session, sent } = peer();
+    session.read(open("omo"));
+    session.read(encode("\x1b[?2026h\x1b[?7lhalf a fr"));
+    session.read(PROMPT);
+    session.event("omo", { ev: "key", key: "l" });
+    jest.advanceTimersByTime(1000);
+    session.event("omo", { ev: "key", key: "s" });
+    expect(session.getSnapshot().surface).toBeNull();
+    expect(sent).toEqual([]);
+    session.read(open("next"));
+    session.read(PROMPT);
+    expect(session.getSnapshot().surface).toBeNull();
+  });
+
+  test.each([
+    ["a key, when the frame ends in time", "key", 500, 1, 0],
+    ["a key, when it does not", "key", 1500, 0, 1],
+    ["a scroll report, when it does not", "scroll", 1500, 0, 0],
+  ])("a stalled frame holds %s", (_, ev, stall, delivered, notices) => {
+    jest.useFakeTimers();
+    const { session, sent, dropped } = peer();
+    session.read(open("omo"));
+    session.read(encode("\x1b[?2026h\x1b]133;A\x07one"));
+    session.event("omo", { ev });
+    jest.advanceTimersByTime(stall);
+    session.read(encode("\x1b[?2026l"));
+    expect(sent).toHaveLength(delivered);
+    expect(dropped).toHaveBeenCalledTimes(notices);
   });
 
   test("a screen surface is shown over the inline one until it closes", () => {
