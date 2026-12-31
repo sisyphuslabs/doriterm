@@ -1,0 +1,1508 @@
+Current runner version: '2.339.0'
+Runner name: 'gh-job-164235118689'
+Runner group name: 'Default'
+Machine name: 'instabox-gh-job-164235118689'
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+Download action repository 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+Download action repository 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9' (SHA:55cc8345863c7cc4c66a329aec7e433d2d1c52a9)
+Download action repository 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+Complete job name: Web e2e (4/6)
+A job started hook has been configured by the self-hosted runner administrator
+##[group]Run '/usr/local/lib/instabox/ci/job-start.sh'
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+##[endgroup]
+##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+with:
+  repository: sisyphuslabs/doriterm
+  token: ***
+  ssh-strict: true
+  ssh-user: git
+  persist-credentials: true
+  clean: true
+  sparse-checkout-cone-mode: true
+  fetch-depth: 1
+  fetch-tags: false
+  show-progress: true
+  lfs: false
+  submodules: false
+  set-safe-directory: true
+  allow-unsafe-pr-checkout: false
+##[endgroup]
+Syncing repository: sisyphuslabs/doriterm
+##[group]Getting Git version info
+Working directory is '/data/home/work/doriterm/doriterm'
+[command]/usr/bin/git version
+git version 2.56.1
+##[endgroup]
+Temporarily overriding HOME='/data/home/work/_temp/e2e1e6bf-2903-4184-a20a-1ac3ce7b6c77' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /data/home/work/doriterm/doriterm
+Deleting the contents of '/data/home/work/doriterm/doriterm'
+##[group]Determining repository object format
+##[endgroup]
+##[group]Initializing the repository
+[command]/usr/bin/git init /data/home/work/doriterm/doriterm
+hint: Using 'master' as the name for the initial branch. This default branch name
+hint: will change to "main" in Git 3.0. To configure the initial branch name
+hint: to use in all of your new repositories, which will suppress this warning,
+hint: call:
+hint:
+hint: 	git config --global init.defaultBranch <name>
+hint:
+hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+hint: 'development'. The just-created branch can be renamed via this command:
+hint:
+hint: 	git branch -m <name>
+hint:
+hint: Disable this message with "git config set advice.defaultBranchName false"
+Initialized empty Git repository in /data/home/work/doriterm/doriterm/.git/
+[command]/usr/bin/git remote add origin https://github.com/sisyphuslabs/doriterm
+##[endgroup]
+##[group]Disabling automatic garbage collection
+[command]/usr/bin/git config --local gc.auto 0
+##[endgroup]
+##[group]Setting up auth
+Removing SSH command configuration
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Removing HTTP extra header
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Removing includeIf entries pointing to credentials config files
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+[command]/usr/bin/git config --file /data/home/work/_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+[command]/usr/bin/git config --local includeIf.gitdir:/data/home/work/doriterm/doriterm/.git.path /data/home/work/_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+[command]/usr/bin/git config --local includeIf.gitdir:/data/home/work/doriterm/doriterm/.git/worktrees/*.path /data/home/work/_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+[command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+[command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+##[endgroup]
+##[group]Fetching the repository
+[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +7df6b7deb73d94ccc1d08d8349b52f9ef938d80f:refs/remotes/origin/release/v0.1.185
+From https://github.com/sisyphuslabs/doriterm
+ * [new ref]         7df6b7deb73d94ccc1d08d8349b52f9ef938d80f -> origin/release/v0.1.185
+[command]/usr/bin/git branch --list --remote origin/release/v0.1.185
+  origin/release/v0.1.185
+[command]/usr/bin/git rev-parse refs/remotes/origin/release/v0.1.185
+7df6b7deb73d94ccc1d08d8349b52f9ef938d80f
+##[endgroup]
+##[group]Determining the checkout info
+##[endgroup]
+[command]/usr/bin/git sparse-checkout disable
+[command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+##[group]Checking out the ref
+[command]/usr/bin/git checkout --progress --force -B release/v0.1.185 refs/remotes/origin/release/v0.1.185
+Switched to a new branch 'release/v0.1.185'
+branch 'release/v0.1.185' set up to track 'origin/release/v0.1.185'.
+##[endgroup]
+[command]/usr/bin/git log -1 --format=%H
+7df6b7deb73d94ccc1d08d8349b52f9ef938d80f
+##[group]Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+with:
+  bun-version: 1.5.0
+  no-cache: false
+  token: ***
+##[endgroup]
+Cache hit for: bun-++M5JkKKwtfJyYMQ59pcS3IPcM8=
+Received 0 of 78133119 (0.0%), 0.0 MBs/sec
+Received 25165824 of 78133119 (32.2%), 12.0 MBs/sec
+Received 78133119 of 78133119 (100.0%), 26.5 MBs/sec
+Cache Size: ~75 MB (78133119 B)
+[command]/usr/bin/tar -xf /data/home/work/_temp/da6695a9-abf7-476d-82c7-ba059ac23728/cache.tzst -P -C /data/home/work/doriterm/doriterm --use-compress-program unzstd
+Cache restored successfully
+[command]/data/home/.bun/bin/bun --revision
+1.5.0+9749a871a
+Using a cached version of Bun: 1.5.0+9749a871a
+##[group]Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+with:
+  path: ~/.bun/install/cache
+  key: bun-Linux-/data/home/work/doriterm/doriterm-40abfe464e062443825b926ab83f44ca69c9fd8b503409e9be1d47bcb6179341
+  restore-keys: bun-Linux-/data/home/work/doriterm/doriterm-
+  enableCrossOsArchive: false
+  fail-on-cache-miss: false
+  lookup-only: false
+  save-always: false
+##[endgroup]
+Cache hit for: bun-Linux-/data/home/work/doriterm/doriterm-40abfe464e062443825b926ab83f44ca69c9fd8b503409e9be1d47bcb6179341
+Received 0 of 164708304 (0.0%), 0.0 MBs/sec
+Received 29360128 of 164708304 (17.8%), 14.0 MBs/sec
+Received 125829120 of 164708304 (76.4%), 40.0 MBs/sec
+Received 164708304 of 164708304 (100.0%), 43.7 MBs/sec
+Cache Size: ~157 MB (164708304 B)
+[command]/usr/bin/tar -xf /data/home/work/_temp/314ba546-0ab7-40b8-bf75-92912928ff4b/cache.tzst -P -C /data/home/work/doriterm/doriterm --use-compress-program unzstd
+Cache restored successfully
+Cache restored from key: bun-Linux-/data/home/work/doriterm/doriterm-40abfe464e062443825b926ab83f44ca69c9fd8b503409e9be1d47bcb6179341
+##[group]Run mkdir -p "$RUNNER_TEMP/hc"
+mkdir -p "$RUNNER_TEMP/hc"
+curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"
+echo "$HC_SHA256  $RUNNER_TEMP/hc.tar.gz" | sha256sum --check --strict
+tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc" herdr-core
+ln -s herdr-core "$RUNNER_TEMP/hc/hc"
+echo "$RUNNER_TEMP/hc" >> "$GITHUB_PATH"
+echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
+"$RUNNER_TEMP/hc/hc" --version
+shell: /usr/bin/bash -e {0}
+env:
+  HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+  HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
+##[endgroup]
+/data/home/work/_temp/hc.tar.gz: OK
+hc 0.1.22
+##[group]Run bun install --frozen-lockfile
+bun install --frozen-lockfile
+shell: /usr/bin/bash -e {0}
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+bun install v1.5.0 (9749a871a)
+Resolving dependencies
+Resolved, downloaded and extracted [4]
+
+$ husky
+
++ @types/bun@1.5.0
++ husky@9.1.7
++ oxc-parser@0.163.0
++ typescript@7.1.2
+
+896 packages installed [297.00ms]
+##[group]Run echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+echo "distro=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
+shell: /usr/bin/bash -e {0}
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+##[group]Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+with:
+  path: ~/.cache/ms-playwright
+  key: playwright-Linux-/data/home/work/doriterm/doriterm-1.66.1
+  enableCrossOsArchive: false
+  fail-on-cache-miss: false
+  lookup-only: false
+  save-always: false
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+Cache hit for: playwright-Linux-/data/home/work/doriterm/doriterm-1.66.1
+Received 0 of 322391313 (0.0%), 0.0 MBs/sec
+Received 29360128 of 322391313 (9.1%), 14.0 MBs/sec
+Received 117440512 of 322391313 (36.4%), 37.3 MBs/sec
+Received 205520896 of 322391313 (63.7%), 49.0 MBs/sec
+Received 297795584 of 322391313 (92.4%), 56.8 MBs/sec
+Received 322391313 of 322391313 (100.0%), 60.1 MBs/sec
+Cache Size: ~307 MB (322391313 B)
+[command]/usr/bin/tar -xf /data/home/work/_temp/d13b1c88-1ced-410a-abaa-604faa231b59/cache.tzst -P -C /data/home/work/doriterm/doriterm --use-compress-program unzstd
+Cache restored successfully
+Cache restored from key: playwright-Linux-/data/home/work/doriterm/doriterm-1.66.1
+##[group]Run actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+with:
+  path: ~/.cache/playwright-apt
+  key: playwright-apt-Linux-X64-/data/home/work/doriterm/doriterm-ubuntu-24.04-1.66.1-5d2640c89a308974a98027b348dd8b04758e3c3aed43ff69809fdbfc54339e6a-53039455710
+  restore-keys: playwright-apt-Linux-X64-/data/home/work/doriterm/doriterm-ubuntu-24.04-1.66.1-5d2640c89a308974a98027b348dd8b04758e3c3aed43ff69809fdbfc54339e6a-
+  enableCrossOsArchive: false
+  fail-on-cache-miss: false
+  lookup-only: false
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+Cache hit for restore-key: playwright-apt-Linux-X64-/data/home/work/doriterm/doriterm-ubuntu-24.04-1.66.1-5d2640c89a308974a98027b348dd8b04758e3c3aed43ff69809fdbfc54339e6a-52666263630
+Received 0 of 39656523 (0.0%), 0.0 MBs/sec
+Received 25165824 of 39656523 (63.5%), 12.0 MBs/sec
+Received 31267915 of 39656523 (78.8%), 9.9 MBs/sec
+Received 31267915 of 39656523 (78.8%), 7.5 MBs/sec
+Received 31267915 of 39656523 (78.8%), 6.0 MBs/sec
+Received 31267915 of 39656523 (78.8%), 5.0 MBs/sec
+Received 31267915 of 39656523 (78.8%), 4.3 MBs/sec
+Received 39656523 of 39656523 (100.0%), 4.9 MBs/sec
+Cache Size: ~38 MB (39656523 B)
+[command]/usr/bin/tar -xf /data/home/work/_temp/246eb9c3-92af-4666-95fb-734de990d837/cache.tzst -P -C /data/home/work/doriterm/doriterm --use-compress-program unzstd
+Cache restored successfully
+Cache restored from key: playwright-apt-Linux-X64-/data/home/work/doriterm/doriterm-ubuntu-24.04-1.66.1-5d2640c89a308974a98027b348dd8b04758e3c3aed43ff69809fdbfc54339e6a-52666263630
+##[group]Run # The browser binary and the system packages are cached separately. playwright-linux-deps.sh installs the
+# The browser binary and the system packages are cached separately. playwright-linux-deps.sh installs the
+# packages from their cache only when Playwright's own check finds its whole list installed, and from the apt
+# mirror otherwise: doriterm#1012, a mirror at ~38 kB/s ran the every-run download past its limit, and
+# doriterm#915, skipping the packages instead cost the Korean width assertions their fonts. The installs are
+# bounded by timeout, and the step by timeout-minutes (doriterm#914).
+bash "$GITHUB_WORKSPACE/.github/scripts/playwright-linux-deps.sh" "$HOME/.cache/playwright-apt"
+if compgen -G "$HOME/.cache/ms-playwright/chromium-*" >/dev/null; then
+  echo "browser cache hit: installing the engine without downloading it again"
+  timeout 300 bunx playwright install chromium
+else
+  timeout 600 bunx playwright install chromium
+fi
+shell: /usr/bin/bash -e {0}
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+apt cache hit: installing 38 cached packages without the mirror
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Suggested packages:
+  alsa-utils libasound2-plugins cups-common low-memory-monitor
+Recommended packages:
+  fonts-ipafont-mincho fonts-tlwg-loma alsa-ucm-conf alsa-topology-conf
+  xdg-user-dirs xfonts-base
+The following NEW packages will be installed:
+  fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf fonts-unifont
+  fonts-wqy-zenhei xfonts-cyrillic xfonts-encodings xfonts-scalable
+  xfonts-utils
+The following packages will be upgraded:
+  dbus dbus-bin dbus-daemon dbus-session-bus-common dbus-system-bus-common
+  dbus-user-session gir1.2-glib-2.0 libasound2-data libasound2t64 libcups2t64
+  libdbus-1-3 libfreetype6 libgbm1 libgl1-mesa-dri libglib2.0-0t64
+  libglib2.0-bin libglib2.0-data libglx-mesa0 libnss3 libnss3-tools
+  libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0 libx11-6 libx11-data
+  libx11-xcb1 mesa-libgallium xserver-common xvfb
+29 upgraded, 9 newly installed, 0 to remove and 282 not upgraded.
+After this operation, 79.7 MB of additional disk space will be used.
+Selecting previously unselected package fonts-ipafont-gothic.
+(Reading database ... 
+(Reading database ... 5%
+(Reading database ... 10%
+(Reading database ... 15%
+(Reading database ... 20%
+(Reading database ... 25%
+(Reading database ... 30%
+(Reading database ... 35%
+(Reading database ... 40%
+(Reading database ... 45%
+(Reading database ... 50%
+(Reading database ... 55%
+(Reading database ... 60%
+(Reading database ... 65%
+(Reading database ... 70%
+(Reading database ... 75%
+(Reading database ... 80%
+(Reading database ... 85%
+(Reading database ... 90%
+(Reading database ... 95%
+(Reading database ... 100%
+(Reading database ... 161256 files and directories currently installed.)
+Preparing to unpack .../00-fonts-ipafont-gothic_00303-21ubuntu1_all.deb ...
+Unpacking fonts-ipafont-gothic (00303-21ubuntu1) ...
+Preparing to unpack .../01-dbus-system-bus-common_1.14.10-4ubuntu4.2_all.deb ...
+Unpacking dbus-system-bus-common (1.14.10-4ubuntu4.2) over (1.14.10-4ubuntu4.1) ...
+Preparing to unpack .../02-dbus-session-bus-common_1.14.10-4ubuntu4.2_all.deb ...
+Unpacking dbus-session-bus-common (1.14.10-4ubuntu4.2) over (1.14.10-4ubuntu4.1) ...
+Preparing to unpack .../03-dbus-user-session_1.14.10-4ubuntu4.2_amd64.deb ...
+Unpacking dbus-user-session (1.14.10-4ubuntu4.2) over (1.14.10-4ubuntu4.1) ...
+Preparing to unpack .../04-dbus-daemon_1.14.10-4ubuntu4.2_amd64.deb ...
+Unpacking dbus-daemon (1.14.10-4ubuntu4.2) over (1.14.10-4ubuntu4.1) ...
+Preparing to unpack .../05-dbus-bin_1.14.10-4ubuntu4.2_amd64.deb ...
+Unpacking dbus-bin (1.14.10-4ubuntu4.2) over (1.14.10-4ubuntu4.1) ...
+Preparing to unpack .../06-dbus_1.14.10-4ubuntu4.2_amd64.deb ...
+Unpacking dbus (1.14.10-4ubuntu4.2) over (1.14.10-4ubuntu4.1) ...
+Preparing to unpack .../07-libdbus-1-3_1.14.10-4ubuntu4.2_amd64.deb ...
+Unpacking libdbus-1-3:amd64 (1.14.10-4ubuntu4.2) over (1.14.10-4ubuntu4.1) ...
+Preparing to unpack .../08-libglib2.0-data_2.80.0-6ubuntu3.10_all.deb ...
+Unpacking libglib2.0-data (2.80.0-6ubuntu3.10) over (2.80.0-6ubuntu3.9) ...
+Preparing to unpack .../09-libglib2.0-bin_2.80.0-6ubuntu3.10_amd64.deb ...
+Unpacking libglib2.0-bin (2.80.0-6ubuntu3.10) over (2.80.0-6ubuntu3.9) ...
+Preparing to unpack .../10-gir1.2-glib-2.0_2.80.0-6ubuntu3.10_amd64.deb ...
+Unpacking gir1.2-glib-2.0:amd64 (2.80.0-6ubuntu3.10) over (2.80.0-6ubuntu3.9) ...
+Preparing to unpack .../11-libglib2.0-0t64_2.80.0-6ubuntu3.10_amd64.deb ...
+Unpacking libglib2.0-0t64:amd64 (2.80.0-6ubuntu3.10) over (2.80.0-6ubuntu3.9) ...
+Preparing to unpack .../12-libx11-6_2%3a1.8.7-1ubuntu0.1_amd64.deb ...
+Unpacking libx11-6:amd64 (2:1.8.7-1ubuntu0.1) over (2:1.8.7-1build1) ...
+Preparing to unpack .../13-libx11-xcb1_2%3a1.8.7-1ubuntu0.1_amd64.deb ...
+Unpacking libx11-xcb1:amd64 (2:1.8.7-1ubuntu0.1) over (2:1.8.7-1build1) ...
+Preparing to unpack .../14-libx11-data_2%3a1.8.7-1ubuntu0.1_all.deb ...
+Unpacking libx11-data (2:1.8.7-1ubuntu0.1) over (2:1.8.7-1build1) ...
+Selecting previously unselected package fonts-freefont-ttf.
+Preparing to unpack .../15-fonts-freefont-ttf_20211204+svn4273-2_all.deb ...
+Unpacking fonts-freefont-ttf (20211204+svn4273-2) ...
+Selecting previously unselected package fonts-tlwg-loma-otf.
+Preparing to unpack .../16-fonts-tlwg-loma-otf_1%3a0.7.3-1_all.deb ...
+Unpacking fonts-tlwg-loma-otf (1:0.7.3-1) ...
+Selecting previously unselected package fonts-unifont.
+Preparing to unpack .../17-fonts-unifont_1%3a15.1.01-1build1_all.deb ...
+Unpacking fonts-unifont (1:15.1.01-1build1) ...
+Selecting previously unselected package fonts-wqy-zenhei.
+Preparing to unpack .../18-fonts-wqy-zenhei_0.9.45-8_all.deb ...
+Unpacking fonts-wqy-zenhei (0.9.45-8) ...
+Preparing to unpack .../19-libasound2t64_1.2.11-1ubuntu0.6_amd64.deb ...
+Unpacking libasound2t64:amd64 (1.2.11-1ubuntu0.6) over (1.2.11-1ubuntu0.3) ...
+Preparing to unpack .../20-libasound2-data_1.2.11-1ubuntu0.6_all.deb ...
+Unpacking libasound2-data (1.2.11-1ubuntu0.6) over (1.2.11-1ubuntu0.3) ...
+Preparing to unpack .../21-libcups2t64_2.4.7-1.2ubuntu7.17_amd64.deb ...
+Unpacking libcups2t64:amd64 (2.4.7-1.2ubuntu7.17) over (2.4.7-1.2ubuntu7.14) ...
+Preparing to unpack .../22-libfreetype6_2.13.2+dfsg-1ubuntu0.2_amd64.deb ...
+Unpacking libfreetype6:amd64 (2.13.2+dfsg-1ubuntu0.2) over (2.13.2+dfsg-1ubuntu0.1) ...
+Preparing to unpack .../23-libgl1-mesa-dri_25.2.8-0ubuntu0.24.04.5_amd64.deb ...
+Unpacking libgl1-mesa-dri:amd64 (25.2.8-0ubuntu0.24.04.5) over (25.2.8-0ubuntu0.24.04.3) ...
+Preparing to unpack .../24-libglx-mesa0_25.2.8-0ubuntu0.24.04.5_amd64.deb ...
+Unpacking libglx-mesa0:amd64 (25.2.8-0ubuntu0.24.04.5) over (25.2.8-0ubuntu0.24.04.3) ...
+Preparing to unpack .../25-libgbm1_25.2.8-0ubuntu0.24.04.5_amd64.deb ...
+Unpacking libgbm1:amd64 (25.2.8-0ubuntu0.24.04.5) over (25.2.8-0ubuntu0.24.04.3) ...
+Preparing to unpack .../26-mesa-libgallium_25.2.8-0ubuntu0.24.04.5_amd64.deb ...
+Unpacking mesa-libgallium:amd64 (25.2.8-0ubuntu0.24.04.5) over (25.2.8-0ubuntu0.24.04.3) ...
+Preparing to unpack .../27-libnss3_2%3a3.98-1ubuntu0.3_amd64.deb ...
+Unpacking libnss3:amd64 (2:3.98-1ubuntu0.3) over (2:3.98-1ubuntu0.2) ...
+Preparing to unpack .../28-libnss3-tools_2%3a3.98-1ubuntu0.3_amd64.deb ...
+Unpacking libnss3-tools (2:3.98-1ubuntu0.3) over (2:3.98-1ubuntu0.2) ...
+Preparing to unpack .../29-libpangocairo-1.0-0_1.52.1+ds-1ubuntu0.24.04.1_amd64.deb ...
+Unpacking libpangocairo-1.0-0:amd64 (1.52.1+ds-1ubuntu0.24.04.1) over (1.52.1+ds-1build1) ...
+Preparing to unpack .../30-libpangoft2-1.0-0_1.52.1+ds-1ubuntu0.24.04.1_amd64.deb ...
+Unpacking libpangoft2-1.0-0:amd64 (1.52.1+ds-1ubuntu0.24.04.1) over (1.52.1+ds-1build1) ...
+Preparing to unpack .../31-libpango-1.0-0_1.52.1+ds-1ubuntu0.24.04.1_amd64.deb ...
+Unpacking libpango-1.0-0:amd64 (1.52.1+ds-1ubuntu0.24.04.1) over (1.52.1+ds-1build1) ...
+Selecting previously unselected package xfonts-encodings.
+Preparing to unpack .../32-xfonts-encodings_1%3a1.0.5-0ubuntu2_all.deb ...
+Unpacking xfonts-encodings (1:1.0.5-0ubuntu2) ...
+Selecting previously unselected package xfonts-utils.
+Preparing to unpack .../33-xfonts-utils_1%3a7.7+6build3_amd64.deb ...
+Unpacking xfonts-utils (1:7.7+6build3) ...
+Selecting previously unselected package xfonts-cyrillic.
+Preparing to unpack .../34-xfonts-cyrillic_1%3a1.0.5+nmu1_all.deb ...
+Unpacking xfonts-cyrillic (1:1.0.5+nmu1) ...
+Selecting previously unselected package xfonts-scalable.
+Preparing to unpack .../35-xfonts-scalable_1%3a1.0.3-1.3_all.deb ...
+Unpacking xfonts-scalable (1:1.0.3-1.3) ...
+Preparing to unpack .../36-xserver-common_2%3a21.1.12-1ubuntu1.9_all.deb ...
+Unpacking xserver-common (2:21.1.12-1ubuntu1.9) over (2:21.1.12-1ubuntu1.8) ...
+Preparing to unpack .../37-xvfb_2%3a21.1.12-1ubuntu1.9_amd64.deb ...
+Unpacking xvfb (2:21.1.12-1ubuntu1.9) over (2:21.1.12-1ubuntu1.8) ...
+Setting up fonts-wqy-zenhei (0.9.45-8) ...
+Setting up fonts-freefont-ttf (20211204+svn4273-2) ...
+Setting up libnss3:amd64 (2:3.98-1ubuntu0.3) ...
+Setting up libasound2-data (1.2.11-1ubuntu0.6) ...
+Setting up libglib2.0-0t64:amd64 (2.80.0-6ubuntu3.10) ...
+Setting up libglib2.0-data (2.80.0-6ubuntu3.10) ...
+Setting up libasound2t64:amd64 (1.2.11-1ubuntu0.6) ...
+Setting up fonts-tlwg-loma-otf (1:0.7.3-1) ...
+Setting up libfreetype6:amd64 (2.13.2+dfsg-1ubuntu0.2) ...
+Setting up libx11-data (2:1.8.7-1ubuntu0.1) ...
+Setting up libdbus-1-3:amd64 (1.14.10-4ubuntu4.2) ...
+Setting up xfonts-encodings (1:1.0.5-0ubuntu2) ...
+Setting up gir1.2-glib-2.0:amd64 (2.80.0-6ubuntu3.10) ...
+Setting up fonts-ipafont-gothic (00303-21ubuntu1) ...
+update-alternatives: using /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf to provide /usr/share/fonts/truetype/fonts-japanese-gothic.ttf (fonts-japanese-gothic.ttf) in auto mode
+Setting up dbus-session-bus-common (1.14.10-4ubuntu4.2) ...
+Setting up libx11-6:amd64 (2:1.8.7-1ubuntu0.1) ...
+Setting up xserver-common (2:21.1.12-1ubuntu1.9) ...
+Setting up dbus-system-bus-common (1.14.10-4ubuntu4.2) ...
+Setting up libcups2t64:amd64 (2.4.7-1.2ubuntu7.17) ...
+Setting up dbus-bin (1.14.10-4ubuntu4.2) ...
+Setting up libnss3-tools (2:3.98-1ubuntu0.3) ...
+Setting up fonts-unifont (1:15.1.01-1build1) ...
+Setting up libx11-xcb1:amd64 (2:1.8.7-1ubuntu0.1) ...
+Setting up mesa-libgallium:amd64 (25.2.8-0ubuntu0.24.04.5) ...
+Setting up libgbm1:amd64 (25.2.8-0ubuntu0.24.04.5) ...
+Setting up xvfb (2:21.1.12-1ubuntu1.9) ...
+Setting up libpango-1.0-0:amd64 (1.52.1+ds-1ubuntu0.24.04.1) ...
+Setting up libgl1-mesa-dri:amd64 (25.2.8-0ubuntu0.24.04.5) ...
+Setting up libglib2.0-bin (2.80.0-6ubuntu3.10) ...
+Setting up dbus-daemon (1.14.10-4ubuntu4.2) ...
+Setting up xfonts-utils (1:7.7+6build3) ...
+Setting up dbus-user-session (1.14.10-4ubuntu4.2) ...
+Setting up dbus (1.14.10-4ubuntu4.2) ...
+A reboot is required to replace the running dbus-daemon.
+Please reboot the system when convenient.
+Setting up xfonts-cyrillic (1:1.0.5+nmu1) ...
+Setting up libpangoft2-1.0-0:amd64 (1.52.1+ds-1ubuntu0.24.04.1) ...
+Setting up xfonts-scalable (1:1.0.3-1.3) ...
+Setting up libpangocairo-1.0-0:amd64 (1.52.1+ds-1ubuntu0.24.04.1) ...
+Setting up libglx-mesa0:amd64 (25.2.8-0ubuntu0.24.04.5) ...
+Processing triggers for man-db (2.12.0-4build2) ...
+Not building database; man-db/auto-update is not 'true'.
+Processing triggers for fontconfig (2.15.0-1.1ubuntu2) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.9) ...
+All system dependencies are installed.
+browser cache hit: installing the engine without downloading it again
+##[group]Run echo "cores: $(nproc)"
+echo "cores: $(nproc)"
+free -m
+shell: /usr/bin/bash -e {0}
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+cores: 8
+               total        used        free      shared  buff/cache   available
+Mem:           16015        1135       11595          48        3663       14880
+Swap:           4095           0        4095
+##[group]Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+with:
+  name: shard-plan
+  path: /data/home/work/_temp
+  merge-multiple: false
+  repository: sisyphuslabs/doriterm
+  run-id: 53039455710
+  skip-decompress: false
+  digest-mismatch: error
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+Downloading single artifact
+Preparing to download the following artifacts:
+- shard-plan (ID: 18359979440, Size: 8034, Expected Digest: sha256:3ed07c9f2d22cb3f77dfadd4da3ccff0c25b6a8ad0380598c9ea5f97c0340d57)
+Redirecting to blob download url: https://productionresultssa19.blob.core.windows.net/actions-results/594ae118-9d40-410e-a445-fcb1736bf0aa/workflow-job-run-3cf1194c-5bac-5cf3-987f-0f8c89f330ba/artifacts/b9b4d8857cb40b9054563be7df375c7a8867879488eb2f9919554f12d9f42864.zip
+Starting download of artifact to: /data/home/work/_temp
+(node:3158) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+SHA256 digest of downloaded artifact is 3ed07c9f2d22cb3f77dfadd4da3ccff0c25b6a8ad0380598c9ea5f97c0340d57
+Artifact download completed successfully.
+Total of 1 artifact(s) downloaded
+Download artifact has finished successfully
+##[group]Run bun scripts/e2e-shards.ts pick 4 6 "$RUNNER_TEMP/e2e-timings.json" > "$RUNNER_TEMP/shard-files.txt"
+bun scripts/e2e-shards.ts pick 4 6 "$RUNNER_TEMP/e2e-timings.json" > "$RUNNER_TEMP/shard-files.txt"
+shell: /usr/bin/bash -e {0}
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+e2e shards: 647 recorded file times
+##[group]Run bun run test:e2e $(cat "$RUNNER_TEMP/shard-files.txt")
+bun run test:e2e $(cat "$RUNNER_TEMP/shard-files.txt")
+shell: /usr/bin/bash -e {0}
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+  CI: 1
+  E2E_JSON_REPORT: /data/home/work/_temp/e2e-report.json
+##[endgroup]
+$ bun scripts/e2e.ts "/e2e/agent-drag-to-pane\\.e2e\\.ts\$" "/e2e/agent-next-order\\.e2e\\.ts\$" "/e2e/alt-arrow-passthrough\\.e2e\\.ts\$" "/e2e/approval-below\\.e2e\\.ts\$" "/e2e/approval-shapes\\.e2e\\.ts\$" "/e2e/approval-voice\\.e2e\\.ts\$" "/e2e/browser-mesh-join\\.e2e\\.ts\$" "/e2e/browser-pane\\.e2e\\.ts\$" "/e2e/chrome-selection\\.e2e\\.ts\$" "/e2e/closed-menus\\.e2e\\.ts\$" "/e2e/connect-device\\.e2e\\.ts\$" "/e2e/connection-notice\\.e2e\\.ts\$" "/e2e/connection-relay-locked\\.e2e\\.ts\$" "/e2e/core-home\\.e2e\\.ts\$" "/e2e/cursor-blink-idle\\.e2e\\.ts\$" "/e2e/desktop-mesh-member\\.e2e\\.ts\$" "/e2e/dsp-native-surfaces\\.e2e\\.ts\$" "/e2e/dsp-transcript-window\\.e2e\\.ts\$" "/e2e/empty-space-bad-name\\.e2e\\.ts\$" "/e2e/focus-chord\\.e2e\\.ts\$" "/e2e/focus-ring\\.e2e\\.ts\$" "/e2e/hidden-pane-reattach\\.e2e\\.ts\$" "/e2e/hidden-tab-canvas\\.e2e\\.ts\$" "/e2e/host-offline\\.e2e\\.ts\$" "/e2e/invite-install-line\\.e2e\\.ts\$" "/e2e/invite-reload\\.e2e\\.ts\$" "/e2e/keyboard-lists\\.e2e\\.ts\$" "/e2e/loading-flash\\.e2e\\.ts\$" "/e2e/machine-appears\\.e2e\\.ts\$" "/e2e/machine-blip\\.e2e\\.ts\$" "/e2e/machine-context\\.e2e\\.ts\$" "/e2e/machine-rename-tabs\\.e2e\\.ts\$" "/e2e/mesh-disconnect\\.e2e\\.ts\$" "/e2e/mesh-join-browser\\.e2e\\.ts\$" "/e2e/mesh-pty-size\\.e2e\\.ts\$" "/e2e/mesh-two-tabs\\.e2e\\.ts\$" "/e2e/new-tab-adopted-kept\\.e2e\\.ts\$" "/e2e/new-tab-late-answer-focus\\.e2e\\.ts\$" "/e2e/notifications-mute-route\\.e2e\\.ts\$" "/e2e/painted-contrast\\.e2e\\.ts\$" "/e2e/pane-box-follow\\.e2e\\.ts\$" "/e2e/perf-key-probe\\.e2e\\.ts\$" "/e2e/phone-back-scroll\\.e2e\\.ts\$" "/e2e/phone-edge-swipe\\.e2e\\.ts\$" "/e2e/phone-header-title\\.e2e\\.ts\$" "/e2e/phone-image-paste\\.e2e\\.ts\$" "/e2e/phone-key-bar-composition\\.e2e\\.ts\$" "/e2e/phone-key-bar-host-os\\.e2e\\.ts\$" "/e2e/phone-key-bar-input-card\\.e2e\\.ts\$" "/e2e/phone-key-bar\\.e2e\\.ts\$" "/e2e/phone-keys-home-inset\\.e2e\\.ts\$" "/e2e/phone-long-press\\.e2e\\.ts\$" "/e2e/phone-pane-kinds\\.e2e\\.ts\$" "/e2e/phone-paste\\.e2e\\.ts\$" "/e2e/phone-push-layering\\.e2e\\.ts\$" "/e2e/phone-retarget\\.e2e\\.ts\$" "/e2e/phone-session-sheet-width\\.e2e\\.ts\$" "/e2e/predictive-echo-preedit\\.e2e\\.ts\$" "/e2e/predictive-echo\\.e2e\\.ts\$" "/e2e/pwa\\.e2e\\.ts\$" "/e2e/roster-sync\\.e2e\\.ts\$" "/e2e/scaled-view-mouse\\.e2e\\.ts\$" "/e2e/scrolled-agent\\.e2e\\.ts\$" "/e2e/settings-nav-hover\\.e2e\\.ts\$" "/e2e/settings-search\\.e2e\\.ts\$" "/e2e/settings-workspace-overlays\\.e2e\\.ts\$" "/e2e/sidebar-drag\\.e2e\\.ts\$" "/e2e/sidebar-measure\\.e2e\\.ts\$" "/e2e/sidebar-touch-row-actions\\.e2e\\.ts\$" "/e2e/sidebar\\.e2e\\.ts\$" "/e2e/space-git\\.e2e\\.ts\$" "/e2e/space-order\\.e2e\\.ts\$" "/e2e/space-system-dir-name\\.e2e\\.ts\$" "/e2e/split-write-fails\\.e2e\\.ts\$" "/e2e/storage-failure\\.e2e\\.ts\$" "/e2e/tab-rename-dblclick\\.e2e\\.ts\$" "/e2e/tab-strip-herdr\\.e2e\\.ts\$" "/e2e/tab-title-fit\\.e2e\\.ts\$" "/e2e/terminal-end\\.e2e\\.ts\$" "/e2e/terminal-find\\.e2e\\.ts\$" "/e2e/terminal-hangul-fallback\\.e2e\\.ts\$" "/e2e/terminal-hangul-preedit-box\\.e2e\\.ts\$" "/e2e/terminal-history-shrink\\.e2e\\.ts\$" "/e2e/terminal-ime-commit\\.e2e\\.ts\$" "/e2e/terminal-italic-overhang\\.e2e\\.ts\$" "/e2e/terminal-open-slow-link\\.e2e\\.ts\$" "/e2e/terminal-reattach-scroll\\.e2e\\.ts\$" "/e2e/terminal-reconnect-history-gap\\.e2e\\.ts\$" "/e2e/terminal-reconnect-input\\.e2e\\.ts\$" "/e2e/terminal-rendering\\.e2e\\.ts\$" "/e2e/terminal-revive\\.e2e\\.ts\$" "/e2e/terminal-shift-drag\\.e2e\\.ts\$" "/e2e/terminal-text-drop\\.e2e\\.ts\$" "/e2e/terminal-wrap-paint\\.e2e\\.ts\$" "/e2e/touch-targets\\.e2e\\.ts\$" "/e2e/traffic-light-clearance\\.e2e\\.ts\$" "/e2e/viewer-code\\.e2e\\.ts\$" "/e2e/viewer-reload\\.e2e\\.ts\$" "/e2e/waiting-keys-connecting\\.e2e\\.ts\$" "/e2e/waiting-latency\\.e2e\\.ts\$" "/e2e/waiting-screen\\.e2e\\.ts\$" "/e2e/worktrees-inspector\\.e2e\\.ts\$" "/e2e/wterm-wheel-range\\.e2e\\.ts\$"
+[WebServer] 2026-12-31T21:16:00.905Z hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+[WebServer] 2026-12-31T21:16:00.906Z doriface-host 0.1.185 listening on ws://127.0.0.1:29100/v1/hc (hc 0.1.22, session web-e2e-layout-d9b48e60)
+[WebServer] 2026-12-31T21:16:00.906Z end-to-end encrypted at ws://127.0.0.1:29100/v1/e2ee; host 4cdxxw2ztbwbr247ja2xasau2m, fingerprint 8240 B765 A29D E610 2477 C665 975F B8F0 5FB8 6927
+[WebServer] 2026-12-31T21:16:00.906Z started by hand from source: installed agent skills are left as they are; `skill install` updates them
+[WebServer] [plugin builtin:vite-reporter] 
+[WebServer] (!) Some chunks are larger than 500 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+
+Running 445 tests using 2 workers
+
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:29068/v1/hc (hc 0.1.22, session web-e2e-f6eea2b5)
+end-to-end encrypted at ws://127.0.0.1:29068/v1/e2ee; host ykzipvvnfxn33eldtyj3wiu6sy, fingerprint 796A 7477 B706 502A 1980 84BB AFE3 3777 114D E874
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:29067/v1/hc (hc 0.1.22, session web-e2e-313ac57f)
+end-to-end encrypted at ws://127.0.0.1:29067/v1/e2ee; host 7lri3nhzvxa6rdri45og4c2juq, fingerprint 7A7F D3A8 C27D 68D1 1681 1FDA 8667 C823 3F42 DB45
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:33877/v1/hc (hc 0.1.22, session web-e2e-b-728ce809)
+end-to-end encrypted at ws://127.0.0.1:33877/v1/e2ee; host 3um57uw5q4ljl6uscjl7f2gdla, fingerprint 17B6 0D50 1B41 858E 5ED9 4A39 5A70 B5E9 340B C0BD
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:40517/v1/hc (hc 0.1.22, session web-e2e-b-0a14294f)
+end-to-end encrypted at ws://127.0.0.1:40517/v1/e2ee; host e7fo3bmya3pmxma5curmveedti, fingerprint 452B 3222 F348 46E6 7AD1 4D64 DD9A 167C 557D 2604
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+
+  ✓    1 [chromium] › e2e/agent-next-order.e2e.ts:20:1 › Next agent and Previous agent step through the rows as the Agents list draws them, a helper after its agent (#2746) (904ms)
+
+  ✓    2 [chromium] › e2e/agent-drag-to-pane.e2e.ts:62:1 › an agent dragged from the sidebar onto a pane's edge becomes a pane there, leaving the tab it was in (1.2s)
+
+  ✓    3 [chromium] › e2e/alt-arrow-passthrough.e2e.ts:20:1 › Alt+Up reaches the program on a lone pane (853ms)
+
+  ✓    4 [chromium] › e2e/agent-drag-to-pane.e2e.ts:91:1 › the middle trades places, Escape and a release off the panes drop nothing, and a click still opens (1.8s)
+  ✓    5 [chromium] › e2e/alt-arrow-passthrough.e2e.ts:34:1 › Alt+Up reaches the program at the top edge of a split, and the pane does not move (1.3s)
+
+  ✓    7 [chromium] › e2e/approval-below.e2e.ts:54:3 › Claude Code's permission: the P4 card sits under the output, never resizes the pty, and presses option 1 (2.1s)
+
+  ✓    6 [chromium] › e2e/agent-drag-to-pane.e2e.ts:130:1 › an agent clicked while a drop is still being saved keeps the focus once it is (#5568) (2.2s)
+
+  ✓    8 [chromium] › e2e/approval-below.e2e.ts:54:3 › Claude Code's question: the P4 card sits under the output, never resizes the pty, and presses option 2 (1.7s)
+
+  ✓   10 [chromium] › e2e/approval-below.e2e.ts:54:3 › Codex's command approval: the P4 card sits under the output, never resizes the pty, and presses option 2 (1.6s)
+
+  ✓   11 [chromium] › e2e/approval-below.e2e.ts:72:1 › an omo agent waiting on keys: the strip sits under the output, never resizes the pty, and Esc reaches it (1.9s)
+
+  ✓   12 [chromium] › e2e/approval-below.e2e.ts:89:1 › with history above the screen the answer leaves the view at the end, still following output (1.6s)
+
+  ✓    9 [chromium] › e2e/agent-drag-to-pane.e2e.ts:193:1 › another machine's agent dragged onto a pane's edge becomes a pane beside this machine's: typed into, kept over a reload, and closed still running (7.5s)
+{"error":{"hint":"see `hc ls --all`","kind":"not_found","message":"no terminal \"t12\""}}
+
+  ✓   13 [chromium] › e2e/approval-below.e2e.ts:95:1 › the rows an agent draws under its cursor stay above the answer (1.9s)
+
+  ✓   15 [chromium] › e2e/approval-below.e2e.ts:99:1 › a row the agent paints with only a background stays above the answer, a blank row under it does not (1.8s)
+
+  ✓   14 [chromium] › e2e/agent-drag-to-pane.e2e.ts:266:1 › closing a tab of one terminal of its own beside a borrowed pane takes the whole tab: its own ends, the borrowed one runs on (6.9s)
+
+  ✓   17 [chromium] › e2e/agent-drag-to-pane.e2e.ts:360:3 › touch › a quick swipe on a row drags nothing; a held row dragged onto a pane's bottom edge becomes a pane there (1.9s)
+
+  ✓   18 [chromium] › e2e/approval-shapes.e2e.ts:30:1 › a question: every row in the agent's words, its words in the output above the card, and the row's own key (788ms)
+
+  ✓   19 [chromium] › e2e/approval-shapes.e2e.ts:51:1 › a typed answer: the row's key, then the text once the screen shows the row open (2.1s)
+
+  ✓   20 [chromium] › e2e/approval-shapes.e2e.ts:63:1 › several questions: each step on its own, then the agent's review, all in one turn (2.4s)
+
+  ✓   21 [chromium] › e2e/approval-shapes.e2e.ts:77:1 › multi-select: the checked boxes are toggled on the agent's screen, then submitted (1.8s)
+
+  ✓   22 [chromium] › e2e/approval-voice.e2e.ts:23:1 › at 390, the approval banner sits under the output and the voice strip at the bottom, both usable at once (#3165) (1.6s)
+
+  ✓   23 [chromium] › e2e/browser-pane.e2e.ts:38:3 › a browser pane in a browser tab names what reaches another machine's localhost, its address as drawn (design screen 3) 768 light (376ms)
+
+  ✓   24 [chromium] › e2e/browser-pane.e2e.ts:38:3 › a browser pane in a browser tab names what reaches another machine's localhost, its address as drawn (design screen 3) 768 dark (363ms)
+
+  ✓   25 [chromium] › e2e/browser-pane.e2e.ts:38:3 › a browser pane in a browser tab names what reaches another machine's localhost, its address as drawn (design screen 3) 1440 light (394ms)
+
+  ✓   16 [chromium] › e2e/approval-below.e2e.ts:105:1 › shown and removed 50 times with output on each removal, the answer leaves the view at the end (15.7s)
+
+  ✓   26 [chromium] › e2e/browser-pane.e2e.ts:38:3 › a browser pane in a browser tab names what reaches another machine's localhost, its address as drawn (design screen 3) 1440 dark (447ms)
+
+  ✓   28 [chromium] › e2e/browser-pane.e2e.ts:100:1 › in the desktop app, Open through mesh is offered only once the real core can open a port (399ms)
+
+  ✓   27 [chromium] › e2e/chrome-selection.e2e.ts:28:3 › selection is opt-in › a drag across the desktop chrome selects nothing; the terminal stays selectable (904ms)
+
+  ✓   29 [chromium] › e2e/browser-pane.e2e.ts:122:1 › in the desktop app, the button is there when the core this page is connected to can open a port (340ms)
+
+  ✓   31 [chromium] › e2e/browser-pane.e2e.ts:137:1 › in the desktop app, a site typed over another machine's localhost opens as typed (411ms)
+
+  ✓   32 [chromium] › e2e/browser-pane.e2e.ts:156:1 › in the desktop app, a localhost address typed into a pane of its own is this computer's (360ms)
+
+  ✓   33 [chromium] › e2e/browser-pane.e2e.ts:170:3 › in the desktop app, a localhost address typed into a pane opened from the connected core's link stays that computer's (357ms)
+
+  ✓   34 [chromium] › e2e/browser-pane.e2e.ts:170:3 › in the desktop app, a localhost address typed into a pane opened from an added machine's link stays that computer's (348ms)
+
+  ✓   30 [chromium] › e2e/chrome-selection.e2e.ts:48:5 › selection is opt-in › on a phone › a drag across the phone's chrome selects nothing; the terminal stays selectable (1.9s)
+
+  ✓   35 [chromium] › e2e/browser-pane.e2e.ts:212:1 › a localhost address typed into a pane of its own is the typing computer's, in every window that shows it (#5143) (920ms)
+  ✓   36 [chromium] › e2e/closed-menus.e2e.ts:113:1 › a closed point menu mounts nothing, so a pane's link and selection menus cost no render while closed (#842) (688ms)
+
+  ✓   37 [chromium] › e2e/browser-pane.e2e.ts:230:1 › one typed into a pane of a link stays the link's computer's, whichever window it is typed in (#5143) (836ms)
+
+  ✓   39 [chromium] › e2e/browser-pane.e2e.ts:245:1 › looking at a localhost address saved without a computer does not make it the looking computer's (#5143) (323ms)
+
+  ✓   40 [chromium] › e2e/browser-pane.e2e.ts:258:3 › one typed after a public page is the typing computer's, though the pane was opened from a link (#5143) (807ms)
+
+  ✓   38 [chromium] › e2e/closed-menus.e2e.ts:156:3 › on a phone › a held touch's menu still animates in and out, and mounts nothing again once it has closed (#842) (2.8s)
+  ✓   41 [chromium] › e2e/browser-pane.e2e.ts:258:3 › one typed after a public page is the typing computer's, though the pane was opened from an added machine's link (#5143) (871ms)
+mesh offer: opened a single-use join for request a6e19497-b897-4d8d-9449-0d5b51f5b38e
+  ✓   43 [chromium] › e2e/connect-device.e2e.ts:9:1 › Connect a device opens on a phone or browser invite: a QR and an https link that opens Join this mesh (623ms)
+mesh offer: opened a single-use join for request 8d76d46f-ba87-4679-9a26-7c74a647b4de
+mesh offer: opened a single-use join for request 7b5a0eaf-33f4-432e-893b-85a72b4402a0
+  ✓   44 [chromium] › e2e/connect-device.e2e.ts:35:3 › at 390 the Computer tab stays inside the screen and its Done stays in view (626ms)
+mesh offer: opened a single-use join for request 83dcff86-04d5-42c6-86fb-4ab902238e4a
+mesh offer: opened a single-use join for request 9c544934-64ec-484b-add8-9e8b9f571ff4
+  ✓   45 [chromium] › e2e/connect-device.e2e.ts:35:3 › at 320 the Computer tab stays inside the screen and its Done stays in view (611ms)
+
+  ✓   42 [chromium] › e2e/browser-pane.e2e.ts:275:1 › a localhost address still opens where the computer's core never says its name (#5143) (2.3s)
+mesh offer: opened a single-use join for request a50e5daf-65ad-4249-8be4-6af60cf31595
+mesh offer: opened a single-use join for request ef84ab30-c685-46a1-8cf9-f582d3e76260
+  ✓   46 [chromium] › e2e/connect-device.e2e.ts:53:3 › at 390 a tab pressed while the invite arrives stays under the finger, and switches (669ms)
+mesh offer: opened a single-use join for request 142cfe44-902b-4cef-ae0e-aeb64f670a56
+mesh offer: opened a single-use join for request 67ac527c-f27f-4860-997b-00941b83941b
+  ✓   48 [chromium] › e2e/connect-device.e2e.ts:53:3 › at 320 a tab pressed while the invite arrives stays under the finger, and switches (651ms)
+mesh offer: opened a single-use join for request d8471c6f-57c4-4251-8d92-3915f3cc2485
+mesh offer: opened a single-use join for request 82dfd6dc-1ef3-4fb7-8dc8-b3ddac405a2c
+  ✓   49 [chromium] › e2e/connect-device.e2e.ts:78:1 › asking for a phone invite and then a computer's command shows the command (620ms)
+mesh offer: opened a single-use join for request 05e8a969-ff5d-4ea4-ba40-8990dada0231
+  ✓   50 [chromium] › e2e/connect-device.e2e.ts:121:1 › the AI agent tab leads with OmO, then any other agent's prompt, then the agents set up by hand (543ms)
+  ✓   47 [chromium] › e2e/browser-pane.e2e.ts:282:1 › an address typed while an earlier one waits for the computer's name is the one that opens (#5143) (2.4s)
+mesh offer: opened a single-use join for request d132fb85-dd47-47ec-b11a-b5b894c3d7e8
+  ✓   51 [chromium] › e2e/connect-device.e2e.ts:141:3 › at 390 the AI agent tab is a sheet down to the bottom edge, with Done in view at its end (575ms)
+mesh offer: opened a single-use join for request 9f34c571-4d1b-4436-a1bc-d252fcb4508e
+  ✓   53 [chromium] › e2e/connect-device.e2e.ts:141:3 › at 320 the AI agent tab is a sheet down to the bottom edge, with Done in view at its end (527ms)
+mesh offer: opened a single-use join for request 17c58fba-4fe7-46dd-8bc8-6998121b4a6c
+  ✓   54 [chromium] › e2e/connect-device.e2e.ts:154:1 › a connected browser opens the device sheet from the Join screen (447ms)
+
+  ✓   55 [chromium] › e2e/connect-device.e2e.ts:214:1 › a computer that is not in the list is added with one click, with the invite the dialog holds (#5262) (1.0s)
+
+  ✓   56 [chromium] › e2e/connect-device.e2e.ts:234:1 › an invite that is not the connected computer's own is refused in words, and nothing joins (1.2s)
+
+  ✓   57 [chromium] › e2e/connect-device.e2e.ts:267:1 › a computer that is in the list already is not offered again (#5262) (964ms)
+
+  ✓   52 [chromium] › e2e/connection-notice.e2e.ts:100:5 › desktop › a 3 s blip shows no notice at all (5.0s)
+
+  ✓   58 [chromium] › e2e/connect-device.e2e.ts:274:1 › a computer the host says is already a member says nothing changed and shows its leave command (#5262) (1.2s)
+
+  ✓   60 [chromium] › e2e/connect-device.e2e.ts:291:1 › on Windows the already card names PowerShell and shows its command (#5262) (1.1s)
+
+  ✓   61 [chromium] › e2e/connect-device.e2e.ts:307:1 › the host's refusal shows its leave command on its own line with a copy button (#5262) (1.1s)
+
+  ✓   62 [chromium] › e2e/connect-device.e2e.ts:327:1 › an error with a colon and no leave command shows no copy button (#5262) (1.0s)
+
+  ✓   63 [chromium] › e2e/connect-device.e2e.ts:337:1 › a refused click tells the person to click the button this card has (#5262) (958ms)
+
+  ✓   64 [chromium] › e2e/connection-relay-locked.e2e.ts:26:1 › Settings > This device offers no relay address to edit and no Loopback dev switch (302ms)
+
+  ✓   65 [chromium] › e2e/connection-relay-locked.e2e.ts:38:1 › a link to this computer offers its gateway but no Connect through switch either (367ms)
+
+  ✓   66 [chromium] › e2e/connection-relay-locked.e2e.ts:47:1 › with a custom relay address saved, the app dials the production relay and never the saved one (199ms)
+  -   67 [chromium] › e2e/connection-relay-locked.e2e.ts:73:7 › capture › Connections at 1440 in light
+  -   68 [chromium] › e2e/connection-relay-locked.e2e.ts:73:7 › capture › Connections at 1440 in dark
+  -   69 [chromium] › e2e/connection-relay-locked.e2e.ts:73:7 › capture › Connections at 390 in light
+  -   70 [chromium] › e2e/connection-relay-locked.e2e.ts:73:7 › capture › Connections at 390 in dark
+  ✓   71 [chromium] › e2e/core-home.e2e.ts:21:1 › the e2e core, its machine and an extra core each run with a HOME of their own, and ~ writes stay there (#3220) (75ms)
+
+  ✓   72 [chromium] › e2e/cursor-blink-idle.e2e.ts:201:1 › an idle focused block cursor blinks on the compositor, off to the cell as it is (835ms)
+
+  ✓   73 [chromium] › e2e/cursor-blink-idle.e2e.ts:210:1 › a bar and an underline asked for by the program blink their line off (900ms)
+
+  ✓   74 [chromium] › e2e/cursor-blink-idle.e2e.ts:229:1 › a configured block_hollow cursor blinks its outline off (1.3s)
+
+  ✓   75 [chromium] › e2e/cursor-blink-idle.e2e.ts:241:1 › a blinking block draws the app background over the cursor colour, never cursor-text, then the cell (1.4s)
+
+  ✓   76 [chromium] › e2e/cursor-blink-idle.e2e.ts:256:1 › a blinking bar and underline keep the configured cursor-text colour in both phases (1.6s)
+
+  ✓   77 [chromium] › e2e/cursor-blink-idle.e2e.ts:281:1 › a block switched to a bar while it is off shows the bar on at once (1.3s)
+
+  ✓   78 [chromium] › e2e/cursor-blink-idle.e2e.ts:295:1 › typing while the cursor is off draws it on as soon as it moves (1.1s)
+
+  ✓   79 [chromium] › e2e/cursor-blink-idle.e2e.ts:307:1 › a composition cancelled while the cursor is off shows it on at once, for a whole on phase (1.4s)
+
+  ✓   59 [chromium] › e2e/connection-notice.e2e.ts:116:5 › desktop › an outage past 10 s shows one small indicator outside the terminal, never before, with nothing to press (25.6s)
+SIGTERM: closing all pipes
+SIGTERM: closing all pipes
+  ✘   80 [chromium] › e2e/cursor-blink-idle.e2e.ts:323:1 › an unfocused pane and a steady cursor do not blink (9.8s)
+[web-e2e] cursor-blink-idle.e2e.ts:323:1 failed at cursor-blink-idle.e2e.ts:328:28 phase=expect duration=9812ms worker=1 retry=0
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:29068/v1/hc (hc 0.1.22, session web-e2e-36325563)
+end-to-end encrypted at ws://127.0.0.1:29068/v1/e2ee; host byiv6t4bbzb3nqjfaidkpkkbni, fingerprint 07D9 1A11 9452 991A 231A 5B05 71FE 0C9F 07EC 8509
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:46099/v1/hc (hc 0.1.22, session web-e2e-b-c7a12882)
+end-to-end encrypted at ws://127.0.0.1:46099/v1/e2ee; host snqj4c3qjvbrfog4pqd5et7epi, fingerprint DAEF 28E3 F840 FF2D 1345 BD93 CED0 A0E4 2EC9 4C58
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+
+  ✓   82 [chromium] › e2e/cursor-blink-idle.e2e.ts:355:3 › [dom] a DECSCUSR with nothing printed redraws the blinking cursor in its new shape at once (1.2s)
+
+  ✓   81 [chromium] › e2e/connection-notice.e2e.ts:100:5 › phone › a 3 s blip shows no notice at all (5.4s)
+
+  ✓   83 [chromium] › e2e/cursor-blink-idle.e2e.ts:355:3 › [webgl] a DECSCUSR with nothing printed redraws the blinking cursor in its new shape at once (4.2s)
+
+  ✓   85 [chromium] › e2e/dsp-native-surfaces.e2e.ts:455:1 › a program's hello goes unanswered until native surfaces are turned on (2.7s)
+
+  ✓   86 [chromium] › e2e/dsp-native-surfaces.e2e.ts:462:1 › with native surfaces on, a program's hello is answered (1.2s)
+
+  ✓   87 [chromium] › e2e/dsp-native-surfaces.e2e.ts:469:1 › a surface is drawn over the pane as it changes, and gone when the program closes it (894ms)
+
+  ✓   88 [chromium] › e2e/dsp-native-surfaces.e2e.ts:490:1 › a surface comes back when the page reloads, because the program announces itself (2.2s)
+
+  ✓   89 [chromium] › e2e/dsp-native-surfaces.e2e.ts:500:1 › clicks, form controls and folds reach the program as events (1.2s)
+
+  ✓   90 [chromium] › e2e/dsp-native-surfaces.e2e.ts:518:1 › an image shows as a placeholder until its blob arrives, then draws and zooms (855ms)
+
+  ✓   91 [chromium] › e2e/dsp-native-surfaces.e2e.ts:537:1 › a flow surface sits on the rows its program reserved and moves with the output around it (848ms)
+
+  ✓   92 [chromium] › e2e/dsp-native-surfaces.e2e.ts:559:1 › a document of the wider vocabulary draws, and a table pick and a tree fold come back as events (1.0s)
+
+  ✓   93 [chromium] › e2e/dsp-native-surfaces.e2e.ts:588:1 › tabs, a list, an icon and a multi-pick table draw and send their events (1.7s)
+
+  ✓   94 [chromium] › e2e/dsp-native-surfaces.e2e.ts:626:1 › layout and motion kinds draw in a native surface (965ms)
+
+  ✓   95 [chromium] › e2e/dsp-native-surfaces.e2e.ts:651:1 › table priority hides a column at narrow widths and a row menu sends its action (1.1s)
+
+  ✓   96 [chromium] › e2e/dsp-native-surfaces.e2e.ts:675:1 › inputs and navigation draw and send their events (2.1s)
+
+  ✓   97 [chromium] › e2e/dsp-native-surfaces.e2e.ts:724:1 › disabled and empty inputs draw, and only the enabled control sends a change (1.5s)
+
+  ✓   84 [chromium] › e2e/connection-notice.e2e.ts:116:5 › phone › an outage past 10 s shows one small indicator outside the terminal, never before, with nothing to press (20.3s)
+  ✓   98 [chromium] › e2e/dsp-native-surfaces.e2e.ts:801:1 › a document mounted with a jump does not scroll (1.1s)
+
+  ✓  100 [chromium] › e2e/dsp-native-surfaces.e2e.ts:810:1 › text and work kinds draw and send their events (1.5s)
+
+  ✓  101 [chromium] › e2e/dsp-native-surfaces.e2e.ts:862:1 › empty and long text kinds draw without page errors (1.1s)
+
+  ✓  102 [chromium] › e2e/dsp-native-surfaces.e2e.ts:894:1 › a document with edit true is edited as its Markdown source and reports each change (2.0s)
+
+  ✓  103 [chromium] › e2e/dsp-native-surfaces.e2e.ts:962:1 › a native composer draws the cursor at the real offset and shows live Hangul IME preedit before commit (970ms)
+
+  ✓  104 [chromium] › e2e/dsp-native-surfaces.e2e.ts:995:3 › on a phone › an open model picker stays on the screen, asks for the provider first, and shows its models after a tap (1.9s)
+
+  ✓  105 [chromium] › e2e/dsp-transcript-window.e2e.ts:119:1 › the button goes back to the end, marks output that came meanwhile, and leaves the terminal its keyboard (2.5s)
+
+  ✓   99 [chromium] › e2e/connection-notice.e2e.ts:146:5 › desktop › a host across the network › offline past 10 s is said small in the status bar with nothing to press, and no machine still shows connected (#475, #476) (11.4s)
+
+  ✓  106 [chromium] › e2e/dsp-transcript-window.e2e.ts:151:1 › a fold opened at the end grows downward, and is still open after scrolling away and back (2.6s)
+
+  ✓  108 [chromium] › e2e/dsp-transcript-window.e2e.ts:166:1 › a dock that grows and a window that shrinks leave the end on the screen (1.9s)
+
+  ✓  107 [chromium] › e2e/connection-notice.e2e.ts:167:5 › desktop › a host across the network › with no network New tab waits and a press starts nothing, also once the network is back (#5085) (3.1s)
+
+  ✓  110 [chromium] › e2e/connection-notice.e2e.ts:202:3 › desktop › a link to this computer is never called Offline while the OS reports no network (756ms)
+
+  ✓  109 [chromium] › e2e/dsp-transcript-window.e2e.ts:182:1 › a fold above the screen that takes the keyboard is shown, and the end does not pull the view back (1.6s)
+
+  ✓  112 [chromium] › e2e/dsp-transcript-window.e2e.ts:200:3 › on a phone › a tap on the button leaves the keyboard as it was, open or closed (2.7s)
+{"error":{"hint":"see `hc ls --all`","kind":"not_found","message":"no terminal \"t1p\""}}
+  ✓  113 [chromium] › e2e/empty-space-bad-name.e2e.ts:115:3 › desktop › the bad-name layout still lists all its spaces, opens the empty one, starts its new tab there, and closes the bad spaces (1.2s)
+{"error":{"hint":"see `hc ls --all`","kind":"not_found","message":"no terminal \"t1v\""}}
+  ✓  114 [chromium] › e2e/empty-space-bad-name.e2e.ts:169:3 › phone at 390x844 › the same layout lists all its spaces, opens the empty one, and closes both bad names (2.5s)
+
+  ✓  115 [chromium] › e2e/focus-chord.e2e.ts:18:1 › the focus chord moves from the terminal to the sidebar and back, and Escape stays with the program (840ms)
+
+  ✓  116 [chromium] › e2e/focus-chord.e2e.ts:40:1 › the focus chord does nothing while a dialog is open (858ms)
+
+  ✓  117 [chromium] › e2e/focus-chord.e2e.ts:52:1 › the focus chord does nothing while the command palette is open, not even show a hidden sidebar (854ms)
+
+  ✓  118 [chromium] › e2e/focus-ring.e2e.ts:63:5 › focus rings in light › the workspace controls Tab reaches draw a focus ring (936ms)
+
+  ✓  119 [chromium] › e2e/focus-ring.e2e.ts:75:5 › focus rings in light › a scrolling region Tab reaches draws a focus ring (#357) (492ms)
+
+  ✓  120 [chromium] › e2e/focus-ring.e2e.ts:84:5 › focus rings in light › the settings navigation Tab reaches draws a focus ring (485ms)
+
+  ✓  121 [chromium] › e2e/focus-ring.e2e.ts:92:5 › focus rings in light › the Advanced connection controls under This device draw a focus ring (560ms)
+
+  ✓  122 [chromium] › e2e/focus-ring.e2e.ts:98:5 › focus rings in light › the Appearance controls Tab reaches draw a focus ring (760ms)
+
+  ✓  123 [chromium] › e2e/focus-ring.e2e.ts:107:5 › focus rings in light › the Terminal controls Tab reaches draw a focus ring (986ms)
+
+  ✓  124 [chromium] › e2e/focus-ring.e2e.ts:117:5 › focus rings in light › the Keybindings controls Tab reaches draw a focus ring (802ms)
+
+  ✓  125 [chromium] › e2e/focus-ring.e2e.ts:124:5 › focus rings in light › a number stepper's value field Tab reaches draws a focus ring (723ms)
+
+  ✓  126 [chromium] › e2e/focus-ring.e2e.ts:63:5 › focus rings in dark › the workspace controls Tab reaches draw a focus ring (993ms)
+
+  ✓  127 [chromium] › e2e/focus-ring.e2e.ts:75:5 › focus rings in dark › a scrolling region Tab reaches draws a focus ring (#357) (525ms)
+
+  ✓  128 [chromium] › e2e/focus-ring.e2e.ts:84:5 › focus rings in dark › the settings navigation Tab reaches draws a focus ring (503ms)
+
+  ✓  129 [chromium] › e2e/focus-ring.e2e.ts:92:5 › focus rings in dark › the Advanced connection controls under This device draw a focus ring (551ms)
+
+  ✓  130 [chromium] › e2e/focus-ring.e2e.ts:98:5 › focus rings in dark › the Appearance controls Tab reaches draw a focus ring (751ms)
+
+  ✓  131 [chromium] › e2e/focus-ring.e2e.ts:107:5 › focus rings in dark › the Terminal controls Tab reaches draw a focus ring (938ms)
+
+  ✓  132 [chromium] › e2e/focus-ring.e2e.ts:117:5 › focus rings in dark › the Keybindings controls Tab reaches draw a focus ring (783ms)
+
+  ✓  111 [chromium] › e2e/connection-notice.e2e.ts:211:3 › desktop › with the OS offline, a link to this computer that really drops says Reconnecting, never Offline, and clears on online (20.7s)
+
+  ✓  133 [chromium] › e2e/focus-ring.e2e.ts:124:5 › focus rings in dark › a number stepper's value field Tab reaches draws a focus ring (827ms)
+
+  ✓  134 [chromium] › e2e/connection-notice.e2e.ts:232:3 › desktop › back online, a reconnect waiting out its longest back-off starts at once, on one new socket (20.9s)
+
+  ✓  135 [chromium] › e2e/hidden-pane-reattach.e2e.ts:72:1 › a pane out of view waits to re-attach until it is shown, so a drop replays a hidden tab once, when someone looks (#639) (56.7s)
+
+  ✓  137 [chromium] › e2e/hidden-pane-reattach.e2e.ts:88:1 › a pane out of view whose stream the core ends waits to re-attach until it is shown (#906) (1.4s)
+
+  ✓  138 [chromium] › e2e/hidden-pane-reattach.e2e.ts:114:1 › a pane that mounts out of view, as a background tab after a reload, does not attach until it is shown (#1187) (1.1s)
+
+  ✓  136 [chromium] › e2e/connection-notice.e2e.ts:252:3 › desktop › a link that goes silent past the heartbeat budget is closed and reconnected (56.3s)
+
+  ✓  140 [chromium] › e2e/connection-notice.e2e.ts:288:5 › phone › a host across the network › offline, the phone's list says so in one line with nothing to press, and no machine still shows connected (#475, #476) (11.1s)
+
+  ✓  141 [chromium] › e2e/connection-notice.e2e.ts:311:7 › phone › a host across the network › at 390 px the phone terminal says Offline in its header line with nothing to press, and its sheet has the whole sentence (#2853) (11.4s)
+
+  ✓  142 [chromium] › e2e/connection-notice.e2e.ts:311:7 › phone › a host across the network › at 320 px the phone terminal says Offline in its header line with nothing to press, and its sheet has the whole sentence (#2853) (11.3s)
+
+  ✓  139 [chromium] › e2e/hidden-pane-reattach.e2e.ts:135:1 › a program that ends while its pane is out of view and holds no stream closes its tab without anyone looking (#906, #2122) (56.9s)
+
+  ✓  144 [chromium] › e2e/host-offline.e2e.ts:12:5 › the screen shown while this device cannot reach its host › a 4404 close reads as plain words, and the workspace comes back by itself (360ms)
+
+  ✓  143 [chromium] › e2e/hidden-tab-canvas.e2e.ts:35:1 › a terminal in a hidden tab frees its WebGL canvas and paints its frame again in the first frame it is shown (8.9s)
+
+  ✓  145 [chromium] › e2e/host-offline.e2e.ts:12:5 › the screen shown while this device cannot reach its host › a 4408 close reads as plain words, and the workspace comes back by itself (4.7s)
+
+  ✓  147 [chromium] › e2e/host-offline.e2e.ts:12:5 › the screen shown while this device cannot reach its host › a 4400 close reads as plain words, and the workspace comes back by itself (4.7s)
+
+  ✓  148 [chromium] › e2e/invite-install-line.e2e.ts:8:1 › pasting the whole install line opens the mesh invite it carries (1.3s)
+
+  ✓  149 [chromium] › e2e/invite-reload.e2e.ts:6:1 › the invite survives one recovery reload, then is gone from storage and history (#5384) (4.2s)
+
+  ✓  146 [chromium] › e2e/hidden-tab-canvas.e2e.ts:136:3 › four panes with long histories at a pixel ratio of 2 › each WebGL frame sits over its live rows, after the output settles and after a tab round trip (13.8s)
+
+  ✓  150 [chromium] › e2e/invite-reload.e2e.ts:73:1 › the invite is not kept past the recovery when the file never comes back (#5384, #4995) (3.9s)
+
+  ✓  152 [chromium] › e2e/keyboard-lists.e2e.ts:22:1 › each sidebar list is one Tab stop and the arrow keys move within it (533ms)
+
+  ✓  153 [chromium] › e2e/keyboard-lists.e2e.ts:54:1 › the skip links are the first Tab stops, and Skip to terminal puts focus in the terminal (791ms)
+
+  ✓  154 [chromium] › e2e/keyboard-lists.e2e.ts:70:1 › each skip destination exists once when the sidebar is shown, hidden or in a drawer (1.1s)
+
+  ✓  151 [chromium] › e2e/hidden-tab-canvas.e2e.ts:206:1 › a WebGL terminal shown again while its rendering is still paused paints its last frame before that paint (5.6s)
+
+  ✓  156 [chromium] › e2e/hidden-tab-canvas.e2e.ts:240:1 › a hidden WebGL terminal frees its canvas at once when the document goes hidden (210ms)
+
+  ✓  155 [chromium] › e2e/loading-flash.e2e.ts:82:1 › a cold reload shows no loading message that blinks: none, or each held at least half a second (1.8s)
+MACHINE_APPEARED_MS 71 (afterAdd=47, addCall=24)
+  ✓  158 [chromium] › e2e/machine-appears.e2e.ts:7:1 › a machine added while this page is open appears without an interaction, and how long it takes (444ms)
+
+  ✓  157 [chromium] › e2e/hidden-tab-canvas.e2e.ts:262:1 › a WebGL terminal scrolled into its history and back keeps its canvas, and frees it only once it stays there (8.2s)
+
+  ✓  160 [chromium] › e2e/machine-context.e2e.ts:17:3 › two terminals named alike on two machines › each machine's terminal is a tab of that machine's space, and the status bar says which machine is in view (611ms)
+
+  ✓  161 [chromium] › e2e/machine-context.e2e.ts:41:3 › two terminals named alike on two machines › the phone's terminal header names the machine and the space its tab is in (413ms)
+
+  ✓  162 [chromium] › e2e/machine-rename-tabs.e2e.ts:62:3 › renaming a machine with two tabs open › keeps both tabs of the space, their names, order and panes (1.4s)
+
+  ✓  163 [chromium] › e2e/machine-rename-tabs.e2e.ts:85:3 › renaming a machine with two tabs open › keeps both when the first was opened while the machine's layout was loading (1.6s)
+
+  ✓  164 [chromium] › e2e/machine-rename-tabs.e2e.ts:113:3 › renaming a machine with two tabs open › keeps two tabs the machine's layout had when the rename lands while it loads (989ms)
+
+  ✓  165 [chromium] › e2e/mesh-disconnect.e2e.ts:63:3 › an offline member reads one calm line and Disconnect asks first, at 1440 light (#3439) (1.0s)
+
+  ✓  166 [chromium] › e2e/mesh-disconnect.e2e.ts:63:3 › an offline member reads one calm line and Disconnect asks first, at 1440 dark (#3439) (984ms)
+
+  ✓  167 [chromium] › e2e/mesh-disconnect.e2e.ts:63:3 › an offline member reads one calm line and Disconnect asks first, at 390 light (#3439) (839ms)
+
+  ✓  168 [chromium] › e2e/mesh-disconnect.e2e.ts:63:3 › an offline member reads one calm line and Disconnect asks first, at 390 dark (#3439) (892ms)
+
+  ✓  169 [chromium] › e2e/mesh-disconnect.e2e.ts:97:1 › Cancel writes nothing (#3439) (748ms)
+
+  ✓  170 [chromium] › e2e/mesh-disconnect.e2e.ts:106:1 › on a computer outside this mesh the question says where to disconnect instead of a start-up error (#5259) (766ms)
+
+  ✓  171 [chromium] › e2e/mesh-disconnect.e2e.ts:119:1 › a member host asked for an already removed machine never calls this computer outside the mesh (#5259) (752ms)
+
+  ✓  172 [chromium] › e2e/mesh-pty-size.e2e.ts:19:1 › a terminal on an added machine resized while its line is down has its grid's pty size once the line is back (11.9s)
+
+  ✓  173 [chromium] › e2e/new-tab-adopted-kept.e2e.ts:83:1 › a new space asked for while the tab kept beside it is adopted meanwhile stays a new space (711ms)
+
+  ✓  174 [chromium] › e2e/new-tab-adopted-kept.e2e.ts:95:1 › a new tab asked for while the first terminal's tab is not saved yet is a tab of the same space (#5426) (941ms)
+
+  ✓  175 [chromium] › e2e/new-tab-late-answer-focus.e2e.ts:60:1 › a run that answers after a menu was opened leaves the keyboard in the menu (1.3s)
+
+  ✓  176 [chromium] › e2e/new-tab-late-answer-focus.e2e.ts:102:1 › a menu opened while New tab's menu is still closing keeps the keyboard once that menu is gone (#1014) (3.0s)
+
+  ✓  177 [chromium] › e2e/new-tab-late-answer-focus.e2e.ts:128:1 › New tab's menu opened while a tab's menu is still closing stays open once that menu is gone (3.0s)
+
+  ✓  178 [chromium] › e2e/new-tab-late-answer-focus.e2e.ts:146:1 › a tab's menu still closing leaves the keyboard on New tab once that menu is gone (#3805) (1.3s)
+
+  ✓  179 [chromium] › e2e/new-tab-late-answer-focus.e2e.ts:157:1 › New tab's menu open with the keyboard on its trigger stays open once a tab's menu is gone (#3805) (1.4s)
+
+  ✓  180 [chromium] › e2e/new-tab-late-answer-focus.e2e.ts:175:1 › Escape returns focus to New tab after a press on a disabled item (635ms)
+
+  ✓  181 [chromium] › e2e/new-tab-late-answer-focus.e2e.ts:189:1 › Escape from a focused New tab row restores the trigger after the held exit (468ms)
+
+  ✓  182 [chromium] › e2e/painted-contrast.e2e.ts:6:1 › a reading taken while the item's popup fades in waits for the fade to finish (2.1s)
+
+  ✓  183 [chromium] › e2e/painted-contrast.e2e.ts:23:1 › a fade that has finished but holds its last frame does not keep the reading waiting (229ms)
+
+  ✓  184 [chromium] › e2e/pane-box-follow.e2e.ts:22:1 › a sidebar drag takes the panes along with their box in every frame it moves the box (1.0s)
+
+  ✓  185 [chromium] › e2e/perf-key-probe.e2e.ts:5:3 › the typing probe follows the host's term-cursor through a paint (#4058) (151ms)
+
+  ✓  186 [chromium] › e2e/perf-key-probe.e2e.ts:5:3 › the typing probe follows the host's term-cursor-blink through a paint (#4058) (146ms)
+
+  ✓  187 [chromium] › e2e/perf-key-probe.e2e.ts:32:1 › a prediction cursor alone cannot start the host echo clock (113ms)
+
+  ✓  188 [chromium] › e2e/phone-back-scroll.e2e.ts:145:5 › iPhone 14 at 390x844 › Back from a terminal returns the Agents list to where it was, by the header and by history (3.5s)
+
+  ✓  189 [chromium] › e2e/phone-back-scroll.e2e.ts:175:5 › iPhone 14 at 390x844 › Back from a terminal returns a space's Tabs screen to where it was, by the header and by history (3.9s)
+
+  ✓  190 [chromium] › e2e/phone-back-scroll.e2e.ts:208:5 › iPhone 14 at 390x844 › Agents and Spaces share the list's frame but each keeps its own place, across the tabs and Back (2.7s)
+
+  ✓  191 [chromium] › e2e/phone-back-scroll.e2e.ts:145:5 › Pixel 7 at 390x844 › Back from a terminal returns the Agents list to where it was, by the header and by history (3.5s)
+
+  ✓  192 [chromium] › e2e/phone-back-scroll.e2e.ts:175:5 › Pixel 7 at 390x844 › Back from a terminal returns a space's Tabs screen to where it was, by the header and by history (4.0s)
+
+  ✓  193 [chromium] › e2e/phone-back-scroll.e2e.ts:208:5 › Pixel 7 at 390x844 › Agents and Spaces share the list's frame but each keeps its own place, across the tabs and Back (2.7s)
+
+  ✓  194 [chromium] › e2e/phone-edge-swipe.e2e.ts:19:1 › a slow swipe from the edge past half the screen goes back, the screen leaving from where the finger let go (3.0s)
+
+  ✓  195 [chromium] › e2e/phone-edge-swipe.e2e.ts:55:1 › a short slow swipe springs back and leaves the terminal where it was (2.7s)
+
+  ✓  159 [chromium] › e2e/machine-blip.e2e.ts:73:3 › a machine whose line blips (#904) › a relay uplink drop with the host's settle and an hc redial flip neither the machine nor its tab (1.2m)
+
+  ✓  196 [chromium] › e2e/phone-edge-swipe.e2e.ts:66:1 › a short flick goes back at the finger's speed (1.9s)
+
+  ✓  198 [chromium] › e2e/phone-edge-swipe.e2e.ts:72:1 › a swipe that does not start at the edge is the terminal's, not Back (2.0s)
+
+  ✓  199 [chromium] › e2e/phone-edge-swipe.e2e.ts:121:1 › Settings on a phone goes back by the same swipe, sliding off over the workspace from where the finger let go (2.8s)
+
+  ✓  200 [chromium] › e2e/phone-edge-swipe.e2e.ts:125:1 › Settings continues the swipe when an unrelated animation is running (2.1s)
+
+  ✓  201 [chromium] › e2e/phone-edge-swipe.e2e.ts:130:1 › Settings swiped while it still arrives moves the workspace with the finger, undimmed (3.4s)
+
+  ✓  202 [chromium] › e2e/phone-edge-swipe.e2e.ts:184:3 › under reduced motion › the swipe still goes back, without the screen sliding off (1.5s)
+PROBE [["BUTTON","Back to agents",301,44],["SPAN","inline-flex items-center justi",315,16],["SPAN","Needs you",300,1],["SPAN","flex size-full items-center ju",300,1],["DIV","mr-1 flex min-w-0 flex-1 flex-",349,230],["H1","배포 파이프라인 정리하고 결과 보고하기",349,230],["SPAN","inline-flex shrink-0 items-cen",348,1],["DIV","flex min-w-0 items-center gap-",349,230],["SPAN","contents max-[430px]:hidden",0,0],["SPAN","contents",0,0],["SPAN","contents max-[430px]:hidden",0,0],["BUTTON","Split pane",587,44],["SPAN","inline-flex items-center justi",601,16],["BUTTON","Session actions for 배포 파이프라인 정",635,44],["SPAN","inline-flex items-center justi",649,16]]
+  ✓  203 [chromium] › e2e/phone-header-title.e2e.ts:61:3 › a long korean title keeps at least 12 characters in the phone header, whole in its tooltip (1.0s)
+PROBE [["BUTTON","Back to agents",266,44],["SPAN","inline-flex items-center justi",280,16],["SPAN","Needs you",265,1],["SPAN","flex size-full items-center ju",265,1],["DIV","mr-1 flex min-w-0 flex-1 flex-",314,230],["H1","remote-build-server deploy pip",314,230],["SPAN","inline-flex shrink-0 items-cen",313,1],["DIV","flex min-w-0 items-center gap-",314,230],["SPAN","contents max-[430px]:hidden",0,0],["SPAN","contents",0,0],["SPAN","contents max-[430px]:hidden",0,0],["BUTTON","Split pane",552,44],["SPAN","inline-flex items-center justi",566,16],["BUTTON","Session actions for remote-bui",600,44],["SPAN","inline-flex items-center justi",614,16]]
+  ✓  204 [chromium] › e2e/phone-header-title.e2e.ts:61:3 › a long english title keeps at least 12 characters in the phone header, whole in its tooltip (999ms)
+
+  ✓  205 [chromium] › e2e/phone-image-paste.e2e.ts:10:1 › the Paste key puts a copied image on the terminal's machine and pastes its path (1.9s)
+
+  ✓  206 [chromium] › e2e/phone-key-bar-composition.e2e.ts:39:1 › a key-bar key tapped while a syllable composes sends the syllable first, once (#652) (2.0s)
+
+  ✓  207 [chromium] › e2e/phone-key-bar-composition.e2e.ts:56:1 › a latched ctrl reads a jamo still composing as its key: ctrl then ㅊ interrupts (#652) (2.4s)
+
+  ✓  208 [chromium] › e2e/phone-key-bar-composition.e2e.ts:72:1 › tapping a modifier while a syllable composes sends the syllable plain, before the chord (#652) (2.2s)
+
+  ✓  209 [chromium] › e2e/phone-key-bar-composition.e2e.ts:86:1 › Paste while a syllable composes pastes after the syllable (#652) (2.0s)
+
+  ✓  210 [chromium] › e2e/phone-key-bar-composition.e2e.ts:97:1 › text the input method puts back before ending a taken composition is not sent with the next key (#652) (2.0s)
+
+  ✓  211 [chromium] › e2e/phone-key-bar-host-os.e2e.ts:13:1 › the e2e host reports its actual OS on its core, and its key bar matches (1.7s)
+
+  ✓  212 [chromium] › e2e/phone-key-bar-host-os.e2e.ts:24:3 › a host that reports linux gets its matching keys and paste chord (2.0s)
+
+  ✓  213 [chromium] › e2e/phone-key-bar-host-os.e2e.ts:24:3 › a host that reports darwin gets its matching keys and paste chord (2.0s)
+
+  ✓  214 [chromium] › e2e/phone-key-bar-input-card.e2e.ts:28:1 › a fresh bar at 390 pins the input card's toggle before the mic, and it opens the card (1.7s)
+
+  ✓  215 [chromium] › e2e/phone-key-bar-input-card.e2e.ts:33:1 › a customised bar that saved the retired compose key loads without it and still draws one toggle (1.7s)
+
+  ✓  216 [chromium] › e2e/phone-key-bar.e2e.ts:47:3 › at 390 the keys bar is one bar of 44 pt keys: a scrolling strip and a pinned pair, inside the screen (1.7s)
+
+  ✓  217 [chromium] › e2e/phone-key-bar.e2e.ts:47:3 › at 320 the keys bar is one bar of 44 pt keys: a scrolling strip and a pinned pair, inside the screen (1.7s)
+
+  ✓  218 [chromium] › e2e/phone-key-bar.e2e.ts:89:1 › the bar rides on the soft keyboard; with the keyboard down it stays under the terminal (#2499) (2.5s)
+
+  ✓  219 [chromium] › e2e/phone-key-bar.e2e.ts:120:1 › the bar stays on the keyboard when the document scrolls after the keyboard came up (#2847) (2.4s)
+
+  ✓  220 [chromium] › e2e/phone-key-bar.e2e.ts:139:1 › a browser that shrinks the layout viewport for the keyboard shows the bar too (1.5s)
+
+  ✓  221 [chromium] › e2e/phone-key-bar.e2e.ts:164:1 › the D-pad toggle opens the 3x3 pad in a bubble over its key (2.0s)
+
+  ✓  222 [chromium] › e2e/phone-key-bar.e2e.ts:218:1 › a press on an empty cell or the padding of the pad's bubble keeps the terminal focused (2.0s)
+
+  ✓  223 [chromium] › e2e/phone-key-bar.e2e.ts:237:1 › the strip scrolls freely, with no pages or dots, and reveals | ~ and its own keys at its end (1.8s)
+
+  ✓  224 [chromium] › e2e/phone-key-bar.e2e.ts:256:1 › reduced motion moves the bar without animating it (991ms)
+
+  ✓  225 [chromium] › e2e/phone-keys-home-inset.e2e.ts:30:3 › 390: the keys sit on the keyboard with no home inset under them, and keep it with the keyboard down (1.5s)
+
+  ✓  226 [chromium] › e2e/phone-keys-home-inset.e2e.ts:30:3 › 430: the keys sit on the keyboard with no home inset under them, and keep it with the keyboard down (1.5s)
+
+  ✓  227 [chromium] › e2e/phone-keys-home-inset.e2e.ts:52:1 › in landscape the open keys and the input card stay between the safe edges, as the terminal does (#706) (1.6s)
+
+  ✓  228 [chromium] › e2e/phone-long-press.e2e.ts:18:1 › a held touch selects the word under the finger, and Copy puts it on the clipboard (2.9s)
+
+  ✓  229 [chromium] › e2e/phone-long-press.e2e.ts:36:1 › a lift long after the hold still copies what it selected (4.1s)
+
+  ✓  230 [chromium] › e2e/phone-long-press.e2e.ts:54:1 › a drag after the hold takes what it reached (3.1s)
+
+  ✓  231 [chromium] › e2e/phone-long-press.e2e.ts:72:1 › a drag after the hold over several lines copies each on its own line (3.1s)
+
+  ✓  232 [chromium] › e2e/phone-long-press.e2e.ts:88:1 › a drag after the hold keeps the drag its own when the program redraws the row under the finger (#2057) (3.5s)
+
+  ✓  197 [chromium] › e2e/machine-blip.e2e.ts:107:3 › a machine whose line blips (#904) › a machine that is really gone reads offline, with its tab, once the grace ends and not before (1.3m)
+
+  ✓  233 [chromium] › e2e/phone-long-press.e2e.ts:145:1 › a tap still types and a swipe still scrolls the scrollback (2.1s)
+
+  ✓  234 [chromium] › e2e/phone-pane-kinds.e2e.ts:108:3 › a file pane is listed in its space, opens as a phone screen, goes Back and closes (3.2s)
+
+  ✓  235 [chromium] › e2e/phone-paste.e2e.ts:30:1 › the held touch's menu pastes Korean text into the line being typed (2.8s)
+
+  ✓  236 [chromium] › e2e/phone-pane-kinds.e2e.ts:108:3 › a image pane is listed in its space, opens as a phone screen, goes Back and closes (3.1s)
+
+  ✓  237 [chromium] › e2e/phone-paste.e2e.ts:37:1 › a finger still down after the hold pastes from the menu its lift opens (4.1s)
+
+  ✓  238 [chromium] › e2e/phone-pane-kinds.e2e.ts:108:3 › a diff pane is listed in its space, opens as a phone screen, goes Back and closes (3.1s)
+
+  ✓  239 [chromium] › e2e/phone-paste.e2e.ts:44:1 › a program that asked for bracketed paste gets its markers, and the lines do not run first (3.0s)
+
+  ✓  240 [chromium] › e2e/phone-pane-kinds.e2e.ts:108:3 › a browser pane is listed in its space, opens as a phone screen, goes Back and closes (3.1s)
+
+  ✓  241 [chromium] › e2e/phone-paste.e2e.ts:60:1 › the Paste key pastes Korean, and asks before several lines run a program that asked for none (2.4s)
+
+  ✓  243 [chromium] › e2e/phone-push-layering.e2e.ts:17:1 › a pushed space stays over the real list beneath it on every frame, slide or no slide (1.2s)
+
+  ✓  242 [chromium] › e2e/phone-pane-kinds.e2e.ts:108:3 › a devices pane is listed in its space, opens as a phone screen, goes Back and closes (3.2s)
+
+  ✓  244 [chromium] › e2e/phone-push-layering.e2e.ts:69:1 › Back during a push takes both screens on from where the push has them, never back the way they came (1.3s)
+
+  ✓  245 [chromium] › e2e/phone-pane-kinds.e2e.ts:108:3 › a sessions pane is listed in its space, opens as a phone screen, goes Back and closes (3.1s)
+
+  ✓  246 [chromium] › e2e/phone-retarget.e2e.ts:120:1 › Back pressed while the terminal screen still slides in turns it around where it is drawn (3.3s)
+
+  ✓  247 [chromium] › e2e/phone-pane-kinds.e2e.ts:132:1 › a reordered tab map keeps each preview button with its pane (319ms)
+
+  ✓  248 [chromium] › e2e/phone-retarget.e2e.ts:154:1 › a swipe that starts while the last one still springs back follows the finger from where the screen is (3.3s)
+preedit desktop: {"preedit":{"text":"가","row":0,"col":4,"cells":2},"predicted":[{"text":"a","row":0,"col":2,"cells":1},{"text":"b","row":0,"col":3,"cells":1}]}
+  ✓  250 [chromium] › e2e/predictive-echo-preedit.e2e.ts:44:5 › desktop › a syllable composed while predictions are drawn sits at the predicted cursor and reaches the screen there (1.2s)
+preedit phone: {"preedit":{"text":"가","row":0,"col":4,"cells":2},"predicted":[{"text":"a","row":0,"col":2,"cells":1},{"text":"b","row":0,"col":3,"cells":1}]}
+  ✓  251 [chromium] › e2e/predictive-echo-preedit.e2e.ts:44:5 › phone › a syllable composed while predictions are drawn sits at the predicted cursor and reaches the screen there (2.0s)
+predicted desktop dark: {"before":{"left":299,"top":55,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":299,"top":55,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":299,"top":55,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":309,"top":55,"width":10,"height":23}}}
+  ✓  252 [chromium] › e2e/predictive-echo.e2e.ts:65:7 › desktop, dark › a predicted key is drawn underlined in the cursor's cell before its echo, and goes once the echo shows it (826ms)
+predicted wide desktop dark: [{"left":299,"top":55,"width":20,"height":23,"text":"가","wide":true,"underline":"underline","fontSize":"21.6667px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}]
+  ✓  253 [chromium] › e2e/predictive-echo.e2e.ts:100:7 › desktop, dark › a predicted wide syllable covers the two cells its echo takes, at the committed glyph's size (795ms)
+
+  ✓  249 [chromium] › e2e/phone-session-sheet-width.e2e.ts:19:1 › on a 320 px phone the session sheet fits: no row is cut and the sheet never scrolls sideways (#1467) (8.3s)
+predicted on a wrapped row desktop dark: {"cols":97,"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":329,"top":78,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":329,"top":78,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"},{"left":339,"top":78,"width":10,"height":23,"text":"s","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":349,"top":78,"width":10,"height":23}}}
+  ✓  255 [chromium] › e2e/pwa.e2e.ts:27:1 › the app is installable, serves its icons and registers its service worker (653ms)
+
+  ✓  254 [chromium] › e2e/predictive-echo.e2e.ts:128:7 › desktop, dark › on a wrapped line a prediction sits at the cursor on the continuation row (1.1s)
+
+  ✓  256 [chromium] › e2e/pwa.e2e.ts:73:1 › the installed app serves its document index and both catalog names outside the app shell (747ms)
+
+  ✓  258 [chromium] › e2e/roster-sync.e2e.ts:58:1 › a space opened on one device is listed on the other at once, with nothing done there (695ms)
+
+  ✓  257 [chromium] › e2e/predictive-echo.e2e.ts:178:7 › desktop, dark › predictions are hidden while the view is scrolled back, and drawn again at the end (1.8s)
+
+  ✓  259 [chromium] › e2e/roster-sync.e2e.ts:81:1 › a machine added to the core is listed on another device at once, before any timer could (579ms)
+predicted desktop light: {"before":{"left":299,"top":55,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":299,"top":55,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":299,"top":55,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":309,"top":55,"width":10,"height":23}}}
+  ✓  260 [chromium] › e2e/predictive-echo.e2e.ts:65:7 › desktop, light › a predicted key is drawn underlined in the cursor's cell before its echo, and goes once the echo shows it (870ms)
+
+  ✓  261 [chromium] › e2e/scaled-view-mouse.e2e.ts:13:1 › a link and a program that follows the mouse get the cell under the pointer (#5564) (1.3s)
+predicted wide desktop light: [{"left":299,"top":55,"width":20,"height":23,"text":"가","wide":true,"underline":"underline","fontSize":"21.6667px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}]
+  ✓  262 [chromium] › e2e/predictive-echo.e2e.ts:100:7 › desktop, light › a predicted wide syllable covers the two cells its echo takes, at the committed glyph's size (837ms)
+predicted on a wrapped row desktop light: {"cols":97,"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":329,"top":78,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":329,"top":78,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"},{"left":339,"top":78,"width":10,"height":23,"text":"s","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":349,"top":78,"width":10,"height":23}}}
+
+  ✓  264 [chromium] › e2e/predictive-echo.e2e.ts:128:7 › desktop, light › on a wrapped line a prediction sits at the cursor on the continuation row (1.2s)
+
+  ✓  263 [chromium] › e2e/scaled-view-mouse.e2e.ts:45:1 › a drag takes the characters it goes over in the scaled view (#5153) (2.5s)
+
+  ✓  266 [chromium] › e2e/scrolled-agent.e2e.ts:15:1 › a step reaches the agent through a fifo whose path has a space (38ms)
+
+  ✓  267 [chromium] › e2e/scrolled-agent.e2e.ts:22:1 › once the agent has exited, a step fails at once with its state (54ms)
+
+  ✓  265 [chromium] › e2e/predictive-echo.e2e.ts:178:7 › desktop, light › predictions are hidden while the view is scrolled back, and drawn again at the end (2.1s)
+
+  ✓  268 [chromium] › e2e/settings-nav-hover.e2e.ts:20:5 › Settings nav hover-to-click stability in light › adjacent nav rows do not overlap hit targets, keep steady geometry on press, and stay selected while hovered (1.9s)
+predicted phone dark: {"before":{"left":30,"top":70,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":30,"top":70,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":30,"top":70,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":40,"top":70,"width":10,"height":23}}}
+  ✓  269 [chromium] › e2e/predictive-echo.e2e.ts:65:7 › phone, dark › a predicted key is drawn underlined in the cursor's cell before its echo, and goes once the echo shows it (1.9s)
+
+  ✓  270 [chromium] › e2e/settings-nav-hover.e2e.ts:20:5 › Settings nav hover-to-click stability in dark › adjacent nav rows do not overlap hit targets, keep steady geometry on press, and stay selected while hovered (2.0s)
+
+  ✓  272 [chromium] › e2e/settings-search.e2e.ts:14:3 › desktop › one field searches every section: it narrows the list, Enter opens the first match, Escape clears it (#1460) (453ms)
+predicted wide phone dark: [{"left":30,"top":70,"width":20,"height":23,"text":"가","wide":true,"underline":"underline","fontSize":"21.6667px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}]
+  ✓  271 [chromium] › e2e/predictive-echo.e2e.ts:100:7 › phone, dark › a predicted wide syllable covers the two cells its echo takes, at the committed glyph's size (1.9s)
+
+  ✓  273 [chromium] › e2e/settings-search.e2e.ts:39:3 › desktop: matching settings (#1528) › a query lists the matching settings; Enter lands on the first, focused, in its section (489ms)
+
+  ✓  275 [chromium] › e2e/settings-search.e2e.ts:59:3 › desktop: matching settings (#1528) › landing on a changed key focuses its control, never its Reset, and Space keeps the value (#2920 review) (611ms)
+
+  ✓  276 [chromium] › e2e/settings-search.e2e.ts:86:3 › desktop: matching settings (#1528) › landing on a set key this build does not apply focuses the row, never its Reset (#2920 review) (587ms)
+predicted on a wrapped row phone dark: {"cols":36,"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":60,"top":93,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":60,"top":93,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"},{"left":70,"top":93,"width":10,"height":23,"text":"s","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":80,"top":93,"width":10,"height":23}}}
+  ✓  274 [chromium] › e2e/predictive-echo.e2e.ts:128:7 › phone, dark › on a wrapped line a prediction sits at the cursor on the continuation row (2.0s)
+  ✓  277 [chromium] › e2e/settings-search.e2e.ts:108:3 › desktop: matching settings (#1528) › keybinds finds the keybinding import, and picking it focuses that button (#1472) (712ms)
+
+  ✓  279 [chromium] › e2e/settings-search.e2e.ts:121:3 › desktop: a match that lands nowhere (#1545 review) › the next search keeps the field: a pending landing never takes the focus from it (542ms)
+
+  ✓  280 [chromium] › e2e/settings-search.e2e.ts:139:3 › phone › the phone's list of sections narrows to the sections that hold the words (#1460) (305ms)
+
+  ✓  281 [chromium] › e2e/settings-search.e2e.ts:147:3 › phone › a tapped match opens its section with that row in view (#1528) (359ms)
+
+  ✓  282 [chromium] › e2e/settings-workspace-overlays.e2e.ts:17:7 › Settings over workspace overlays at 1280px › Keyboard shortcuts closes when Settings opens and stays closed on return (#1229) (790ms)
+
+  ✓  283 [chromium] › e2e/settings-workspace-overlays.e2e.ts:17:7 › Settings over workspace overlays at 1280px › Command palette closes when Settings opens and stays closed on return (#1229) (728ms)
+
+  ✓  278 [chromium] › e2e/predictive-echo.e2e.ts:178:7 › phone, dark › predictions are hidden while the view is scrolled back, and drawn again at the end (3.0s)
+
+  ✓  284 [chromium] › e2e/settings-workspace-overlays.e2e.ts:17:7 › Settings over workspace overlays at 390px › Keyboard shortcuts closes when Settings opens and stays closed on return (#1229) (616ms)
+
+  ✓  286 [chromium] › e2e/settings-workspace-overlays.e2e.ts:17:7 › Settings over workspace overlays at 390px › Command palette closes when Settings opens and stays closed on return (#1229) (560ms)
+predicted phone light: {"before":{"left":30,"top":70,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":30,"top":70,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":30,"top":70,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":40,"top":70,"width":10,"height":23}}}
+  ✓  285 [chromium] › e2e/predictive-echo.e2e.ts:65:7 › phone, light › a predicted key is drawn underlined in the cursor's cell before its echo, and goes once the echo shows it (1.8s)
+
+  ✓  287 [chromium] › e2e/sidebar-drag.e2e.ts:75:1 › the sidebar toggle takes a press with the sidebar open, hidden or a rail, as the macOS window reads it (1.5s)
+
+  ✓  289 [chromium] › e2e/sidebar-measure.e2e.ts:70:1 › a glyph that ends a quarter pixel past the ellipsis is not counted as drawn (302ms)
+
+  ✓  290 [chromium] › e2e/sidebar-measure.e2e.ts:81:1 › a sub-pixel overflow the whole-pixel widths miss still hides the last glyph (277ms)
+predicted wide phone light: [{"left":30,"top":70,"width":20,"height":23,"text":"가","wide":true,"underline":"underline","fontSize":"21.6667px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}]
+  ✓  291 [chromium] › e2e/sidebar-touch-row-actions.e2e.ts:18:1 › on a touch pointer, ArrowRight from a desktop sidebar row reaches More and ArrowLeft returns to the row (482ms)
+  ✓  288 [chromium] › e2e/predictive-echo.e2e.ts:100:7 › phone, light › a predicted wide syllable covers the two cells its echo takes, at the committed glyph's size (1.8s)
+
+  ✓  292 [chromium] › e2e/sidebar.e2e.ts:185:5 › at 1470x956@2 › rows naming a long machine stay inside the list, every cut text keeps a share, an ellipsis and its tooltip, and they refit when the list narrows (917ms)
+
+  ✓  294 [chromium] › e2e/sidebar.e2e.ts:185:5 › at 1280x800@1 › rows naming a long machine stay inside the list, every cut text keeps a share, an ellipsis and its tooltip, and they refit when the list narrows (862ms)
+predicted on a wrapped row phone light: {"cols":36,"shown":{"cell":10,"predicting":true,"termColor":"rgb(216, 222, 233)","termBackground":"rgb(46, 52, 64)","cursor":{"left":60,"top":93,"width":10,"height":23,"background":"rgba(0, 0, 0, 0)","shadow":"none"},"committedWide":null,"cells":[{"left":60,"top":93,"width":10,"height":23,"text":"l","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"},{"left":70,"top":93,"width":10,"height":23,"text":"s","wide":false,"underline":"underline","fontSize":"17.3333px","color":"rgb(216, 222, 233)","background":"rgb(46, 52, 64)"}],"predictedCursor":{"left":80,"top":93,"width":10,"height":23}}}
+
+  ✓  293 [chromium] › e2e/predictive-echo.e2e.ts:128:7 › phone, light › on a wrapped line a prediction sits at the cursor on the continuation row (2.0s)
+
+  ✓  295 [chromium] › e2e/sidebar.e2e.ts:185:5 › at 390 › rows naming a long machine stay inside the list, every cut text keeps a share, an ellipsis and its tooltip, and they refit when the list narrows (608ms)
+
+  ✓  297 [chromium] › e2e/sidebar.e2e.ts:222:3 › with an age wider than its 28 px column, as Linux fonts can draw one › every age still ends at one edge, down to a list too narrow for three characters of each part (1.3s)
+
+  ✓  296 [chromium] › e2e/predictive-echo.e2e.ts:178:7 › phone, light › predictions are hidden while the view is scrolled back, and drawn again at the end (3.0s)
+
+  ✓  298 [chromium] › e2e/sidebar.e2e.ts:252:1 › a hidden sidebar comes back from a named button at the window's left edge, by click, keyboard or shortcut (1.8s)
+
+  ✓  300 [chromium] › e2e/sidebar.e2e.ts:286:1 › with the macOS app's titlebar inset, the button that brings the sidebar back starts past the window buttons (738ms)
+
+  ✓  301 [chromium] › e2e/sidebar.e2e.ts:307:3 › a space named like one on another machine is selected, and opened, on its own machine only, in the default order (638ms)
+
+  ✓  302 [chromium] › e2e/sidebar.e2e.ts:307:3 › a space named like one on another machine is selected, and opened, on its own machine only, with the other machine ordered first (604ms)
+
+  ✓  303 [chromium] › e2e/space-order.e2e.ts:120:1 › a space dragged above another is written to its machine's layout, shown on a second device, and kept by a reload (1.0s)
+
+  ✓  304 [chromium] › e2e/space-order.e2e.ts:142:1 › the move keys move a focused space row, focus stays on it, and the move says where it went (833ms)
+
+  ✓  305 [chromium] › e2e/space-order.e2e.ts:164:1 › the row's menu moves a space up and down and offers no move past either end (988ms)
+
+  ✓  299 [chromium] › e2e/space-git.e2e.ts:50:1 › a space row shows its branch, ahead and uncommitted changes, or detached, and nothing on a clean main (6.3s)
+
+  ✓  306 [chromium] › e2e/space-order.e2e.ts:184:1 › a space dragged onto another machine's rows keeps both machines' orders as they were (967ms)
+
+  ✓  307 [chromium] › e2e/space-system-dir-name.e2e.ts:36:1 › on a desktop the space reads its shell, Bash, and no row is named after the root (434ms)
+
+  ✓  309 [chromium] › e2e/space-system-dir-name.e2e.ts:47:3 › on a phone at 390x844 › the Spaces list reads Bash, and the space's own screen is titled Bash (474ms)
+
+  ✓  310 [chromium] › e2e/storage-failure.e2e.ts:6:1 › with storage failing, settings say to reload and their controls are disabled (655ms)
+
+  ✓  308 [chromium] › e2e/split-write-fails.e2e.ts:19:1 › a split whose write another device beats on every retry keeps its new terminal on this screen and says why (1.7s)
+
+  ✓  312 [chromium] › e2e/tab-strip-herdr.e2e.ts:14:1 › 5: + sits outside the scrolling tabs, so with 22 tabs it stays in view and the tabs scroll (1.5s)
+
+  ✓  311 [chromium] › e2e/tab-rename-dblclick.e2e.ts:12:1 › a double-click on the tab after the selected one renames it and closes nothing (2.1s)
+
+  ✓  314 [chromium] › e2e/tab-title-fit.e2e.ts:16:1 › the active tab of a machine's agent reads the agent's title with its icon, no machine label, and its long title as a tooltip (561ms)
+
+  ✓  313 [chromium] › e2e/tab-strip-herdr.e2e.ts:60:1 › 7: + opens the new menu (a terminal, the agents hc can start under it, a file); Ctrl+Shift+T stays a new tab (1.4s)
+  ✓  315 [chromium] › e2e/tab-title-fit.e2e.ts:46:1 › an agent's title that fits its tab has no tooltip (#478) (502ms)
+
+  ✓  317 [chromium] › e2e/tab-title-fit.e2e.ts:70:1 › a lane's tab follows the lane's name when it is renamed after the tab is drawn (#2672 review) (660ms)
+
+  ✓  318 [chromium] › e2e/tab-title-fit.e2e.ts:96:1 › a lane's tab reads the lane's name, from the first lane on, never its place as a bare number (#2670) (507ms)
+
+  ✓  316 [chromium] › e2e/tab-strip-herdr.e2e.ts:81:1 › 8: the wheel over the strip wraps at the ends, as tab.next and tab.prev (2.4s)
+
+  ✓  320 [chromium] › e2e/tab-strip-herdr.e2e.ts:129:1 › 8b: a trackpad's sideways swipe scrolls the strip 1:1 and selects nothing (#3671) (1.7s)
+
+  ✓  321 [chromium] › e2e/tab-strip-herdr.e2e.ts:145:1 › 8c: on a Mac, a trackpad gesture over the strip never selects a tab, and a wheel notch selects one (#3671) (1.2s)
+
+  ✓  319 [chromium] › e2e/terminal-end.e2e.ts:23:1 › a kept terminal whose program is lost keeps its tab and attaches to the restarted shell (5.3s)
+
+  ✓  322 [chromium] › e2e/tab-strip-herdr.e2e.ts:177:1 › 9: a tab is 29 px tall with radius 10, 3 px apart, its label capped at 170 px (1.9s)
+
+  ✓  324 [chromium] › e2e/tab-strip-herdr.e2e.ts:208:1 › 9: an idle agent's tab draws no status glyph, as herdr-app's (411ms)
+
+  ✓  325 [chromium] › e2e/terminal-find.e2e.ts:15:1 › the find chord finds a line only in the scrollback, steps, and Escape gives the program its keys back (1.2s)
+
+  ✓  326 [chromium] › e2e/terminal-find.e2e.ts:101:1 › a resize that reflows the scrollback with no new output moves the marks with the text (#1207) (1.3s)
+
+  ✓  327 [chromium] › e2e/terminal-find.e2e.ts:133:3 › text written after a Kitty PNG decodes is found once it reaches the terminal (#1207, default) (1.0s)
+
+  ✓  328 [chromium] › e2e/terminal-find.e2e.ts:133:3 › text written after a Kitty PNG decodes is found once it reaches the terminal (#1207, bitmap fallback) (998ms)
+
+  ✓  329 [chromium] › e2e/terminal-find.e2e.ts:194:1 › the palette's Find in terminal opens the bar over the terminal in view (598ms)
+
+  ✓  330 [chromium] › e2e/terminal-find.e2e.ts:212:5 › desktop: find marks cover both cells of a CJK glyph (982ms)
+
+  ✓  331 [chromium] › e2e/terminal-find.e2e.ts:212:5 › desktop: find marks cover both cells of a emoji glyph (941ms)
+
+  ✓  332 [chromium] › e2e/terminal-find.e2e.ts:212:5 › phone: find marks cover both cells of a CJK glyph (635ms)
+
+  ✓  333 [chromium] › e2e/terminal-find.e2e.ts:212:5 › phone: find marks cover both cells of a emoji glyph (672ms)
+
+  ✓  334 [chromium] › e2e/terminal-hangul-fallback.e2e.ts:116:1 › a committed Hangul syllable paints the ink height of the Latin beside it (#1245) (894ms)
+
+  ✓  335 [chromium] › e2e/terminal-hangul-fallback.e2e.ts:178:1 › the composing box spans the two cells a wide syllable takes (#1245) (913ms)
+
+  ✓  336 [chromium] › e2e/terminal-hangul-fallback.e2e.ts:182:1 › the composing box spans one cell per Latin letter of a preedit, as the grid draws them (#1245) (909ms)
+
+  ✓  337 [chromium] › e2e/terminal-hangul-fallback.e2e.ts:188:1 › a syllable composed as conjoining jamo spans its two cells: the vowel and final take none (#1245) (811ms)
+
+  ✓  338 [chromium] › e2e/terminal-hangul-fallback.e2e.ts:212:1 › the composing box spans the cells the grid gives each character, wide or not (#1285) (1.2s)
+
+  ✓  339 [chromium] › e2e/terminal-hangul-fallback.e2e.ts:238:1 › a letter with VS16 composes in the one cell the grid draws it in: no emoji picture to widen for (#1913) (1.1s)
+
+  ✓  340 [chromium] › e2e/terminal-hangul-fallback.e2e.ts:252:1 › with cells narrowed by adjust-cell-width, the composing box still spans the cells the grid gives (#1245) (1.5s)
+
+  ✓  341 [chromium] › e2e/terminal-hangul-preedit-box.e2e.ts:51:1 › iphone: the syllable still being typed is drawn by the overlay on the cells of a committed one (1.7s)
+
+  ✓  323 [chromium] › e2e/terminal-end.e2e.ts:63:1 › keys typed offline for a kept program that is lost and restarted meanwhile do not run in the new shell (20.0s)
+
+  ✓  342 [chromium] › e2e/terminal-history-shrink.e2e.ts:22:1 › history shrinking under the input field leaves no scroll room past the last row, and output is followed (3.9s)
+
+  ✓  344 [chromium] › e2e/terminal-history-shrink.e2e.ts:59:1 › a smaller font under the input field leaves no scroll room past the last row (1.7s)
+
+  ✓  345 [chromium] › e2e/terminal-ime-commit.e2e.ts:37:1 › a syllable committed with no composition events reaches the program at once (#1104) (839ms)
+
+  ✓  346 [chromium] › e2e/terminal-ime-commit.e2e.ts:47:1 › a syllable composed and then committed reaches the program at once (#1104) (893ms)
+
+  ✓  347 [chromium] › e2e/terminal-ime-commit.e2e.ts:76:1 › a syllable that reaches the program twice is counted twice (#1952 review) (1.0s)
+
+  ✓  348 [chromium] › e2e/terminal-ime-commit.e2e.ts:84:1 › a lone jamo committed with no composition and no Korean key reaches the program at once (#1244) (1.1s)
+
+  ✓  349 [chromium] › e2e/terminal-ime-commit.e2e.ts:95:1 › each lone jamo an input method commits with no Korean key reaches the program, not only the first (#1244) (1.2s)
+
+  ✓  350 [chromium] › e2e/terminal-ime-commit.e2e.ts:114:3 › a word dictated or picked that no key came with ends a selection, as a typed key does (1.1s)
+
+  ✓  351 [chromium] › e2e/terminal-ime-commit.e2e.ts:114:3 › a syllable that no key came with ends a selection, as a typed key does (941ms)
+
+  ✓  352 [chromium] › e2e/terminal-ime-commit.e2e.ts:114:3 › a lone jamo that no key came with ends a selection, as a typed key does (1.1s)
+
+  ✓  353 [chromium] › e2e/terminal-ime-commit.e2e.ts:163:3 › Shift (ShiftLeft) pressed while a lone jamo waits for its key does not hold the jamo: it types nothing (#1913) (1.2s)
+
+  ✓  354 [chromium] › e2e/terminal-ime-commit.e2e.ts:163:3 › CapsLock (CapsLock) pressed while a lone jamo waits for its key does not hold the jamo: it types nothing (#1913) (1.2s)
+
+  ✓  355 [chromium] › e2e/terminal-ime-commit.e2e.ts:163:3 › HangulMode (Lang1) pressed while a lone jamo waits for its key does not hold the jamo: it types nothing (#1913) (1.1s)
+
+  ✓  356 [chromium] › e2e/terminal-ime-commit.e2e.ts:163:3 › Unidentified (Lang1) pressed while a lone jamo waits for its key does not hold the jamo: it types nothing (#1913) (999ms)
+
+  ✓  357 [chromium] › e2e/terminal-ime-commit.e2e.ts:192:1 › a Korean key whose keyup a blur took does not hold the next committed syllable (#1246) (854ms)
+
+  ✓  358 [chromium] › e2e/terminal-italic-overhang.e2e.ts:43:7 › at 1x › dom: an italic glyph's slant overhangs its cell instead of being cut at the edge (962ms)
+
+  ✓  343 [chromium] › e2e/terminal-end.e2e.ts:104:1 › a reconnect inside a kept program's restart shows it restarting, not an error, then attaches (20.0s)
+
+  ✓  359 [chromium] › e2e/terminal-italic-overhang.e2e.ts:43:7 › at 1x › webgl: an italic glyph's slant overhangs its cell instead of being cut at the edge (2.5s)
+
+  ✓  361 [chromium] › e2e/terminal-italic-overhang.e2e.ts:43:7 › at 2x › dom: an italic glyph's slant overhangs its cell instead of being cut at the edge (797ms)
+
+  ✓  362 [chromium] › e2e/terminal-italic-overhang.e2e.ts:43:7 › at 2x › webgl: an italic glyph's slant overhangs its cell instead of being cut at the edge (2.6s)
+
+  ✓  363 [chromium] › e2e/terminal-open-slow-link.e2e.ts:25:1 › a view opened anew over a slow link draws the end of the history first, never older lines (#3148) (9.0s)
+
+  ✓  364 [chromium] › e2e/terminal-reattach-scroll.e2e.ts:9:1 › a reattach paints no frame with the view up in the history (#1040) (1.2s)
+
+  ✓  365 [chromium] › e2e/terminal-reattach-scroll.e2e.ts:57:1 › a reader up in the history is not pulled to the bottom by a reattach (#1393) (1.8s)
+
+  ✓  366 [chromium] › e2e/terminal-reattach-scroll.e2e.ts:119:1 › a scroll the reader did not make during a reattach does not end the hold (#1394) (1.9s)
+
+  ✓  360 [chromium] › e2e/terminal-end.e2e.ts:146:1 › when the restarted program's view arrives before the old view's reattach, the queued keys still never run (20.0s)
+
+  ✓  368 [chromium] › e2e/terminal-end.e2e.ts:202:1 › a kept program that ends while its view waits for the restart closes its tab (1.3s)
+
+  ✓  367 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:86:1 › lines printed while the link was down are all in the history after the reattach, and nothing is said (#2033) (3.3s)
+
+  ✓  369 [chromium] › e2e/terminal-end.e2e.ts:223:1 › a view that goes away with keys queued says they were not sent, even if the line drops while it asks why (1.7s)
+
+  ✓  370 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:126:1 › a terminal that had not scrolled yet gets back every line printed while the link was down (#5290) (2.8s)
+
+  ✓  372 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:136:1 › a terminal that had not scrolled yet says so when the core has dropped lines since (#5290) (3.4s)
+
+  ✓  373 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:144:1 › a cleared terminal with nothing printed meanwhile says nothing after a reconnect (#5290) (3.8s)
+
+  ✓  374 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:164:1 › a blip with no output adds nothing and says nothing (#2033) (1.6s)
+
+  ✓  371 [chromium] › e2e/terminal-reconnect-input.e2e.ts:14:1 › a bound key pressed during a blip reaches the shell in order with the typing around it (11.4s)
+
+  ✓  375 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:191:1 › output that reaches the core between the repaint and the history read shows each line once (#3655) (1.5s)
+
+  ✓  376 [chromium] › e2e/terminal-reconnect-input.e2e.ts:40:1 › keys typed as the connection was lost are not sent twice, and the person is told, whatever the terminal prints (3.4s)
+
+  ✓  377 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:219:1 › a pane grown before reattach keeps every line and the prompt at the bottom (3.1s)
+
+  ✓  378 [chromium] › e2e/terminal-reconnect-input.e2e.ts:74:3 › two terminals side by side › only the one typed into as the connection was lost is in doubt; the other keeps what is typed for it meanwhile (1.1s)
+
+  ✓  379 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:272:3 › on a large screen › a repaint larger than the stream's credit window still lands after a reattach with lines to add (#3655) (4.4s)
+
+  ✓  381 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:309:1 › a range the reattach cannot read back is said to be missing, for that terminal only (#2033, #2257) (3.9s)
+
+  ✓  382 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:340:3 › on a phone › the terminal keeps its rows while the link is down, and every line printed meanwhile is there after (#2033, #2853) (21.6s)
+
+  ✓  383 [chromium] › e2e/terminal-reconnect-history-gap.e2e.ts:366:3 › on a phone › a terminal opened again after the reconnect plays its history back and says nothing is missing (4.0s)
+foreground render evidence {"painted":[true,true,true,true,true,true],"retainedFlags":[535,497,497,497,497,497,497,497],"runs":[33,33,33,33,33,2,33,2],"over":[]}
+  ✓  384 [chromium] › e2e/terminal-rendering.e2e.ts:140:3 › foreground in one of three panes paints next frame without rendering the shell (#2607) (1.7s)
+title render evidence {"painted":[true,true,true,true,true,true],"retainedFlags":[535,535,525,509,509,509,509],"runs":[33,33,33,33,33,33,2],"over":[]}
+  ✓  385 [chromium] › e2e/terminal-rendering.e2e.ts:140:3 › title in one of three panes paints next frame without rendering the shell (#2607) (1.3s)
+output render evidence unchanged={"painted":[true,true,true,true,true,true],"runs":[]} overflow={"painted":[true,true,true,true,true,true],"runs":[2,2,2,2,2,2]}
+  ✓  386 [chromium] › e2e/terminal-rendering.e2e.ts:243:1 › a terminal's output runs only the components that read its scroll position (#2607) (2.6s)
+
+  ✓  380 [chromium] › e2e/terminal-reconnect-input.e2e.ts:108:1 › a key the program was silent about, long before the connection was lost, is in no doubt (41.4s)
+
+  ✓  387 [chromium] › e2e/terminal-revive.e2e.ts:18:3 › a kept program on another machine that crashes and hc revives › keeps its tab and the revived shell answers in it (3.2s)
+
+  ✓  388 [chromium] › e2e/terminal-reconnect-input.e2e.ts:136:3 › on a phone › an extra key pressed during a blip reaches the shell in order with the typing around it (2.9s)
+
+  ✓  389 [chromium] › e2e/terminal-revive.e2e.ts:40:3 › a kept program on another machine that crashes and hc revives › on a phone, stays in the terminal and the revived shell answers (3.0s)
+
+  ✓  390 [chromium] › e2e/terminal-shift-drag.e2e.ts:32:1 › with mouse tracking off, a plain drag and a Shift drag each select and copy on select (1.7s)
+
+  ✓  391 [chromium] › e2e/terminal-text-drop.e2e.ts:23:1 › text dragged onto the terminal is typed into it, and several lines ask first as a paste does (#4486) (1.3s)
+
+  ✓  393 [chromium] › e2e/terminal-wrap-paint.e2e.ts:59:1 › the harness hands the page the host's own messages, not one message a frame (999ms)
+
+  ✓  392 [chromium] › e2e/terminal-shift-drag.e2e.ts:52:1 › a Shift drag copies the same characters as a plain drag over the same path (#5110) (1.8s)
+
+  ✓  394 [chromium] › e2e/terminal-wrap-paint.e2e.ts:78:5 › desktop wrapped line › a typed wrapped line's continuation row is painted within a frame of the core (1.1s)
+
+  ✓  395 [chromium] › e2e/terminal-shift-drag.e2e.ts:80:1 › a Shift drag and a plain drag let go outside the terminal copy their final range, once (#4486) (1.9s)
+
+  ✓  396 [chromium] › e2e/terminal-wrap-paint.e2e.ts:78:5 › phone wrapped line › a typed wrapped line's continuation row is painted within a frame of the core (2.0s)
+
+  ✓  398 [chromium] › e2e/touch-targets.e2e.ts:81:1 › on the phone every agent row's More, New space and fold button takes a tap anywhere in its 44x44 box (384ms)
+
+  ✓  397 [chromium] › e2e/terminal-shift-drag.e2e.ts:133:5 › 가나다, plain: a drag takes a wide character once past its middle (#5110) (1.9s)
+
+  ✓  400 [chromium] › e2e/terminal-shift-drag.e2e.ts:133:5 › 가나다, Shift: a drag takes a wide character once past its middle (#5110) (1.9s)
+
+  ✓  399 [chromium] › e2e/touch-targets.e2e.ts:94:1 › on the phone every Settings switch takes a tap anywhere in its 44x44 box, on every section (3.2s)
+
+  ✓  402 [chromium] › e2e/traffic-light-clearance.e2e.ts:46:3 › no border or rail edge crosses the macOS window buttons (medium, #3925) (678ms)
+
+  ✓  403 [chromium] › e2e/traffic-light-clearance.e2e.ts:46:3 › no border or rail edge crosses the macOS window buttons (wide, #3925) (698ms)
+
+  ✓  401 [chromium] › e2e/terminal-shift-drag.e2e.ts:133:5 › 👍🚀🎉, plain: a drag takes a wide character once past its middle (#5110) (1.9s)
+
+  ✓  404 [chromium] › e2e/viewer-code.e2e.ts:182:1 › a code file is highlighted by Pierre in the theme's colours, with numbered lines (mockup 01) (1.6s)
+
+  ✓  405 [chromium] › e2e/terminal-shift-drag.e2e.ts:133:5 › 👍🚀🎉, Shift: a drag takes a wide character once past its middle (#5110) (2.0s)
+
+  ✓  407 [chromium] › e2e/terminal-shift-drag.e2e.ts:176:1 › under a program that tracks the mouse, a plain drag is reported to it and selects nothing (1.1s)
+
+  ✓  406 [chromium] › e2e/viewer-code.e2e.ts:220:3 › a Mermaid diagram's boxes keep a visible edge and readable labels in night (1.8s)
+
+  ✓  409 [chromium] › e2e/viewer-code.e2e.ts:220:3 › a Mermaid diagram's boxes keep a visible edge and readable labels in day (1.5s)
+
+  ✓  408 [chromium] › e2e/terminal-shift-drag.e2e.ts:190:1 › under a program that tracks the mouse, Shift and a drag select the text and the program hears nothing (2.2s)
+
+  ✓  411 [chromium] › e2e/viewer-reload.e2e.ts:38:1 › Reload shows a text file's new lines where the old ones were, at the same scroll (1.5s)
+
+  ✓  412 [chromium] › e2e/viewer-reload.e2e.ts:67:1 › Reload keeps the scroll the person left over the line an agent opened the file at (1.2s)
+
+  ✓  410 [chromium] › e2e/viewer-code.e2e.ts:270:1 › a Markdown file opens rendered by Pierre's Words and safe, with Pierre's highlighted fences and a Source view (3.4s)
+
+  ✓  413 [chromium] › e2e/viewer-reload.e2e.ts:108:1 › Reload keeps a search the person opened, with its words, and finds them in the new text (1.4s)
+
+  ✓  414 [chromium] › e2e/waiting-keys-connecting.e2e.ts:27:1 › no card while the terminal is still opening; it shows once the screen is in (1.8s)
+
+  ✓  415 [chromium] › e2e/viewer-reload.e2e.ts:132:1 › Reload of an image keeps its zoom and reads its new size (1.1s)
+
+  ✓  416 [chromium] › e2e/waiting-keys-connecting.e2e.ts:46:1 › a dropped link takes the card down while it reconnects, and the card is back once the session is (1.3s)
+
+  ✓  417 [chromium] › e2e/viewer-reload.e2e.ts:152:1 › Reload of a PDF opens it again at the page and zoom its pane saved, with Find closed (1.3s)
+
+  ✓  418 [chromium] › e2e/waiting-latency.e2e.ts:54:1 › a Claude Code prompt with no dialog gets the strip while every core screen read is held (737ms)
+
+  ✓  419 [chromium] › e2e/viewer-reload.e2e.ts:184:1 › a PDF opened at the page its pane saved shows that page, not the first one (509ms)
+
+  ✓  421 [chromium] › e2e/viewer-reload.e2e.ts:221:3 › phone › a file's own screen on the phone has Reload, and it shows the new text (1.5s)
+  ✓  420 [chromium] › e2e/waiting-latency.e2e.ts:74:1 › Claude Code's dialog gets its card while every core screen read is held, and the card's top edge holds (1.7s)
+
+  ✓  422 [chromium] › e2e/waiting-screen.e2e.ts:25:1 › the digits it shows let it in, and its terminals open (902ms)
+
+  ✓  423 [chromium] › e2e/worktrees-inspector.e2e.ts:93:1 › Worktrees lists every checkout with its state, opens one as a new space and switches to it after (#3209) (2.2s)
+
+  ✓  424 [chromium] › e2e/waiting-screen.e2e.ts:47:3 › once let in, its pairing is told above the devices on desktop until it is put away there (1.9s)
+
+  ✓  426 [chromium] › e2e/waiting-screen.e2e.ts:47:3 › once let in, its pairing is told above the devices on phone until it is put away there (967ms)
+
+  ✓  425 [chromium] › e2e/worktrees-inspector.e2e.ts:125:1 › a new worktree is made from a branch name and opens as a space; a clean one is removed after asking (#3209) (2.3s)
+
+  ✓  427 [chromium] › e2e/waiting-screen.e2e.ts:79:1 › a no from the owner is told as a no, and the same invite is spent at once (1.2s)
+
+  ✓  428 [chromium] › e2e/worktrees-inspector.e2e.ts:156:1 › a folder outside git says so with Retry, never an empty list (#3209) (886ms)
+
+  ✓  429 [chromium] › e2e/waiting-screen.e2e.ts:94:1 › a line lost while it waits, and a wait it gives up, are told apart from a no (910ms)
+SIGTERM: closing all pipes
+SIGTERM: closing all pipes
+
+  ✓  430 [chromium] › e2e/worktrees-inspector.e2e.ts:171:1 › a refreshed list never offers Remove using another checkout's clean state (1.4s)
+
+  ✓  432 [chromium] › e2e/worktrees-inspector.e2e.ts:191:1 › an open removal confirmation respects changes reported on focus (1.1s)
+SIGTERM: closing all pipes
+SIGTERM: closing all pipes
+  ✓  431 [chromium] › e2e/browser-mesh-join.e2e.ts:8:3 › a desktop joins with both confirmations and reaches its learned machine over the relay (3.2s)
+  ✓  433 [chromium] › e2e/desktop-mesh-member.e2e.ts:52:1 › the desktop app on its own computer's host becomes a member of that host's mesh, so the Soniox key can be set (1.6s)
+  ✓  434 [chromium] › e2e/browser-mesh-join.e2e.ts:8:3 › a phone joins with both confirmations and reaches its learned machine over the relay (3.0s)
+  ✓  436 [chromium] › e2e/browser-mesh-join.e2e.ts:84:1 › rejecting the code comparison leaves no membership or join anchor (683ms)
+  ✓  437 [chromium] › e2e/browser-mesh-join.e2e.ts:114:1 › a home-screen join resumes the same code after its page closes for approval (1.3s)
+  ✓  435 [chromium] › e2e/desktop-mesh-member.e2e.ts:141:1 › the desktop app shows no join card for itself, and one for another device of the same name (#4731) (3.0s)
+  ✓  439 [chromium] › e2e/mesh-join-browser.e2e.ts:143:1 › at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach the other machine over the relay (843ms)
+  ✓  440 [chromium] › e2e/mesh-two-tabs.e2e.ts:14:1 › a mesh forgotten in one tab is dropped by the other tab too, with both of its keys (975ms)
+  ✓  441 [chromium] › e2e/mesh-two-tabs.e2e.ts:51:1 › two tabs joining two meshes at once get two identities, one each (2.5s)
+  ✓  442 [chromium] › e2e/mesh-two-tabs.e2e.ts:88:1 › leaving the last mesh in one tab keeps a join running on the default slot in another (LOW-5) (1.9s)
+  ✓  443 [chromium] › e2e/wterm-wheel-range.e2e.ts:20:1 › the first wheel during GPU output scrolls relative to the current end of history (1.2s)
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:29068/v1/hc (hc 0.1.22, session web-e2e-88487ddf)
+end-to-end encrypted at ws://127.0.0.1:29068/v1/e2ee; host d7act7wlfvskoqcz6wl3qbkhim, fingerprint 637F 14AB F652 0FBC AF80 9723 B202 366B 474E 3062
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+hc stays at 0.1.22: DORIFACE_HC_AUTO_UPDATE=0
+doriface-host 0.1.185 listening on ws://127.0.0.1:37359/v1/hc (hc 0.1.22, session web-e2e-b-e84b6f07)
+end-to-end encrypted at ws://127.0.0.1:37359/v1/e2ee; host hqqveyoypoccef3aiob6mkwyg4, fingerprint 568E 4AA4 2B80 E05F 1D5D A196 40C9 CE72 1D7F C861
+started by hand from source: installed agent skills are left as they are; `skill install` updates them
+
+  ✓  438 [chromium] › e2e/browser-mesh-join.e2e.ts:142:3 › a desktop browser whose machine stops › the Machines row reads Reconnecting while the status bar does, not Online (#2421) (11.2s)
+  ✓  444 [chromium] › e2e/notifications-mute-route.e2e.ts:63:1 › a machine muted through this host stays muted when the page goes through that machine's own host (1.7s)
+SIGTERM: closing all pipes
+SIGTERM: closing all pipes
+  ✓  445 [chromium] › e2e/browser-mesh-join.e2e.ts:169:1 › an invite closed with 4401 after the join reaches the host stays on a recoverable page (#4052) (669ms)
+terminal guard: 428 tests checked; 352 terminals ended for 235 tests in 53 specs; most on a core before a test: 6 live, 0 finished (before sidebar.e2e.ts:185 at 1470x956@2 > rows naming a long machine stay inside the list, every cut text keeps a share, an ellipsis and its tooltip, and they refit when the list narrows); left on their cores as 4 workers ended: 0 live, 0 finished; hc processes left by 4 stopped worker hosts: 0
+[WebServer] 2026-12-31T21:27:17.163Z SIGTERM: closing all pipes
+
+
+  1) [chromium] › e2e/cursor-blink-idle.e2e.ts:323:1 › an unfocused pane and a steady cursor do not blink 
+
+    Error: expect(locator).not.toHaveAttribute(expected) failed
+
+    Locator:  locator('[data-focused="true"] [data-terminal]')
+    Expected: not "t1k"
+    Received: "t1k"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "not toHaveAttribute" locator('[data-focused="true"] [data-terminal]') with timeout 5000ms
+      - waiting for locator('[data-focused="true"] [data-terminal]')
+        14 × locator resolved to <div role="group" data-ready="true" data-terminal="t1k" data-selectable="true" data-size-control="off" data-predictor-ready="true" aria-label="sh · home output" data-slot="terminal-viewport" aria-roledescription="terminal" class="wterm min-h-0 flex-1 bg-term-bg">…</div>
+           - unexpected value "t1k"
+
+
+      326 |   await page.getByRole("button", { name: "Split right" }).first().click();
+      327 |   const second = page.locator('[data-focused="true"] [data-terminal]');
+    > 328 |   await expect(second).not.toHaveAttribute("data-terminal", (await first.getAttribute("data-terminal")) ?? "");
+          |                            ^
+      329 |   await expect(second).toContainText("$", { timeout: 15_000 });
+      330 |   await second.getByRole("textbox").focus();
+      331 |   await expect(second).toHaveClass(/\bfocused\b/);
+        at /data/home/work/doriterm/doriterm/apps/web/e2e/cursor-blink-idle.e2e.ts:328:28
+
+    Error Context: test-results/cursor-blink-idle.e2e.ts-a-85728--steady-cursor-do-not-blink-chromium/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/cursor-blink-idle.e2e.ts-a-85728--steady-cursor-do-not-blink-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/cursor-blink-idle.e2e.ts-a-85728--steady-cursor-do-not-blink-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium] › e2e/cursor-blink-idle.e2e.ts:323:1 › an unfocused pane and a steady cursor do not blink 
+  4 skipped
+  440 passed (11.3m)
+error: script "test:e2e" exited with code 1
+##[error]Process completed with exit code 1.
+##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+with:
+  name: web-e2e-4
+  path: apps/web/playwright-report
+apps/web/test-results
+
+  if-no-files-found: ignore
+  retention-days: 1
+  compression-level: 6
+  overwrite: false
+  include-hidden-files: false
+  archive: true
+env:
+  HC_BIN: /data/home/work/_temp/hc/hc
+##[endgroup]
+Multiple search paths detected. Calculating the least common ancestor of all paths
+The least common ancestor is /data/home/work/doriterm/doriterm/apps/web. This will be the root directory of the artifact
+With the provided path, there will be 114 files uploaded
+Artifact name is valid!
+Root directory input is valid!
+Uploading artifact: web-e2e-4.zip
+Beginning upload of artifact content to blob storage
+Uploaded bytes 6432385
+Finished uploading artifact content to blob storage!
+SHA256 digest of uploaded artifact is 2626af07e9212d5c255718778dde3957bd02dfe1e249c8464e025ac7c17f0835
+Finalizing artifact upload
+Artifact web-e2e-4 successfully finalized. Artifact ID 18360579394
+Artifact web-e2e-4 has been successfully uploaded! Final size is 6432385 bytes. Artifact ID is 18360579394
+Artifact download URL: https://github.com/sisyphuslabs/doriterm/actions/runs/53039455710/artifacts/18360579394
+Post job cleanup.
+[command]/usr/bin/git version
+git version 2.56.1
+Temporarily overriding HOME='/data/home/work/_temp/ac5e9eba-24ff-4cbe-8613-1177383ad5fa' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /data/home/work/doriterm/doriterm
+Removing SSH command configuration
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Removing HTTP extra header
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Removing includeIf entries pointing to credentials config files
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+includeif.gitdir:/data/home/work/doriterm/doriterm/.git.path
+includeif.gitdir:/data/home/work/doriterm/doriterm/.git/worktrees/*.path
+includeif.gitdir:/github/workspace/.git.path
+includeif.gitdir:/github/workspace/.git/worktrees/*.path
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/data/home/work/doriterm/doriterm/.git.path
+/data/home/work/_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/data/home/work/doriterm/doriterm/.git.path \/data\/home\/work\/_temp\/git\-credentials\-7c6c071d\-9b93\-43b3\-b972\-539c8e98177b\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/data/home/work/doriterm/doriterm/.git/worktrees/*.path
+/data/home/work/_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/data/home/work/doriterm/doriterm/.git/worktrees/*.path \/data\/home\/work\/_temp\/git\-credentials\-7c6c071d\-9b93\-43b3\-b972\-539c8e98177b\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+/github/runner_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-7c6c071d\-9b93\-43b3\-b972\-539c8e98177b\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+/github/runner_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-7c6c071d\-9b93\-43b3\-b972\-539c8e98177b\.config
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Removing credentials config '/data/home/work/_temp/git-credentials-7c6c071d-9b93-43b3-b972-539c8e98177b.config'
+A job completed hook has been configured by the self-hosted runner administrator
+##[group]Run '/opt/actions-runner/instabox-job-end.sh'
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+##[endgroup]
+Cleaning up orphan processes
