@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
+import { focusesIn, type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { scrollUpAsReader } from "./reader-scroll.ts";
@@ -10,8 +10,6 @@ test.use({ serviceWorkers: "block" });
 
 /** An SGR mouse report, the form a program that asked for `?1006h` is sent a press, a motion or a release in. */
 const MOUSE_REPORT = "\x1b[<";
-/** The focus-in report a program that asked for `?1004h` is sent when the terminal's input takes focus. */
-const FOCUS_IN = "\x1b[I";
 
 /**
  * A terminal scrolled 50 rows back into its history, running a silent program that asked for every mouse movement
@@ -100,6 +98,7 @@ for (const focus of ["in the terminal", "outside the terminal"] as const) {
     expect(row.text).toMatch(/^history-\d{3}-copy$/);
     const before = await position(terminal);
     const sent = socket.sent().length;
+    const framed = socket.sentFrames().length;
     // Moving focus out sends the program its focus-out report, and the release's click its focus-in: on v0.1.16 each
     // report pulled the reader to the live end, so the view then followed output and the drag selected a row below the
     // one the reader had been looking at.
@@ -131,7 +130,7 @@ for (const focus of ["in the terminal", "outside the terminal"] as const) {
       }
       await expect(input).toBeFocused();
       if (focus === "outside the terminal")
-        await expect.poll(() => framesSent(socket, sent, FOCUS_IN)).toBeGreaterThan(0);
+        await expect.poll(() => focusesIn(socket.sentFrames().slice(framed))).toContain(true);
     } finally {
       // Stopped and awaited on every exit, so a failed check above is the only error the run reports (#2118).
       positions = await frames.stop();

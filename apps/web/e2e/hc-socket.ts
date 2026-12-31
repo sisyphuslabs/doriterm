@@ -2,6 +2,7 @@ import type { Page, WebSocketRoute } from "@playwright/test";
 import { type HostHold, holdOf, type Needle } from "./host-holds.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { MACHINE_NAME } from "./machine.ts";
+import { FrameKind } from "../../../packages/protocol/src/frame.ts";
 
 /** A gateway on the LAN rather than on this computer: a lost network concerns it. */
 export const LAN_HC_URL = `ws://studio.lan:${E2E_HOST_PORT}/v1/hc`;
@@ -102,6 +103,10 @@ export function hcFrames(message: Buffer): Buffer[] {
   if (offset < message.byteLength) frames.push(message.subarray(offset));
   return frames;
 }
+
+/** The focus changes among `frames`, in order: true for each the page gained, false for each it lost. */
+export const focusesIn = (frames: readonly Buffer[]): boolean[] =>
+  frames.filter((frame) => frame[4] === FrameKind.Focus).map((frame) => frame[HEADER_BYTES] === 1);
 
 /** The hc frame with its `doc.set` request's version moved off the document's, or the frame itself when it is no write. */
 function staleWrite(frame: Buffer): Buffer {
