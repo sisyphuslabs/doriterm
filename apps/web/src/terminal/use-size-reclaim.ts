@@ -1,5 +1,6 @@
 import { type RefObject, useEffect } from "react";
 import type { TerminalStream } from "@doriface/client";
+import type { WTerm } from "@wterm/react";
 import type { HostSize, ViewGrid } from "./host-size.ts";
 
 /**
@@ -31,4 +32,40 @@ export function useSizeReclaim(
       removeEventListener("pageshow", shown);
     };
   }, [enabled, grid, stream, hostSize]);
+}
+
+/**
+ * The focused pane takes the size back once the person is at the app again. While another viewer is used, a desk pane
+ * without the keyboard draws that viewer's grid, shrunk to fit when it is wider (pty-fit-scale.ts, #3406), and only a
+ * focus of its own terminal or the first input ended that: with the keyboard in the sidebar it stayed so until the
+ * person went to another session and back. Its window coming to the front, or a press anywhere in the app, makes it the
+ * view in use again (HostSize.reclaim). A pane that is not the focused one keeps drawing at the pty's grid (#3594), and
+ * a phone only watching keeps watching until its first input (D1).
+ *
+ * The press is read as its click bubbles out of the app, once the app has acted on it: a press that opens another
+ * session leaves this one, so it takes nothing back for it.
+ */
+export function useInUseReclaim(
+  wt: WTerm | null,
+  stream: RefObject<TerminalStream | null>,
+  hostSize: HostSize,
+  isFocused: RefObject<boolean>,
+): void {
+  useEffect(() => {
+    const view = wt?.element.ownerDocument.defaultView;
+    if (view === null || view === undefined) return undefined;
+    const reclaim = (): void => {
+      if (isFocused.current) hostSize.reclaim(stream.current);
+    };
+    const windowFocused = (event: Event): void => {
+      if (event.target === view) reclaim();
+    };
+    const pressed = (): void => queueMicrotask(reclaim);
+    view.addEventListener("focus", windowFocused);
+    view.addEventListener("click", pressed);
+    return () => {
+      view.removeEventListener("focus", windowFocused);
+      view.removeEventListener("click", pressed);
+    };
+  }, [wt, stream, hostSize, isFocused]);
 }
