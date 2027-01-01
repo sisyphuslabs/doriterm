@@ -71,7 +71,18 @@ export async function putFile(
   const { terminal, name, bytes } = file;
   const whole = async (limit = {}): Promise<string> => {
     options.signal?.throwIfAborted();
-    const data = base64Of(bytes);
+    // Older and remote cores need one string. Yield between blocks, aligned to three
+    // bytes so only the final block has base64 padding.
+    const block = 96 << 10;
+    let data = "";
+    for (let offset = 0; offset < bytes.length; offset += block) {
+      if (offset > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- let input and cancellation run between blocks
+        await new Promise<void>((resume) => setTimeout(resume, 0));
+        options.signal?.throwIfAborted();
+      }
+      data += base64Of(bytes.subarray(offset, offset + block));
+    }
     lastCall();
     return (await connection.call("terminal.put", { terminal, name, data }, limit)).path;
   };

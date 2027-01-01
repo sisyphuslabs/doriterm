@@ -258,3 +258,14 @@ test("draft progress counts acknowledged bytes in each piece", async () => {
   expect((await sent).texts).toEqual(["/t1/a.bin"]);
   expect(progress).toEqual([FIRST_PIECE_BYTES / total, 1]);
 });
+
+test("a large whole-file fallback yields to cancellation before issuing terminal.put", async () => {
+  const stop = new AbortController();
+  const far = core({ features: [] });
+  const sent = sendFiles(far.connection as never, "t1", [bin("large", 1 << 20)], { signal: stop.signal });
+  await turn();
+  stop.abort();
+  await far.drain();
+  expect((await sent).refused).toHaveLength(1);
+  expect(far.methods()).toEqual([]);
+});
