@@ -140,15 +140,15 @@ test("a long line in the field is shown whole, and the keys stay reachable under
   await openInputCard(page);
   const line = "echo the quick brown fox jumps over the lazy dog 한글 $((6*7))";
   await page.keyboard.type(line);
-  // The field takes most of the card's width (the mic and Send sit inline at its end) and wraps, so nothing typed is
-  // scrolled out of sight.
+  // The field fills the row between Add and the mic and Send. Allow three 44 px controls, 8 px between
+  // mic and Send, and 6 px on either edge of the card. The text must still wrap without clipping.
   const cardWidth = (await card(page).boundingBox())?.width ?? Infinity;
   const shown = await field(page).evaluate((el) => ({
     width: el.getBoundingClientRect().width,
     hidden: el.scrollWidth - el.clientWidth,
     clipped: el.scrollHeight - el.clientHeight,
   }));
-  expect(shown.width).toBeGreaterThan(cardWidth * 0.65);
+  expect(shown.width).toBeGreaterThanOrEqual(cardWidth - 3 * 44 - 8 - 2 * 6);
   expect(shown.hidden).toBeLessThanOrEqual(1);
   expect(shown.clipped).toBeLessThanOrEqual(1);
   // The strip keeps its keys reachable under the card beside the two pinned buttons.

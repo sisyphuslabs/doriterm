@@ -248,13 +248,15 @@ export function PhoneKeys(props: PhoneKeysProps) {
     <>
       {visible ? (
         <div ref={barRef} className={place.className} style={place.style}>
-          {card ? (
+          {card && !browsing ? (
             <div
               role="group"
               aria-label="Input card"
               className="motion-arrive [--arrive-duration:var(--duration-card)] [--arrive-ease:var(--ease-enter)] [--arrive-from:translateY(8px)]"
             >
               <InputBox
+                key={current}
+                port={port}
                 fieldRef={cardField}
                 accessory={mic}
                 className="w-full"
