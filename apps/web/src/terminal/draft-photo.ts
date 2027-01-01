@@ -1,12 +1,15 @@
 import { attachmentLabels } from "./attachment-labels.ts";
+const isHeic = (file: File) => /^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
+
+export const isDraftPhoto = (file: File) => isHeic(file) || file.type === "image/jpeg" || /\.jpe?g$/i.test(file.name);
+
 /** Camera JPEGs and HEICs are always redrawn, even below the size limit. Never fall back to sending GPS metadata. */
 export async function draftPhoto(file: File): Promise<File> {
-  const heic = /^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
-  if (!heic && file.type !== "image/jpeg" && !/\.jpe?g$/i.test(file.name)) return file;
+  if (!isDraftPhoto(file)) return file;
   const canvas = document.createElement("canvas");
   try {
     const bitmap = await createImageBitmap(file).catch(async (error: unknown) => {
-      if (!heic) throw error;
+      if (!isHeic(file)) throw error;
       const { heicTo } = await import("heic-to/csp");
       return heicTo({ blob: file, type: "bitmap" });
     });

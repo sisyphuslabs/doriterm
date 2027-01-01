@@ -1,7 +1,7 @@
 import { attachmentLabels } from "../terminal/attachment-labels.ts";
-import { MAX_PUT_BYTES } from "../terminal/file-plan.ts";
-import { draftPhoto } from "../terminal/draft-photo.ts";
-import { quotePaths } from "../terminal/paste-files.ts";
+import { DRAFT_SENT, MAX_PUT_BYTES } from "../terminal/file-plan.ts";
+import { draftPhoto, isDraftPhoto } from "../terminal/draft-photo.ts";
+import { browserToPng, quotePaths, sendable } from "../terminal/paste-files.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 
 type Upload = (file: File, signal: AbortSignal, progress: (fraction: number) => void) => Promise<string>;
@@ -9,11 +9,8 @@ type Upload = (file: File, signal: AbortSignal, progress: (fraction: number) => 
 export function uploadTo(port: TerminalPort | null): Upload {
   return async (file, signal, progress) => {
     if (!port) throw new Error(attachmentLabels().unavailable);
-    const ready = await draftPhoto(file);
-    signal.throwIfAborted();
-    if (ready.size > MAX_PUT_BYTES) throw new Error(attachmentLabels().size(MAX_PUT_BYTES >> 20));
     return new Promise((resolve, reject) => {
-      port.pasteFiles([ready], {
+      port.pasteFiles([file], {
         signal,
         progress,
         staged: ({ texts, refused }) => {
@@ -28,19 +25,23 @@ export function uploadTo(port: TerminalPort | null): Upload {
 
 export interface Chip {
   readonly id: number;
-  readonly file: File;
-  readonly stop: AbortController;
-  path?: string;
+  readonly name: string;
+  file: File;
+  ready?: boolean;
+  tooLarge?: boolean;
+  uploading?: boolean;
   error?: string;
   progress?: number;
 }
 
-/** Keep a phone from decoding several full-resolution photos at once. */
+/** Selection is local. Only Send owns a host transfer, with one signal for all its paths. */
 class DraftFiles {
   private chips: Chip[] = [];
   private listeners = new Set<() => void>();
   private pending = Promise.resolve();
-  private revision = 0;
+  private generation = 0;
+  private nextId = 0;
+  private batch: AbortController | undefined;
 
   read = (): readonly Chip[] => this.chips;
   subscribe = (listener: () => void) => {
@@ -54,48 +55,125 @@ class DraftFiles {
     for (const listener of this.listeners) listener();
   }
 
-  add(file: File, upload: Upload) {
-    const chip = { file, id: ++this.revision, stop: new AbortController() };
+  add(file: File) {
+    this.cancel();
+    const chip = { file, name: file.name, id: ++this.nextId };
     this.chips = [...this.chips, chip];
-    this.start(chip, upload);
+    this.prepare(chip);
+    this.notify();
   }
 
-  retry(chip: Chip, upload: Upload) {
-    this.revision++;
+  retry(chip: Chip) {
+    if (!chip.error || chip.tooLarge || !this.chips.includes(chip)) return;
     delete chip.error;
-    delete chip.progress;
-    this.start(chip, upload);
+    if (!chip.ready) this.prepare(chip);
+    this.notify();
   }
 
-  private start(chip: Chip, upload: Upload) {
-    const { signal } = chip.stop;
+  private rejectSize(chip: Chip) {
+    chip.tooLarge = true;
+    chip.error = attachmentLabels().size(MAX_PUT_BYTES >> 20);
+  }
+
+  // Serialize camera decodes, and retain only the prepared file after conversion.
+  private prepare(chip: Chip) {
+    if (chip.file.size > MAX_PUT_BYTES && !isDraftPhoto(chip.file)) return this.rejectSize(chip);
+    const generation = this.generation;
+    const current = () => generation === this.generation && this.chips.includes(chip);
     this.pending = this.pending.then(async () => {
-      if (signal.aborted) return;
+      if (!current()) return;
       try {
-        chip.path = await upload(chip.file, signal, (fraction) => {
-          chip.progress = fraction;
-          this.notify();
-        });
+        const photo = await draftPhoto(chip.file);
+        if (!current()) return;
+        const { name, blob } = await sendable(photo, browserToPng);
+        if (!current()) return;
+        chip.file = blob === photo ? photo : new File([blob], name, { type: blob.type });
+        if (chip.file.size > MAX_PUT_BYTES) this.rejectSize(chip);
+        else chip.ready = true;
       } catch (error) {
+        if (!current()) return;
         chip.error = error instanceof Error ? error.message : attachmentLabels().failed;
       }
       return this.notify();
     });
+  }
+
+  cancel(reason?: symbol) {
+    if (!this.batch) return;
+    this.batch.abort(reason);
+    this.batch = undefined;
+    for (const chip of this.chips) {
+      delete chip.progress;
+      delete chip.uploading;
+    }
     this.notify();
   }
 
+  suspend() {
+    this.cancel();
+    this.generation++;
+    this.pending = Promise.resolve();
+  }
+
+  resume() {
+    for (const chip of this.chips) if (!chip.ready && !chip.error) this.prepare(chip);
+  }
+
   remove(chip: Chip) {
-    this.revision++;
-    chip.stop.abort();
+    this.cancel();
     this.chips = this.chips.filter((item) => item !== chip);
     this.notify();
   }
 
-  async line(text: string): Promise<string | null> {
-    const version = this.revision;
-    await this.pending;
-    const paths = this.chips.flatMap((chip) => chip.path ?? []);
-    if (version !== this.revision || paths.length !== this.chips.length) return null;
+  clear() {
+    this.suspend();
+    this.chips = [];
+    this.notify();
+  }
+
+  delivered(chips: readonly Chip[]) {
+    this.cancel(DRAFT_SENT);
+    this.chips = this.chips.filter((item) => !chips.includes(item));
+    this.notify();
+  }
+
+  async line(text: string, upload: Upload): Promise<string | null> {
+    if (this.batch || !this.chips.length) return null;
+    this.batch = new AbortController();
+    const { signal } = this.batch;
+    const cancelled = new Promise<null>((resolve) =>
+      signal.addEventListener("abort", () => resolve(null), { once: true }),
+    );
+    await Promise.race([this.pending, cancelled]);
+    if (signal.aborted) return null;
+    if (this.chips.some((chip) => !chip.ready || chip.error)) {
+      this.cancel();
+      return null;
+    }
+    const paths: string[] = [];
+    for (const chip of this.chips) {
+      chip.uploading = true;
+      this.notify();
+      try {
+        const sent = upload(chip.file, signal, (fraction) => {
+          if (signal.aborted || !chip.uploading) return;
+          chip.progress = fraction;
+          this.notify();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- bound memory to one file, in picker order
+        const path = await Promise.race([sent, cancelled]);
+        if (signal.aborted || !path) return null;
+        paths.push(path);
+        delete chip.uploading;
+        this.notify();
+      } catch (error) {
+        if (!signal.aborted) {
+          chip.error = error instanceof Error ? error.message : attachmentLabels().failed;
+          this.cancel();
+        }
+        return null;
+      }
+    }
     return text + (text && !/\s$/.test(text) ? " " : "") + quotePaths(paths).trimEnd();
   }
 }
@@ -108,4 +186,9 @@ export function draftFiles(key: string): DraftFiles {
     files.set(key, draft);
   }
   return draft;
+}
+
+export function discardDraftFiles(key: string) {
+  files.get(key)?.clear();
+  files.delete(key);
 }

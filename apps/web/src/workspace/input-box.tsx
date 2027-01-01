@@ -1,3 +1,4 @@
+import type { HcConnection } from "@doriface/client";
 import { attachmentLabels } from "../terminal/attachment-labels.ts";
 import { CornerDownLeft, Plus } from "lucide-react";
 import {
@@ -17,9 +18,10 @@ import { draftFiles, uploadTo } from "./draft-files.ts";
 import { DraftChips } from "./draft-chips.tsx";
 
 export interface InputBoxProps {
+  readonly connection?: HcConnection;
   readonly port?: RefObject<TerminalPort | null>;
   /** Writes the draft and presses Return: one prompt for the program, its lines together as the field shows them. */
-  readonly onSend: (text: string, sent: () => void) => void;
+  readonly onSend: (text: string, sent: () => void, cancel?: () => void) => void;
   /** Whose draft the field shows: an unsent line is kept per terminal while the keyboard is down. */
   readonly draftKey: string;
   /**
@@ -46,10 +48,18 @@ const MAX_HEIGHT_PX = 5 * 22 + 22;
  * line (#2766). It wraps and grows, so the whole draft is in view while it is written (#949). On the phone it lives in
  * the input card over the keys row, which its toggle opens (#2778): one slim line with the mic and Send inline.
  */
-export function InputBox({ port, onSend, draftKey, fieldRef, accessory, className, style }: InputBoxProps) {
+export function InputBox({ connection, port, onSend, draftKey, fieldRef, accessory, className, style }: InputBoxProps) {
   const [text, setTextState] = useState(() => drafts.get(draftKey) ?? "");
   const files = draftFiles(draftKey);
   const chips = useSyncExternalStore(files.subscribe, files.read, files.read);
+  useLayoutEffect(() => {
+    files.resume();
+    const off = connection?.onClose(() => files.suspend());
+    return () => {
+      off?.();
+      files.suspend();
+    };
+  }, [files, connection]);
   const picker = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -93,19 +103,24 @@ export function InputBox({ port, onSend, draftKey, fieldRef, accessory, classNam
     // With nothing written Enter is still Enter: it presses Return alone, as the Herdr app's card does. A line of spaces is
     // sent as written; a pager or a prompt reads them.
     const deliver = (message: string) =>
-      onSend(message, () => {
-        for (const chip of chips) files.remove(chip);
-        // A protected paste may be waiting while the person changes the draft. Clear only the text that was sent.
-        setText(draftAfterSend(field.current?.value ?? draft, draft));
-      });
+      onSend(
+        message,
+        () => {
+          if (chips.length) files.delivered(chips);
+          // A protected paste may be waiting while the person changes the draft. Clear only the text that was sent.
+          setText(draftAfterSend(field.current?.value ?? draft, draft));
+        },
+        chips.length ? () => files.cancel() : undefined,
+      );
     if (!chips.length) return deliver(line);
     if (!port?.current || waiting) return;
     const target = port.current;
     setWaiting(true);
-    void files.line(line).then((message) => {
+    void files.line(line, uploadTo(target)).then((message) => {
       setWaiting(false);
       // Closing the card or changing terminals cancels a queued Send, never the draft.
       if (message !== null && element && field.current === element && port.current === target) return deliver(message);
+      if (message !== null) files.cancel();
       return undefined;
     });
   };
@@ -125,7 +140,7 @@ export function InputBox({ port, onSend, draftKey, fieldRef, accessory, classNam
           <DraftChips
             chips={chips}
             waiting={waiting}
-            retry={(chip) => files.retry(chip, uploadTo(port.current))}
+            retry={(chip) => files.retry(chip)}
             remove={(chip) => {
               files.remove(chip);
               setWaiting(false);
@@ -153,8 +168,7 @@ export function InputBox({ port, onSend, draftKey, fieldRef, accessory, classNam
                 type="file"
                 multiple
                 onChange={(event) => {
-                  for (const file of Array.from(event.currentTarget.files ?? []))
-                    files.add(file, uploadTo(port.current));
+                  for (const file of Array.from(event.currentTarget.files ?? [])) files.add(file);
                   event.currentTarget.value = "";
                   field.current?.focus();
                 }}

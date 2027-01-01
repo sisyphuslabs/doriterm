@@ -27,7 +27,8 @@ import { focusPair } from "./split-focus.ts";
 import { SplitFocusView } from "./split-focus-view.tsx";
 import { PhoneSessionExtrasContext } from "./phone-session-extras.ts";
 import { PhoneTabsChip, useTabsPlace } from "./phone-tab-switcher.tsx";
-import { PhoneKeys } from "./phone-keys.tsx";
+import { discardDraftFiles } from "./draft-files.ts";
+import { PhoneKeys, useDraftKey } from "./phone-keys.tsx";
 import { KEYS_BAR_HEIGHT, keysBottom, keysPlacement } from "./phone-keys-placement.ts";
 import { useKeyboardBeforeDictation } from "./keyboard-before-dictation.ts";
 import { afterEnd } from "./session-actions.ts";
@@ -302,6 +303,7 @@ function PhoneOutput({ session, focused, connection, current, keyboard, onEnded 
   } = keyboard;
   const sessionMachine = machineOf(session.address);
   const sessionKey = sessionKeyOf(session);
+  const draftKey = useDraftKey(session);
   return (
     <RegionBoundary
       region={`pane:${session.address}`}
@@ -348,6 +350,7 @@ function PhoneOutput({ session, focused, connection, current, keyboard, onEnded 
               // failure shows (afterGrace).
               onEnd={(address, end, started, facts) => {
                 if (!closesTab(end)) return undefined;
+                discardDraftFiles(draftKey);
                 if (end === "finished") recordFinished(connection, address, facts);
                 return afterGrace(session.created_ms, started, () => afterEnd(address, () => onEnded(address)));
               }}
@@ -433,6 +436,7 @@ function SessionHeader({
 function PhoneInputDock({ screen, session, speech, keyboard }: SessionControls) {
   const { port, sticky, inset, keysAt, packs, onPacksChange, placed, upBeforeDictation } = keyboard;
   const { terminal, terminals, onOpen } = screen;
+  const draftKey = useDraftKey(terminal);
   const { browsing, ended, offline, title, host } = session;
   const { voice, mic, dictating, untyped } = speech;
   const { keysOpen, docked } = placed;
@@ -464,6 +468,8 @@ function PhoneInputDock({ screen, session, speech, keyboard }: SessionControls) 
       ) : offline || ended ? null : (
         // Docked, the keys sit under the terminal on the home inset (#2499, #2879).
         <PhoneKeys
+          draftKey={draftKey}
+          connection={screen.connection}
           port={port}
           open={keysOpen}
           docked={docked}

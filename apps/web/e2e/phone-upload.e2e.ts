@@ -1,7 +1,9 @@
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./fixtures.ts";
 import { key, openPhoneTerminal, PHONE, startBrowsing } from "./phone-key-bar.ts";
+import { E2E_HOST_ENV } from "./config.ts";
+import { readSavedEnv } from "./saved-env.ts";
 import { atRest } from "./at-rest.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
@@ -42,6 +44,20 @@ for (const theme of ["day", "night"]) {
     ]);
     await shot("upload");
     await expect(card.getByText("Attached")).toHaveCount(2);
+    const preview = card.locator("img");
+    await expect(preview).toHaveCount(1);
+    await expect(preview).toHaveCSS("object-fit", "cover");
+    const src = await preview.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      return image.src;
+    });
+    const jpeg = await page.evaluate(async (url) => {
+      const blob = await (await fetch(url)).blob();
+      return { size: blob.size, type: blob.type };
+    }, src);
+    expect(jpeg.type).toBe("image/jpeg");
+    await expect(card.getByText("15 B", { exact: true })).toBeVisible();
+    await expect(card.getByText((jpeg.size / 1024).toFixed(1) + " KB", { exact: true })).toBeVisible();
     await shot("ready");
     await expect(field).toBeFocused();
     expect(
@@ -51,10 +67,22 @@ for (const theme of ["day", "night"]) {
     await expect(terminal).not.toContainText("Notes.txt");
     await key(page, "Type in a field").click();
     await expect(card).toHaveCount(0);
+    const released = (url: string) =>
+      page.evaluate(
+        (value) =>
+          fetch(value).then(
+            () => false,
+            () => true,
+          ),
+        url,
+      );
+    await expect.poll(() => released(src)).toBe(true);
     await key(page, "Type in a field").click();
     await expect(field).toHaveValue("Review these files");
     await expect(card.getByText("Attached")).toHaveCount(2);
+    const again = await preview.evaluate((image: HTMLImageElement) => image.src);
     await card.getByLabel("Remove Coast.heic").click();
+    await expect.poll(() => released(again)).toBe(true);
     await field.fill("cat");
     await card.getByLabel("Send").click();
     await expect(terminal).toContainText("card-proof-5872");
@@ -120,6 +148,7 @@ test("failure keeps the text and offers retry and removal", async ({ page }) => 
     .locator("input")
     .setInputFiles({ name: "large.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc((8 << 20) + 1) });
   await expect(card.getByRole("alert")).toContainText("8 MB");
+  await expect(card.getByText("Try again")).toHaveCount(0);
   await card.getByLabel("Remove large.bin").click();
   await expect(field).toHaveValue("keep this");
   await expect(card.getByLabel("Send")).toBeEnabled();
@@ -144,4 +173,69 @@ test("read-only hides the picker and a new terminal has its own draft", async ({
   await key(page, "Type in a field").click();
   await expect(field).toHaveValue("");
   await expect(card.getByText("Beach.jpg")).toHaveCount(0);
+});
+
+test("a large JPEG shrinks before the limit and Send releases its preview", async ({ page }) => {
+  await openPhoneTerminal(page);
+  await key(page, "Type in a field").click();
+  const card = page.getByRole("group", { name: "Input card" });
+  await card.getByLabel("Type into the terminal").fill("test -f");
+  await card.locator("input").setInputFiles({
+    name: "Large.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.concat([readFileSync(beach), Buffer.alloc(8 << 20)]),
+  });
+  await expect(card.getByText("Attached")).toBeVisible();
+  const url = await card.locator("img").evaluate((image: HTMLImageElement) => image.src);
+  const size = await page.evaluate(async (src) => (await (await fetch(src)).blob()).size, url);
+  expect(size).toBeLessThan(1024);
+  await expect(card.getByText(size + " B", { exact: true })).toBeVisible();
+  await card.getByLabel("Send").click();
+  await expect(card.locator("img")).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (src) =>
+          fetch(src).then(
+            () => false,
+            () => true,
+          ),
+        url,
+      ),
+    )
+    .toBe(true);
+});
+
+test("removal during Send unlinks the staged sibling and cancels the pending put", async ({ page }) => {
+  const terminal = await openPhoneTerminal(page);
+  await key(page, "Type in a field").click();
+  const card = page.getByRole("group", { name: "Input card" });
+  const { env } = readSavedEnv(E2E_HOST_ENV);
+  const dir = join(env["XDG_STATE_HOME"] ?? "", "herdr-core", env["HC_SESSION"] ?? "", "files");
+  const staged = () =>
+    existsSync(dir) &&
+    readdirSync(dir, { recursive: true, encoding: "utf8" }).some((name) => name.endsWith("proof.txt"));
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    const gate = new Promise<void>((done) => window.addEventListener("resume-read", () => done(), { once: true }));
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === "waiting.txt") await gate;
+      return read.call(this);
+    };
+  });
+  await card
+    .locator("input")
+    .setInputFiles(
+      ["proof.txt", "waiting.txt"].map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("proof") })),
+    );
+  await expect(card.getByText("Attached")).toHaveCount(2);
+  expect(staged()).toBe(false);
+  await card.getByLabel("Send").click();
+  await expect(card.getByText("Uploading…")).toBeVisible();
+  await expect.poll(staged).toBe(true);
+  await card.getByLabel("Remove waiting.txt").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("resume-read")));
+  await expect.poll(staged).toBe(false);
+  await expect(terminal).not.toContainText("proof.txt");
+  await expect(card.getByLabel("Send")).toBeEnabled();
 });

@@ -11,6 +11,7 @@ import { machineLines } from "./machine-lines.ts";
 import { MarkedInput } from "./marked-input.ts";
 import { pasteInto } from "./terminal-port.ts";
 import { quotePaths } from "./paste-files.ts";
+import { attachmentLabels } from "./attachment-labels.ts";
 import { sendFiles } from "./file-send.ts";
 import { desktopHolder } from "../desktop/local-files.ts";
 import { scrollTerminal } from "./terminal-scroll-store.ts";
@@ -177,7 +178,8 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
   const pasteFiles = useCallback<TerminalInputPath["pasteFiles"]>(
     (files, draft): void => {
       if (draft !== undefined) {
-        void sendFiles(latest.current.connection, address, files, draft).then(draft.staged, () =>
+        const cleanupFailed = () => toasts.add({ type: "warning", title: attachmentLabels().cleanupFailed });
+        void sendFiles(latest.current.connection, address, files, { ...draft, cleanupFailed }).then(draft.staged, () =>
           draft.staged({ texts: [], refused: ["Upload failed"], notes: [] }),
         );
         return;
