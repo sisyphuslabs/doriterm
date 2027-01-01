@@ -5,7 +5,13 @@ import { Touch } from "./touch.ts";
 import { commandModifier, pressWithCommand } from "./platform-keys.ts";
 import { key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 
-test.use({ serviceWorkers: "block", ...PHONE, permissions: ["clipboard-read", "clipboard-write"] });
+test.use({
+  serviceWorkers: "block",
+  ...PHONE,
+  permissions: async ({ browserName }, use) => {
+    await use(browserName === "chromium" ? ["clipboard-read", "clipboard-write"] : ["clipboard-read"]);
+  },
+});
 
 const card = (page: Page) => page.getByRole("group", { name: "Input card", exact: true });
 const field = (page: Page) => card(page).getByLabel("Type into the terminal");
@@ -28,18 +34,21 @@ async function hideKeyboard(page: Page): Promise<void> {
 }
 
 /** Types a Hangul syllable the way the phone's keyboard composes one: the input method owns it until it commits. */
-async function compose(page: Page, syllable: string): Promise<void> {
-  await page.evaluate((text) => {
-    const input = document.querySelector('textarea[aria-label="Type into the terminal"]');
-    if (!(input instanceof HTMLTextAreaElement)) throw new Error("the input field is not on the page");
-    input.focus();
-    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
-    input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: text }));
-    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-    set?.call(input, `${input.value}${text}`);
-    input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: false, data: text }));
-    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: text }));
-  }, syllable);
+async function compose(page: Page, syllable: string, commit = true): Promise<void> {
+  await page.evaluate(
+    ({ text, finish }) => {
+      const input = document.querySelector('textarea[aria-label="Type into the terminal"]');
+      if (!(input instanceof HTMLTextAreaElement)) throw new Error("the input field is not on the page");
+      input.focus();
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: text }));
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      set?.call(input, `${input.value}${text}`);
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: !finish, data: text }));
+      if (finish) input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: text }));
+    },
+    { text: syllable, finish: commit },
+  );
 }
 
 test("the field takes Korean through the input method, and Send writes the line and presses Return", async ({
@@ -262,11 +271,13 @@ test("Send tapped while a syllable is still composing sends the line once and le
   const terminal = await openPhoneTerminal(page);
   await openInputCard(page);
   await page.keyboard.type("echo once-");
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.imeSetComposition", { text: "한", selectionStart: 1, selectionEnd: 1 });
+  const cdp =
+    page.context().browser()?.browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
+  if (!cdp) await compose(page, "한", false);
+  await cdp?.send("Input.imeSetComposition", { text: "한", selectionStart: 1, selectionEnd: 1 });
   await expect(field(page)).toHaveValue("echo once-한");
   await key(page, "Send").click();
-  await cdp.detach();
+  await cdp?.detach();
   await expect(terminal).toContainText("once-한", { timeout: 15_000 });
   await expect(field(page)).toHaveValue("");
   expect(await value(page)).not.toContain("once-한한");
@@ -276,7 +287,8 @@ test("a line pasted into the fixed field waits for Send; Enter only adds a line"
   const terminal = await openPhoneTerminal(page);
   await page.evaluate(() => navigator.clipboard.writeText("echo pasted-$((6*7))"));
   await openInputCard(page);
-  await pressWithCommand(page, `${await commandModifier(page)}+v`, "paste");
+  if (page.context().browser()?.browserType().name() === "webkit") await page.keyboard.press("Control+v");
+  else await pressWithCommand(page, `${await commandModifier(page)}+v`, "paste");
   await expect(field(page)).toHaveValue("echo pasted-$((6*7))");
   expect(await value(page)).not.toContain("pasted-42");
   await page.keyboard.press("Enter");
