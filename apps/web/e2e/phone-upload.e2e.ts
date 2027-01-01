@@ -234,6 +234,8 @@ test("removal during Send unlinks the staged sibling and cancels the pending put
   await expect(card.getByText("Uploading…")).toBeVisible();
   await expect.poll(staged).toBe(true);
   await card.getByLabel("Remove waiting.txt").click();
+  await expect(card.getByLabel("Remove waiting.txt")).toHaveCount(0);
+  await expect(card.getByText("proof.txt")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("resume-read")));
   await expect.poll(staged).toBe(false);
   await expect(terminal).not.toContainText("proof.txt");

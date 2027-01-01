@@ -81,6 +81,7 @@ export function DraftChips({ chips, retry, remove, waiting }: Props) {
                 type="button"
                 className="min-h-11 min-w-11 font-medium"
                 aria-label={labels.retry + " · " + chip.name}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => retry(chip)}
               >
                 {labels.retry}
@@ -90,6 +91,7 @@ export function DraftChips({ chips, retry, remove, waiting }: Props) {
               type="button"
               aria-label={labels.remove(chip.name)}
               className="grid size-11 shrink-0 place-items-center rounded-full"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => remove(chip)}
             >
               <X aria-hidden size={17} />
