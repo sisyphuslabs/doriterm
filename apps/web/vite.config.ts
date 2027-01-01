@@ -152,7 +152,8 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,woff2}"],
         // Shiki's grammars and themes (hundreds of chunks, one per language) are not precached: sw.ts keeps each the
         // first time a file in that language opens (src/pwa/code-chunks.ts).
-        globIgnores: [`**/${CODE_CHUNKS}/**`],
+        // Fetch the HEIC decoder only after native decoding fails on a selected photo.
+        globIgnores: [`**/${CODE_CHUNKS}/**`, "**/assets/heic-to-*.js"],
         // The Nerd Font icons (1.2 MB) are listed but not precached: sw.ts fetches them the first time a page draws one,
         // keeps them, and drops the copies of earlier builds (#967).
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
