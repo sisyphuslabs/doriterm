@@ -14,14 +14,21 @@ export function sendDraft(
   text: string,
   sent: () => void = () => undefined,
   refocus?: () => void,
+  cancel?: () => void,
 ): void {
   if (port === null) return;
   if (/[\r\n]/.test(text))
-    port.paste(text, () => {
-      port.send("\r");
-      sent();
-      refocus?.();
-    });
+    port.paste(
+      text,
+      Object.assign(
+        () => {
+          port.send("\r");
+          sent();
+          refocus?.();
+        },
+        { cancel },
+      ),
+    );
   else {
     port.send(`${text}\r`);
     sent();
