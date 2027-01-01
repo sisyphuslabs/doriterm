@@ -174,8 +174,14 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
   // herdr-app's send_image: files reach the terminal's machine and where they are is pasted there, bracketed when the
   // program asked, so an agent on any machine reads them by path (#701); a file over 8 MB another machine holds is
   // left there and pasted as a reference (#3224).
-  const pasteFiles = useCallback(
-    (files: readonly File[]): void => {
+  const pasteFiles = useCallback<TerminalInputPath["pasteFiles"]>(
+    (files, draft): void => {
+      if (draft !== undefined) {
+        void sendFiles(latest.current.connection, address, files, draft).then(draft.staged, () =>
+          draft.staged({ texts: [], refused: ["Upload failed"], notes: [] }),
+        );
+        return;
+      }
       const holderOf = desktopHolder();
       void sendFiles(latest.current.connection, address, files, holderOf === null ? {} : { holderOf }).then(
         ({ texts, refused, notes }) => {

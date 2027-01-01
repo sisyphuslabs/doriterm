@@ -1,6 +1,14 @@
 import type { TerminalHandle } from "@wterm/react";
 import { type RefObject, useEffect, useMemo } from "react";
 import type { TerminalInput } from "./terminal-view-props.ts";
+import type { SendOutcome } from "./file-send.ts";
+
+/** A draft receives the paths instead of typing them into the live terminal. */
+export interface DraftUpload {
+  readonly staged: (result: SendOutcome) => void;
+  readonly signal: AbortSignal;
+  readonly progress?: (fraction: number) => void;
+}
 
 export interface TerminalPort {
   /** The view's input path, so keys queue through a reconnect in order with typed input. */
@@ -11,11 +19,11 @@ export interface TerminalPort {
    * they cancel it (#2773).
    */
   readonly paste: (text: string, after?: () => void) => void;
-  /** Puts files on the terminal's machine and pastes their paths, as a pasted image does (#701). */
-  readonly pasteFiles: (files: readonly File[]) => void;
+  /** Puts files on the terminal’s machine. A draft receives their paths, otherwise they are pasted (#701). */
+  readonly pasteFiles: (files: readonly File[], draft?: DraftUpload) => void;
   /**
    * Sends a syllable still composing in the terminal's field now, as typed, and ends that composition (#652): a
-   * modifier latched after it applies to the next key only. `send`, `paste` and `pasteFiles` do this first themselves.
+   * modifier latched after it applies to the next key only. `send`, `paste` and a direct file paste do this first themselves.
    */
   readonly commitComposition: () => void;
   readonly focus: () => void;
@@ -196,7 +204,7 @@ export interface OwnedPort extends TerminalPort {
 export function portOf(
   handle: RefObject<TerminalHandle | null>,
   send: (data: TerminalInput) => void,
-  pasteFiles: (files: readonly File[]) => void,
+  pasteFiles: TerminalPort["pasteFiles"],
   softKeyboard: boolean,
 ): OwnedPort {
   let releaseHold: (() => void) | undefined;
@@ -212,9 +220,9 @@ export function portOf(
       commitComposition();
       pasteInto(element, text, after);
     },
-    pasteFiles: (files) => {
-      commitComposition();
-      pasteFiles(files);
+    pasteFiles: (files, draft) => {
+      if (draft === undefined) commitComposition();
+      pasteFiles(files, draft);
     },
     commitComposition,
     focus: () => {
@@ -254,7 +262,7 @@ export function useTerminalPort(
   handle: RefObject<TerminalHandle | null>,
   send: (data: TerminalInput) => void,
   onPort: ((port: TerminalPort | null) => void) | undefined,
-  pasteFiles: (files: readonly File[]) => void,
+  pasteFiles: TerminalPort["pasteFiles"],
   softKeyboard: boolean,
 ): void {
   const port = useMemo(() => portOf(handle, send, pasteFiles, softKeyboard), [handle, send, pasteFiles, softKeyboard]);
