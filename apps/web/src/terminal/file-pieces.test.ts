@@ -236,3 +236,25 @@ describe("a file sent in pieces (#5063)", () => {
     ]);
   });
 });
+
+test("removing a draft file aborts between pieces before the file is committed", async () => {
+  const far = core();
+  const stop = new AbortController();
+  const sent = sendFiles(far.connection as never, "t1", [bin("a.bin", FIRST_PIECE_BYTES + 1)], { signal: stop.signal });
+  await far.drain(() => stop.abort());
+  expect((await sent).texts).toEqual([]);
+  expect(far.methods()).toContain("terminal.put_abort");
+  expect(far.landed.size).toBe(0);
+});
+
+test("draft progress counts acknowledged bytes in each piece", async () => {
+  const far = core();
+  const progress: number[] = [];
+  const total = FIRST_PIECE_BYTES + 1;
+  const sent = sendFiles(far.connection as never, "t1", [bin("a.bin", total)], {
+    progress: (fraction) => progress.push(fraction),
+  });
+  await far.drain();
+  expect((await sent).texts).toEqual(["/t1/a.bin"]);
+  expect(progress).toEqual([FIRST_PIECE_BYTES / total, 1]);
+});

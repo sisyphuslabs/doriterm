@@ -62,9 +62,15 @@ const newTransfer = (): string => {
  * It goes whole, in one call, to a core without pieces, to a terminal on another machine (the core takes pieces only
  * for its own) and when the core has no room for one more transfer.
  */
-export async function putFile(connection: PieceCalls, file: PutFile, lastCall: () => void): Promise<string> {
+export async function putFile(
+  connection: PieceCalls,
+  file: PutFile,
+  lastCall: () => void,
+  options: { signal?: AbortSignal; progress?: (fraction: number) => void } = {},
+): Promise<string> {
   const { terminal, name, bytes } = file;
   const whole = async (limit = {}): Promise<string> => {
+    options.signal?.throwIfAborted();
     const data = base64Of(bytes);
     lastCall();
     return (await connection.call("terminal.put", { terminal, name, data }, limit)).path;
@@ -73,6 +79,7 @@ export async function putFile(connection: PieceCalls, file: PutFile, lastCall: (
   if (!connection.features.has(PUT_CHUNKS_FEATURE) || machineOf(terminal) !== undefined) return whole();
   if (bytes.byteLength <= FIRST_PIECE_BYTES) return wholeInTurn();
 
+  options.signal?.throwIfAborted();
   const transfer = newTransfer();
   let begun = false;
   const begunAt = performance.now();
@@ -90,6 +97,7 @@ export async function putFile(connection: PieceCalls, file: PutFile, lastCall: (
       const params = { transfer, offset, data: base64Of(piece) };
       // oxlint-disable-next-line no-await-in-loop -- the core refuses a piece that overtakes the one before it
       const tookMs = await inTurn(connection, async () => {
+        options.signal?.throwIfAborted();
         const sentAt = performance.now();
         await connection.callByName("terminal.put_chunk", params, answerWithin(piece.byteLength));
         return performance.now() - sentAt;
@@ -97,7 +105,9 @@ export async function putFile(connection: PieceCalls, file: PutFile, lastCall: (
       roundTripMs = Math.min(roundTripMs, tookMs);
       size = nextPiece(size, tookMs, roundTripMs);
       offset += piece.byteLength;
+      options.progress?.(offset / bytes.byteLength);
     }
+    options.signal?.throwIfAborted();
     lastCall();
     return (await connection.callByName("terminal.put_finish", { transfer }, answerWithin(0))).path;
   } catch (error) {

@@ -8,6 +8,8 @@ import { browserToPng, type Sendable, sendable, type ToPng } from "./paste-files
 type Calls = PieceCalls;
 
 export interface SendOptions {
+  readonly signal?: AbortSignal;
+  readonly progress?: (fraction: number) => void;
   readonly toPng?: ToPng;
   /** Where the desktop app found the file on this computer; null in a browser, or for a file no disk backs. */
   readonly holderOf?: (file: File) => Promise<Holder | null>;
@@ -131,7 +133,7 @@ async function sendOne(
       try {
         const bytes = new Uint8Array(await ready.blob.arrayBuffer());
         const lastCall = (): void => void (lastCallSent = !connection.closed);
-        return { text: await putFile(connection, { terminal, name: ready.name, bytes }, lastCall) };
+        return { text: await putFile(connection, { terminal, name: ready.name, bytes }, lastCall, options) };
       } catch (cause) {
         const late = cause instanceof HcTimeoutError;
         // Lost after the last call went out: the host may have written the file, and only its answer is missing.
