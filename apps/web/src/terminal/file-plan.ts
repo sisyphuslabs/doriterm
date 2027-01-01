@@ -1,5 +1,8 @@
 import type { Holder } from "../desktop/local-files.ts";
 
+/** End the transfer lifetime while retaining copies handed to the program. */
+export const DRAFT_SENT = Symbol("draft sent");
+
 /** The most raw bytes one `terminal.put` takes (herdr-core's `put::MAX_BYTES`, 8 MiB): all a browser can send. */
 export const MAX_PUT_BYTES = 8 << 20;
 
