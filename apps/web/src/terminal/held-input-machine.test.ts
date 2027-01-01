@@ -142,7 +142,7 @@ test("a connected machine can still route the old viewer to a dead line (#4113)"
   held.flush();
   held.flush();
   await answersHeard();
-  expect(delivered).toEqual(["o", "한", "\u0003"]);
+  expect(delivered).toEqual(["o한", "\u0003"]);
   jest.advanceTimersByTime(HOLD_MS);
   stop();
 });

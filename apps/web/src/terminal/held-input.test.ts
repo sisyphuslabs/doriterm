@@ -50,12 +50,12 @@ test("input typed while a wake proves the link waits, then reaches the same stre
   expect(sink.took).toEqual([]);
 
   links.settle(link, true);
-  expect(sink.took).toEqual(["a", "b", new Uint8Array([0x0d])]);
+  expect(sink.took).toEqual(["ab", new Uint8Array([0x0d])]);
   expect(held.pending).toEqual([]);
   // Nothing is written twice: a later flush or a second answer has nothing left to send.
   held.flush();
   links.settle(link, true);
-  expect(sink.took).toEqual(["a", "b", new Uint8Array([0x0d])]);
+  expect(sink.took).toEqual(["ab", new Uint8Array([0x0d])]);
 });
 
 test("a link that never proves itself gets none of what waited: it all goes to the next stream, once", () => {
@@ -94,17 +94,37 @@ test("a stream that refuses a write while what waited is flushed keeps the rest,
   );
   held.watch();
   links.start(link);
-  for (const data of ["a", "b", "c"]) held.send(data);
+  for (const data of ["a", "\r", "c"]) held.send(data);
   links.settle(link, true);
   expect(first.took).toEqual(["a"]);
-  expect(held.pending.map(({ data }) => data)).toEqual(["b", "c"]);
+  expect(held.pending.map(({ data }) => data)).toEqual(["\r", "c"]);
   // Input typed after the refusal queues behind what still waits, so nothing overtakes it.
   held.send("d");
-  expect(held.pending.map(({ data }) => data)).toEqual(["b", "c", "d"]);
+  expect(held.pending.map(({ data }) => data)).toEqual(["\r", "c", "d"]);
 
   sink = stream();
   held.flush();
-  expect(sink.took).toEqual(["b", "c", "d"]);
+  expect(sink.took).toEqual(["\r", "cd"]);
+});
+
+test("letters that waited go out in one write; Enter, a paste and an answer are writes of their own (#5837)", () => {
+  const sink = stream();
+  const { held, links } = input(sink);
+  links.start(link);
+  for (const letter of "echo hi") held.send(letter);
+  held.send("\r");
+  held.send("한");
+  held.send("글");
+  held.send("pasted", "paste");
+  held.send("x");
+  held.send("\u001b[A");
+  held.send("y");
+  links.settle(link, true);
+  expect(sink.took).toEqual(["echo hi", "\r", "한글", "pasted", "x", "\u001b[A", "y"]);
+  // What does not wait goes out as it is typed.
+  held.send("a");
+  held.send("b");
+  expect(sink.took.slice(-2)).toEqual(["a", "b"]);
 });
 
 test("another connection's answer releases nothing here", () => {
@@ -202,10 +222,10 @@ test("keys typed after a wake reach the stream once the core answers the wake's 
 
   core.answer();
   await turns();
-  expect(sink.took).toEqual(["a", "b", "c"]);
+  expect(sink.took).toEqual(["abc"]);
   jest.advanceTimersByTime(30_000);
   await turns();
-  expect(sink.took).toEqual(["a", "b", "c"]);
+  expect(sink.took).toEqual(["abc"]);
   store.stop();
 });
 

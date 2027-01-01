@@ -38,7 +38,7 @@ type Record_ =
   | {
       readonly kind: "input";
       readonly to: number;
-      readonly name: number;
+      readonly names: readonly number[];
       readonly program: number;
       readonly breaks: number;
     }
@@ -104,13 +104,13 @@ function shared(id: string) {
       taken += 1;
       if (record?.kind === "question") said.push({ read: record.answer, fail: record.fail });
       else if (record?.kind === "leave") said.push({ read: record.confirmed });
-      else if (record !== undefined && runs[record.to] === record.program) got[record.to]?.push(record.name);
+      else if (record !== undefined && runs[record.to] === record.program) got[record.to]?.push(...record.names);
     }
   };
   const excuse = (nth: number, program: number | undefined): void => {
     for (const record of records)
       if (record.kind === "input" && record.to === nth && record.program === program)
-        if (record.breaks === breaks && !waited.has(record.name)) unknowable.add(record.name);
+        if (record.breaks === breaks) for (const name of record.names) if (!waited.has(name)) unknowable.add(name);
   };
   /** The page hears that a terminal's program is lost, and attaches to the one that runs there now. */
   const lose = (nth: 0 | 1): void => {
@@ -143,7 +143,9 @@ function shared(id: string) {
     const sink: InputSink = {
       write: (data) => {
         if (records !== mine || closed || knows[nth] !== program) return false;
-        mine.push({ kind: "input", to: nth, name: Number.parseInt(String(data), 10), program, breaks });
+        // Letters that waited go out in one write (#5837), each input by a name of its own.
+        const names = [...String(data).matchAll(/\d+/g)].map(([name]) => Number(name));
+        mine.push({ kind: "input", to: nth, names, program, breaks });
         return true;
       },
     };

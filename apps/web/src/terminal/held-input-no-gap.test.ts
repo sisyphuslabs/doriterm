@@ -19,7 +19,9 @@ afterEach(() => {
 const link = sessionLink();
 let terminals = 0;
 
-const nameOf = (data: string | Uint8Array): number => Number.parseInt(String(data), 10);
+/** The inputs in one write: letters that waited go out together (#5837), and each name ends with a space. */
+const namesOf = (data: string | Uint8Array): number[] =>
+  [...String(data).matchAll(/(\d+) /g)].map(([, name]) => Number(name));
 
 /** A terminal that is told each input by a name of its own, so that any gap in what its program got is seen. */
 function numbered() {
@@ -33,7 +35,7 @@ function numbered() {
       if (room <= 0) open = false;
       if (!open) return false;
       room -= 1;
-      took.push(nameOf(data));
+      took.push(...namesOf(data));
       return true;
     },
   };
@@ -94,7 +96,7 @@ function numbered() {
       check();
       held.typeOn();
       // What still waits from before goes first; it is judged with what follows it.
-      given = held.pending.map(({ data }) => nameOf(data));
+      given = held.pending.flatMap(({ data }) => namesOf(data));
     },
   };
 }
@@ -127,7 +129,8 @@ test("a paste that is dropped, for its size or its age, holds what is typed behi
 test("a stream that closes while it is handed what waited: the rest waits for the next one, in order", () => {
   const it = numbered();
   it.closed();
-  for (let at = 0; at < 4; at += 1) it.give("key");
+  // A paste is a write of its own, so the stream closes between two of them.
+  for (let at = 0; at < 4; at += 1) it.give(at % 2 === 0 ? "key" : "paste");
   it.reopened(2);
   it.give("key");
   it.reopened(Number.POSITIVE_INFINITY);

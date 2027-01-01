@@ -210,7 +210,7 @@ test("the first keys wait for the host's clock and then go in order, marked for 
   it.held.send("b");
   expect([it.took, it.held.ready()]).toEqual([[], false]);
   await it.answer(near);
-  expect(it.took).toEqual([`1 ${NEAR} a`, `1 ${NEAR} b`]);
+  expect(it.took).toEqual([`1 ${NEAR} ab`]);
 
   const other = rig(undefined);
   other.held.send("\u001b[?1;2c", "answer");
@@ -556,7 +556,7 @@ for (const [core, lost] of [
     it.held.send("c");
     expect([it.held.held, it.took.length]).toEqual([false, 1]);
     it.stream()?.prints("\u0018\u001b[!p");
-    expect(it.took.map((each) => each.split(" ").at(-1))).toEqual(["a", "b", "c"]);
+    expect(it.took.map((each) => each.split(" ").at(-1))).toEqual(["a", "bc"]);
   });
 }
 

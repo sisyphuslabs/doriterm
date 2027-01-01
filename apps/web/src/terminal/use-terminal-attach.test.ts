@@ -87,7 +87,7 @@ describe("an attach's replay hold (D5)", () => {
     held.send("s");
     const out = stream(holds);
     held.drainTo(streamSink(out));
-    expect(out.sent).toEqual(["automatic \u001b[?62c held=true", "typed l held=true", "typed s held=true"]);
+    expect(out.sent).toEqual(["automatic \u001b[?62c held=true", "typed ls held=true"]);
     // The replay is not cut short: its paint is held until it settles, and the keys' echo comes behind it anyway.
     expect([holds, held.pending]).toEqual([[true], []]);
   });

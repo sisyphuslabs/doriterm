@@ -8,6 +8,7 @@ import type { Refused } from "./input-marks.ts";
 import { addsNothing, isInterrupt, isSignal, lineBegunAfter, textOf } from "./line-begun.ts";
 import type { MachineLines } from "./machine-lines.ts";
 import type { MarkedInput, TypedInput } from "./marked-input.ts";
+import { type HeldEntry, typedRun } from "./held-entry.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 import { type Hold, ownTyping, type TypingStore } from "./typing-state.ts";
 
@@ -34,17 +35,6 @@ export function streamSink(
       return typed === undefined || marked === undefined ? stream.write(data, between) : marked(data, typed, between);
     },
   };
-}
-
-/** One input waiting to be written, with whether the person typed it: the mark lives and goes with the input. */
-export interface HeldEntry {
-  readonly data: TerminalInput;
-  readonly person: boolean;
-  readonly kind: InputKind;
-  /** The keystroke, or when it was pasted or answered. */
-  readonly at: Moment;
-  /** It could not be written when it was given. */
-  readonly waited?: true;
 }
 
 /**
@@ -518,13 +508,14 @@ export class HeldInput {
     let typed = false;
     try {
       for (this.#dropLate(); ; this.#dropLate()) {
-        const [next] = this.pending;
-        if (next === undefined || !this.#markable(next.kind)) break;
+        const [first] = this.pending;
+        if (first === undefined || !this.#markable(first.kind)) break;
+        const { entry: next, count } = this.#spread ? { entry: first, count: 1 } : typedRun(first, this.pending);
         const signal = next.waited === true && isSignal(textOf(next.data));
         if (signal && typed) this.#keepApart("typing");
         if (this.#waitsBehind(textOf(next.data))) break;
         if (!this.#write(sink, next)) break;
-        this.pending.shift();
+        this.pending.splice(0, count);
         typed = next.waited === true && (next.kind === "key" || next.kind === "paste") && !signal;
         const [after] = this.pending;
         if (this.#spread && typed && after !== undefined && isTyped(after))

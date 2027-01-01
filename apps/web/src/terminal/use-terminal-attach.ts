@@ -13,7 +13,8 @@ import { type Backfill, backfillBytes, catchUp, leftOffOf } from "./history-back
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
 import { RepaintLines } from "./repaint-lines.ts";
 import { type EndHolder, fromEndOf, holdFromEnd, readerInputOn } from "./hold-view-from-end.ts";
-import type { HeldEntry, HeldInput } from "./held-input.ts";
+import type { HeldEntry } from "./held-entry.ts";
+import type { HeldInput } from "./held-input.ts";
 import type { KittyPngTranscoder } from "./kitty-png.ts";
 import { nativeSurfacesStore } from "../dsp/native-surfaces.ts";
 import type { DspSession } from "../dsp/session.ts";

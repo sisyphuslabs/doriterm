@@ -131,7 +131,7 @@ test("a session the host refuses to carry on drops the connection, and the store
 });
 
 test.each([
-  ["ok", ["l", "s"], []],
+  ["ok", ["ls"], []],
   ["revoked", [], ["l", "s"]],
 ] as const)(
   "keys typed while a session is carried on go into it only once it is back: %s",
