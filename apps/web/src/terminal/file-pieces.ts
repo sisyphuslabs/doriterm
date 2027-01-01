@@ -93,6 +93,13 @@ export async function putFile(
   options.signal?.throwIfAborted();
   const transfer = newTransfer();
   let begun = false;
+  let aborted = false;
+  const abort = () => {
+    // The core drops partial files itself on connection loss.
+    if (aborted || connection.closed) return;
+    aborted = true;
+    connection.callByName("terminal.put_abort", { transfer }).catch(() => undefined);
+  };
   const begunAt = performance.now();
   try {
     await connection.callByName(
@@ -101,6 +108,8 @@ export async function putFile(
       answerWithin(0),
     );
     begun = true;
+    options.signal?.throwIfAborted();
+    options.signal?.addEventListener("abort", abort, { once: true });
     let roundTripMs = performance.now() - begunAt;
     let size = FIRST_PIECE_BYTES;
     for (let offset = 0; offset < bytes.byteLength;) {
@@ -113,6 +122,7 @@ export async function putFile(
         await connection.callByName("terminal.put_chunk", params, answerWithin(piece.byteLength));
         return performance.now() - sentAt;
       });
+      options.signal?.throwIfAborted();
       roundTripMs = Math.min(roundTripMs, tookMs);
       size = nextPiece(size, tookMs, roundTripMs);
       offset += piece.byteLength;
@@ -123,8 +133,9 @@ export async function putFile(
     return (await connection.callByName("terminal.put_finish", { transfer }, answerWithin(0))).path;
   } catch (error) {
     if (!begun && error instanceof HcRpcError && error.kind === "unavailable") return wholeInTurn();
-    // Without a connection the core drops the pieces itself. The send's own failure is what the person is told.
-    if (!connection.closed) connection.callByName("terminal.put_abort", { transfer }).catch(() => undefined);
+    abort();
     throw error;
+  } finally {
+    options.signal?.removeEventListener("abort", abort);
   }
 }

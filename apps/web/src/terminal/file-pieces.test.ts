@@ -269,3 +269,20 @@ test("a large whole-file fallback yields to cancellation before issuing terminal
   expect((await sent).refused).toHaveLength(1);
   expect(far.methods()).toEqual([]);
 });
+
+test("removal sends put_abort even before a pending chunk is acknowledged", async () => {
+  const far = core();
+  const stop = new AbortController();
+  const sent = sendFiles(far.connection as never, "t1", [bin("a.bin", FIRST_PIECE_BYTES + 1)], { signal: stop.signal });
+  let interrupted = false;
+  await far.drain((calls) => {
+    if (calls[0]?.method === "terminal.put_chunk") {
+      stop.abort();
+      interrupted = far.methods().at(-1) === "terminal.put_abort";
+    }
+  });
+  expect((await sent).texts).toEqual([]);
+  expect(interrupted).toBe(true);
+  expect(far.methods().filter((method) => method === "terminal.put_abort")).toHaveLength(1);
+  expect(far.parts.size).toBe(0);
+});
