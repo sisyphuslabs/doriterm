@@ -112,3 +112,25 @@ test("nothing is painted for a caret, a selection elsewhere, or before the cells
   grid.replaceChildren();
   expect(painted(select(document.body, 0, document.body, document.body.childNodes.length))).toEqual([]);
 });
+
+test("a plain GPU row's columns come from its resolver, not from its span boxes", () => {
+  grid.replaceChildren();
+  const row = document.createElement("div");
+  row.className = "term-row";
+  row.innerHTML = '<span data-cells="4">a한b</span>';
+  grid.appendChild(row);
+  const text = row.querySelector("span")?.firstChild;
+  if (text === null || text === undefined) throw new Error("no text");
+  const columns = [0, 1, 3, 4];
+  const resolver = (at: HTMLElement, node: Node, offset: number) =>
+    at === row ? (node === text ? (columns[offset] ?? null) : null) : null;
+  const range = select(text, 1, text, 2);
+  const rects = selectedCells(range, grid, CELL, COLS, 1, resolver).map(({ row: each, from, to }) => [
+    [...grid.children].indexOf(each),
+    from,
+    to,
+  ]);
+  expect(rects).toEqual([[0, 1, 3]]);
+  const none = selectedCells(range, grid, CELL, COLS, 1, () => null).map(({ from, to }) => [from, to]);
+  expect(none).toEqual([]);
+});

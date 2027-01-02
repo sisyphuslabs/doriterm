@@ -131,16 +131,56 @@ export async function composingCells(terminal: Locator): Promise<Cells> {
   });
 }
 
+/** The cells a string takes in the terminal: wide CJK syllables and emoji two, the rest one. */
+function cellsOfText(text: string): number {
+  let cells = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    const wide =
+      (code >= 0x1100 && code <= 0x115f) ||
+      (code >= 0x2e80 && code <= 0xa4cf) ||
+      (code >= 0xac00 && code <= 0xd7a3) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xfe30 && code <= 0xfe4f) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      (code >= 0x1f300 && code <= 0x1faff) ||
+      (code >= 0x20000 && code <= 0x3fffd);
+    cells += wide ? 2 : 1;
+  }
+  return cells;
+}
+
 /** The two cells of the last committed `text` on the grid; null until the grid's rows hold it. */
 export async function committedCells(terminal: Locator, text: string): Promise<Cells | null> {
-  return terminal.evaluate((element, wanted) => {
+  const found = await terminal.evaluate((element, wanted) => {
     const glyph = [...element.querySelectorAll(".term-grid .term-wide")].findLast(
       (each) => each.textContent === wanted,
     );
-    if (glyph === undefined) return null;
-    const { x, y, width, height } = glyph.getBoundingClientRect();
-    return { x, y, width, height };
+    if (glyph !== undefined) {
+      const { x, y, width, height } = glyph.getBoundingClientRect();
+      return { box: { x, y, width, height } };
+    }
+    for (const row of [...element.querySelectorAll<HTMLElement>(".term-grid .term-row")].toReversed()) {
+      const content = row.textContent ?? "";
+      const at = content.lastIndexOf(wanted);
+      if (at < 0) continue;
+      const cell = Number.parseFloat(getComputedStyle(element).getPropertyValue("--term-cell-width"));
+      if (!(cell > 0)) return null;
+      const { left, top, height } = row.getBoundingClientRect();
+      return { left, top, height, cell, before: content.slice(0, at) };
+    }
+    return null;
   }, text);
+  if (found === null) return null;
+  if ("box" in found) return found.box;
+  const col = cellsOfText(found.before);
+  return {
+    x: found.left + col * found.cell,
+    y: found.top,
+    width: cellsOfText(text) * found.cell,
+    height: found.height,
+  };
 }
 
 /**

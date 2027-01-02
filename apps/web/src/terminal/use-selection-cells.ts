@@ -63,7 +63,9 @@ export function useSelectionCells(wt: WTerm | null): void {
           ? own.map(({ row, from, to }) => cellRect(row, from, to, cell))
           : grid === null || range === null
             ? []
-            : selectedCells(range, grid, cell, wt.cols, ptyFitScaleOf(wt.element));
+            : selectedCells(range, grid, cell, wt.cols, ptyFitScaleOf(wt.element), (row, node, offset) =>
+                wt.columnAtPoint(row, node, offset),
+              );
       wt.setSelectedCells(rects);
       if (rects.length === 0) {
         showText([]);

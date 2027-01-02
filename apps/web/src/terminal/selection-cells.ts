@@ -40,22 +40,34 @@ function textBefore(cell: HTMLElement, node: Node, offset: number): number {
 /**
  * The column a DOM selection point falls on in `row`, counting from the row's left edge in cells. A wide span covers
  * its two cells and a non-ASCII span its one, so a point inside either lands before or after the whole cell; a run of
- * ASCII text has one character per cell, as wterm builds it.
+ * ASCII text has one character per cell, as wterm builds it. A plain GPU row (its text is runs, not cell spans) has
+ * `plainColumn` give its column from the row's text data first.
  */
-export function columnAt(row: HTMLElement, node: Node, offset: number, cell: number, cols: number): number {
+export type ColumnResolver = (row: HTMLElement, node: Node, offset: number) => number | null;
+
+export function columnAt(
+  row: HTMLElement,
+  node: Node,
+  offset: number,
+  cell: number,
+  cols: number,
+  plainColumn?: ColumnResolver,
+): number {
+  const plain = plainColumn?.(row, node, offset);
+  if (plain !== null && plain !== undefined) return plain;
   // A point between a link's own spans is the edge of the one after it, or of the last one's end.
   if (node instanceof HTMLElement && node.classList.contains("term-link")) {
     const after = node.children[offset];
-    if (after !== undefined) return columnAt(row, after, 0, cell, cols);
+    if (after !== undefined) return columnAt(row, after, 0, cell, cols, plainColumn);
     const last = node.lastElementChild;
-    if (last !== null) return columnAt(row, last, last.childNodes.length, cell, cols);
+    if (last !== null) return columnAt(row, last, last.childNodes.length, cell, cols, plainColumn);
   }
   const target = cellOf(row, node);
   if (target === null) {
     const after = row.childNodes[offset];
     if (after === undefined) return cols;
     const at = after instanceof HTMLElement ? after : cellOf(row, after);
-    return at === null ? 0 : columnAt(row, at, 0, cell, cols);
+    return at === null ? 0 : columnAt(row, at, 0, cell, cols, plainColumn);
   }
   const rowBox = row.getBoundingClientRect();
   const box = target.getBoundingClientRect();
@@ -94,7 +106,14 @@ export const cellRect = (row: HTMLElement, from: number, to: number, cell: numbe
  * row from its edge. The rects are in the grid's own pixels; `scale` is what the grid is shown at on screen, where the
  * rows are measured (pty-fit-scale.ts).
  */
-export function selectedCells(range: Range, grid: HTMLElement, cell: number, cols: number, scale = 1): CellRect[] {
+export function selectedCells(
+  range: Range,
+  grid: HTMLElement,
+  cell: number,
+  cols: number,
+  scale = 1,
+  plainColumn?: ColumnResolver,
+): CellRect[] {
   if (range.collapsed || cell <= 0 || cols <= 0 || !range.intersectsNode(grid)) return [];
   const rows = [...grid.querySelectorAll<HTMLElement>(ROW)];
   const firstRow = rows[0];
@@ -110,8 +129,10 @@ export function selectedCells(range: Range, grid: HTMLElement, cell: number, col
     ? (endNode instanceof HTMLElement ? endNode : endNode.parentElement)?.closest<HTMLElement>(ROW)
     : lastRow;
   if (startRow === null || startRow === undefined || endRow === null || endRow === undefined) return [];
-  const startCol = inGrid(startNode) ? columnAt(startRow, startNode, range.startOffset, cell * scale, cols) : 0;
-  const endCol = inGrid(endNode) ? columnAt(endRow, endNode, range.endOffset, cell * scale, cols) : cols;
+  const startCol = inGrid(startNode)
+    ? columnAt(startRow, startNode, range.startOffset, cell * scale, cols, plainColumn)
+    : 0;
+  const endCol = inGrid(endNode) ? columnAt(endRow, endNode, range.endOffset, cell * scale, cols, plainColumn) : cols;
   const rects: CellRect[] = [];
   for (const row of rowsBetween(grid, startRow, endRow)) {
     const from = row === startRow ? startCol : 0;

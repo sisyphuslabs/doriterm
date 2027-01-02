@@ -103,11 +103,14 @@ test("the live rows paint nothing under a WebGL frame, and still select, copy, l
   await installFirstFrame(page);
   await terminal.evaluate((root) => {
     const shown = root.querySelector(".term-grid");
-    const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
-    if (shown === null || row === null) throw new Error("the terminal has no live row");
+    if (shown === null || root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span") === null)
+      throw new Error("the terminal has no live row");
     (Reflect.get(window, "__firstFrame") as FirstFrame)(
       () => !shown.classList.contains("term-gpu-active"),
-      () => Reflect.set(window, "__rowClip", getComputedStyle(row).clipPath),
+      () => {
+        const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
+        Reflect.set(window, "__rowClip", row === null ? null : getComputedStyle(row).clipPath);
+      },
     );
   });
   await page.mouse.move(drag.left, drag.y);
@@ -143,9 +146,9 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
   // No key and no output from here: the loss alone must hand the frame to the rows, sampled in the first frame after it
   // before its paint (as tab-switch-paint.e2e.ts samples).
   await terminal.evaluate((root) => {
-    const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
     const grid = root.querySelector(".term-grid");
-    if (row === null || grid === null) throw new Error("the terminal has no live row");
+    if (grid === null || root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span") === null)
+      throw new Error("the terminal has no live row");
     for (const context of Reflect.get(window, "__webgl") as WebGL2RenderingContext[]) {
       const canvas = context.canvas as OffscreenCanvas;
       canvas.addEventListener("webglcontextlost", () => {
@@ -155,8 +158,9 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
         const observer = new ResizeObserver(() => {
           observer.disconnect();
           probe.remove();
+          const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
           Reflect.set(window, "__afterLoss", {
-            clip: getComputedStyle(row).clipPath,
+            clip: row === null ? null : getComputedStyle(row).clipPath,
             gpu: grid.classList.contains("term-gpu-active"),
           });
         });

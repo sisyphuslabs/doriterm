@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..650644b 100644
+index 67c54bff1d5dac142e242fe8b673f20f24fe0042..650644b8c9915c26339c9a178876cc5e462d4a73 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,26 @@ export interface GpuMetrics {
@@ -84,7 +84,7 @@ index 67c54bf..650644b 100644
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..ae59a67 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..ae59a675a702531fbed25328ddd1b9dd8263c64f 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,34 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -1187,7 +1187,7 @@ index b754b37..ae59a67 100644
      }
  }
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
-index 118caa6..c425e0a 100644
+index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8ab7d7fd45 100644
 --- a/dist/graphics-layer.js
 +++ b/dist/graphics-layer.js
 @@ -71,7 +71,9 @@ export class GraphicsLayer {
@@ -1275,7 +1275,7 @@ index 118caa6..c425e0a 100644
      }
      /** One reusable canvas for scaling and cropping; images paint one at a time. */
 diff --git a/dist/history-selection.d.ts b/dist/history-selection.d.ts
-index b75f1c0..6f870a2 100644
+index b75f1c05b3d789c12ecf908ed0e074e8a61cb249..6f870a2a38ace1ebe624f57816eb2ff7e1fa60d6 100644
 --- a/dist/history-selection.d.ts
 +++ b/dist/history-selection.d.ts
 @@ -9,8 +9,9 @@ export declare class HistorySelection {
@@ -1308,7 +1308,7 @@ index b75f1c0..6f870a2 100644
      /** WTerm calls this only once its current frame has painted. */
      resume(core: TerminalCore): void;
 diff --git a/dist/history-selection.js b/dist/history-selection.js
-index 67ddd4f..3917e7a 100644
+index 67ddd4f62613e6b2a6e6549871418d4078899e9f..3917e7a39a1192c7edb5c3d417a37da398809a62 100644
 --- a/dist/history-selection.js
 +++ b/dist/history-selection.js
 @@ -3,14 +3,15 @@ import { markSelectionChanged, selectionMayExist } from "./selection-state.js";
@@ -1390,7 +1390,7 @@ index 67ddd4f..3917e7a 100644
              owners.delete(this.element.ownerDocument);
          const resolve = this.resolve;
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 689b31a..e0475a2 100644
+index 689b31aa1aef3468aeff93c7fd331cbcd770880a..e0475a2a9ba9e44b96f8c2ea80739a2283f900e2 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -3,6 +3,7 @@ export type { WTermOptions } from "./wterm.js";
@@ -1402,7 +1402,7 @@ index 689b31a..e0475a2 100644
  export { InputHandler } from "./input.js";
  export { DebugAdapter } from "./debug.js";
 diff --git a/dist/input.d.ts b/dist/input.d.ts
-index 3bc52a7..af3758e 100644
+index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..af3758e5be628975f02b22717bce5ecd1ba65b3c 100644
 --- a/dist/input.d.ts
 +++ b/dist/input.d.ts
 @@ -18,8 +18,10 @@ export declare class InputHandler {
@@ -1461,7 +1461,7 @@ index 3bc52a7..af3758e 100644
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..1f1959e 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..4bec6ec4409b7d0ded2f2180fa2aebc1244cab84 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,70 @@ const FIXED_KEYS = {
@@ -1793,7 +1793,9 @@ index 78a86ff..1f1959e 100644
              !e.altKey &&
              e.key.toLowerCase() === "c") {
              const sel = window.getSelection();
-@@ -338,13 +567,16 @@ export class InputHandler {
+@@ -336,15 +565,18 @@ export class InputHandler {
+                 return;
+             }
          }
 -        if (!delivered && (e.metaKey || e.ctrlKey) && e.key === "v") {
 +        if (!delivered && (e.metaKey || e.ctrlKey) && (e.key === "v" || (e.key === "V" && !e.shiftKey))) {
@@ -2467,7 +2469,7 @@ index 78a86ff..1f1959e 100644
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff026..7b5cac3 100644
+index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..da1d2de5316c8ca85c9be238d7786212a1087d97 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
 @@ -1,6 +1,8 @@
@@ -2522,7 +2524,20 @@ index dbff026..7b5cac3 100644
      private _renderedDiscardedCount;
      private _scrollbackTopSpacer;
      private _scrollbackBottomSpacer;
-@@ -83,6 +113,38 @@ export declare class Renderer {
+@@ -52,6 +82,12 @@ export declare class Renderer {
+     private staleRows;
+     private staleScrollback;
+     private forceText;
++    /** The DOM text rows hold plain text runs while the GPU canvas covers or hides them. */
++    private plainRows;
++    /** The GPU canvas turned on or off since the rows were built: the mounted rows must be rebuilt. */
++    private rowsModeStale;
++    /** Rows whose DOM text is a plain GPU run: their columns come from their text, not from span boxes. */
++    private plainTextRows;
+     private searchActive;
+     private gpuPalette;
+     private gpuCursor;
+@@ -83,6 +119,38 @@ export declare class Renderer {
      private syncCellCanvas;
      /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
      private releaseCellImage;
@@ -2561,7 +2576,7 @@ index dbff026..7b5cac3 100644
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      private ensureCellImage;
      /** Expands one row's cell colors into its canvas band and uploads it. */
-@@ -103,7 +165,22 @@ export declare class Renderer {
+@@ -103,7 +171,24 @@ export declare class Renderer {
      }>;
      /** Plain text for the native selection, or null when this terminal does not own it. */
      getSelectionText(): string | null;
@@ -2569,6 +2584,8 @@ index dbff026..7b5cac3 100644
 +    pinRange(core: TerminalCore, range: Range, moved: () => void, toView?: boolean): PinnedRange | null;
 +    /** The text of a range over the drawn rows; see WTerm.rangeText. */
 +    rangeText(range: Range): string | null;
++    /** The cell column of a DOM point in a plain GPU text row, or null when the row's own spans decide its columns. */
++    columnAtPoint(rowEl: HTMLElement, node: Node, offset: number): number | null;
 +    private _linesDropped;
 +    private _stillHolds;
 +    private _pinsMoved;
@@ -2584,7 +2601,7 @@ index dbff026..7b5cac3 100644
      beforeMutation(core: TerminalCore): void;
      /** Resolve a mounted row hit using cell geometry, including wide glyphs. */
      positionAt(target: Element, clientX: number, charWidth: number): TerminalPosition | null;
-@@ -114,6 +191,8 @@ export declare class Renderer {
+@@ -114,6 +199,8 @@ export declare class Renderer {
      /** Turns the color canvas off so block cells keep their own colored spans. */
      setCanvasSuspended(suspended: boolean): void;
      requestSetup(): void;
@@ -2593,7 +2610,7 @@ index dbff026..7b5cac3 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors(): void;
      /** Replaces decorations only, preserving native text selection. */
-@@ -122,8 +201,13 @@ export declare class Renderer {
+@@ -122,8 +209,13 @@ export declare class Renderer {
      get textStale(): boolean;
      /** The next render rebuilds DOM text even when the GPU path could paint. */
      requestText(): void;
@@ -2608,7 +2625,7 @@ index dbff026..7b5cac3 100644
      /** The GPU path can show this frame: live output with nothing that needs DOM. */
      private _gpuEligible;
      private _gpuFrame;
-@@ -135,6 +219,7 @@ export declare class Renderer {
+@@ -135,6 +227,7 @@ export declare class Renderer {
      private _blinkedCursor;
      private _syncBlink;
      private _placeGpuCanvas;
@@ -2617,7 +2634,7 @@ index dbff026..7b5cac3 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..40f4f34 100644
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..9a165face2fd69427be227e61fb2d6ed0d93b8e2 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,7 +1,30 @@
@@ -2711,10 +2728,11 @@ index 05c9353..40f4f34 100644
      const classAttr = className ? ` class="${className}"` : "";
      const styleAttr = style ? ` style="${style}"` : "";
      const opening = `<span${classAttr}${styleAttr}>`;
-@@ -158,8 +225,42 @@ function cellSpanPart(className, style, text) {
+@@ -158,8 +225,95 @@ function cellSpanPart(className, style, text) {
          html: `${opening}${content}</span>`,
          opening: flat ? opening : undefined,
          text: flat ? text : undefined,
++        raw: text,
 +        span: { className, style, text, strike: !flat },
      };
  }
@@ -2751,10 +2769,62 @@ index 05c9353..40f4f34 100644
 +        link.appendChild(cellSpanNode(doc, span));
 +    return link;
 +}
++const SHOW_TEXT_NODES = 4;
++/** Text characters in rowEl before the node: text nodes before a text node, or text outside an element before it. */
++function textLengthBefore(rowEl, node) {
++    const walker = rowEl.ownerDocument.createTreeWalker(rowEl, SHOW_TEXT_NODES);
++    let count = 0;
++    for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
++        if (text === node)
++            break;
++        const position = text.compareDocumentPosition(node);
++        if ((position & 4) !== 0 && (position & 8) === 0)
++            count += text.textContent?.length ?? 0;
++        else
++            break;
++    }
++    return count;
++}
++function textLengthOfFirstChildren(el, count) {
++    let total = 0;
++    for (let i = 0; i < count && i < el.childNodes.length; i++)
++        total += el.childNodes[i].textContent?.length ?? 0;
++    return total;
++}
++/**
++ * The text offset of a DOM point in a plain row's text, Number.POSITIVE_INFINITY for a point at the row's own end past its
++ * children, or null when it is not a point of the row.
++ */
++function plainTextOffset(rowEl, node, offset) {
++    let target = node;
++    let at = offset;
++    if (target instanceof Element && target.classList.contains("term-link")) {
++        if (at < target.children.length)
++            return textLengthBefore(rowEl, target.children[at]);
++        const last = target.lastElementChild;
++        if (last === null)
++            return textLengthBefore(rowEl, target) + (target.textContent?.length ?? 0);
++        target = last;
++        at = last.childNodes.length;
++    }
++    if (target === rowEl) {
++        if (at >= rowEl.childNodes.length)
++            return Number.POSITIVE_INFINITY;
++        return textLengthBefore(rowEl, rowEl.childNodes[at]);
++    }
++    if (target.nodeType === 3)
++        return textLengthBefore(rowEl, target) + Math.min(at, target.textContent?.length ?? 0);
++    if (target instanceof Element) {
++        if (at >= target.childNodes.length)
++            return textLengthBefore(rowEl, target) + (target.textContent?.length ?? 0);
++        return textLengthBefore(rowEl, target) + textLengthOfFirstChildren(target, at);
++    }
++    return null;
++}
  function safeLinkHref(uri) {
      if (!uri)
          return undefined;
-@@ -356,6 +457,18 @@ for (const [codepoint, corner] of Object.entries(ROUNDED_BOX_CORNERS)) {
+@@ -356,6 +510,18 @@ for (const [codepoint, corner] of Object.entries(ROUNDED_BOX_CORNERS)) {
      };
  }
  export class Renderer {
@@ -2773,7 +2843,7 @@ index 05c9353..40f4f34 100644
      get hasImageFlow() {
          return (this.container.parentElement?.classList.contains("has-image-flow") ??
              false);
-@@ -371,9 +484,13 @@ export class Renderer {
+@@ -371,9 +537,13 @@ export class Renderer {
          this._scrollbackRowEls = [];
          this._scrollbackKeys = [];
          this._scrollbackRowHeight = 0;
@@ -2787,7 +2857,16 @@ index 05c9353..40f4f34 100644
          this._scrollbackTopSpacer = null;
          this._scrollbackBottomSpacer = null;
          this.rowText = new WeakMap();
-@@ -395,7 +512,12 @@ export class Renderer {
+@@ -392,10 +562,21 @@ export class Renderer {
+         this.staleRows = new Set();
+         this.staleScrollback = false;
+         this.forceText = false;
++        /** The DOM text rows hold plain text runs while the GPU canvas covers or hides them. */
++        this.plainRows = false;
++        /** The GPU canvas turned on or off since the rows were built: the mounted rows must be rebuilt. */
++        this.rowsModeStale = false;
++        /** Rows whose DOM text is a plain GPU run: their columns come from their text, not from span boxes. */
++        this.plainTextRows = new WeakSet();
          this.searchActive = false;
          this.gpuPalette = null;
          this.gpuCursor = null;
@@ -2800,7 +2879,7 @@ index 05c9353..40f4f34 100644
          this.hostObserver = null;
          this.blinkTimer = null;
          this.cellContext = null;
-@@ -409,6 +531,16 @@ export class Renderer {
+@@ -409,6 +590,16 @@ export class Renderer {
          this.cellSuspended = false;
          this.cellRowHeight = 0;
          this.cellCharWidth = 0;
@@ -2817,7 +2896,7 @@ index 05c9353..40f4f34 100644
          this.container = container;
          this.gpuWanted = options.renderer === "webgl";
          this.colorHost = options.colorHost ?? container;
-@@ -425,6 +557,21 @@ export class Renderer {
+@@ -425,6 +616,21 @@ export class Renderer {
          });
      }
      setup(cols, rows) {
@@ -2839,7 +2918,7 @@ index 05c9353..40f4f34 100644
          this.cols = cols;
          this.rows = rows;
          this.container.innerHTML = "";
-@@ -438,6 +585,7 @@ export class Renderer {
+@@ -438,6 +644,7 @@ export class Renderer {
          this._scrollbackGapSpacers = [];
          this._renderedScrollbackCount = -1;
          this._renderedDiscardedCount = -1;
@@ -2847,7 +2926,7 @@ index 05c9353..40f4f34 100644
          this.cellEnabled = false;
          this.cellRowHeight = 0;
          this.cellCharWidth = 0;
-@@ -482,6 +630,10 @@ export class Renderer {
+@@ -482,6 +689,10 @@ export class Renderer {
              charWidth > 0 &&
              !this.hasImageFlow &&
              !this.cellSuspended &&
@@ -2858,7 +2937,7 @@ index 05c9353..40f4f34 100644
              (this.cellContext ?? (this.cellContext = this.cellCanvas.getContext("2d"))) !== null;
          if (!enabled) {
              const changed = this.cellEnabled;
-@@ -515,6 +667,101 @@ export class Renderer {
+@@ -515,6 +726,101 @@ export class Renderer {
          this.cellCanvas.height = 0;
          this.cellCanvas.hidden = true;
      }
@@ -2960,17 +3039,94 @@ index 05c9353..40f4f34 100644
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      ensureCellImage() {
          if (this.cellImage)
-@@ -571,6 +818,8 @@ export class Renderer {
+@@ -566,11 +872,18 @@ export class Renderer {
+         this.cellBandUsed[rowIndex] = used;
+         this.cellContext.putImageData(image, 0, 0, 0, rowIndex * height, width, height);
+     }
+-    _buildRowContent(rowEl, getCell, lineLen, cursorCol, rowIndex) {
++    _buildRowContent(rowEl, getCell, lineLen, cursorCol, rowIndex, plain = false) {
+         // Each part is one direct child: a cell span, text run, or complete link.
          // Keeping their boundaries lets a redraw preserve unchanged Unicode cells.
          const parts = [];
          let linkHtml = "";
 +        let linkHref = "";
 +        let linkSpans = [];
++        let plainText = "";
++        let plainCells = 0;
++        let plainLinkText = "";
++        let plainLinkCells = 0;
++        let plainLinkSpans = [];
          const content = {
              text: "",
              specialCells: [],
-@@ -612,14 +861,18 @@ export class Renderer {
+@@ -607,26 +920,90 @@ export class Renderer {
+         let canvasUsed = false;
+         let canvasText = "";
+         let canvasCols = 0;
+-        const appendContent = (content, linkKey, uri) => {
++        const flushPlainText = () => {
++            if (!plainText)
++                return;
++            parts.push(cellSpanPart("", columnStyle(plainCells), plainText));
++            plainText = "";
++            plainCells = 0;
++        };
++        const flushPlainLinkText = () => {
++            if (!plainLinkText)
++                return;
++            plainLinkSpans.push(cellSpanPart("", columnStyle(plainLinkCells), plainLinkText).span);
++            plainLinkText = "";
++            plainLinkCells = 0;
++        };
++        const flushPlainLink = () => {
++            flushPlainLinkText();
++            if (plainLinkSpans.length === 0)
++                return;
++            let inner = "";
++            for (const span of plainLinkSpans)
++                inner += cellSpanPart(span.className, span.style, span.text).html;
++            parts.push({
++                html: `<a class="term-link" href="${escapeHTML(linkHref)}" target="_blank" rel="noopener noreferrer">${inner}</a>`,
++                link: { href: linkHref, spans: plainLinkSpans },
++            });
++            plainLinkSpans = [];
++        };
++        const appendContent = (content, linkKey, uri, cells = 1) => {
+             const href = safeLinkHref(uri);
              const nextLinkKey = href ? linkKey : "";
++            if (plain) {
++                if (nextLinkKey !== outputLinkKey) {
++                    if (outputLinkKey)
++                        flushPlainLink();
++                    else
++                        flushPlainText();
++                    if (nextLinkKey) {
++                        linkHref = href;
++                        linkSpans = [];
++                    }
++                    outputLinkKey = nextLinkKey;
++                }
++                const cursor = content.span.className.split(" ").includes("term-cursor");
++                if (outputLinkKey) {
++                    if (cursor) {
++                        flushPlainLinkText();
++                        plainLinkSpans.push(cellSpanPart("term-cursor", columnStyle(cells), content.raw).span);
++                    }
++                    else {
++                        plainLinkText += content.raw;
++                        plainLinkCells += cells;
++                    }
++                }
++                else if (cursor) {
++                    flushPlainText();
++                    parts.push(cellSpanPart("term-cursor", columnStyle(cells), content.raw));
++                }
++                else {
++                    plainText += content.raw;
++                    plainCells += cells;
++                }
++                return;
++            }
              if (nextLinkKey !== outputLinkKey) {
                  if (outputLinkKey)
 -                    parts.push({ html: linkHtml + "</a>" });
@@ -2990,20 +3146,57 @@ index 05c9353..40f4f34 100644
              else
                  parts.push(content);
          };
-@@ -644,7 +897,11 @@ export class Renderer {
+         const flushRun = (endCol) => {
+             if (!runText)
+                 return;
+-            const append = (className, style, text) => appendContent(cellSpanPart(className, style, text), runLinkKey, runLinkUri);
++            const append = (className, style, text, cells) => appendContent(cellSpanPart(className, style, text), runLinkKey, runLinkUri, cells);
+             if (cursorCol >= runStart && cursorCol < endCol) {
+                 const offset = cursorCol - runStart;
+                 const before = runCells.slice(0, offset).join("");
+@@ -634,29 +1011,33 @@ export class Renderer {
+                 const after = runCells.slice(offset + 1).join("");
+                 if (before) {
+                     const style = columnStyle(offset) + runStyle;
+-                    append("", style, before);
++                    append("", style, before, offset);
+                 }
+                 const cursorStyle = cursorCellStyle(runStyle);
+-                append("term-cursor", cursorStyle, cursorChar);
++                append("term-cursor", cursorStyle, cursorChar, 1);
+                 if (after) {
+                     const style = columnStyle(runCells.length - offset - 1) + runStyle;
+-                    append("", style, after);
++                    append("", style, after, runCells.length - offset - 1);
                  }
              }
              else {
 -                const style = columnStyle(runCells.length) + runStyle;
+-                append("", style, runText);
 +                // No decoration or following cell needs the right edge of a plain final run.
 +                // Let the text size it so adding blank cells needs only a text update.
 +                const plainTail = rowIndex >= 0 && endCol === this.cols && !runStyle && !runLinkKey &&
 +                    runStart + runCells.length === this.cols && /^[ -~]+$/.test(runText);
 +                const style = plainTail ? "width:max-content;" : columnStyle(runCells.length) + runStyle;
-                 append("", style, runText);
++                append("", style, runText, runCells.length);
              }
              runText = "";
-@@ -768,7 +1025,10 @@ export class Renderer {
+             runCells = [];
+         };
+-        const appendStyledSpan = (className, style, text, linkKey, linkUri) => {
+-            appendContent(cellSpanPart(className, style, text), linkKey, linkUri);
++        const appendStyledSpan = (className, style, text, linkKey, linkUri, cells = 1) => {
++            appendContent(cellSpanPart(className, style, text), linkKey, linkUri, cells);
+         };
+         const flushCanvasRun = () => {
+             if (!canvasCols)
+                 return;
+-            appendStyledSpan("term-canvas-run", columnStyle(canvasCols), canvasText, "");
++            appendStyledSpan("term-canvas-run", columnStyle(canvasCols), canvasText, "", undefined, canvasCols);
+             canvasText = "";
+             canvasCols = 0;
+         };
+@@ -768,10 +1149,13 @@ export class Renderer {
                  }
                  const ch = cell.chars ?? (cp >= 32 ? String.fromCodePoint(cp) : " ");
                  recordText(ch, col, 2);
@@ -3014,17 +3207,33 @@ index 05c9353..40f4f34 100644
 +                const style = buildCellStyle(cell) + (scale === 1 ? "" : `font-size:${scale}em;`);
                  const cursor = cursorCol >= col && cursorCol < col + 2;
                  const cls = cursor ? "term-wide term-cursor" : "term-wide";
-                 appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri);
-@@ -840,7 +1100,7 @@ export class Renderer {
+-                appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri);
++                appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri, 2);
+                 runStyle = "";
+                 runLinkKey = "";
+                 runLinkUri = undefined;
+@@ -839,8 +1223,18 @@ export class Renderer {
+         }
          flushRun(this.cols);
          flushCanvasRun();
-         if (outputLinkKey)
+-        if (outputLinkKey)
 -            parts.push({ html: linkHtml + "</a>" });
++        if (plain) {
++            if (outputLinkKey)
++                flushPlainLink();
++            else
++                flushPlainText();
++        }
++        else if (outputLinkKey)
 +            parts.push({ html: linkHtml + "</a>", link: { href: linkHref, spans: linkSpans } });
++        if (plain)
++            this.plainTextRows.add(rowEl);
++        else
++            this.plainTextRows.delete(rowEl);
          this.updateRowParts(rowEl, parts);
          this.rowText.set(rowEl, content);
          if (canvasTop)
-@@ -869,6 +1129,19 @@ export class Renderer {
+@@ -869,6 +1263,19 @@ export class Renderer {
                  oldEnd--;
                  newEnd--;
              }
@@ -3044,7 +3253,7 @@ index 05c9353..40f4f34 100644
          }
          if (start === oldEnd && start === newEnd)
              return;
-@@ -893,9 +1166,9 @@ export class Renderer {
+@@ -893,9 +1300,9 @@ export class Renderer {
          }
          const retained = start + parts.length - newEnd;
          const replaced = Math.max(oldEnd - start, newEnd - start);
@@ -3057,7 +3266,7 @@ index 05c9353..40f4f34 100644
          }
          else {
              // Replace only the changed middle, retaining the native text nodes and
-@@ -904,18 +1177,18 @@ export class Renderer {
+@@ -904,24 +1311,24 @@ export class Renderer {
              range.setStart(row, start);
              range.setEnd(row, oldEnd);
              range.deleteContents();
@@ -3076,14 +3285,50 @@ index 05c9353..40f4f34 100644
          }
          this.rowParts.set(row, parts);
      }
-     _updateScrollbackRow(core, sbOffset, rowEl) {
+-    _updateScrollbackRow(core, sbOffset, rowEl) {
++    _updateScrollbackRow(core, sbOffset, rowEl, plain = false) {
          const lineLen = core.getScrollbackLineLen(sbOffset);
 -        this._buildRowContent(rowEl, (col) => core.getScrollbackCell(sbOffset, col), lineLen, -1, -1);
-+        this._buildRowContent(rowEl, (col) => core.getRenderCell?.(sbOffset, col, true) ?? core.getScrollbackCell(sbOffset, col), lineLen, -1, -1);
++        this._buildRowContent(rowEl, (col) => core.getRenderCell?.(sbOffset, col, true) ?? core.getScrollbackCell(sbOffset, col), lineLen, -1, -1, plain);
          const content = this.rowText.get(rowEl);
          const metadata = core.getScrollbackRowMetadata?.(sbOffset);
          content.metadata =
-@@ -1045,8 +1318,10 @@ export class Renderer {
+             metadata && lineLen <= this.cols ? { ...metadata } : null;
+     }
+-    syncScrollback(core, viewport) {
++    syncScrollback(core, viewport, force = false) {
+         const scrollbackCount = core.getScrollbackCount();
+         const rowHeight = viewport?.rowHeight ?? 0;
+         const virtual = viewport !== undefined && rowHeight > 0;
+@@ -952,7 +1359,8 @@ export class Renderer {
+                 this.container.contains(selection.focusNode));
+         // beforeMutation invalidates content even when history counts stay the same
+         // (for example OSC colors). Only scrolls through unchanged rows can reuse it.
+-        const contentUnchanged = this.painted &&
++        const contentUnchanged = !force &&
++            this.painted &&
+             !this.colorsChanged &&
+             hasDiscardedCount &&
+             scrollbackCount === this._renderedScrollbackCount &&
+@@ -1027,14 +1435,15 @@ export class Renderer {
+             previousIndex = index;
+             const key = discardedCount + index;
+             const offset = scrollbackCount - 1 - index;
++            const plain = this.plainRows && (index < firstVisible || index >= firstVisible + visibleRows);
+             let rowEl = previous.get(key);
+             if (!rowEl) {
+                 rowEl = document.createElement("div");
+                 rowEl.className = "term-row term-scrollback-row";
+-                this._updateScrollbackRow(core, offset, rowEl);
++                this._updateScrollbackRow(core, offset, rowEl, plain);
+             }
+             else if (!contentUnchanged) {
+-                this._updateScrollbackRow(core, offset, rowEl);
++                this._updateScrollbackRow(core, offset, rowEl, plain);
+             }
+             if (rowEl !== nextSibling) {
+                 this.container.insertBefore(rowEl, nextSibling ?? this._scrollbackBottomSpacer);
+@@ -1045,8 +1454,10 @@ export class Renderer {
          this._scrollbackRowEls = nextRows;
          this._scrollbackKeys = keys;
          this._renderedScrollbackCount = scrollbackCount;
@@ -3094,7 +3339,7 @@ index 05c9353..40f4f34 100644
          if (this._scrollbackTopSpacer) {
              this._scrollbackTopSpacer.style.height = `${(ordered[0] ?? scrollbackCount) * rowHeight}px`;
          }
-@@ -1054,6 +1329,35 @@ export class Renderer {
+@@ -1054,6 +1465,35 @@ export class Renderer {
              this._scrollbackBottomSpacer.style.height = `${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px`;
          }
      }
@@ -3130,7 +3375,7 @@ index 05c9353..40f4f34 100644
      /** Applies application color overrides; true when any changed. */
      syncColorOverrides(colors = {}) {
          let changed = false;
-@@ -1149,20 +1453,36 @@ export class Renderer {
+@@ -1149,21 +1589,44 @@ export class Renderer {
              this.needsSetup = false;
              resized = true;
          }
@@ -3162,6 +3407,13 @@ index 05c9353..40f4f34 100644
 +            // The DOM shows this frame, and the next GPU frame draws the whole grid before the canvas is shown again.
 +            this._releaseGpuLater();
 +        }
++        // While the GPU canvas shows, the DOM text rows are plain runs: one span of text (split at links and the
++        // cursor) instead of one span per cell or wide glyph, so a Korean screen exposes a few dozen nodes to the
++        // accessibility tree instead of thousands (#3664). Rows the canvas turned on or off for are rebuilt whole.
++        const plainRows = this.gpuShown;
++        const rowsStale = this.rowsModeStale || plainRows !== this.plainRows;
++        this.rowsModeStale = false;
++        this.plainRows = plainRows;
 +        const pinned = this._pinnedRows(viewport);
 +        const selectedRows = positions && pinned
 +            ? { start: Math.min(positions.start.row, pinned.start), end: Math.max(positions.end.row, pinned.end) }
@@ -3173,20 +3425,32 @@ index 05c9353..40f4f34 100644
 -            selectedRows: positions
 -                ? { start: positions.start.row, end: positions.end.row }
 -                : undefined,
+-        });
 +            selectedRows,
-         });
++        }, rowsStale);
          this.graphics.reconcile(core, {
              scrollTop: viewport?.scrollTop ?? 0,
-@@ -1200,7 +1520,7 @@ export class Renderer {
+             clientHeight: viewport?.clientHeight ?? 0,
+@@ -1188,7 +1651,8 @@ export class Renderer {
+             cursor.col !== this.prevCursorCol ||
+             cursorVisible !== this.prevCursorVisible;
+         for (let r = 0; r < this.rows; r++) {
+-            const isDirty = this.colorsChanged ||
++            const isDirty = rowsStale ||
++                this.colorsChanged ||
+                 resized ||
+                 canvasChanged ||
+                 freshRows?.has(r) ||
+@@ -1200,7 +1664,7 @@ export class Renderer {
              const hasCursor = r === cursor.row;
              if (isDirty || hadCursor || (hasCursor && needsCursorUpdate)) {
                  const cCol = hasCursor && cursorVisible ? cursor.col : -1;
 -                this._buildRowContent(this.rowEls[r], (col) => core.getCell(r, col), this.cols, cCol, r);
-+                this._buildRowContent(this.rowEls[r], (col) => core.getRenderCell?.(r, col) ?? core.getCell(r, col), this.cols, cCol, r);
++                this._buildRowContent(this.rowEls[r], (col) => core.getRenderCell?.(r, col) ?? core.getCell(r, col), this.cols, cCol, r, plainRows);
              }
              const content = this.rowText.get(this.rowEls[r]);
              if (content) {
-@@ -1218,10 +1538,16 @@ export class Renderer {
+@@ -1218,10 +1682,16 @@ export class Renderer {
          // Newly mounted history moves the live rows; keep the canvas over them.
          if (this.gpuShown)
              this._placeGpuCanvas();
@@ -3204,7 +3468,7 @@ index 05c9353..40f4f34 100644
      }
      /** Mounted rows in chronological, retained-buffer coordinates. */
      *searchRows() {
-@@ -1245,6 +1571,81 @@ export class Renderer {
+@@ -1245,6 +1715,108 @@ export class Renderer {
              return null;
          return getSelectionText(terminal, this.selectionRows());
      }
@@ -3212,6 +3476,33 @@ index 05c9353..40f4f34 100644
 +    rangeText(range) {
 +        const terminal = this.container.parentElement;
 +        return (terminal && readRange(terminal, this.selectionRows(), range, true)?.text) ?? null;
++    }
++    /**
++     * The cell column of a DOM point in a plain GPU text row (see columnAtPoint on WTerm), or null when the row's own
++     * spans decide its columns.
++     */
++    columnAtPoint(rowEl, node, offset) {
++        if (!this.plainTextRows.has(rowEl))
++            return null;
++        const content = this.rowText.get(rowEl);
++        if (!content || (!rowEl.contains(node) && node !== rowEl))
++            return null;
++        const at = plainTextOffset(rowEl, node, offset);
++        if (at === null)
++            return null;
++        if (at === Number.POSITIVE_INFINITY)
++            return this.cols;
++        let delta = 0;
++        for (const cell of content.specialCells) {
++            // Inside a cell of several code units is after the whole cell; at its start is before it.
++            if (at > cell.start && at < cell.end)
++                return Math.min(this.cols, Math.max(0, cell.col + cell.width));
++            if (at === cell.start)
++                return Math.min(this.cols, Math.max(0, cell.col));
++            if (cell.end <= at)
++                delta += cell.width - (cell.end - cell.start);
++        }
++        return Math.min(this.cols, Math.max(0, at + delta));
 +    }
 +    /**
 +     * Pins a range over the painted rows to the cells it selects, as the native selection is tracked, for a selection a
@@ -3286,7 +3577,7 @@ index 05c9353..40f4f34 100644
      *selectionRows() {
          for (const row of this.searchRows()) {
              const content = this.rowText.get(row.element);
-@@ -1252,10 +1653,169 @@ export class Renderer {
+@@ -1252,10 +1824,169 @@ export class Renderer {
                  yield { ...row, content };
          }
      }
@@ -3456,7 +3747,7 @@ index 05c9353..40f4f34 100644
      /** Resolve a mounted row hit using cell geometry, including wide glyphs. */
      positionAt(target, clientX, charWidth) {
          if (!this.painted || this.needsSetup || charWidth <= 0)
-@@ -1330,6 +1890,11 @@ export class Renderer {
+@@ -1330,6 +2061,11 @@ export class Renderer {
      requestSetup() {
          this.needsSetup = true;
      }
@@ -3468,7 +3759,7 @@ index 05c9353..40f4f34 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1349,15 +1914,34 @@ export class Renderer {
+@@ -1349,15 +2085,34 @@ export class Renderer {
      requestText() {
          this.forceText = true;
      }
@@ -3506,7 +3797,7 @@ index 05c9353..40f4f34 100644
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1372,28 +1956,47 @@ export class Renderer {
+@@ -1372,28 +2127,47 @@ export class Renderer {
          if (!this.gpu) {
              this.gpu = GpuGrid.create();
              if (!this.gpu) {
@@ -3558,7 +3849,7 @@ index 05c9353..40f4f34 100644
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +2020,62 @@ export class Renderer {
+@@ -1417,16 +2191,62 @@ export class Renderer {
                  return false;
              }
          }
@@ -3623,17 +3914,21 @@ index 05c9353..40f4f34 100644
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1440,6 +2089,9 @@ export class Renderer {
+@@ -1440,6 +2260,13 @@ export class Renderer {
              this.gpu.canvas.hidden = false;
              this.container.classList.add("term-gpu-active");
              this.gpuShown = true;
++            // The live rows and the hidden history rows switch to plain text runs on the next text render.
++            this.rowsModeStale = true;
++            for (let r = 0; r < this.rows; r++)
++                this.staleRows.add(r);
 +            this._cancelGpuRelease();
 +            // A canvas kept through DOM frames still holds a frame: the rows under it stop painting again (_hideGpu).
 +            this._syncGpuFramed();
          }
          this.painted = true;
          return true;
-@@ -1460,10 +2112,14 @@ export class Renderer {
+@@ -1460,10 +2287,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -3650,7 +3945,7 @@ index 05c9353..40f4f34 100644
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1471,15 +2127,20 @@ export class Renderer {
+@@ -1471,15 +2302,20 @@ export class Renderer {
          const host = this.container.parentElement;
          if (!host || this.hostObserver)
              return;
@@ -3673,7 +3968,7 @@ index 05c9353..40f4f34 100644
          });
      }
      /** The cursor with the CSS blink phase applied: on for the first half second. */
-@@ -1500,23 +2161,110 @@ export class Renderer {
+@@ -1500,24 +2336,113 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -3784,9 +4079,12 @@ index 05c9353..40f4f34 100644
 +        // The DOM shows this frame: its rows paint again at once, whatever frees the canvas after.
 +        this.container.classList.remove("term-gpu-framed");
          this.gpuShown = false;
++        // The rows were plain text runs under the canvas: the DOM path rebuilds them as styled cells.
++        this.rowsModeStale = true;
      }
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
-@@ -1529,12 +2277,23 @@ export class Renderer {
+     _readPalette() {
+@@ -1529,12 +2454,23 @@ export class Renderer {
              const m = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
              return m ? (Number(m[0]) << 16) | (Number(m[1]) << 8) | Number(m[2]) : 0;
          };
@@ -3810,7 +4108,7 @@ index 05c9353..40f4f34 100644
          };
          probe.remove();
          return palette;
-@@ -1542,6 +2301,9 @@ export class Renderer {
+@@ -1542,6 +2478,9 @@ export class Renderer {
      destroy() {
          this.hostObserver?.disconnect();
          this.hostObserver = null;
@@ -3821,7 +4119,7 @@ index 05c9353..40f4f34 100644
          this.gpu?.destroy();
          this.gpu = null;
 diff --git a/dist/selection-range.d.ts b/dist/selection-range.d.ts
-index 33760ed..5abb7de 100644
+index 33760edfc12d261973790026e79707b33addddf7..5abb7deb26fb4788f06f12d8303511ed9d97d230 100644
 --- a/dist/selection-range.d.ts
 +++ b/dist/selection-range.d.ts
 @@ -1,6 +1,8 @@
@@ -3834,7 +4132,7 @@ index 33760ed..5abb7de 100644
  /** Both edges include the complete cell at their coordinates. */
  export interface SelectionRange {
 diff --git a/dist/selection-range.js b/dist/selection-range.js
-index f51eb74..b4462e6 100644
+index f51eb74954d2288367b7b564185e8cf59bfb57d6..b4462e6cf1ebe7a74936cbe468b9f7e611adbba2 100644
 --- a/dist/selection-range.js
 +++ b/dist/selection-range.js
 @@ -3,6 +3,8 @@ export const MAX_SELECTION_TEXT = 1024 * 1024;
@@ -3847,7 +4145,7 @@ index f51eb74..b4462e6 100644
  export function selectionRange(core, position, unit) {
      const history = core.getScrollbackCount();
 diff --git a/dist/selection.d.ts b/dist/selection.d.ts
-index 6c796cf..c5562be 100644
+index 6c796cf057cc277086d38e869cd0b3fd07acdd74..c5562be3373433cfd0ec79ef97689ed1e532abd3 100644
 --- a/dist/selection.d.ts
 +++ b/dist/selection.d.ts
 @@ -35,6 +35,18 @@ export declare function readSelection(terminal: HTMLElement, rows: Iterable<Sele
@@ -3870,7 +4168,7 @@ index 6c796cf..c5562be 100644
  export declare function cellAtOffset(content: RenderedRowText, offset: number, end: boolean): {
      col: number;
 diff --git a/dist/selection.js b/dist/selection.js
-index e7d2955..7f7aed3 100644
+index e7d295561a05873e27f17b962141cafe4e49f932..7f7aed314338bc3f355ea843d69e8189ffcec4e5 100644
 --- a/dist/selection.js
 +++ b/dist/selection.js
 @@ -35,9 +35,6 @@ export function readSelection(terminal, rows) {
@@ -3942,7 +4240,7 @@ index e7d2955..7f7aed3 100644
  /** Anchor an edge to an included cell, so an end at a wrap follows that cell. */
  export function cellAtOffset(content, offset, end) {
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index f4a9d5d..2a85e80 100644
+index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..22139f80eeffc60ab074da97b8731b5f1c86ef39 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -1,5 +1,6 @@
@@ -4048,7 +4346,7 @@ index f4a9d5d..2a85e80 100644
      /** Enable or stop polite announcements without changing terminal focus. */
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
-@@ -178,12 +234,31 @@ export declare class WTerm {
+@@ -178,12 +234,33 @@ export declare class WTerm {
      private _deliverInput;
      /** Pause pane painting without buffering output or stopping terminal effects. */
      setRenderingPaused(paused: boolean): void;
@@ -4071,6 +4369,8 @@ index f4a9d5d..2a85e80 100644
 +     * a line's text left in, since trimming them is a setting. Null when some of its rows are not drawn.
 +     */
 +    rangeText(range: Range): string | null;
++    /** The cell column of a DOM point in a plain GPU text row, or null when the row's own spans give it. */
++    columnAtPoint(rowEl: HTMLElement, node: Node, offset: number): number | null;
 +    /**
 +     * What is drawn at a point of the page, or on the row nearest to it, whatever output has arrived since, as a range over
 +     * the drawn rows: the word or line there, or the `edge` where a drag cuts the text, a collapsed range. Null on live rows
@@ -4080,7 +4380,7 @@ index f4a9d5d..2a85e80 100644
      getSelectionText(): string | null;
      /** Select retained history and the active screen without mounting extra rows. */
      selectAll(): Promise<boolean>;
-@@ -204,6 +279,8 @@ export declare class WTerm {
+@@ -204,6 +281,8 @@ export declare class WTerm {
      private _syncText;
      private _scheduleRender;
      private _cancelScheduledRender;
@@ -4089,7 +4389,7 @@ index f4a9d5d..2a85e80 100644
      private static _flushRenders;
      private _updateSynchronizedOutput;
      private _armSynchronizedOutputFallback;
-@@ -230,10 +307,14 @@ export declare class WTerm {
+@@ -230,10 +309,14 @@ export declare class WTerm {
      private _windowSizeResponse;
      private _pixelSize;
      private _lockHeight;
@@ -4105,7 +4405,7 @@ index f4a9d5d..2a85e80 100644
      /** Reserves the part of the element the keyboard covers, below the grid. */
      private _keyboardSpacer;
      private _keyboardInset;
-@@ -248,6 +329,7 @@ export declare class WTerm {
+@@ -248,6 +331,7 @@ export declare class WTerm {
      private _visibleContentHeight;
      /** Keeps the grid's last row above the keyboard while the element scrolls to the bottom. */
      private _setKeyboardInset;
@@ -4114,7 +4414,7 @@ index f4a9d5d..2a85e80 100644
      destroy(): void;
  }
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e..00f08c1 100644
+index 581372e9dc3fe2213fac13e8de8d4dd975fad059..51009e39cd4277625e0e3afdd28760a741b75aac 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,7 +13,28 @@ import { SearchController, } from "./search.js";
@@ -4924,7 +5224,7 @@ index 581372e..00f08c1 100644
      /** Capture retained history and the active screen without changing selection. */
      readText(options = {}) {
          if (this._destroyed || !this.renderer || !this.bridge)
-@@ -923,6 +1378,26 @@ export class WTerm {
+@@ -923,6 +1378,32 @@ export class WTerm {
          return captured;
      }
      /** Read the terminal selection with terminal line and cell semantics. */
@@ -4940,6 +5240,12 @@ index 581372e..00f08c1 100644
 +    rangeText(range) {
 +        return this.renderer?.rangeText(range) ?? null;
 +    }
++    /** The cell column of a DOM point in a plain GPU text row, or null when the row's own spans give it. */
++    columnAtPoint(rowEl, node, offset) {
++        if (this._destroyed)
++            return null;
++        return this.renderer?.columnAtPoint(rowEl, node, offset) ?? null;
++    }
 +    drawnUnit(clientX, clientY, unit, nearest = false, live = nearest || !this.bridge?.mouseTracking?.(), from) {
 +        if (this._destroyed)
 +            return null;
@@ -4951,7 +5257,7 @@ index 581372e..00f08c1 100644
      getSelectionText() {
          if (this._destroyed)
              return null;
-@@ -957,7 +1432,6 @@ export class WTerm {
+@@ -957,7 +1438,6 @@ export class WTerm {
          if (!rectangle)
              return false;
          this._historySelection.selectRectangle(rectangle);
@@ -4959,7 +5265,7 @@ index 581372e..00f08c1 100644
          return true;
      }
      _selectUnit(position, unit) {
-@@ -1036,7 +1510,7 @@ export class WTerm {
+@@ -1036,7 +1516,7 @@ export class WTerm {
                      return;
                  const mark = document.createElement("div");
                  mark.className = `term-search-match${selected ? " term-search-active" : ""}`;
@@ -4968,7 +5274,7 @@ index 581372e..00f08c1 100644
                  fragment.appendChild(mark);
              };
              for (let i = low; i < matches.length && matches[i].start.row <= row; i++) {
-@@ -1070,12 +1544,25 @@ export class WTerm {
+@@ -1070,12 +1550,25 @@ export class WTerm {
      }
      /** Brings the DOM text current once GPU-painted output goes quiet. */
      _scheduleTextSync() {
@@ -4997,7 +5303,7 @@ index 581372e..00f08c1 100644
      }
      _syncText() {
          if (!this.renderer?.textStale || this._destroyed)
-@@ -1102,6 +1589,12 @@ export class WTerm {
+@@ -1102,6 +1595,12 @@ export class WTerm {
              renderFrameId = null;
          }
      }
@@ -5010,7 +5316,7 @@ index 581372e..00f08c1 100644
      static _flushRenders() {
          renderFrameId = null;
          const frames = new Map();
-@@ -1148,14 +1641,20 @@ export class WTerm {
+@@ -1148,14 +1647,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -5033,7 +5339,7 @@ index 581372e..00f08c1 100644
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1165,9 +1664,10 @@ export class WTerm {
+@@ -1165,9 +1670,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -5045,7 +5351,7 @@ index 581372e..00f08c1 100644
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1178,7 +1678,7 @@ export class WTerm {
+@@ -1178,7 +1684,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -5054,7 +5360,7 @@ index 581372e..00f08c1 100644
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1240,11 +1740,13 @@ export class WTerm {
+@@ -1240,11 +1746,13 @@ export class WTerm {
                      dirtyCount++;
              }
          }
@@ -5071,7 +5377,7 @@ index 581372e..00f08c1 100644
          const style = getComputedStyle(this.element);
          const padding = (parseFloat(style.paddingTop) || 0) +
              (parseFloat(style.paddingBottom) || 0);
-@@ -1284,12 +1786,13 @@ export class WTerm {
+@@ -1284,12 +1792,13 @@ export class WTerm {
              return;
          const t0 = this.debug ? performance.now() : 0;
          this.renderer.render(this.bridge, {
@@ -5089,7 +5395,7 @@ index 581372e..00f08c1 100644
              scrollbackDiscardedCount: frame.discardedCount,
              charWidth: this._charWidth,
              live: frame.followOutput,
-@@ -1325,6 +1828,8 @@ export class WTerm {
+@@ -1325,6 +1834,8 @@ export class WTerm {
              !this._canRender() ||
              this._synchronizedOutputState === "held")
              return;
@@ -5098,7 +5404,7 @@ index 581372e..00f08c1 100644
          this.input?.syncInputPosition();
          if (this._searchReveal) {
              this._searchReveal = false;
-@@ -1343,7 +1848,8 @@ export class WTerm {
+@@ -1343,7 +1854,8 @@ export class WTerm {
          this._paintSearch();
          this._search.resume(this.bridge);
          this._historySelection.resume(this.bridge);
@@ -5108,7 +5414,7 @@ index 581372e..00f08c1 100644
          this._textCapture.resume(this.bridge);
          this._outputAnnouncements.rendered();
          this._deliverTitle();
-@@ -1364,8 +1870,7 @@ export class WTerm {
+@@ -1364,8 +1876,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -5118,7 +5424,7 @@ index 581372e..00f08c1 100644
              }
              catch (error) {
                  if (!hasError) {
-@@ -1471,21 +1976,27 @@ export class WTerm {
+@@ -1471,21 +1982,27 @@ export class WTerm {
          }
          this.element.style.height = `${gridHeight + extra}px`;
      }
@@ -5160,7 +5466,7 @@ index 581372e..00f08c1 100644
          const row = document.createElement("div");
          row.className = "term-row";
          row.style.visibility = "hidden";
-@@ -1500,23 +2011,67 @@ export class WTerm {
+@@ -1500,23 +2017,67 @@ export class WTerm {
          block.style.letterSpacing = "0";
          block.textContent = "\u2580";
          row.appendChild(block);
@@ -5237,7 +5543,7 @@ index 581372e..00f08c1 100644
      }
      _setupResizeObserver() {
          // This probe survives grid rebuilds and changes size when a web font loads
-@@ -1526,20 +2081,12 @@ export class WTerm {
+@@ -1526,20 +2087,12 @@ export class WTerm {
          probe.setAttribute("aria-hidden", "true");
          probe.textContent = "W";
          this.element.appendChild(probe);
@@ -5264,7 +5570,7 @@ index 581372e..00f08c1 100644
          // A software keyboard shrinks the visual viewport without resizing the
          // element, so rows behind it would stay in the grid and hide the cursor.
          const viewport = this.element.ownerDocument.defaultView?.visualViewport;
-@@ -1549,6 +2096,24 @@ export class WTerm {
+@@ -1549,6 +2102,24 @@ export class WTerm {
              viewport.addEventListener("scroll", this._onVisualViewportChange);
          }
      }
@@ -5289,7 +5595,7 @@ index 581372e..00f08c1 100644
      /**
       * Height of the element's content box not hidden by a software keyboard: the
       * band between the visual viewport's bottom and the layout viewport's bottom.
-@@ -1587,24 +2152,31 @@ export class WTerm {
+@@ -1587,24 +2158,31 @@ export class WTerm {
          }
          this._keyboardSpacer.style.height = `${px}px`;
      }
@@ -5328,7 +5634,7 @@ index 581372e..00f08c1 100644
      }
      destroy() {
          this._destroyed = true;
-@@ -1625,10 +2197,17 @@ export class WTerm {
+@@ -1625,10 +2203,17 @@ export class WTerm {
          if (this._textSyncTimer !== null)
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
@@ -5350,7 +5656,7 @@ index 581372e..00f08c1 100644
          if (this._visualViewportFrame)
              cancelAnimationFrame(this._visualViewportFrame);
          this._visualViewport?.removeEventListener("resize", this._onVisualViewportChange);
-@@ -1641,6 +2220,16 @@ export class WTerm {
+@@ -1641,6 +2226,16 @@ export class WTerm {
          this.element.removeEventListener("click", this._onClickFocus);
          this.element.removeEventListener("click", this._onMouseSelect);
          this.element.removeEventListener("scroll", this._onScroll);
@@ -5368,7 +5674,7 @@ index 581372e..00f08c1 100644
          this.element.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
          this.element.ownerDocument.removeEventListener("keydown", this._onModifierChange);
 diff --git a/src/terminal.css b/src/terminal.css
-index f6e2168..e0271fa 100644
+index f6e216811bfde7dee96c02347c1cce55b91a498d..e0271fad154c515cb2479e3cb39edae7e527a1cd 100644
 --- a/src/terminal.css
 +++ b/src/terminal.css
 @@ -129,28 +129,6 @@
