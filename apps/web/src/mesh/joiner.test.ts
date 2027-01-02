@@ -8,7 +8,8 @@ import { PendingJoins } from "../../../host/src/mesh/pending-joins.ts";
 import { failure, inviteDeps, removeSides, type Side, side } from "../../../host/src/testing/join-harness.ts";
 import { memoryStore } from "../storage/idb.ts";
 import { type BrowserJoinerDeps, joinOnLink } from "./joiner.ts";
-import { MembershipStore, reachableTargets } from "./membership.ts";
+import { MembershipStore } from "./membership.ts";
+import { reachableTargets } from "./reachable-targets.test-support.ts";
 
 afterEach(removeSides);
 

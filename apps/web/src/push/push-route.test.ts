@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { installShellForwarder } from "../connection/direct-forward.test-support.ts";
 import { type ConnectionSettings, DEFAULT_SETTINGS } from "../connection/settings.ts";
 import { type PairingOffer, parsePairingFragment } from "../pair/fragment.ts";
-import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
+import { pairAndRemember, type RememberedHost } from "../pair/pair-and-remember.test-support.ts";
 import { loadDeviceKey } from "../connection/device-key.ts";
 import { relayDepsFor } from "../connection/relay-deps.ts";
 import { beginRetire, finishRetire } from "../mesh/enrollment.ts";

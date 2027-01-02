@@ -172,24 +172,7 @@ export async function pairWithHost(
 }
 
 /** The paired host as connection settings remember it. */
-export interface RememberedHost {
-  readonly hostId: string;
-  readonly hostKey: string;
-  readonly relayUrl: string;
-}
-
-/** Pairs, and saves the host only once the pairing session answered `hello`; a failed pairing saves nothing. */
-export async function pairAndRemember(
-  offer: PairingOffer,
-  name: string,
-  save: (host: RememberedHost) => void,
-  deps: RelayDeps = BROWSER_DEPS,
-): Promise<void> {
-  (await pairWithHost(offer, name, deps)).connection.close();
-  save(rememberedOf(offer));
-}
-
-const rememberedOf = (offer: PairingOffer): RememberedHost => ({
+const rememberedOf = (offer: PairingOffer): Pick<ConnectionSettings, "hostId" | "hostKey" | "relayUrl"> => ({
   hostId: offer.hostId,
   hostKey: base64urlEncode(offer.noiseStaticPub),
   relayUrl: offer.relayUrl,

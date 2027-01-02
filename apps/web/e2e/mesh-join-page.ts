@@ -9,7 +9,8 @@ import { connect } from "../src/connection/connect.ts";
 import { loadDeviceKey } from "../src/connection/device-key.ts";
 import { DEFAULT_SETTINGS } from "../src/connection/settings.ts";
 import { BROWSER_JOIN_DEPS, joinMesh } from "../src/mesh/join.ts";
-import { MembershipStore, membersOf, type MeshMember, reachableTargets } from "../src/mesh/membership.ts";
+import { MembershipStore, membersOf, type MeshMember } from "../src/mesh/membership.ts";
+import { reachableTargets } from "../src/mesh/reachable-targets.test-support.ts";
 import { parsePairingFragment } from "../src/pair/fragment.ts";
 
 /** What the page joined: the mesh, its own signing key, and every member the checked welcome named. */

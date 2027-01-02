@@ -1,5 +1,5 @@
 import { messageOf } from "@doriface/protocol";
-import { base64urlDecode } from "@doriface/crypto";
+import { base64urlDecode, fingerprintOf } from "@doriface/crypto";
 import type { HcConnection } from "@doriface/client";
 import { Button, ConfirmDialog, Notice, useNow } from "@doriface/ui";
 import { useState } from "react";
@@ -11,7 +11,6 @@ import { leaveMembership } from "../mesh/roster-refresh.ts";
 import { forgetStorageMark } from "../storage/storage-mark.ts";
 import { useMesh } from "../mesh/use-mesh.ts";
 import { RestoreSetting } from "../restore/restore-setting.tsx";
-import { fingerprintOf } from "../pair/fragment.ts";
 import { MeshDevice, MeshMachineList } from "./mesh-device.tsx";
 import { sortedMachines } from "./machine-choice.ts";
 import { MeshPicker } from "./mesh-picker.tsx";

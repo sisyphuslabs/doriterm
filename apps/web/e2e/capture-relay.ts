@@ -3,7 +3,7 @@
 import { pairSlotStatement } from "@doriface/relay-client/wire";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import type { Page } from "@playwright/test";
-import { hostIdOf } from "../src/pair/fragment.ts";
+import { hostIdOf } from "@doriface/crypto";
 
 export const FAKE_RELAY = "wss://relay-doriface.omo.dev";
 const b64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");

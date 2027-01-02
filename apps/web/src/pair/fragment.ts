@@ -1,41 +1,10 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
-
-const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
-
-/** RFC 4648 base32, lowercase, no padding. */
-export function base32(bytes: Uint8Array): string {
-  let out = "";
-  let buffer = 0;
-  let bits = 0;
-  for (const byte of bytes) {
-    buffer = (buffer << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += ALPHABET[(buffer >> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) out += ALPHABET[(buffer << (5 - bits)) & 31];
-  return out;
-}
+import { fingerprintOf, hostIdOf } from "@doriface/crypto";
 
 /** Unpadded base64url, or null for anything that is not: a stray character, or a length of 1 mod 4. */
 export function fromBase64Url(text: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return null;
   const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
-
-/** hostId = base32(SHA-256(signPub)[0..16]): 26 characters. */
-export function hostIdOf(signPub: Uint8Array): string {
-  return base32(sha256(signPub).subarray(0, 16));
-}
-
-/** The fingerprint people compare: SHA-256(noiseStaticPub)[0..20] as uppercase hex, 10 groups of 4. */
-export function fingerprintOf(noiseStaticPub: Uint8Array): string {
-  const hex = bytesToHex(sha256(noiseStaticPub).subarray(0, 20)).toUpperCase();
-  return hex.match(/.{4}/g)?.join(" ") ?? hex;
 }
 
 /** How this offer pairs: the typed code (CPace over `?pair`) or the link secret from a QR/URL (contract v1.3). */

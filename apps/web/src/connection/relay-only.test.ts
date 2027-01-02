@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type PairingOffer, parsePairingFragment } from "../pair/fragment.ts";
-import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
+import { pairAndRemember, type RememberedHost } from "../pair/pair-and-remember.test-support.ts";
 import { connect } from "./connect.ts";
 import { type OpenConnection } from "./open-connection.ts";
 import { installShellForwarder } from "./direct-forward.test-support.ts";

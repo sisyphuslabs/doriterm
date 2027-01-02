@@ -11,7 +11,7 @@ import {
   onDesktopNavigate,
   setDesktopBackground,
 } from "../desktop/bridge.ts";
-import { hostIdOf } from "../pair/fragment.ts";
+import { hostIdOf } from "@doriface/crypto";
 import {
   bootConnection,
   type PairRunningHost,
