@@ -93,3 +93,15 @@ test("a draft of several lines returns the focus to the card once its Return is 
   expect(order).toEqual(['paste:"one\\ntwo"', 'send:"\\r"']);
   expect(refocused).toEqual(["sent after 2 sends", "focus after 2 sends"]);
 });
+
+test("declining a protected multiline Send cancels staging without typing Return", () => {
+  const { port, held, order } = recording();
+  let cancelled = false;
+  sendDraft(port, "a\nb", none, none, () => {
+    cancelled = true;
+  });
+  const pending: ((() => void) & { cancel?: () => void }) | undefined = held[0];
+  pending?.cancel?.();
+  expect(cancelled).toBe(true);
+  expect(order).toEqual(['paste:"a\\nb"']);
+});

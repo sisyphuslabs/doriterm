@@ -10,7 +10,7 @@ import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { type Session } from "./model.ts";
 import type { PaneSends } from "./pane-sends.ts";
 import { PackSheet } from "./pack-sheet.tsx";
-import { PhoneKeys } from "./phone-keys.tsx";
+import { PhoneKeys, useDraftKey } from "./phone-keys.tsx";
 import { useStickyKeys } from "./use-sticky-keys.ts";
 
 export interface TabletKeysProps {
@@ -31,6 +31,7 @@ export interface TabletKeysProps {
  */
 export function TabletKeys({ connection, sends, terminal, active, terminals, onOpen, mic }: TabletKeysProps) {
   const address = terminal.address;
+  const draftKey = useDraftKey(terminal);
   // Read at each press, so a key always reaches the pane in focus now.
   const [port] = useState<{ current: TerminalPort | null }>(() => ({ current: null }));
   port.current = active ? sends.port(address) : null;
@@ -50,6 +51,8 @@ export function TabletKeys({ connection, sends, terminal, active, terminals, onO
   return (
     <div inert={!active} aria-hidden={active ? undefined : true} className="shrink-0 inert:opacity-50">
       <PhoneKeys
+        draftKey={draftKey}
+        connection={connection}
         port={port}
         open={false}
         docked="0px"

@@ -1,3 +1,4 @@
+import type { TerminalPort } from "./terminal-port.ts";
 import type { StreamClose, TerminalStream } from "@doriface/client";
 import type { RefObject } from "react";
 import type { HeldEntry, HeldInput } from "./held-input.ts";
@@ -30,7 +31,7 @@ export interface TerminalInputPath {
    */
   readonly typedLate: (data: TerminalInput) => void;
   /** Files sent to the terminal's machine, their paths pasted there. */
-  readonly pasteFiles: (files: readonly File[]) => void;
+  readonly pasteFiles: TerminalPort["pasteFiles"];
   /** The connection ended: the last input may not have arrived (HeldInput.ended). */
   readonly connectionEnded: () => void;
   /** The program is lost, and its terminal may get another one (HeldInput.programLost). */

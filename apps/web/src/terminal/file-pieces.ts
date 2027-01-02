@@ -62,10 +62,27 @@ const newTransfer = (): string => {
  * It goes whole, in one call, to a core without pieces, to a terminal on another machine (the core takes pieces only
  * for its own) and when the core has no room for one more transfer.
  */
-export async function putFile(connection: PieceCalls, file: PutFile, lastCall: () => void): Promise<string> {
+export async function putFile(
+  connection: PieceCalls,
+  file: PutFile,
+  lastCall: () => void,
+  options: { signal?: AbortSignal; progress?: (fraction: number) => void } = {},
+): Promise<string> {
   const { terminal, name, bytes } = file;
   const whole = async (limit = {}): Promise<string> => {
-    const data = base64Of(bytes);
+    options.signal?.throwIfAborted();
+    // Older and remote cores need one string. Yield between blocks, aligned to three
+    // bytes so only the final block has base64 padding.
+    const block = 96 << 10;
+    let data = "";
+    for (let offset = 0; offset < bytes.length; offset += block) {
+      if (offset > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- let input and cancellation run between blocks
+        await new Promise<void>((resume) => setTimeout(resume, 0));
+        options.signal?.throwIfAborted();
+      }
+      data += base64Of(bytes.subarray(offset, offset + block));
+    }
     lastCall();
     return (await connection.call("terminal.put", { terminal, name, data }, limit)).path;
   };
@@ -73,8 +90,16 @@ export async function putFile(connection: PieceCalls, file: PutFile, lastCall: (
   if (!connection.features.has(PUT_CHUNKS_FEATURE) || machineOf(terminal) !== undefined) return whole();
   if (bytes.byteLength <= FIRST_PIECE_BYTES) return wholeInTurn();
 
+  options.signal?.throwIfAborted();
   const transfer = newTransfer();
   let begun = false;
+  let aborted = false;
+  const abort = () => {
+    // The core drops partial files itself on connection loss.
+    if (aborted || connection.closed) return;
+    aborted = true;
+    connection.callByName("terminal.put_abort", { transfer }).catch(() => undefined);
+  };
   const begunAt = performance.now();
   try {
     await connection.callByName(
@@ -83,6 +108,8 @@ export async function putFile(connection: PieceCalls, file: PutFile, lastCall: (
       answerWithin(0),
     );
     begun = true;
+    options.signal?.throwIfAborted();
+    options.signal?.addEventListener("abort", abort, { once: true });
     let roundTripMs = performance.now() - begunAt;
     let size = FIRST_PIECE_BYTES;
     for (let offset = 0; offset < bytes.byteLength;) {
@@ -90,20 +117,25 @@ export async function putFile(connection: PieceCalls, file: PutFile, lastCall: (
       const params = { transfer, offset, data: base64Of(piece) };
       // oxlint-disable-next-line no-await-in-loop -- the core refuses a piece that overtakes the one before it
       const tookMs = await inTurn(connection, async () => {
+        options.signal?.throwIfAborted();
         const sentAt = performance.now();
         await connection.callByName("terminal.put_chunk", params, answerWithin(piece.byteLength));
         return performance.now() - sentAt;
       });
+      options.signal?.throwIfAborted();
       roundTripMs = Math.min(roundTripMs, tookMs);
       size = nextPiece(size, tookMs, roundTripMs);
       offset += piece.byteLength;
+      options.progress?.(offset / bytes.byteLength);
     }
+    options.signal?.throwIfAborted();
     lastCall();
     return (await connection.callByName("terminal.put_finish", { transfer }, answerWithin(0))).path;
   } catch (error) {
     if (!begun && error instanceof HcRpcError && error.kind === "unavailable") return wholeInTurn();
-    // Without a connection the core drops the pieces itself. The send's own failure is what the person is told.
-    if (!connection.closed) connection.callByName("terminal.put_abort", { transfer }).catch(() => undefined);
+    abort();
     throw error;
+  } finally {
+    options.signal?.removeEventListener("abort", abort);
   }
 }

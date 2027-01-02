@@ -236,3 +236,53 @@ describe("a file sent in pieces (#5063)", () => {
     ]);
   });
 });
+
+test("removing a draft file aborts between pieces before the file is committed", async () => {
+  const far = core();
+  const stop = new AbortController();
+  const sent = sendFiles(far.connection as never, "t1", [bin("a.bin", FIRST_PIECE_BYTES + 1)], { signal: stop.signal });
+  await far.drain(() => stop.abort());
+  expect((await sent).texts).toEqual([]);
+  expect(far.methods()).toContain("terminal.put_abort");
+  expect(far.landed.size).toBe(0);
+});
+
+test("draft progress counts acknowledged bytes in each piece", async () => {
+  const far = core();
+  const progress: number[] = [];
+  const total = FIRST_PIECE_BYTES + 1;
+  const sent = sendFiles(far.connection as never, "t1", [bin("a.bin", total)], {
+    progress: (fraction) => progress.push(fraction),
+  });
+  await far.drain();
+  expect((await sent).texts).toEqual(["/t1/a.bin"]);
+  expect(progress).toEqual([FIRST_PIECE_BYTES / total, 1]);
+});
+
+test("a large whole-file fallback yields to cancellation before issuing terminal.put", async () => {
+  const stop = new AbortController();
+  const far = core({ features: [] });
+  const sent = sendFiles(far.connection as never, "t1", [bin("large", 1 << 20)], { signal: stop.signal });
+  await turn();
+  stop.abort();
+  await far.drain();
+  expect((await sent).refused).toHaveLength(1);
+  expect(far.methods()).toEqual([]);
+});
+
+test("removal sends put_abort even before a pending chunk is acknowledged", async () => {
+  const far = core();
+  const stop = new AbortController();
+  const sent = sendFiles(far.connection as never, "t1", [bin("a.bin", FIRST_PIECE_BYTES + 1)], { signal: stop.signal });
+  let interrupted = false;
+  await far.drain((calls) => {
+    if (calls[0]?.method === "terminal.put_chunk") {
+      stop.abort();
+      interrupted = far.methods().at(-1) === "terminal.put_abort";
+    }
+  });
+  expect((await sent).texts).toEqual([]);
+  expect(interrupted).toBe(true);
+  expect(far.methods().filter((method) => method === "terminal.put_abort")).toHaveLength(1);
+  expect(far.parts.size).toBe(0);
+});

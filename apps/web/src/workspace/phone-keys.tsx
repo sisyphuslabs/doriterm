@@ -1,3 +1,6 @@
+import type { HcConnection } from "@doriface/client";
+import { useConnectionSettings } from "../connection/store.ts";
+import { rememberedHostId } from "../terminal/known-host-os.ts";
 import { machineOf } from "@doriface/protocol";
 import { ExtraKeysBar, KeyboardButton, LeadBadge, Menu, MenuItem } from "@doriface/ui";
 import { TextSelect } from "lucide-react";
@@ -21,7 +24,14 @@ import type { StickyKeys } from "./use-sticky-keys.ts";
 const CORNER =
   "absolute right-[max(1rem,calc(var(--safe-right)+0.5rem))] bottom-[max(1rem,calc(var(--safe-bottom)+0.5rem))] z-10";
 
+export function useDraftKey(session: Session): string {
+  const hostId = rememberedHostId(useConnectionSettings()) ?? "local";
+  return JSON.stringify([hostId, session.address, session.pid]);
+}
+
 export interface PhoneKeysProps {
+  readonly connection: HcConnection;
+  readonly draftKey: string;
   readonly port: RefObject<TerminalPort | null>;
   /** The keys ride on the soft keyboard (or, mouse-only, were opened by hand). */
   readonly open: boolean;
@@ -126,6 +136,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
     mic,
     barMic,
   } = props;
+  const { draftKey } = props;
   const named = useShown(terminals);
   const reportHeight = useHeightReport(onBarHeight);
   const riding = useRef<HTMLDivElement | null>(null);
@@ -249,18 +260,23 @@ export function PhoneKeys(props: PhoneKeysProps) {
     <>
       {visible ? (
         <div ref={barRef} className={place.className} style={place.style}>
-          {card ? (
+          {card && !browsing ? (
             <div
               role="group"
               aria-label="Input card"
               className="motion-arrive [--arrive-duration:var(--duration-card)] [--arrive-ease:var(--ease-enter)] [--arrive-from:translateY(8px)]"
             >
               <InputBox
+                key={draftKey}
+                connection={props.connection}
+                port={port}
                 fieldRef={cardField}
                 accessory={mic}
                 className="w-full"
-                draftKey={current}
-                onSend={(text, sent) => sendDraft(port.current, text, sent, () => cardField.current?.focus())}
+                draftKey={draftKey}
+                onSend={(text, sent, cancel) =>
+                  sendDraft(port.current, text, sent, () => cardField.current?.focus(), cancel)
+                }
               />
             </div>
           ) : null}

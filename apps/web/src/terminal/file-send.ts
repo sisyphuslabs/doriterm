@@ -1,13 +1,25 @@
 import type { Holder } from "../desktop/local-files.ts";
 import { HcTimeoutError } from "@doriface/client";
 import { HcRpcError, machineOf, messageOf } from "@doriface/protocol";
-import { decide, type FilePlan, fileRefToken, MAX_PUT_BYTES, megabytesUp, type Reach } from "./file-plan.ts";
+import {
+  decide,
+  DRAFT_SENT,
+  type FilePlan,
+  fileRefToken,
+  MAX_PUT_BYTES,
+  megabytesUp,
+  type Reach,
+} from "./file-plan.ts";
 import { type PieceCalls, putFile } from "./file-pieces.ts";
 import { browserToPng, type Sendable, sendable, type ToPng } from "./paste-files.ts";
 
 type Calls = PieceCalls;
 
 export interface SendOptions {
+  readonly signal?: AbortSignal;
+  /** Opt in for unsent phone drafts only. Aborting after a successful put discards that copy. */
+  readonly cleanupFailed?: () => void;
+  readonly progress?: (fraction: number) => void;
   readonly toPng?: ToPng;
   /** Where the desktop app found the file on this computer; null in a browser, or for a file no disk backs. */
   readonly holderOf?: (file: File) => Promise<Holder | null>;
@@ -98,6 +110,17 @@ async function reference(
 const tooLarge = (name: string, size: number): string =>
   `${name} is ${megabytesUp(size)}; a browser can send at most ${MAX_PUT_BYTES >> 20} MB. Drop it from the Doriterm app on the computer that has it instead.`;
 
+// put_abort only covers unfinished transfers. Use the original connection and the exact
+// path hc returned, never a shell line or the name from the picker. A removal can race finish.
+function discardOnAbort(connection: Calls, terminal: string, path: string, signal: AbortSignal, failed: () => void) {
+  const discard = () => {
+    if (signal.reason === DRAFT_SENT) return;
+    void run(connection, machineOf(terminal), ["rm", "-f", "--", path]).catch(failed);
+  };
+  if (signal.aborted) discard();
+  else signal.addEventListener("abort", discard, { once: true });
+}
+
 async function sendOne(
   connection: Calls,
   terminal: string,
@@ -131,7 +154,11 @@ async function sendOne(
       try {
         const bytes = new Uint8Array(await ready.blob.arrayBuffer());
         const lastCall = (): void => void (lastCallSent = !connection.closed);
-        return { text: await putFile(connection, { terminal, name: ready.name, bytes }, lastCall) };
+        const text = await putFile(connection, { terminal, name: ready.name, bytes }, lastCall, options);
+        if (options.signal && options.cleanupFailed) {
+          discardOnAbort(connection, terminal, text, options.signal, options.cleanupFailed);
+        }
+        return { text };
       } catch (cause) {
         const late = cause instanceof HcTimeoutError;
         // Lost after the last call went out: the host may have written the file, and only its answer is missing.

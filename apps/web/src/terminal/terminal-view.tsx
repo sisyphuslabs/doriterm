@@ -389,7 +389,10 @@ export function TerminalView(props: TerminalViewProps) {
         )}
         <PasteDialog
           paste={paste}
-          onCancel={() => setPaste(null)}
+          onCancel={() => {
+            paste?.after?.cancel?.();
+            setPaste(null);
+          }}
           onPaste={(text) => {
             pasted(text);
             // What waited on the paste goes after it, never ahead (#2773): the phone card's Return.

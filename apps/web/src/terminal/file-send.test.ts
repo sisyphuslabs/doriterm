@@ -1,7 +1,7 @@
 import type { Holder } from "../desktop/local-files.ts";
 import { describe, expect, test } from "bun:test";
 import { HcRpcError } from "@doriface/protocol";
-import { decide, fileRefToken, MAX_PUT_BYTES, type Reach } from "./file-plan.ts";
+import { decide, DRAFT_SENT, fileRefToken, MAX_PUT_BYTES, type Reach } from "./file-plan.ts";
 import { sendFiles } from "./file-send.ts";
 import { base64Of, type ToPng } from "./paste-files.ts";
 
@@ -231,4 +231,37 @@ describe("sendFiles", () => {
       notes: [],
     });
   });
+});
+
+test("discarding a finished draft unlinks only its returned path on the original machine", async () => {
+  const { connection, calls } = core();
+  const stop = new AbortController();
+  await sendFiles(connection, "box/t1", [bin("a b's.txt", 4)], { signal: stop.signal, cleanupFailed: () => {} });
+  expect(calls.map(({ method }) => method)).toEqual(["terminal.put"]);
+  stop.abort();
+  expect(calls.at(-1)).toMatchObject({
+    method: "machine.exec",
+    params: { on: "box", argv: ["rm", "-f", "--", "/there/a b's.txt"] },
+  });
+});
+
+test("a cancellation racing the final RPC discards its late path exactly once", async () => {
+  const stop = new AbortController();
+  const { connection, calls } = core({
+    put: () => {
+      stop.abort();
+      return undefined;
+    },
+  });
+  await sendFiles(connection, "t1", [bin("late", 3)], { signal: stop.signal, cleanupFailed: () => {} });
+  expect(calls.map(({ method }) => method)).toEqual(["terminal.put", "machine.exec"]);
+  expect(calls.at(-1)?.params["argv"]).toEqual(["rm", "-f", "--", "/there/late"]);
+});
+
+test("finishing the draft lifetime preserves files the program still needs", async () => {
+  const stop = new AbortController();
+  const { connection, calls } = core();
+  await sendFiles(connection, "t1", [bin("sent", 3)], { signal: stop.signal, cleanupFailed: () => {} });
+  stop.abort(DRAFT_SENT);
+  expect(calls.map(({ method }) => method)).toEqual(["terminal.put"]);
 });

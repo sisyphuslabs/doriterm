@@ -130,3 +130,11 @@ describe("what waits on a paste (#2773)", () => {
     expect(taken).toEqual([undefined]);
   });
 });
+
+test("staging a draft attachment leaves the terminal composition untouched", () => {
+  const { port, order } = composing("한");
+  port.pasteFiles([new File([], "notes.txt")], { staged: () => undefined, signal: new AbortController().signal });
+  expect(order).toEqual(["files:notes.txt"]);
+  port.commitComposition();
+  expect(order.at(-1)).toBe("send:한");
+});

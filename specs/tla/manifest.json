@@ -28,6 +28,18 @@
       "description": "Unchanged shared status stays quiet and each viewer reads only invalidated peers without losing the final change"
     },
     {
+      "id": "mobile-attachments",
+      "spec": "specs/tla/mobile-attachments.tla.ts",
+      "watch": [
+        "apps/web/src/workspace/draft-files.ts",
+        "apps/web/src/workspace/draft-chips.tsx",
+        "apps/web/src/workspace/input-box.tsx",
+        "apps/web/src/terminal/file-send.ts",
+        "apps/web/src/terminal/file-pieces.ts"
+      ],
+      "description": "Mobile attachments stay local until Send, invalidate stale attempts and account for cleanup through terminal exit"
+    },
+    {
       "id": "file-pieces",
       "spec": "specs/tla/file-pieces.tla.ts",
       "watch": ["apps/web/src/terminal/file-pieces.ts", "apps/web/src/terminal/file-send.ts"],
