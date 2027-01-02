@@ -3,7 +3,6 @@ import {
   DEFAULT_TARGETS,
   LinkTargetStore,
   linkKind,
-  reviveTargets,
   targetLabel,
   targetsFor,
   usableTarget,
@@ -28,13 +27,12 @@ test("only http, https and mailto have a kind; any other scheme never reaches a 
 });
 
 test("a stored choice is kept only when it is a known target; anything else reads as the default", () => {
-  expect(reviveTargets(null)).toEqual(DEFAULT_TARGETS);
-  expect(reviveTargets("{not json")).toEqual(DEFAULT_TARGETS);
-  expect(reviveTargets(JSON.stringify({ web: "copy", email: "explode" }))).toEqual({
-    web: "copy",
-    email: "open",
-    file: "open",
-  });
+  const storage = memory();
+  expect(new LinkTargetStore(storage).targets).toEqual(DEFAULT_TARGETS);
+  storage.setItem("link-targets", "{not json");
+  expect(new LinkTargetStore(storage).targets).toEqual(DEFAULT_TARGETS);
+  storage.setItem("link-targets", JSON.stringify({ web: "copy", email: "explode" }));
+  expect(new LinkTargetStore(storage).targets).toEqual({ web: "copy", email: "open", file: "open" });
 });
 
 test("a web link opens in a browser pane by default where panes exist, and in a new tab where they do not (#3201)", () => {

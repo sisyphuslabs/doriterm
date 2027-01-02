@@ -72,9 +72,6 @@ function reviveChosen(raw: string | null): Chosen {
   return chosen;
 }
 
-/** The stored choices, each kept only when it is a known target; anything else reads as its default. */
-export const reviveTargets = (raw: string | null): LinkTargets => ({ ...DEFAULT_TARGETS, ...reviveChosen(raw) });
-
 /**
  * This device's choices. Only what a person chose is saved, so a kind they never set follows the default as it changes
  * (#3201).

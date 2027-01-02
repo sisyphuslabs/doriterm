@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type PairingOffer, parsePairingFragment } from "../pair/fragment.ts";
-import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
+import { pairAndRemember, type RememberedHost } from "../pair/pair-and-remember.test-support.ts";
 import { connect } from "./connect.ts";
 import { installShellForwarder, type ShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
