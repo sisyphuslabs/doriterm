@@ -1,7 +1,7 @@
 import type { WTerm } from "@wterm/react";
 import { useEffect } from "react";
 import { longPressed } from "./long-press.ts";
-import { pansPtyZoom, shownCellWidth } from "./pty-fit-scale.ts";
+import { shownCellWidth } from "./pty-fit-scale.ts";
 
 /**
  * A one-finger swipe on the alternate screen turns the wheel (#1996). The grid has nothing to scroll there, so a swipe
@@ -13,8 +13,6 @@ import { pansPtyZoom, shownCellWidth } from "./pty-fit-scale.ts";
  * A program redraws its rows while the finger is down, often the very cell under it, and the browser keeps sending that
  * touch's moves to the node it came down on even once the redraw has taken it out of the terminal (#2054): there they
  * never bubble, so the moves are followed on that node itself. A move nobody cancels hands the swipe to the browser.
- * In a grid the person zoomed into, a finger only pans (#5544): a wheel turned at its edge would be input, which takes
- * the terminal's size from the device in use and the zoom with it.
  * The normal screen keeps the browser's own pan over the scrollback. A held press's selection drag
  * (use-long-press-select.ts) is left alone, and read-only browsing stops the wheel before the renderer (browse-mode.ts).
  */
@@ -32,8 +30,6 @@ export function attachTouchWheel(wt: Pick<WTerm, "element" | "bridge">): () => v
   let start: { readonly x: number; readonly y: number } | null = null;
   /** Where the finger was when it last turned a notch. */
   let lastY = 0;
-  /** What pansPtyZoom said of this swipe at its first move; undefined before it. */
-  let pans: boolean | null | undefined;
   /**
    * The nodes the fingers came down on: each gets every move and lift of its own touch, so every finger's are followed,
    * not only the last one's. A pinch that drops to one finger leaves that finger's moves on its own node (#2031).
@@ -44,17 +40,13 @@ export function attachTouchWheel(wt: Pick<WTerm, "element" | "bridge">): () => v
     const finger = isTouch(event) && event.touches.length === 1 ? event.touches[0] : undefined;
     start = finger === undefined ? null : { x: finger.clientX, y: finger.clientY };
     lastY = finger?.clientY ?? 0;
-    pans = undefined;
   };
   const onMove = (event: Event): void => {
     const finger = isTouch(event) && event.touches.length === 1 ? event.touches[0] : undefined;
     const bridge = wt.bridge;
     if (finger === undefined || start === null) return;
     if (bridge?.usingAltScreen() !== true || longPressed(element)) return;
-    if (pans === undefined) pans = pansPtyZoom(element, finger.clientX - start.x, finger.clientY - start.y);
-    if (pans === true) return;
     if (event.cancelable) event.preventDefault();
-    if (pans === false) return;
     const row = element.querySelector(".term-row:not(.term-scrollback-row)")?.getBoundingClientRect();
     const rowHeight = row?.height ?? 0;
     const cellWidth = shownCellWidth(element);

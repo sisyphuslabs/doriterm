@@ -41,15 +41,11 @@ function marksOf(wt: WTerm, matches: readonly FindMatch[], current: number | nul
   matches.forEach((match, index) => {
     for (const run of match.runs) {
       if (run.row < top - 1 || run.row > top + box.rows) continue;
-      // A zoomed grid is wider than the terminal: only the part of a match in view is marked.
-      const from = Math.max(0, rows.left - origin.left + run.start * cell);
-      const to = Math.min(origin.width, rows.left - origin.left + run.end * cell);
-      if (to <= from) continue;
       marks.push({
         key: `${index}:${run.row}:${run.start}`,
-        left: from,
+        left: rows.left - origin.left + run.start * cell,
         top: rows.top - origin.top + (run.row - box.scrollback) * rows.height,
-        width: to - from,
+        width: (run.end - run.start) * cell,
         height: rows.height,
         current: index === current,
       });

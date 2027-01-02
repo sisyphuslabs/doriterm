@@ -7,11 +7,8 @@ import {
   applyPtyFitScale,
   clearPtyFitScale,
   computePtyFitScale,
-  pansPtyZoom,
   ptyFitScaleOf,
-  resetPtyZoom,
   shownCellWidth,
-  startPtyZoom,
   usePtyFitScale,
 } from "./pty-fit-scale.ts";
 
@@ -20,13 +17,7 @@ interface MockTerminalHarness {
   readonly element: HTMLElement;
   readonly grid: HTMLElement;
   readonly ops: string[];
-  readonly styles: {
-    width: string;
-    transformOrigin: string;
-    transform: string;
-    marginRight: string;
-    marginBottom: string;
-  };
+  readonly styles: { width: string; transformOrigin: string; transform: string; marginBottom: string };
   readonly dataset: Record<string, string | undefined>;
   /** Each scale wterm was told, with how many DOM writes had been made by then. */
   readonly told: { readonly scale: number; readonly writes: number }[];
@@ -49,7 +40,7 @@ function createMockTerminal(initial: {
   let offsetHeight = initial.offsetHeight;
   const gpuListeners = new Set<() => void>();
 
-  const styles = { width: "", transformOrigin: "", transform: "", marginRight: "", marginBottom: "" };
+  const styles = { width: "", transformOrigin: "", transform: "", marginBottom: "" };
   const gridStyle = {
     get width() {
       return styles.width;
@@ -71,13 +62,6 @@ function createMockTerminal(initial: {
     set transform(value: string) {
       ops.push("write:style.transform");
       styles.transform = value;
-    },
-    get marginRight() {
-      return styles.marginRight;
-    },
-    set marginRight(value: string) {
-      ops.push("write:style.marginRight");
-      styles.marginRight = value;
     },
     get marginBottom() {
       return styles.marginBottom;
@@ -257,7 +241,6 @@ describe("applyPtyFitScale and clearPtyFitScale idempotency (#3406)", () => {
       width: "1200px",
       transformOrigin: "top left",
       transform: "scale(0.3)",
-      marginRight: "-840px",
       marginBottom: "-280px",
     });
     expect(harness.dataset["ptyFitScale"]).toBe("0.3000");
@@ -300,81 +283,6 @@ describe("applyPtyFitScale and clearPtyFitScale idempotency (#3406)", () => {
     expect(shownCellWidth(harness.element)).toBe(10);
   });
 
-  test("a pinch zooms from the whole width to the device's own size and back, around the fingers (#5544)", () => {
-    stubComputedStyle();
-    const harness = createMockTerminal({ width: 360, cols: 120, charWidth: 10, dpr: 3, offsetHeight: 400 });
-    const element = Object.assign(harness.element, {
-      clientLeft: 0,
-      clientTop: 0,
-      clientWidth: 360,
-      clientHeight: 400,
-      scrollWidth: 1200,
-      scrollHeight: 400,
-      scrollLeft: 0,
-      scrollTop: 0,
-      getBoundingClientRect: () => ({ left: 0, top: 0, width: 360 }),
-    });
-    const tops: number[] = [];
-    Object.assign(harness.wt, {
-      bridge: { usingAltScreen: () => true, getScrollbackCount: () => 0 },
-      scrollViewTo: (top: number) => tops.push(top),
-    });
-    // Not scaled: the pinch is the font size's.
-    expect(startPtyZoom(harness.wt, { x: 180, y: 100 })).toBeNull();
-    expect(resetPtyZoom(harness.wt)).toBe(false);
-
-    applyPtyFitScale(harness.wt);
-    expect(pansPtyZoom(element, -10, 0)).toBeNull();
-    const zoom = startPtyZoom(harness.wt, { x: 180, y: 100 });
-    zoom?.(2, { x: 180, y: 100 });
-    expect(ptyFitScaleOf(element)).toBeCloseTo(0.6, 9);
-    expect(harness.dataset["ptyZoomed"]).toBe("");
-    // 180 px in at 0.3 is 360 px in at 0.6, and still under the fingers at 180.
-    expect([element.scrollLeft, tops.at(-1) ?? 0].map(Math.round)).toEqual([180, 100]);
-    expect([pansPtyZoom(element, -10, 2), pansPtyZoom(element, 10, 2)]).toEqual([true, true]);
-    element.scrollLeft = 0;
-    expect([pansPtyZoom(element, -10, 2), pansPtyZoom(element, 10, 2)]).toEqual([true, false]);
-
-    zoom?.(20, { x: 180, y: 100 });
-    expect(ptyFitScaleOf(element)).toBe(1);
-
-    // A reconnect clears the scale and brings it back: the zoom and the place are kept.
-    element.scrollLeft = 250;
-    clearPtyFitScale(element);
-    expect(harness.dataset["ptyZoomed"]).toBeUndefined();
-    element.scrollLeft = 0;
-    applyPtyFitScale(harness.wt);
-    expect([ptyFitScaleOf(element), element.scrollLeft]).toEqual([1, 250]);
-
-    startPtyZoom(harness.wt, { x: 0, y: 0 })?.(0.1, { x: 0, y: 0 });
-    expect([ptyFitScaleOf(element), harness.dataset["ptyZoomed"]]).toEqual([0.3, undefined]);
-    startPtyZoom(harness.wt, { x: 0, y: 0 })?.(2, { x: 0, y: 0 });
-    expect(resetPtyZoom(harness.wt)).toBe(true);
-    expect([ptyFitScaleOf(element), harness.dataset["ptyZoomed"]]).toEqual([0.3, undefined]);
-  });
-
-  test("a pinch after the screen's width changed starts from the whole width as it is now (#5544)", () => {
-    stubComputedStyle();
-    const harness = createMockTerminal({ width: 360, cols: 120, charWidth: 10, dpr: 3, offsetHeight: 400 });
-    Object.assign(harness.element, { clientLeft: 0, clientTop: 0, scrollLeft: 0, scrollTop: 0 });
-    Object.assign(harness.wt, {
-      bridge: { usingAltScreen: () => true, getScrollbackCount: () => 0 },
-      scrollViewTo: () => {},
-    });
-    const at = { x: 0, y: 0 };
-    applyPtyFitScale(harness.wt);
-    startPtyZoom(harness.wt, at)?.(2, at);
-    expect(ptyFitScaleOf(harness.element)).toBeCloseTo(0.6, 9);
-
-    // Turned, or split: the zoom is shown as it was, and the whole width is now 0.2.
-    harness.setRectWidth(240);
-    applyPtyFitScale(harness.wt);
-    expect(ptyFitScaleOf(harness.element)).toBeCloseTo(0.6, 9);
-    startPtyZoom(harness.wt, at)?.(0.25 / 0.6, at);
-    expect(ptyFitScaleOf(harness.element)).toBeCloseTo(0.25, 9);
-    expect(harness.dataset["ptyZoomed"]).toBe("");
-  });
-
   test("clearPtyFitScale is a zero-query, zero-write no-op when already clear", () => {
     stubComputedStyle();
     const harness = createMockTerminal({ width: 360, cols: 120, charWidth: 10, dpr: 3, offsetHeight: 400 });
@@ -388,19 +296,12 @@ describe("applyPtyFitScale and clearPtyFitScale idempotency (#3406)", () => {
     harness.ops.length = 0;
     clearPtyFitScale(harness.element);
     expect(harness.dataset["ptyFitScale"]).toBeUndefined();
-    expect(harness.styles).toEqual({
-      width: "",
-      transformOrigin: "",
-      transform: "",
-      marginRight: "",
-      marginBottom: "",
-    });
+    expect(harness.styles).toEqual({ width: "", transformOrigin: "", transform: "", marginBottom: "" });
     expect(harness.ops.filter(isWriteOp)).toEqual([
       "delete:dataset.ptyFitScale",
       "write:style.width",
       "write:style.transformOrigin",
       "write:style.transform",
-      "write:style.marginRight",
       "write:style.marginBottom",
     ]);
 

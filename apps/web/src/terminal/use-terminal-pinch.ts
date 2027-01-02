@@ -8,7 +8,6 @@ import { applyFontMetrics } from "./font-metrics.ts";
 import { pinchFontStore } from "./pinch-font-store.ts";
 import { showPinchReadout } from "./pinch-readout.ts";
 import { attachPinchZoom } from "./pinch-zoom.ts";
-import { resetPtyZoom, startPtyZoom } from "./pty-fit-scale.ts";
 
 const PREVIEW_PROPERTIES = ["--term-font-size", "--term-font-pixels"] as const;
 
@@ -28,8 +27,7 @@ function fittedGrid(element: HTMLElement, pixels: number): { readonly cols: numb
  * draws at each step's size (its own font variables over the stylesheet) and the header reads the size and grid; the
  * grid refits here, but the host hears none of it (HostSize.hold), so the program is not asked to redraw for every step.
  * On release the size is saved for the device; once the stylesheet draws it, the terminal's own variables go and the
- * settled grid reaches the host once. While the terminal shows another device's wider grid scaled down, a pinch zooms that
- * picture instead: the font size would change nothing there, and be wrong once this device draws at its own (#5544).
+ * settled grid reaches the host once.
  */
 export function useTerminalPinch(
   wt: WTerm | null,
@@ -80,9 +78,7 @@ export function useTerminalPinch(
         void pinchFontStore.set(next);
         if (!reduced()) element.animate([{ opacity: 0.85 }, { opacity: 1 }], MOTION.settle);
       },
-      zoom: (at) => startPtyZoom(wt, at),
       reset: () => {
-        if (resetPtyZoom(wt)) return;
         host.size.hold("pinch");
         void pinchFontStore.clear();
         settle();

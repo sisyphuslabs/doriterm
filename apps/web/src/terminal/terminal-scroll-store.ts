@@ -23,8 +23,6 @@ interface ScrollView {
    * #3682); elsewhere from the text's end to the scroller's right edge, at least {@link LANE_MIN}.
    */
   readonly lane: number;
-  /** How far a zoomed grid is panned sideways: what is drawn over the cells moves with it. */
-  readonly left: number;
 }
 
 const px = (value: string): number => parseFloat(value) || 0;
@@ -110,7 +108,6 @@ function readView(
       padTop: geometry.padTop,
       padBottom: geometry.padBottom,
       lane: geometry.lane,
-      left: element.scrollLeft,
     },
   };
 }
@@ -124,7 +121,6 @@ function sameView(a: ScrollView | null, b: ScrollView | null): boolean {
     a.padTop === b.padTop &&
     a.padBottom === b.padBottom &&
     a.lane === b.lane &&
-    a.left === b.left &&
     a.box.scrollTop === b.box.scrollTop &&
     a.box.scrollHeight === b.box.scrollHeight &&
     a.box.clientHeight === b.box.clientHeight &&

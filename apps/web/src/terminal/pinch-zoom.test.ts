@@ -88,31 +88,3 @@ test("detaching stops listening", () => {
   send("touchend", []);
   expect(calls).toEqual([]);
 });
-
-test("a pinch that zooms the picture leaves the font size alone (#5544)", () => {
-  const element = new EventTarget();
-  const calls: string[] = [];
-  attachPinchZoom(element, {
-    current: () => 13,
-    preview: (size) => calls.push(`preview ${size}`),
-    release: () => calls.push("release"),
-    commit: (size) => calls.push(`commit ${size}`),
-    reset: () => calls.push("reset"),
-    zoom: (at) => {
-      calls.push(`from ${at.x},${at.y}`);
-      return (ratio, to) => calls.push(`x${ratio} at ${to.x},${to.y}`);
-    },
-  });
-  const send = (type: string, fingers: readonly Finger[]): boolean => {
-    const event = touchEvent(type, fingers);
-    element.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-  send("touchstart", pair(100));
-  expect(send("touchmove", pair(250))).toBe(true);
-  send("touchend", pair(250).slice(1));
-  // The finger left over is the browser's: it pans.
-  expect(send("touchmove", [{ x: 10, y: 60 }])).toBe(false);
-  send("touchend", []);
-  expect(calls).toEqual(["from 200,400", "x2.5 at 200,400"]);
-});

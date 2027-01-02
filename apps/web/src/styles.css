@@ -100,14 +100,6 @@ html[data-status-bar-rest] body::after {
   touch-action: pan-y;
 }
 
-/* A phone zoomed into another device's wider grid (pty-fit-scale.ts, #5544): one finger pans every way, and a pan that
-   reaches the side does not become the browser's own Back. */
-.wterm.wterm[data-pty-zoomed] {
-  overflow: auto;
-  overscroll-behavior-x: contain;
-  touch-action: pan-x pan-y;
-}
-
 .wterm.wterm::-webkit-scrollbar {
   display: none;
 }

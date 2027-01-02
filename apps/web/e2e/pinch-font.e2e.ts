@@ -1,11 +1,10 @@
-import type { Locator, Page } from "@playwright/test";
+import type { CDPSession, Locator, Page } from "@playwright/test";
 import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { openPhoneTerminal, PHONE, settledGrid } from "./phone-key-bar.ts";
-import { pinch, twoFingers } from "./pinch.ts";
 
 // Pinch on a terminal changes its text size (#2787): the glyphs follow the fingers, the grid changes once on release,
 // and a phone only watching a terminal another device types into leaves that terminal's size alone (D1).
@@ -13,6 +12,34 @@ import { pinch, twoFingers } from "./pinch.ts";
 test.use({ serviceWorkers: "block", ...PHONE });
 
 endOwnTerminals();
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+async function twoFingers(cdp: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", points: Point[]) {
+  await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(({ x, y }, id) => ({ x, y, id })) });
+}
+
+/** Two fingers land `from` px apart across the terminal's middle and spread or close to `to` px, in steps. */
+async function pinch(page: Page, terminal: Locator, from: number, to: number, release = true): Promise<CDPSession> {
+  const box = await terminal.boundingBox();
+  if (box === null) throw new Error("the terminal has no box");
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  const pair = (gap: number): Point[] => [
+    { x: cx - gap / 2, y: cy },
+    { x: cx + gap / 2, y: cy },
+  ];
+  const cdp = await page.context().newCDPSession(page);
+  await twoFingers(cdp, "touchStart", pair(from));
+  for (let step = 1; step <= 8; step++) {
+    // oxlint-disable-next-line no-await-in-loop -- each move lands after the last, as a finger's does
+    await twoFingers(cdp, "touchMove", pair(from + ((to - from) * step) / 8));
+  }
+  if (release) await twoFingers(cdp, "touchEnd", []);
+  return cdp;
+}
 
 const fontSize = (terminal: Locator) => terminal.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
 const readout = (page: Page) => page.locator("[data-pinch-readout]");
