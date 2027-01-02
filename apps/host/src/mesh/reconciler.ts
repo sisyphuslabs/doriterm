@@ -190,8 +190,8 @@ export class Reconciler {
    * Reads herdr's list again for a status read (#754), so a line herdr has connected since the last reconcile reads
    * connected. Status cannot wait on herdr long: past `LIVE_LINES_MS`, or when herdr fails, `lines()` keeps the last list.
    */
-  refreshLines(): Promise<void> {
-    return this.#listed.refresh();
+  async refreshLines(): Promise<void> {
+    await this.#listed.refresh();
   }
 
   async #run(view: MeshView): Promise<void> {

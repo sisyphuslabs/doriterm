@@ -76,7 +76,7 @@ const silentLine = (given: Partial<ByteLink>): ByteLink => ({
 });
 
 /** b did not answer at 0, and each dial after it is noted with its time; herdr dials its line when asked to, or not. */
-async function probing(line: "down" | "connected" | "none", herdrDials = true) {
+async function probing(line: "down" | "connected" | "none", herdr: "dials" | "dials nothing" | "is silent" = "dials") {
   const dialed: string[] = [];
   const note = (what: string, answer: () => Promise<ByteLink>) => () => {
     dialed.push(what + " " + clock.now() / 1_000);
@@ -91,13 +91,19 @@ async function probing(line: "down" | "connected" | "none", herdrDials = true) {
     machines.seed({ name: "b", target: meshVia(PROGRAM, STATE, b.hostId), via: true, state });
   }
   const connect = machines.connect.bind(machines);
+  if (line === "none")
+    machines.failAdds.set(
+      "b",
+      Array.from({ length: 9 }, () => hcError("unreachable", "b: no answer")),
+    );
   machines.connect = async (name) => {
-    if (herdrDials) await mesh.lines.grant(b.hostId);
+    if (herdr === "dials") await mesh.lines.grant(b.hostId);
     return connect(name);
   };
   mesh.gossip.owedCount = () => 0;
   await mesh.start();
   mesh.policy.report(b.signPub, 4404);
+  machines.stallLists = herdr === "is silent";
   await clock.advance(50_000);
   const gated = mesh.policy.gate(b.signPub)?.cause;
   mesh.stop();
@@ -224,8 +230,13 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
     });
 
     test("is a sync session 15 s later when herdr dialed nothing", async () => {
-      expect(await probing("down", false)).toEqual({ dialed: ["session 45"], gated: "offline" });
+      expect(await probing("down", "dials nothing")).toEqual({ dialed: ["session 45"], gated: "offline" });
     });
+  });
+
+  test("a probe does not wait for a line that only an old list of herdr's has", async () => {
+    // herdr stops answering: after the 1.5 s a list read may take, a sync session is the probe, with no 15 s before it.
+    expect(await probing("down", "is silent")).toEqual({ dialed: ["session 31.5"], gated: "offline" });
   });
 
   test("a stopped runtime acts on no wake-up still pending", async () => {
