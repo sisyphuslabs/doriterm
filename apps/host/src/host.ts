@@ -216,6 +216,7 @@ async function serve(
   if (uplink !== undefined) started("relay uplink", () => uplink.stop());
   await uplink?.start({
     onSession: (session) => {
+      writers.relaySessionOpened();
       const link = usage?.counted(session) ?? session;
       if (session.restore) {
         if (e2ee === undefined) session.close();

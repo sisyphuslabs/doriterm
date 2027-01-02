@@ -14,6 +14,8 @@ import {
   isConflict,
 } from "@doriface/protocol";
 
+import type { UsageWrites } from "./usage-due.ts";
+
 /**
  * herdr's documents: `doc.get` (with `on`, a connected machine's document, read through its line) and a `doc.set` that
  * refuses with `conflict` when the version moved.
@@ -59,13 +61,21 @@ export function publishSoloJoins(
   return attemptPublish(store, SOLO_JOINS_DOC, current, self, 1);
 }
 
-/** Writes what this host passed through its relay to `doriface-relay-usage`, in a mesh or not, by the same rules (#3489). */
-export function publishRelayUsage(
+/**
+ * Writes what this host passed through its relay to `doriface-relay-usage`, in a mesh or not, by the same rules (#3489),
+ * when {@link UsageWrites} says it is due: a held summary reports `unchanged`, and the document keeps what it said.
+ */
+export async function publishRelayUsage(
   store: DocStore,
   current: () => RelayUsageDoc | undefined,
   self: string,
+  writes: UsageWrites,
 ): Promise<MeshStatusPublish> {
-  return attemptPublish(store, RELAY_USAGE_DOC, current, self, 1);
+  const doc = current();
+  if (doc !== undefined && !writes.due(doc)) return "unchanged";
+  const result = await attemptPublish(store, RELAY_USAGE_DOC, current, self, 1);
+  if (doc !== undefined) writes.wrote(doc, result !== "unchanged");
+  return result;
 }
 
 /** Writes the devices paired to this host to `doriface-devices` (#2002), in a mesh or not, by the same rules. */

@@ -215,6 +215,8 @@ export function coreWriters({
     meshStatusSettled: () => meshDoc?.settled() ?? Promise.resolve(),
     /** Publishes the status now rather than at the next tick: a client must not read a gone uplink as up for 10 s. */
     meshStatusChanged: (): void => void meshDoc?.tick(),
+    /** A relay session opened: the usage summary is due at the next publish, so a reader sees that session's count. */
+    relaySessionOpened: (): void => meshDoc?.relaySessionOpened(),
     stopMeshDoc: () => {
       stopping = true;
       return stopWriter(meshDoc);

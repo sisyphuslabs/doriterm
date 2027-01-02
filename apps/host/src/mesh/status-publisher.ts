@@ -14,6 +14,7 @@ import {
 import { docLeaseDir, type DocLeases, openDocLeases } from "./doc-leases.ts";
 import { sharedDocs } from "./doc-parts.ts";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./hc-machines.ts";
+import { UsageWrites } from "./usage-due.ts";
 import {
   type DocStore,
   docStoreOf,
@@ -80,6 +81,8 @@ export interface MeshStatusPublisher {
   kill(): readonly number[];
   /** Whether the join `nonce` waits on another host of this core, which is then the one to answer for it (#5583). */
   waitsElsewhere(nonce: string): boolean;
+  /** A relay session opened: the usage summary is due at the next publish, so a reader sees that session's count. */
+  relaySessionOpened(): void;
 }
 
 /**
@@ -115,6 +118,7 @@ export function publishMeshStatusOnCore(
   let requestTick: ((written: string) => void) | undefined;
   const stopping = new AbortController();
   let leases: DocLeases | undefined;
+  const usageWrites = new UsageWrites(() => void tick());
   const mayRestore = restoreLimit(RESTORES_PER_TICK, TICK_MS);
   const shared = sharedDocs({ status: current, joins, devices: pairedDevices }, () => leases);
   const status = (): MeshStatus | undefined => shared.status();
@@ -195,7 +199,7 @@ export function publishMeshStatusOnCore(
       await publishSoloJoins(store, () => shared.joins(), self);
     }
     if (mine(RELAY_USAGE_DOC, relayUsage(), (doc) => (doc.uplink === undefined ? 0 : 1))) {
-      await publishRelayUsage(store, relayUsage, self);
+      await publishRelayUsage(store, relayUsage, self, usageWrites);
     }
     if (mine(PAIRED_DEVICES_DOC, pairedDevices(), (doc) => doc.devices.length)) {
       await publishPairedDevices(store, devicesDoc, self);
@@ -268,6 +272,7 @@ export function publishMeshStatusOnCore(
     tick,
     settled: () => running,
     waitsElsewhere: (nonce) => shared.waitsElsewhere(nonce),
+    relaySessionOpened: () => usageWrites.opened(),
     stop() {
       stopped = true;
       clearTimeout(timer);
