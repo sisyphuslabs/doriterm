@@ -4,6 +4,8 @@ import { HcRpcError, machineOf, type OutputPosition } from "@doriface/protocol";
 import { useCommittedRef, useToastManager } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { isRemembered, rememberedScreen } from "../remembered/remembered-screens.ts";
+import { REMEMBERED_CLEAR, replayOf } from "../remembered/screen-capture.ts";
 import { rosterFor } from "../roster/rosters.ts";
 import { observeAttach } from "./attach-probes.ts";
 import { readDisplay } from "./display.ts";
@@ -185,6 +187,8 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
   const attachedBefore = useRef(false);
   /** The view the core last painted: a reattach to it keeps its history, a new one (Try again) has none to keep. */
   const paintedView = useRef<WTerm | null>(null);
+  /** The view that shows what an earlier page kept (#3232), until its first attach paints over it. */
+  const rememberedView = useRef<WTerm | null>(null);
   /** Where the last stream left off in the terminal's output, on a core that counts positions; null on any other. */
   const leftAt = useRef<OutputPosition | null>(null);
   const program = useRef(pid);
@@ -241,8 +245,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           const cause = "error" in answer ? answer.error : refusal?.cause;
           const machine = machineOf(address);
           const away = machine !== undefined && isAway(cause);
-          // It had opened, and keeps its picture: the pane says that its machine is away (reconnect-status.tsx).
-          const waits = away && attachedBefore.current;
+          // It had opened, here or on an earlier page, and keeps its picture: the pane says that its machine is away
+          // (reconnect-status.tsx).
+          const kept = rememberedView.current !== null && rememberedView.current === attachedView.current;
+          const waits = away && (attachedBefore.current || kept);
           if (!waits) {
             unopenedAt(address);
             setUnopened(openFailure(address, cause));
@@ -281,6 +287,16 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
   const attach = useCommittedRef((ready: WTerm): void => {
     attaches.current += 1;
     setWt(ready);
+    if (isRemembered(connection)) {
+      // No core to attach to yet: what this terminal last showed stands in, and the first connection attaches as any does.
+      attachedTo.current = connection;
+      attachedView.current = ready;
+      const kept = rememberedScreen(connection, address);
+      if (kept === undefined || rememberedView.current === ready) return;
+      rememberedView.current = ready;
+      ready.write(replayOf(kept, ready));
+      return;
+    }
     // The same connection attaching again means the core ended this terminal's stream while the line stayed up.
     const sameConnection = attachedTo.current === connection;
     attachedTo.current = connection;
@@ -315,7 +331,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     if (keepsHistory) pacer.writePending();
     const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? leftOffOf(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
-    if (!attachedBefore.current) setOpening(true);
+    if (!attachedBefore.current && rememberedView.current !== ready) setOpening(true);
     // A view gone while it waited sends no attach of its own, which would only resize the pty to its size (#2496
     // review). An attach sent ahead with the terminal's run is still taken and closed: left open, it holds the core's
     // viewer at the gone view's size, the very bug above.
@@ -341,8 +357,9 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         setOpening(false);
         // The program restarted while the line was down: what was typed for it must not reach the new one.
         const queued = [...pending.current];
+        const remembered = rememberedView.current === ready;
         const restart = restartOnReattach(
-          attachedBefore.current,
+          attachedBefore.current || remembered,
           attached.terminal.pid,
           program.current,
           pending.current,
@@ -420,6 +437,13 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           const reader = readerInputOn(ready.element.parentElement ?? ready.element);
           endHold.current = holdFromEnd(ready.element, pacer, fromEnd, reader);
         }
+        const keptFromEnd = remembered ? fromEndOf(ready.element) : 0;
+        // A reader who scrolled up in what was kept stays as far from the end, as over a reconnect.
+        if (keptFromEnd > 0) {
+          ready.holdScrollAway();
+          const reader = readerInputOn(ready.element.parentElement ?? ready.element);
+          endHold.current = holdFromEnd(ready.element, pacer, keptFromEnd, reader);
+        }
         // A view attached anew, a first attach included (a phone opens the terminal again as a new view), has its
         // history played back: nothing it shows is missing any more (#2279 review).
         if (!keepsHistory) clearHistoryGap(address);
@@ -444,6 +468,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             fresh,
           );
         if (readBack === null) replay();
+        // The core sends the whole terminal, history included: nothing kept is mixed with it. The paint is held by now, so
+        // what was kept stays on screen until the replay is drawn in its place.
+        if (remembered) ready.write(REMEMBERED_CLEAR);
+        rememberedView.current = null;
         // The terminal is paused at once, not at the view's next render: wterm's own hold of the update may run out first.
         pacer.holdSynchronized((held) => ready.setRenderingPaused(holdPaint("update", held)));
         onStream?.current?.();

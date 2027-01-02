@@ -16,6 +16,7 @@ import { SharedOrder } from "./shared-order.ts";
 import { NO_TERMINALS, sameShape, type TerminalsState } from "./terminals-state.ts";
 import type { TerminalMap } from "./terminals.ts";
 import { UnheardDocs } from "./unheard-docs.ts";
+import { knownOf, onceRead, rememberedSnapshot, type RememberedRoster } from "./remembered-roster.ts";
 import type { RosterSnapshot } from "./roster-snapshot.ts";
 
 /**
@@ -33,6 +34,7 @@ export type DocHeard = (machine: string | null, name: string, version: number) =
 export interface RosterOptions extends Partial<PageTiming> {
   readonly schedule?: Schedule;
   readonly now?: () => number;
+  readonly remembered?: RememberedRoster | undefined;
 }
 
 /**
@@ -74,7 +76,8 @@ export class Roster {
     const call: RosterLink["call"] = (method, ...args) => this.#connection.call(method, ...args);
     // A failed document read is read again only while the roster is in use on an open connection (Reread).
     const reading = (): boolean => this.#listeners.size > 0 && !this.#connection.closed;
-    const schedule = options.schedule ?? timers;
+    const { remembered, schedule = timers } = options;
+    const reads = { reading, schedule };
     this.machines = new MachineRoster(
       () => call("machine.list"),
       (read, changes) => {
@@ -85,6 +88,7 @@ export class Roster {
         for (const change of changes) for (const listener of this.#changes) listener(change);
       },
       options.now,
+      remembered?.machines,
     );
     const calls = (name: string): DocCalls => docCalls({ call }, () => this.machines.read.views, name);
     const landed = (): void => {
@@ -97,25 +101,30 @@ export class Roster {
         landed();
         for (const change of changes) for (const listener of this.#changes) listener(change);
       },
-      { name: `${connection.hello.core.id}.${LAYOUT_DOC}`, reading, schedule },
+      { name: `${connection.hello.core.id}.${LAYOUT_DOC}`, ...reads, remembered: remembered?.docs },
     );
     this.pins = new LayoutDocs(calls(PINS_DOC), landed, {
       name: `${connection.hello.core.id}.${PINS_DOC}`,
       read: readPinsDocument,
-      reading,
-      schedule,
+      ...reads,
+      remembered: remembered?.pins,
     });
     // Its unsaved edits are not kept: a grant's names where this page listens, which the next page does not (#3207).
-    this.ui = new LayoutDocs(calls(UI_DOC), landed, { read: readUiDocument, reading, schedule });
+    this.ui = new LayoutDocs(calls(UI_DOC), landed, { read: readUiDocument, ...reads, remembered: remembered?.ui });
     this.order = new SharedOrder(
       calls(ORDER_DOC),
-      (state) => {
+      onceRead(remembered, (state) => {
         this.#snapshot = { ...this.#snapshot, order: state };
         this.#emit();
-      },
-      { reading, schedule },
+      }),
+      reads,
     );
     this.#snapshot = { terminals: NO_TERMINALS, machines: this.machines.read, order: this.order.state, docsLanded: 0 };
+    if (remembered !== undefined) {
+      this.#known = knownOf(remembered);
+      this.#snapshot = { ...this.#snapshot, ...rememberedSnapshot(remembered) };
+      this.live.publish(this.#snapshot.terminals, this.#known);
+    }
     const lineRead = (): Promise<void> => (this.#connection.closed ? Promise.resolve() : this.machines.refresh(true));
     this.#lines = new LineWatch(lineRead, this.#timing.every, this.#timing.visible);
   }
@@ -226,6 +235,7 @@ export class Roster {
       },
       this.#schedule,
       this.#known,
+      this.live.state.remembered,
     );
     feed.start();
     return feed;
@@ -283,7 +293,7 @@ export class Roster {
 
   /** Holds the documents of every machine connected now; after a gap (`reread`) the held ones are read again. */
   #sync(reread: boolean): void {
-    const wanted = this.#wanted();
+    const wanted = new Set<string | null>([null, ...this.machines.connected]);
     for (const docs of [this.docs, this.pins, this.ui]) docs.sync(wanted, reread);
     this.order.sync(wanted, reread, this.machines.read.listed > 0);
   }
@@ -294,11 +304,6 @@ export class Roster {
     this.#sync(true);
     void this.machines.refresh();
     for (const listener of this.#gaps) listener();
-  }
-
-  #wanted(): ReadonlySet<string | null> {
-    const connected = this.machines.read.views.filter((view) => view.state === "connected").map((view) => view.id);
-    return new Set<string | null>([null, ...connected]);
   }
 
   #emit(): void {

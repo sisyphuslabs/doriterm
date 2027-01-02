@@ -162,6 +162,8 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
 
         // A page of its own whose layout documents are held: the session shows before its space is known.
         const cold = await page.context().newPage();
+        // Nor does it remember the space from the page before (#3232).
+        await cold.addInitScript(() => void indexedDB.deleteDatabase("doriface-screens"));
         const link = await routeHcSocket(cold);
         const release = link.hold("doc.get");
         await cold.goto(url);

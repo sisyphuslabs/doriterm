@@ -22,7 +22,7 @@ import {
   HcProtocolError,
   HcTimeoutError,
 } from "./errors.ts";
-import type { ByteLink } from "./link.ts";
+import { type ByteLink, createMemoryLinkPair } from "./link.ts";
 import type { Unsubscribe } from "./listeners.ts";
 import { EventFeed } from "./event-feed.ts";
 import { RttEstimator, type RttEstimate } from "./rtt.ts";
@@ -155,6 +155,18 @@ export class HcConnection {
       wire.close(error instanceof Error ? error : undefined);
       throw error;
     }
+  }
+
+  /**
+   * A connection that has already ended, to the core that once said `hello`: every call on it is refused as on one that
+   * dropped. What a page remembers of a core is shown on it until a real connection opens.
+   */
+  static ended(hello: HelloResult): HcConnection {
+    const wire = new Wire(createMemoryLinkPair()[0]);
+    // Nobody waits for the reply that will not come.
+    wire.hello.catch(() => undefined);
+    wire.close();
+    return new HcConnection(wire, hello, undefined);
   }
 
   /** Calls run concurrently; each resolves with its typed result or rejects with HcRpcError. */

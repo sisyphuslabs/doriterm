@@ -14,7 +14,12 @@ export interface LayoutDocsOptions {
   readonly reading?: () => boolean;
   /** When a failed read is read again (Reread); real timers by default. */
   readonly schedule?: Schedule;
+  /** The documents an earlier page of this device kept (#3232): shown, and not taken for a read. */
+  readonly remembered?: KeptDocs | undefined;
 }
+
+/** The last document read from each machine, by its permanent id (null for this core). */
+export type KeptDocs = readonly (readonly [string | null, JsonObject | null])[];
 
 /** A note as this version writes it, or null: one cut short, or left by a version that wrote another shape, is no note. */
 function readUnsaved(note: string | null): UnsavedEdits | null {
@@ -45,7 +50,7 @@ export class LayoutDocs {
   readonly #schedule: Schedule;
   readonly #live = new Map<string | null, LayoutDoc>();
   readonly #rereads = new Map<string | null, Reread>();
-  readonly #kept = new Map<string | null, JsonObject | null>();
+  readonly #kept: Map<string | null, JsonObject | null>;
   readonly #shown = new Map<string | null, JsonObject | null>();
 
   /** `landed` runs on every state a document publishes (loading, ready, unreadable, unavailable), with what changed. */
@@ -56,6 +61,7 @@ export class LayoutDocs {
     this.#read = options.read ?? readDocument;
     this.#reading = options.reading ?? (() => true);
     this.#schedule = options.schedule ?? timers;
+    this.#kept = new Map(options.remembered);
   }
 
   stateOf(id: string | null): DocState | undefined {
@@ -74,6 +80,10 @@ export class LayoutDocs {
   /** The last document read from that machine, even once it dropped; undefined when none was ever read. */
   kept(id: string | null): JsonObject | null | undefined {
     return this.#kept.get(id);
+  }
+
+  get everyKept(): KeptDocs {
+    return [...this.#kept];
   }
 
   /**

@@ -44,16 +44,25 @@ export class RosterFeed {
   #heard: Promise<FeedLink> | undefined;
   #reopens = 0;
   #pendingReopen: (() => void) | undefined;
+  /** `known` came from an earlier page (TerminalsState.remembered): so until the snapshot. */
+  #remembered: boolean;
 
   /**
    * `known` are the terminals the roster holds from the connection before. They stand until the snapshot: `terminal.list`
    * leaves out those of a machine that is away, and can answer first (#5416).
    */
-  constructor(connection: RosterLink, sink: FeedSink, schedule: Schedule = timers, known: TerminalMap = new Map()) {
+  constructor(
+    connection: RosterLink,
+    sink: FeedSink,
+    schedule: Schedule = timers,
+    known: TerminalMap = new Map(),
+    remembered = false,
+  ) {
     this.#connection = connection;
     this.#sink = sink;
     this.#schedule = schedule;
     this.#map = known;
+    this.#remembered = remembered;
   }
 
   /** Whether events arrive now. */
@@ -84,6 +93,7 @@ export class RosterFeed {
           return subscribed;
         }
         this.#reopens = 0;
+        this.#remembered = false;
         this.#heard = feed;
         this.#map = fromSnapshot(subscribed.snapshot);
         this.#publish();
@@ -145,7 +155,13 @@ export class RosterFeed {
     if (error === null) this.#loaded = true;
     // applyEvent replaces this map rather than mutating it. Readers can keep the index for this exact list.
     this.#sink.terminals(
-      { terminals: [...this.#map.values()], loaded: this.#loaded, machines: this.#machines, error },
+      {
+        terminals: [...this.#map.values()],
+        loaded: this.#loaded,
+        machines: this.#machines,
+        error,
+        ...(this.#remembered ? { remembered: true } : {}),
+      },
       this.#map,
     );
   }

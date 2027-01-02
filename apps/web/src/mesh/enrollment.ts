@@ -1,4 +1,5 @@
 import type { KeyValueStore } from "../storage/idb.ts";
+import { forgetScreenCache } from "../storage/screen-cache-key.ts";
 import { memberCards } from "./bundle-view.ts";
 import { resetBrowserIdentity } from "./identity.ts";
 import { DEFAULT_SLOT, slotKeys } from "./identity-slots.ts";
@@ -132,6 +133,8 @@ export async function finishRetire(
 ): Promise<void> {
   const current = await withMeshLock(async () => {
     if (!stillRetiring(await readRecord(storage), claim)) return false;
+    // The screens of every mesh go, not only this one's: they are a cache, and nothing of a mesh left may stay (#3232).
+    if (claim.joined) await forgetScreenCache(storage);
     if (deletesKeys(claim)) await resetBrowserIdentity(slotKeys(storage, claim.slot));
     return true;
   });

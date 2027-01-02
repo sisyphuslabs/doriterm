@@ -32,6 +32,7 @@ import { useComingMachines } from "../mesh/coming.ts";
 import { useAdoptLoose } from "./use-adopt-loose.ts";
 import { orderNotSaved } from "./machine-order.ts";
 import { useMachineOrder } from "./use-machine-order.ts";
+import { useKeepWorkspace } from "../remembered/use-keep-workspace.ts";
 import { useTerminals } from "./use-terminals.ts";
 import { historyGaps } from "../terminal/history-gap-notice.ts";
 import { useForgetEndedNotes } from "../terminal/terminal-notes.ts";
@@ -52,6 +53,7 @@ const TERMINAL_NOTES = [historyGaps, unsentInput, typingStates];
 
 /** The connection's roster, layout and device-local preferences, shared by both shell sizes. */
 export function useWorkspaceState(connection: HcConnection) {
+  useKeepWorkspace(connection);
   const attachedName = useMachineName(connection);
   const coreId = connection.hello.core.id;
   useEffect(() => endedNotices.bind(coreId), [coreId]);
@@ -138,7 +140,7 @@ export function useWorkspaceState(connection: HcConnection) {
     return found !== null && !found.tab.transient;
   });
   const drops = useDropOnce(terminals, layout.dropPane, inDocument);
-  useAdoptLoose(connection, layouts, fed.loaded ? terminals : null, failed);
+  useAdoptLoose(connection, layouts, fed.loaded && fed.remembered !== true ? terminals : null, failed);
   const narrow = useWorkspaceCompact();
   const ids = useMemo(() => machineIds(views, connection.hello.core.id), [views, connection.hello.core.id]);
   // Whatever starts a terminal asks the line it needs, never a layout: a reachable machine whose layout takes no edits

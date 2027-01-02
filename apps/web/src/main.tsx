@@ -151,6 +151,11 @@ if (desktop !== null)
   connectionStore.restartsLocalHost({ start: () => desktop.startLocalHost(), failure: startFailure });
 /** How long the desktop app's first screen waits for the saved mesh to say whether this computer is in it. */
 const SAVED_MESH_MS = 2_000;
+/** What this device last showed of the machine about to be dialled, drawn until it answers; the dial never waits for it. */
+const drawRemembered = (): void => {
+  if (!opensOnWorkspace(connectionStore.settings, desktop !== null)) return;
+  void import("./remembered/start.ts").then((module) => module.showRemembered()).catch(() => undefined);
+};
 // The workspace route waits for bootState, so it never chooses Join a mesh from a connection not loaded yet (#3022).
 if (desktop === null) {
   void (keyVault?.opened ?? Promise.resolve())
@@ -162,6 +167,7 @@ if (desktop === null) {
     .then(() => {
       followRoster();
       followMeshHeads();
+      drawRemembered();
       return bootConnection(desktop, connectionStore);
     })
     // A browser or Home Screen app that holds no identity asks whether it was paired before, so Join a mesh can say its
@@ -187,6 +193,7 @@ if (desktop === null) {
       .finally(() => clearTimeout(limit));
     return answer.promise;
   };
+  drawRemembered();
   void bootConnection(desktop, connectionStore, pairRunningHost, savedMachines)
     .finally(async () => {
       bootState.settle();

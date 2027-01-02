@@ -1,3 +1,4 @@
+import type { HcConnection } from "@doriface/client";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import type { OpenConnection } from "./open-connection.ts";
 import { sameTarget, scopedSettings } from "./member-scope.ts";
@@ -24,6 +25,8 @@ export interface MemberConnection {
   restoring(): void;
   restartsLocalHost(starter: LocalHostStarter): void;
   hostStartFailed(failure: HostStartFailure): void;
+  /** Shows the workspace an earlier page kept (an ended connection) until the first one opens (#3232). */
+  remember?(connection: HcConnection): void;
   /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
   setSelected?(selected: boolean): void;
 }

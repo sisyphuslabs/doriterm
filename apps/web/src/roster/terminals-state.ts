@@ -26,7 +26,7 @@ function sameTerminalShape(a: Terminal, b: Terminal): boolean {
  */
 export function sameShape(a: TerminalsState, b: TerminalsState): boolean {
   if (a.loaded !== b.loaded || a.machines !== b.machines || a.error !== b.error) return false;
-  if (a.terminals.length !== b.terminals.length) return false;
+  if (a.remembered !== b.remembered || a.terminals.length !== b.terminals.length) return false;
   return a.terminals.every((terminal, index) => {
     const other = b.terminals[index];
     return other !== undefined && sameTerminalShape(terminal, other);
@@ -39,6 +39,11 @@ export interface TerminalsState {
   readonly loaded: boolean;
   readonly machines: number;
   readonly error: string | null;
+  /**
+   * These are the terminals an earlier page of this device listed (#3232), not yet the core's answer: they are drawn, and
+   * nothing is written or decided from them.
+   */
+  readonly remembered?: boolean;
 }
 
 export const NO_TERMINALS: TerminalsState = { terminals: [], loaded: false, machines: 0, error: null };

@@ -15,6 +15,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useKeepScreen } from "../remembered/use-keep-screen.ts";
 import { useHeldGrid } from "./use-held-grid.ts";
 import { localTerminal, useGridHold, WINDOW_RESIZE } from "./grid-hold.ts";
 import { answersFromAnotherMachine } from "../approval/answerer.ts";
@@ -273,6 +274,7 @@ export function TerminalView(props: TerminalViewProps) {
   });
   // Shared once the core's screen is in the grid: a blank grid before the attach would read as no dialog on screen.
   useSharedScreen(address, attachment.painted, pacer, input);
+  useKeepScreen(connection, address, attachment.painted, pacer);
 
   const status = terminalStatus(attachment, props, error, setWt);
   if (status !== null) return status;

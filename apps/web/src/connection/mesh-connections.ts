@@ -1,3 +1,4 @@
+import type { HcConnection } from "@doriface/client";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import { Listeners } from "../storage/listeners.ts";
 import type { OpenConnection } from "./open-connection.ts";
@@ -231,6 +232,11 @@ export class MeshConnections {
 
   hostStartFailed(failure: HostStartFailure): void {
     this.#chosen()?.store.hostStartFailed(failure);
+  }
+
+  /** The chosen machine shows what an earlier page kept of it until it opens (#3232). */
+  remember(connection: HcConnection): void {
+    this.#chosen()?.store.remember?.(connection);
   }
 
   stop(): void {

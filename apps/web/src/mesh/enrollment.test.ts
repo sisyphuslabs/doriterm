@@ -1,6 +1,7 @@
 import { base64urlEncode } from "@doriface/crypto";
 import { describe, expect, test } from "bun:test";
 import { type KeyValueStore, memoryStore } from "../storage/idb.ts";
+import { SCREEN_CACHE_KEY } from "../storage/screen-cache-key.ts";
 import { beginRetire, claimSlot, finishRetire, resumeClaim, type RetiringClaim } from "./enrollment.ts";
 import { forgetCachedIdentity, loadBrowserIdentity } from "./identity.ts";
 import { DEFAULT_SLOT, SlotNotEnrolled, slotKeys } from "./identity-slots.ts";
@@ -96,6 +97,20 @@ describe("leaving one mesh", () => {
     await finishRetire(storage, claim, nothing);
     expect(await stored(storage, "second")).toEqual([undefined, undefined, null, null]);
     expect((await currentRecord(storage)).slots).toEqual([]);
+  });
+
+  test("forgets the screens this device remembers; a join that is only dropped leaves them (#3232)", async () => {
+    const storage = await twoMeshes();
+    await storage.put(SCREEN_CACHE_KEY, "sealing key");
+    const join = await claimSlot(storage, "tab");
+    const dropped = await beginRetire(storage, join.slot, { generation: join.generation, claimOnly: true });
+    if (dropped === undefined) throw new Error("the join was not dropped");
+    await finishRetire(storage, dropped, nothing);
+    expect(await storage.get(SCREEN_CACHE_KEY)).toBe("sealing key");
+    const left = await beginRetire(storage, "second");
+    if (left === undefined) throw new Error("nothing was retired");
+    await finishRetire(storage, left, nothing);
+    expect(await storage.get(SCREEN_CACHE_KEY)).toBeUndefined();
   });
 
   test("a cleanup run late, after the slot was enrolled again, leaves the new identity intact", async () => {

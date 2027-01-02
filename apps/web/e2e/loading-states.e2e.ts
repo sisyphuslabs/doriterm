@@ -14,6 +14,8 @@ test("while the saved layout loads, the desktop says so instead of 'No terminal 
   const terminal = await openNewTerminal(page);
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
 
+  // On a device that remembers nothing of this core: one that does draws its tabs at once (#3232, reload-remembers.e2e.ts).
+  await page.addInitScript(() => void indexedDB.deleteDatabase("doriface-screens"));
   const release = socket.hold("doc.get", "machine.list");
   await page.reload();
   // The core has listed its terminals (the status bar counts the open one) while the layout is still unanswered.

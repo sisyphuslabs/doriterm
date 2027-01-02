@@ -16,6 +16,8 @@ export interface MachinesRead {
   readonly listed: number;
   /** Why the last read failed, until one succeeds. */
   readonly error: string | undefined;
+  /** The machines an earlier page of this device listed (#3232), until this page's first answer. */
+  readonly remembered?: boolean;
 }
 
 const UNREAD: MachinesRead = { views: [], at: undefined, held: new Map(), listed: 0, error: undefined };
@@ -46,14 +48,22 @@ export class MachineRoster {
     list: () => Promise<MachineListResult>,
     changed: (read: MachinesRead, changes: readonly MachineChange[]) => void,
     now: () => number = Date.now,
+    remembered: readonly MachineView[] | undefined = undefined,
   ) {
     this.#list = list;
     this.#changed = changed;
     this.#now = now;
+    if (remembered !== undefined) this.#read = { ...UNREAD, views: remembered, remembered: true };
   }
 
   get read(): MachinesRead {
     return this.#read;
+  }
+
+  /** The machines the core says are connected. One an earlier page listed may be gone, so it is not said of any of those. */
+  get connected(): readonly string[] {
+    const { views, remembered } = this.#read;
+    return remembered === true ? [] : views.filter((view) => view.state === "connected").map((view) => view.id);
   }
 
   /**
@@ -89,7 +99,8 @@ export class MachineRoster {
   }
 
   #apply(listed: readonly MachineView[], quiet: boolean): void {
-    const before = this.#read;
+    // A first answer is a first answer: what changed since an earlier page is no news to tell.
+    const before = this.#read.remembered === true ? UNREAD : this.#read;
     const at = this.#now();
     const views = orderMachines(listed);
     const first = before.first ?? { at, ids: new Set(views.map((view) => view.id)) };

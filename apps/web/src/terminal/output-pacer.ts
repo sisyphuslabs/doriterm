@@ -161,6 +161,11 @@ export class OutputPacer {
     return this.#queue.length > 0 || this.#cancel !== null || this.#replay.active;
   }
 
+  /** Whether an attach replay is still arriving. */
+  get replaying(): boolean {
+    return this.#replay.active;
+  }
+
   /** Runs `listener` after each batch is written to the terminal; returns how to stop. */
   onWrite(listener: () => void): () => void {
     this.#written.add(listener);

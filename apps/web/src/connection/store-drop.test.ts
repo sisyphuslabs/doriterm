@@ -178,3 +178,34 @@ test("a token refused twice in a row takes the workspace's place on screen, and 
   await dialAgain("open");
   store.stop();
 });
+
+test("what an earlier page kept stands in until the first connection, over failures and a new start (#3232)", async () => {
+  jest.useFakeTimers();
+  const host = live();
+  const kept = live().connection;
+  let up = false;
+  const opened: OpenConnection = { connection: host.connection, path: "loopback" };
+  const store = new ConnectionStore(
+    LOOPBACK,
+    async () => {
+      if (!up) throw new LinkCloseError(1011, "host unreachable");
+      return opened;
+    },
+    () => undefined,
+  );
+  store.start();
+  store.remember(kept);
+  expect(store.state).toMatchObject({ phase: "connecting", stale: kept });
+  await reached(store, "failed");
+  expect(store.state).toMatchObject({ phase: "failed", stale: kept });
+  // The desktop app starts again once its own host runs, on a new address.
+  up = true;
+  store.update({ ...LOOPBACK, loopbackUrl: "ws://127.0.0.1:10/v1/hc" });
+  expect(store.state).toMatchObject({ phase: "connecting", stale: kept });
+  await reached(store, "open");
+  store.remember(kept);
+  expect(store.state.phase).toBe("open");
+  store.start();
+  expect(store.state).toMatchObject({ phase: "connecting", stale: null });
+  store.stop();
+});

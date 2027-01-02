@@ -160,6 +160,6 @@ export function useMachines(connection: HcConnection, terminals: readonly Termin
     heard: read.views,
     retry,
     remove,
-    listed: read.listed,
+    listed: read.remembered === true ? 1 : read.listed,
   };
 }

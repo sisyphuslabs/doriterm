@@ -109,6 +109,8 @@ export class ConnectionStore {
   #abort: AbortController | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stale: HcConnection | null = null;
+  /** What an earlier page kept of this host's workspace, for the time before the first connection (#3232). */
+  #remembered: HcConnection | null = null;
   /** The attempt the pending retry timer will make, so `retryNow` can make it at once. */
   #pending: number | null = null;
   /** The next attempt goes to the relay at once: the one before it was a direct link that dropped (#446 §4). */
@@ -196,6 +198,7 @@ export class ConnectionStore {
     // later failure alternates the attempt onto a host that is gone and saves that as the selection (review of #994). A mesh
     // join is what ADDS a member, and that path does not come through here.
     const replaced = sameHost ? cleared : { ...cleared, members: [] };
+    if (!sameHost) this.#remembered = null;
     // The file and what the app keeps in memory obey the same roster rule, or pairing shows one list and saves another.
     this.#settings = normalizeSettings(replaced);
     this.#save(this.#settings);
@@ -229,8 +232,20 @@ export class ConnectionStore {
     this.#set({ phase: "host-failed", failure });
   }
 
+  /** Until this store's first connection opens, `connection` (one that has ended) is its stale one: see `#remembered`. */
+  remember(connection: HcConnection): void {
+    const state = this.#state;
+    if ((state.phase !== "connecting" && state.phase !== "failed") || state.stale !== null) return;
+    this.#remembered = connection;
+    // A failure no retry can help says what to do instead.
+    if (state.phase === "failed" && state.retryInMs === null) return;
+    this.#stale = connection;
+    this.#set({ ...state, stale: connection });
+  }
+
   start(): void {
     this.stop();
+    this.#stale = this.#remembered;
     this.#relayFirst = false;
     if (!isConfigured(this.#settings)) {
       this.#set({ phase: "unconfigured" });
@@ -344,6 +359,7 @@ export class ConnectionStore {
       this.#retry(reason, this.#streak.dropped(reason) ? 0 : attempt + 1, drop);
     });
     this.#stale = null;
+    this.#remembered = null;
     this.#budget.reset();
     this.#streak.opened();
     this.#set({
