@@ -1,4 +1,4 @@
-import { base64urlDecode, base64urlEncode, concatBytes, utf8 } from "./encoding.ts";
+import { base64urlDecode, base64urlEncode } from "./encoding.ts";
 import { hostIdOf } from "./identity.ts";
 
 export const PAIRING_TTL_MS = 10 * 60 * 1000;
@@ -98,17 +98,6 @@ export class PairingGuard {
     if (this.#state === "open" && now >= this.offer.expiresAt) this.#state = "expired";
   }
 }
-
-/** PAIR_SLOT (uplink control frame 4) payload: the 3 ASCII slot characters, then the host's noiseStaticPub. */
-export function encodePairSlot(slot: string, noiseStaticPub: Uint8Array): Uint8Array {
-  const validSlot = slot.length === PAIRING_SLOT_LENGTH && [...slot].every((char) => PAIRING_ALPHABET.includes(char));
-  if (!validSlot || noiseStaticPub.byteLength !== 32)
-    throw new Error("PAIR_SLOT carries a 3-character slot and a 32-byte key");
-  return concatBytes(utf8(slot), noiseStaticPub);
-}
-
-/** An empty PAIR_SLOT payload clears the host's slot. */
-export const PAIR_SLOT_CLEAR = new Uint8Array(0);
 
 /** What a pairing link carries besides where it opens: the fragment's five values, and `m=1` for a mesh offer. */
 export interface PairingTarget {

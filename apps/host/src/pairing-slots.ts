@@ -14,7 +14,7 @@ export interface PairingSlotRegistrar {
    * #22); "collision" when the relay answers that another host holds it.
    */
   register(slot: string, noiseStaticPub: Uint8Array, expiresAt: number): Promise<"registered" | "collision">;
-  /** The offer behind the slot ended (paired, expired or replaced): send the empty PAIR_SLOT (`PAIR_SLOT_CLEAR`). */
+  /** The offer behind the slot ended (paired, expired or replaced): send the empty PAIR_SLOT. */
   release(slot: string): void;
 }
 

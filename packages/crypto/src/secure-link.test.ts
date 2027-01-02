@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { concatBytes } from "./encoding.ts";
+import { generateKeyPair } from "./generate-key-pair.ts";
 import { CloseCode } from "./link.ts";
-import { generateWebCryptoStaticKey } from "./static-key.ts";
+import { webCryptoStaticKey } from "./static-key.ts";
 import { nextClose } from "./testing/memory-link.ts";
 import { SessionKind } from "./kinds.ts";
 import {
@@ -40,8 +41,9 @@ describe("secureLink", () => {
   });
 
   test("a device key held in non-extractable WebCrypto pairs and reconnects (the DH is injected)", async () => {
-    const { privateKey, staticKey } = await generateWebCryptoStaticKey();
+    const { privateKey, publicKey } = await generateKeyPair(crypto.subtle, { name: "X25519" }, ["deriveBits"]);
     expect(privateKey.extractable).toBe(false);
+    const staticKey = webCryptoStaticKey(privateKey, new Uint8Array(await crypto.subtle.exportKey("raw", publicKey)));
     const paired = await established({ clientKey: staticKey, pairing: codePairing("browser") });
     expect(paired.server.remoteStatic).toEqual(staticKey.publicKey);
     const again = await established({ clientKey: staticKey });

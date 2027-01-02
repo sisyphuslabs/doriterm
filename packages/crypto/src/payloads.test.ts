@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   decodeHello,
-  decodeReply,
+  decodeReplyPayload,
   encodePairingHello,
   encodeReply,
   encodeSessionHello,
@@ -120,8 +120,8 @@ describe("handshake payloads: one JSON line, then raw stream bytes", () => {
   test("a reply lists IP-literal LAN URLs", () => {
     const lan = ["ws://192.0.2.10:41237/v1/e2ee", "ws://[2001:db8::1]:7766/v1/e2ee"];
     expect(text(encodeReply(lan))).toBe(`{"v":1,"lan":${JSON.stringify(lan)}}\n`);
-    expect(decodeReply(encodeReply(lan))).toEqual(lan);
-    expect(decodeReply(encodeReply([]))).toEqual([]);
+    expect(decodeReplyPayload(encodeReply(lan)).lanUrls).toEqual(lan);
+    expect(decodeReplyPayload(encodeReply([])).lanUrls).toEqual([]);
   });
 
   test.each([
@@ -145,13 +145,13 @@ describe("handshake payloads: one JSON line, then raw stream bytes", () => {
     expect(fitted.length).toBeGreaterThan(0);
     expect(fitted.length).toBeLessThan(lan.length);
     expect(fitted).toEqual(lan.slice(0, fitted.length));
-    expect(decodeReply(encodeReply(fitted))).toEqual(fitted);
+    expect(decodeReplyPayload(encodeReply(fitted)).lanUrls).toEqual(fitted);
     expect(fitLanUrls(lan.slice(0, 2))).toEqual(lan.slice(0, 2));
   });
 
   test("a reply keeps an explicit default port", () => {
     const lan = ["ws://192.0.2.10:80/v1/e2ee"];
-    expect(decodeReply(encodeReply(lan))).toEqual(lan);
+    expect(decodeReplyPayload(encodeReply(lan)).lanUrls).toEqual(lan);
   });
 
   test.each([
@@ -167,7 +167,7 @@ describe("handshake payloads: one JSON line, then raw stream bytes", () => {
     ["ws://[fe80::1%25en0]:7766/v1/e2ee"],
   ])("a reply refuses %p", (url) => {
     expect(() => encodeReply([url])).toThrow();
-    expect(() => decodeReply(bytes(`{"v":1,"lan":["${url}"]}\n`))).toThrow();
+    expect(() => decodeReplyPayload(bytes(`{"v":1,"lan":["${url}"]}\n`))).toThrow();
   });
 
   test("too many early bytes are refused when encoding", () => {

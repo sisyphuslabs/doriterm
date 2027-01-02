@@ -1,5 +1,4 @@
 import { x25519 } from "@noble/curves/ed25519.js";
-import { generateKeyPair } from "./generate-key-pair.ts";
 import type { KeyPair } from "./identity.ts";
 
 /**
@@ -30,17 +29,4 @@ export function webCryptoStaticKey(privateKey: CryptoKey, publicKey: Uint8Array)
       return shared;
     },
   };
-}
-
-/**
- * Generates a non-extractable WebCrypto X25519 key (the private half can be stored in IndexedDB as a CryptoKey but
- * never read back as bytes) and wraps it as a {@link StaticKey}.
- */
-export async function generateWebCryptoStaticKey(): Promise<{
-  readonly privateKey: CryptoKey;
-  readonly staticKey: StaticKey;
-}> {
-  const pair = await generateKeyPair(crypto.subtle, X25519, ["deriveBits"]);
-  const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-  return { privateKey: pair.privateKey, staticKey: webCryptoStaticKey(pair.privateKey, publicKey) };
 }

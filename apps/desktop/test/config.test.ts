@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { BASE_UI_SCROLLBAR_STYLE_HASH, contentSecurityPolicy } from "../src/config/csp.ts";
-import { allowedExternal, isAllowedExternal } from "../src/config/external.ts";
+import { allowedExternal } from "../src/config/external.ts";
 import { APP_ORIGIN, isSameOrigin, loopbackDevUrl } from "../src/config/origin.ts";
 import { isGrantable } from "../src/config/permissions.ts";
 import {
@@ -156,15 +156,17 @@ describe("origin, external links and permissions", () => {
   });
 
   test("only https links to exactly an allowlisted host open externally", () => {
-    expect(isAllowedExternal("https://github.com/sisyphuslabs/doriterm")).toBe(true);
-    expect(isAllowedExternal("https://omo.dev/x")).toBe(true);
-    expect(isAllowedExternal("https://docs.omo.dev/x")).toBe(false);
-    expect(isAllowedExternal("https://gist.github.com/x")).toBe(false);
-    expect(isAllowedExternal("http://github.com/")).toBe(false);
-    expect(isAllowedExternal("https://github.com.evil.example/")).toBe(false);
-    expect(isAllowedExternal("https://user:pw@github.com/")).toBe(false);
-    expect(isAllowedExternal("file:///etc/passwd")).toBe(false);
-    expect(isAllowedExternal("javascript:alert(1)")).toBe(false);
+    expect(allowedExternal("https://github.com/sisyphuslabs/doriterm")).toBe(
+      "https://github.com/sisyphuslabs/doriterm",
+    );
+    expect(allowedExternal("https://omo.dev/x")).toBe("https://omo.dev/x");
+    expect(allowedExternal("https://docs.omo.dev/x")).toBeUndefined();
+    expect(allowedExternal("https://gist.github.com/x")).toBeUndefined();
+    expect(allowedExternal("http://github.com/")).toBeUndefined();
+    expect(allowedExternal("https://github.com.evil.example/")).toBeUndefined();
+    expect(allowedExternal("https://user:pw@github.com/")).toBeUndefined();
+    expect(allowedExternal("file:///etc/passwd")).toBeUndefined();
+    expect(allowedExternal("javascript:alert(1)")).toBeUndefined();
     expect(allowedExternal("https://GitHub.com/a/../sisyphuslabs")).toBe("https://github.com/sisyphuslabs");
     expect(allowedExternal("https://example.com/")).toBeUndefined();
   });

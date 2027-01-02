@@ -5,7 +5,6 @@ import { CloseCode } from "./link.ts";
 import { MAX_MESSAGE, TAG_LENGTH } from "./noise/cipher-state.ts";
 import {
   decodeHello,
-  decodeReply,
   decodeReplyPayload,
   encodePairingHello,
   encodeReply,
@@ -222,7 +221,7 @@ describe("handshake capability negotiation (backward compatible)", () => {
     });
 
     const replyWithBatch = encodeReply(["ws://192.0.2.10:7766/v1/e2ee"], { recordBatching: true });
-    expect(decodeReply(replyWithBatch)).toEqual(["ws://192.0.2.10:7766/v1/e2ee"]);
+    expect(decodeReplyPayload(replyWithBatch).lanUrls).toEqual(["ws://192.0.2.10:7766/v1/e2ee"]);
     expect(decodeReplyPayload(replyWithBatch)).toEqual({
       lanUrls: ["ws://192.0.2.10:7766/v1/e2ee"],
       recordBatching: true,
