@@ -55,9 +55,10 @@ export class MeshDriver {
     const member = this.#view.members.find((entry) => entry.signPub === signPub);
     if (member === undefined) return Promise.resolve();
     if (reason === "presence") return this.#reconciler.presence(member);
+    if (reason === "found") return this.#reconciler.wake(member.hostId, "present");
     if (reason === "added") return this.#reconciler.releaseAdd(member.hostId);
-    if (reason === "budget") return this.#reconciler.budgetAvailable(member.hostId);
-    if (reason === "settle") return this.#reconciler.settled(member.hostId);
+    if (reason === "budget") return this.#reconciler.wake(member.hostId, "budgetAvailable");
+    if (reason === "settle") return this.#reconciler.wake(member.hostId, "settled");
     return this.#reconciler.reconcile(this.#view);
   }
 }

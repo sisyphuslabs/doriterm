@@ -79,11 +79,11 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     await clock.advance(30 * 60_000);
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b"]);
-    await reconcile.budgetAvailable(b.hostId);
+    await reconcile.wake(b.hostId, "budgetAvailable");
     await reconcile.idle();
     await reconcile.reconcile(viewOf(b));
     expect(machines.calls).toEqual(["0 add b", "1800000 add b"]);
-    await reconcile.budgetAvailable(b.hostId);
+    await reconcile.wake(b.hostId, "budgetAvailable");
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b", "1800000 add b", "1800000 add b"]);
     expect(reconcile.status.get(b.hostId)?.state).toBe("ok");
@@ -97,7 +97,7 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b", "30000 add b"]);
     await clock.advance(1_000);
-    await reconcile.budgetAvailable(b.hostId);
+    await reconcile.wake(b.hostId, "budgetAvailable");
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b", "30000 add b", "31000 add b"]);
     expect(reconcile.status.get(b.hostId)?.state).toBe("ok");
@@ -108,7 +108,7 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     machines.failAdds.set("b", [settling()]);
     await reconcile.reconcile(viewOf(b));
     await clock.advance(17_000);
-    await reconcile.settled(b.hostId);
+    await reconcile.wake(b.hostId, "settled");
     expect(machines.calls).toEqual(["0 add b", "17000 add b"]);
     expect(reconcile.status.get(b.hostId)?.state).toBe("ok");
   });
@@ -121,7 +121,7 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     machines.add = (name, via) => {
       if (!ended) {
         ended = true;
-        void reconcile.settled(b.hostId);
+        void reconcile.wake(b.hostId, "settled");
       }
       return add(name, via);
     };
@@ -136,9 +136,9 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     machines.failAdds.set("b", [settling(), hcError("unreachable"), hcError("unreachable")]);
     await reconcile.reconcile(viewOf(b));
     await clock.advance(17_000);
-    await reconcile.settled(b.hostId);
+    await reconcile.wake(b.hostId, "settled");
     await clock.advance(1_000);
-    await reconcile.settled(b.hostId);
+    await reconcile.wake(b.hostId, "settled");
     await clock.advance(200_000);
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b", "17000 add b", "47000 add b", "107000 add b"]);
@@ -200,7 +200,7 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     await clock.advance(30_000);
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b"]);
-    await reconcile.budgetAvailable(b.hostId);
+    await reconcile.wake(b.hostId, "budgetAvailable");
     await reconcile.idle();
     expect(machines.calls).toEqual(["0 add b", "30000 add b"]);
   });
@@ -224,11 +224,11 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     await reconcile.idle();
     expect(machines.calls.filter((call) => call.endsWith("add b"))).toEqual(["0 add b"]);
     expect(machines.calls.filter((call) => call.endsWith("add c"))).toEqual(["0 add c", "30000 add c", "90000 add c"]);
-    await reconcile.budgetAvailable(b.hostId);
+    await reconcile.wake(b.hostId, "budgetAvailable");
     await clock.advance(600_000);
     await reconcile.idle();
     expect(machines.calls.filter((call) => call.endsWith("add b"))).toEqual(["0 add b", "90000 add b"]);
-    await reconcile.budgetAvailable(b.hostId);
+    await reconcile.wake(b.hostId, "budgetAvailable");
     expect(machines.calls.filter((call) => call.endsWith("add b"))).toEqual(["0 add b", "90000 add b", "690000 add b"]);
   });
 
@@ -240,7 +240,7 @@ describe("a member that could not be added (section 8.1, H-54-1)", () => {
     machines.add = (name, via) => {
       if (!notified) {
         notified = true;
-        void reconcile.budgetAvailable(b.hostId);
+        void reconcile.wake(b.hostId, "budgetAvailable");
       }
       return add(name, via);
     };

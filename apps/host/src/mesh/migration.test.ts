@@ -96,7 +96,7 @@ describe("replacing an earlier entry for a member's core never leaves the machin
     expect(await listed()).toEqual([["b", "me@box", false, "work"]]);
     machines.failAdds.set("b", [hcError("name_taken")]);
     machines.failAdds.set(fallback, [hcError("already_added")]);
-    await reconciler.budgetAvailable(b.hostId);
+    await reconciler.wake(b.hostId, "budgetAvailable");
     await reconciler.idle();
     expect(calls().slice(2)).toEqual(["add b", `add ${fallback}`, "rm b", "add b"]);
     expect((await listed()).map(([name]) => name)).toEqual(["b"]);

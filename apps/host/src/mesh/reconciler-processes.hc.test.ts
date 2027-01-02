@@ -92,7 +92,7 @@ test.each([BUDGET_REFUSAL, "peer refused the hello"])(
         await clock.advance(delay);
         await reconcile.idle();
         // Only the token-availability notification drives a budget retry; the timer drives the hello refusal's.
-        if (reason === BUDGET_REFUSAL) await reconcile.budgetAvailable(other.hostId);
+        if (reason === BUDGET_REFUSAL) await reconcile.wake(other.hostId, "budgetAvailable");
         expect(await afterRefusal(local.stateDir)).toEqual([]);
       };
       await retry(30_000);

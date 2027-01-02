@@ -122,15 +122,13 @@ export class Reconciler {
     return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
   }
 
-  /** The policy's budget wake: the tokens a budget-refused add needs are free, so that add is due now. */
-  budgetAvailable(hostId: string): Promise<void> {
-    this.#retries.budgetAvailable(hostId);
-    return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
-  }
-
-  /** This host's settle after its own return ended: an add it held back is due now. */
-  settled(hostId: string): Promise<void> {
-    this.#retries.settled(hostId);
+  /**
+   * The add of the member `hostId` is due now if this is what it waits for: the budget's tokens are free, this host's
+   * settle after its own return ended, or its own session found the member back. A line herdr has already is left to
+   * herdr, so a member's return costs no dial more (#5404).
+   */
+  wake(hostId: string, by: "budgetAvailable" | "settled" | "present"): Promise<void> {
+    this.#retries[by](hostId);
     return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
   }
 

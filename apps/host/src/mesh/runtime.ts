@@ -161,9 +161,14 @@ export class MeshRuntime {
 
   #due(member: string, reason: DueReason): void {
     if (this.#stopped) return;
-    if (reason === "probe" && this.gossip.owedCount(member) === 0) void this.#probeByLine(member);
-    else this.gossip.due(member, reason);
-    void this.driver.due(member, reason);
+    if (reason === "found") return void this.driver.due(member, reason);
+    if (reason !== "probe" || this.gossip.owedCount(member) > 0) {
+      this.gossip.due(member, reason);
+      void this.driver.due(member, reason);
+      return;
+    }
+    // The probe first: an add that dialed beside it would count one probe as two misses, and both would wait longer.
+    void this.#probeByLine(member).then(() => (this.#stopped ? undefined : this.driver.due(member, reason)));
   }
 
   /**

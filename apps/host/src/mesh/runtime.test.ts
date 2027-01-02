@@ -104,6 +104,28 @@ async function probing(line: "down" | "connected" | "none", herdrDials = true) {
   return { dialed, gated };
 }
 
+/** When b, which herdr has no line to, is added: it is away from the start and back at `backAt`, and calls nobody itself. */
+async function addedAt(backAt: number): Promise<number> {
+  const answer = async () => (clock.now() >= backAt ? silentLine({}) : offline());
+  const { clock, machines, mesh } = runtime(undefined, {
+    dial: answer as MeshRuntimeOptions["dial"],
+    dialLine: answer,
+  });
+  const add = machines.add.bind(machines);
+  let added: number | undefined;
+  machines.add = async (name, via, temporary) => {
+    const line = await mesh.lines.grant(b.hostId);
+    if (!line.ok) throw hcError("unreachable", line.reason);
+    added = clock.now();
+    return add(name, via, temporary);
+  };
+  mesh.gossip.owedCount = () => 0;
+  await mesh.start();
+  await clock.until(() => added !== undefined, 2_000_000, 1_000);
+  mesh.stop();
+  return added ?? 0;
+}
+
 describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
   test("presence of a member whose line is down makes herdr dial it within 0-2 s", async () => {
     const { clock, machines, mesh } = runtime();
@@ -114,6 +136,37 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
     const connects = timesOf(machines.calls, "connect b");
     expect(connects.length).toBe(1);
     expect(connects[0]).toBeLessThanOrEqual(2_000);
+  });
+
+  test.each([
+    [200_000, 210_000],
+    [400_000, 450_000],
+    [800_000, 930_000],
+  ])(
+    "a member without a line that is back after %i ms is added by the next probe, which the failed adds do not put off",
+    async (backAt, probeAt) => {
+      const added = await addedAt(backAt);
+      expect(added).toBeGreaterThanOrEqual(backAt);
+      // The first probe after 30 s, each next one twice as long after the one before; 2 s is the spread of a presence.
+      expect(added).toBeLessThanOrEqual(probeAt + 2_000);
+    },
+  );
+
+  test("a member this host's own probe finds back is added then, whatever its add still had to wait", async () => {
+    const { clock, machines, mesh } = runtime(undefined, {
+      dial: (async () => silentLine({})) as MeshRuntimeOptions["dial"],
+      dialLine: async () => silentLine({}),
+    });
+    machines.failAdds.set("b", [hcError("unreachable", "b: no answer"), hcError("unreachable", "b: no answer")]);
+    mesh.gossip.owedCount = () => 0;
+    await mesh.start();
+    await clock.advance(31_000);
+    expect(timesOf(machines.calls, "add b")).toHaveLength(2);
+    // Its second wait is 60 s long; the probe is due 30 s after this miss.
+    mesh.policy.report(b.signPub, 4404);
+    await clock.advance(33_000);
+    expect((await machines.list()).map((machine) => machine.name)).toEqual(["b"]);
+    mesh.stop();
   });
 
   test("a host that joined while it settles adds the other computer as soon as the settle ends (10-20 s)", async () => {

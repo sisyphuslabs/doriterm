@@ -41,7 +41,7 @@ type BudgetPurpose = "revoke-push" | "push" | "sweep" | "line" | "probe";
 export type DialPurpose = BudgetPurpose | "round";
 const PRIORITY: Readonly<Record<BudgetPurpose, number>> = { "revoke-push": 0, push: 1, sweep: 1, line: 2, probe: 3 };
 
-export type DueReason = "presence" | "probe" | "added" | "settle" | "budget" | "pass";
+export type DueReason = "presence" | "probe" | "added" | "settle" | "budget" | "pass" | "found";
 
 export type Grant =
   | { readonly ok: true; readonly chargedAt: number | undefined }
@@ -282,6 +282,13 @@ export class DialPolicy {
       return;
     }
     this.#members.missed(member, outcome !== 4401);
+  }
+
+  /** This host's own sync session reached `member`. One that was gated until now is back: what waits for it is due. */
+  found(member: string): void {
+    const gated = this.#members.get(member) !== undefined;
+    this.report(member, "connected");
+    if (gated && !this.#stopped) this.#onDue(member, "found");
   }
 
   /** This host has a new relay pass: members whose dials met a refused pass are due now. */

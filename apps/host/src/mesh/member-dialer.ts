@@ -99,7 +99,7 @@ export class MemberDialer {
       this.#options.log(`mesh: sync with ${member.name} failed: ${String(error)}`);
       return false;
     }
-    policy.report(member.signPub, "connected");
+    policy.found(member.signPub);
     this.accepted(member.signPub);
     return this.#attach(member, link, purpose === "sweep" || purpose === "probe");
   }
