@@ -4,7 +4,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
-import { switchConnectTab } from "./connect-tabs.ts";
+import { saysJoined, switchConnectTab } from "./connect-tabs.ts";
 import { typeDigitsIn } from "./type-digits.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -43,7 +43,7 @@ test("this app's own line pasted back into its invite field is refused, and stil
     const link = /DORIFACE_JOIN='(doriface:\/\/pair#[^']+)'/.exec(line)?.[1] ?? "";
     // A device is connected already, this browser: the new machine shows six digits, typed here.
     expect(await host.join(link, typeDigitsIn(dialog))).toBe("joiner");
-    await expect(dialog.getByText("joiner joined this host's mesh")).toBeVisible({ timeout: 60_000 });
+    await saysJoined(dialog, "joiner");
   } finally {
     await host.stop();
   }

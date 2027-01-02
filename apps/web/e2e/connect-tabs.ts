@@ -13,3 +13,13 @@ export async function switchConnectTab(dialog: Locator, tab: "Computer" | "AI ag
   await expect(dialog.getByText("Opening an invite")).toHaveCount(0, { timeout: 30_000 });
   await button.click();
 }
+
+/**
+ * The sheet says that machine joined. The words change once the machine is on the list, which may be before a look at
+ * them, so either answers.
+ */
+export async function saysJoined(dialog: Locator, name: string): Promise<void> {
+  await expect(
+    dialog.getByText(`${name} joined this host's mesh`).or(dialog.getByText(`Added ${name}`, { exact: true })),
+  ).toBeVisible({ timeout: 60_000 });
+}
