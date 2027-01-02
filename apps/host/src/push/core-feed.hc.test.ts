@@ -1,9 +1,14 @@
 import { type ByteLink, HcConnection } from "@doriface/client";
+import { answerApproval, readApproval } from "@doriface/protocol";
 import { expect, jest, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { createHcSession } from "../testing/hc-session.ts";
+import { longPermission, steps } from "../../../../packages/protocol/src/testing/long-prompt.ts";
 import { startCoreFeed } from "./core-feed.ts";
-import type { PushService } from "./push-service.ts";
+import type { PushCore, PushService } from "./push-service.ts";
 
 const service = {
   attach: () => {},
@@ -160,4 +165,58 @@ test("kill ends a child that closing its stdin did not, and names its pid; a chi
   await stopped;
   expect(feed.kill()).toEqual([]);
   expect(signals).toEqual(["SIGKILL"]);
+});
+
+/** A shell line by which a program reports its state. */
+const says = (state: string) => `printf '\\033]7501;state=${state}\\033\\\\'`;
+
+test("a question taller than its screen is read whole over the feed's line, and its answer reaches the agent", async () => {
+  const session = createHcSession("dh-feed-tall");
+  const target = { hc: session.hc, session: session.name, env: session.env };
+  const dir = mkdtempSync(join(tmpdir(), "dh-tall-"));
+  const attached = Promise.withResolvers<PushCore>();
+  const [asked, answered] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const taking = {
+    baseline: () => {},
+    attach: (core: PushCore | undefined) => (core === undefined ? undefined : attached.resolve(core)),
+    event: async (event: unknown) => {
+      const said = JSON.stringify(event);
+      if (said.includes('"state":"blocked"')) asked.resolve();
+      if (said.includes('"state":"working"')) answered.resolve();
+    },
+  } as unknown as PushService;
+  const feed = startCoreFeed(target, taking, () => {});
+  const client = await HcConnection.open(spawnHcLink(target));
+  try {
+    const core = await attached.promise;
+    writeFileSync(join(dir, "asks.txt"), longPermission(steps(60)).join("\n"));
+    const script = [
+      `cat '${join(dir, "asks.txt")}'`,
+      "stty -icanon -echo",
+      says("blocked:kind=permission:app=claude-code"),
+      "k=$(dd bs=1 count=1 2>/dev/null)",
+      'echo "got-$k"',
+      says("working:app=claude-code"),
+      "exec sleep 600",
+    ].join("; ");
+    const { address } = await client.call("terminal.run", {
+      argv: ["sh", "-c", script],
+      size: { cols: 80, rows: 24 },
+    });
+    await asked.promise;
+    const mark = await readApproval(core, address);
+    expect(mark?.prompt.command.split("\n")).toEqual(steps(60));
+    if (mark === undefined) return;
+    const who = { by: "a notification", client: "push:test" };
+    expect(await answerApproval(core, mark, { kind: "option", option: "3" }, who, Date.now())).toEqual({
+      kind: "sent",
+    });
+    await answered.promise;
+    expect((await client.call("terminal.read", { terminal: address, lines: 0 })).text).toContain("got-3");
+  } finally {
+    client.close();
+    await feed.stop();
+    await session.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
