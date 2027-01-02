@@ -223,7 +223,8 @@ export class Gossip implements SyncHost {
       }
     }
     this.#sessions.set(peer, session);
-    existing?.close(1000, "replaced");
+    // One the peer has closed ends by itself, once what it said last is read: that may be the answer to a leave (#5490).
+    if (existing?.closed === false) existing.close(1000, "replaced");
     this.#dialer.accepted(peer);
     this.#lastSync.set(peer, this.#options.clock.now());
     if (dialer === peer) this.syncedBy(peer);

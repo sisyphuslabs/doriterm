@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { hashOf, parseRecord, type Signed } from "@doriface/mesh";
-import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
-import { meshOf, peer } from "./testing/mesh-peers.ts";
+import { FakeClock, seededRandom, settle } from "./testing/fake-clock.ts";
+import { headsOfRecords, meshOf, peer } from "./testing/mesh-peers.ts";
+import type { LineLink } from "./lines.ts";
+import { hasLeft } from "./revocation.ts";
 import { MeshNet, type NetHost } from "./testing/mesh-net.ts";
 
 function mesh(): { clock: FakeClock; net: MeshNet } {
@@ -63,4 +65,40 @@ describe("format answers follow the roster (#1005)", () => {
     a.gossip.append({ type: "revoke", signPubs: [peer("d").signPub], reason: "revoke" });
     expect(a.formats.all().map((answer) => answer.hostId)).toEqual([peer("b").signPub]);
   });
+});
+
+describe("a session the peer has closed (#5490)", () => {
+  test("is read to its end, also when the peer has opened another one by then", async () => {
+    const { net } = mesh();
+    const a = net.host("a");
+    const b = peer("b").signPub;
+    const [record] = a.gossip.append({ type: "revoke", signPubs: [peer("d").signPub], reason: "revoke" }).added;
+    if (record === undefined) throw new Error("no revoke written");
+    let hears: (bytes: Uint8Array) => void = () => undefined;
+    let closes: (error: Error | undefined) => void = () => undefined;
+    const first: LineLink = {
+      send: () => undefined,
+      onData: (listener) => ((hears = listener), () => undefined),
+      onClose: (listener) => ((closes = listener), () => undefined),
+      close: () => undefined,
+    };
+    a.gossip.attach(b, b, first);
+    expect(a.gossip.holds(b, record)).toBe(false);
+    const hello = { t: "hello", v: 2, mesh: a.gossip.meshId, heads: headsOfRecords(a.records()), n: {} };
+    hears(new TextEncoder().encode(`${JSON.stringify(hello)}\n`));
+    closes(undefined);
+    a.gossip.attach(b, b, { ...first, onData: () => () => undefined, onClose: () => () => undefined });
+    await settle();
+    expect(a.gossip.holds(b, record)).toBe(true);
+  });
+});
+
+test("only a member's own leave counts as one, not another removal it signs of itself", () => {
+  const signer = (reason: "leave" | "revoke" | "compromised") => {
+    const { net } = mesh();
+    const a = net.host("a");
+    const { signPub } = peer("a");
+    return hasLeft(a.gossip.append({ type: "revoke", signPubs: [signPub], reason }).added, signPub);
+  };
+  expect([signer("leave"), signer("revoke"), signer("compromised")]).toEqual([true, false, false]);
 });

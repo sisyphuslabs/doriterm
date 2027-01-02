@@ -146,27 +146,22 @@ export class MeshCommands {
   async leave(expect?: readonly string[]): Promise<LeaveReply | null> {
     const meshId = this.#meshId();
     if (meshId === undefined) return null;
-    const apps = new Set(
-      this.deps.store
-        .authorizeIndex()
-        ?.clients()
-        .map((client) => client.signPub),
-    );
-    const { view, record } = this.deps.store.transact((tx) => {
+    const { view, machines, record } = this.deps.store.transact((tx) => {
       const clients = this.leavePreview().clients.map((client) => client.hostId);
       if (expect !== undefined && clients.join(" ") !== expect.join(" ")) {
         throw new Error("the clients leaving with this machine changed since the preview; run it again");
       }
       const current = tx.view();
+      const members = machineKeysOf(meshViewOf(tx.records, current));
       // From the open cap on, the log takes only removals of other members: a leave there is left unsigned, and the
       // revoke this host prints for another member to run still fits.
       if (!current.members.has(this.#self) || tx.records.length >= MAX_OPEN_RECORDS)
-        return { view: current, record: undefined };
+        return { view: current, machines: members, record: undefined };
       const signed = this.#sign(tx, meshId, "revoke", { signPubs: [this.#self], reason: "leave" });
-      return { view: current, record: signed };
+      return { view: current, machines: members, record: signed };
     });
     // Browsers and phones cannot confirm, and a person cannot run a revoke on one: only the other machines count.
-    const others = [...view.members].filter((key) => key !== this.#self && !apps.has(key));
+    const others = [...machines].filter((key) => key !== this.#self);
     const confirmed = record === undefined || others.length === 0 ? [] : await this.#pushLeave(record);
     withStateLock(this.deps.stateDir, () => rmSync(join(this.deps.stateDir, MESH_FILE), { force: true }));
     this.deps.closeRevoked();
