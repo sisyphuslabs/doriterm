@@ -6,6 +6,7 @@ import { brandKindOf } from "./agent-marks.ts";
 import { OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
 import { guideCells } from "./agent-tree-geometry.ts";
 import { PhoneTreeGutter } from "./agent-tree-guides.tsx";
+import { LeadBadge } from "./lead-badge.tsx";
 import { useRowFloors } from "./row-floors.ts";
 import { StatusChip, StatusIndicator } from "./status.tsx";
 
@@ -32,7 +33,8 @@ const UNREAD = new Set(["blocked", "done"]);
 /**
  * One agent on the phone's Agents screen, a row of its state's card: an unread dot for news, the agent's mark on a
  * tile with its state glyph at the tile's corner, then its lines:
- * - Line 1: the session name alone, across the whole width, since the name is what a person looks for (#3363).
+ * - Line 1: the session name, across the whole width, since the name is what a person looks for (#3363); the lead's
+ *   badge alone stands after it.
  * - Line 2 (when present): what it said last, up to two lines.
  * - Bottom line: its space and machine, each its own titled part with row floors, then its marks and age at the
  *   trailing edge, leaving room for the sub-agents fold on the same baseline when the row has sub-agents (#3359). The
@@ -163,13 +165,15 @@ function CardHeading({ agent, child, selected, parentName, compactBlocked }: Hea
           title={agent.name}
           data-card-name
           className={cn(
-            "min-w-0 flex-1 truncate leading-snug",
+            "min-w-0 truncate leading-snug",
+            agent.lead !== true && "flex-1",
             child ? "text-sm font-medium" : "text-base font-semibold",
             quiet ? "text-muted-foreground" : "text-foreground",
           )}
         >
           {agent.name}
         </span>
+        {agent.lead === true ? <LeadBadge className="mr-auto" /> : null}
         {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
         {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
       </span>

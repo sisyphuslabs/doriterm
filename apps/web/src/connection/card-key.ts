@@ -1,7 +1,9 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { base64urlEncode, generateKeyPair } from "@doriface/crypto";
-import { refusesToClone, type KeyValueStore } from "../storage/idb.ts";
-import { readStoredKey } from "../storage/stored-key.ts";
+import type { KeyValueStore } from "../storage/idb.ts";
+import { isStoredKey, keepsKeyPair, readStoredKey, type StoredPair, type StoredSecret } from "../storage/stored-key.ts";
+
+const PROBE = "mesh-sign-key.probe";
 
 export interface CardKey {
   readonly publicKey: Uint8Array;
@@ -9,20 +11,7 @@ export interface CardKey {
   sign(message: Uint8Array): Promise<Uint8Array>;
 }
 
-type Stored =
-  | { readonly kind: "raw"; readonly privateKey: Uint8Array }
-  | { readonly kind: "webcrypto"; readonly privateKey: CryptoKey; readonly publicKey: Uint8Array };
-
-export function storedKey(value: unknown): value is Stored {
-  if (typeof value !== "object" || value === null) return false;
-  const kind: unknown = Reflect.get(value, "kind");
-  const privateKey: unknown = Reflect.get(value, "privateKey");
-  return kind === "raw"
-    ? privateKey instanceof Uint8Array && privateKey.length === 32
-    : kind === "webcrypto" && privateKey instanceof CryptoKey && Reflect.get(value, "publicKey") instanceof Uint8Array;
-}
-
-function usable(stored: Stored, subtle: SubtleCrypto | null): CardKey {
+function usable(stored: StoredPair | StoredSecret, subtle: SubtleCrypto | null): CardKey {
   if (stored.kind === "raw") {
     return {
       kind: "raw",
@@ -38,7 +27,7 @@ function usable(stored: Stored, subtle: SubtleCrypto | null): CardKey {
   };
 }
 
-async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<Stored | undefined> {
+async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<StoredPair | undefined> {
   let pair: CryptoKeyPair;
   try {
     if (secretKey !== undefined) {
@@ -72,8 +61,8 @@ async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<S
 /** Called while the device identity's Web Lock is held. Storage failures never downgrade custody. */
 export async function readOrCreateCardKey(storage: KeyValueStore, subtle: SubtleCrypto | null): Promise<CardKey> {
   const held = await readStoredKey(storage, "mesh-sign-key");
-  if (storedKey(held) && held.kind === "webcrypto") return usable(held, subtle);
-  let seed = storedKey(held) && held.kind === "raw" ? held.privateKey : undefined;
+  if (isStoredKey(held) && held.kind === "webcrypto") return usable(held, subtle);
+  let seed = isStoredKey(held) && held.kind === "raw" ? held.privateKey : undefined;
   // Keep the signing identity created by the first browser join release.
   if (typeof held === "object" && held !== null && Reflect.get(held, "kind") === "ed25519") {
     const secretKey: unknown = Reflect.get(held, "secretKey");
@@ -83,38 +72,12 @@ export async function readOrCreateCardKey(storage: KeyValueStore, subtle: Subtle
   }
   if (subtle !== null) {
     const candidate = await generate(subtle, seed);
-    if (candidate !== undefined && (await keepsStoredKeys(storage, candidate))) {
+    if (candidate !== undefined && (await keepsKeyPair(storage, PROBE, candidate))) {
       await storage.put("mesh-sign-key", candidate);
       return usable(candidate, subtle);
     }
   }
-  const raw: Stored = { kind: "raw", privateKey: seed ?? ed25519.utils.randomSecretKey() };
+  const raw: StoredSecret = { kind: "raw", privateKey: seed ?? ed25519.utils.randomSecretKey() };
   await storage.put("mesh-sign-key", raw);
   return usable(raw, subtle);
-}
-
-const PROBE = "mesh-sign-key.probe";
-
-/**
- * Whether this store gives a stored CryptoKey back. WebKit can hand it back as null (bugs.webkit.org 312279, #1329) or
- * refuse to clone it at write time with a DataCloneError (#1634), or on read once stored, as WebKit 27 does (#3368); all
- * mean this store cannot keep CryptoKeys, so the
- * card key is kept as raw bytes. Any other failure is a storage error and is raised rather than downgraded.
- */
-async function keepsStoredKeys(storage: KeyValueStore, candidate: Stored): Promise<boolean> {
-  try {
-    await storage.put(PROBE, candidate);
-  } catch (cause) {
-    if (refusesToClone(cause)) return false;
-    throw cause;
-  }
-  let back: unknown = null;
-  try {
-    back = await storage.get(PROBE);
-  } catch (cause) {
-    if (!refusesToClone(cause)) throw cause;
-  } finally {
-    await storage.put(PROBE, null);
-  }
-  return storedKey(back) && back.kind === "webcrypto";
 }

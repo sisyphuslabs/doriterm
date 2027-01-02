@@ -199,8 +199,9 @@ test("an unfocused split pane another device is using keeps that device's pty si
     await expect.poll(() => sizesAgree(focusedAddress, focused), { timeout: 10_000 }).toBe("agree");
     await blipWithResize(page, link, focused, unfocused);
     // The other device keeps the pty (#2390), and this background pane draws at that pty grid so footers never wrap (#3594).
+    // Its own reattach is answered, and drawn, apart from the focused pane's.
+    await expect.poll(() => gridSize(unfocused), { timeout: 10_000 }).toBe(theirs);
     expect(coreSize(address)).toBe(theirs);
-    expect(await gridSize(unfocused)).toBe(theirs);
     // Focusing the pane here (no key pressed) makes this page its active viewer, and its own 960x600 grid applies.
     await unfocused.getByRole("textbox").focus();
     await expect.poll(() => coreSize(address), { timeout: 10_000 }).not.toBe(theirs);

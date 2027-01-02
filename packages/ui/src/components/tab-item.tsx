@@ -3,6 +3,7 @@ import { memo, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { ContextMenu } from "./context-menu.tsx";
 import { skipMenuHandler } from "./menu-events.ts";
+import { LeadBadge } from "./lead-badge.tsx";
 import { TabLabel } from "./tab-label.tsx";
 import { type WorkspaceTab, stripTabId, type TabItemProps } from "./workspace-tab.ts";
 import { tabStatus, closeButton, TabMenuItems } from "./tab-item-parts.tsx";
@@ -14,6 +15,7 @@ const sameTab = (a: WorkspaceTab, b: WorkspaceTab): boolean =>
   a.status === b.status &&
   a.controls === b.controls &&
   a.pinned === b.pinned &&
+  a.lead === b.lead &&
   a.closing === b.closing;
 
 const sameKeys = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
@@ -108,6 +110,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       >
         {pinned && tab.icon === undefined ? <Pin aria-hidden className="size-3.5 shrink-0" /> : tab.icon}
         {pinned ? <span className="sr-only">{tab.title}</span> : <TabLabel text={tab.title} />}
+        {tab.lead === true ? <LeadBadge /> : null}
         {tabStatus(tab, active, pinned)}
       </button>
       {pinned ? null : closeButton(tab, active, actions)}

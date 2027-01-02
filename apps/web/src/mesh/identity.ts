@@ -1,17 +1,16 @@
 import { concatBytes, hostIdOf, type StaticKey } from "@doriface/crypto";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { type CardKey, readOrCreateCardKey, storedKey } from "../connection/card-key.ts";
+import { type CardKey, readOrCreateCardKey } from "../connection/card-key.ts";
 import {
   forgetCachedDeviceKey,
   forgetDeviceKey,
-  isStored,
   readOrCreateDeviceKey,
   withIdentityLock,
 } from "../connection/device-key.ts";
 import { deviceStore, type KeyValueStore } from "../storage/idb.ts";
 import { authorityOf, checkedSigner, checkedStatic } from "../storage/key-authority.ts";
-import { DELETED_KEY, readStoredKey } from "../storage/stored-key.ts";
+import { isStoredKey, DELETED_KEY, readStoredKey } from "../storage/stored-key.ts";
 
 export interface BrowserIdentity {
   readonly device: StaticKey;
@@ -23,9 +22,9 @@ const pending = new WeakMap<KeyValueStore, Promise<BrowserIdentity>>();
 /** Check surviving private material before a connection or join is allowed to generate replacement keys. */
 export function hasBrowserIdentity(storage: KeyValueStore = deviceStore): Promise<boolean> {
   return withIdentityLock(async () => {
-    if (!isStored(await readStoredKey(storage, "device-key"))) return false;
+    if (!isStoredKey(await readStoredKey(storage, "device-key"))) return false;
     const sign = await readStoredKey(storage, "mesh-sign-key");
-    if (storedKey(sign)) return true;
+    if (isStoredKey(sign)) return true;
     if (typeof sign !== "object" || sign === null || Reflect.get(sign, "kind") !== "ed25519") return false;
     const secretKey: unknown = Reflect.get(sign, "secretKey");
     return secretKey instanceof Uint8Array && secretKey.length === 32;

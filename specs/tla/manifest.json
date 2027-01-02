@@ -172,6 +172,12 @@
       "description": "Only the latest attach of a mounted view holds a viewer and draws, however late an earlier one is answered"
     },
     {
+      "id": "machine-line-returns",
+      "spec": "specs/tla/machine-line-returns.tla.ts",
+      "watch": ["apps/web/src/terminal/marked-input.ts", "apps/web/src/terminal/held-input.ts"],
+      "description": "When another machine's line is back, a key is not written before the core has come to the viewer, and a lost one is told"
+    },
+    {
       "id": "own-line-silent",
       "spec": "specs/tla/own-line-silent.tla.ts",
       "watch": ["apps/web/src/terminal/marked-input.ts", "apps/web/src/connection/input-answers.ts"],

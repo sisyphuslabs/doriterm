@@ -1,4 +1,5 @@
 import { isMcpClient, type LocalHostEndpoint, type McpAnswer, type McpRequest } from "../shared/bridge.ts";
+import { messageOf } from "@doriface/protocol";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -36,7 +37,7 @@ export async function requestMcp(
       ...(request === "state" ? {} : { method: "PUT", body: JSON.stringify({ enabled: request === "on" }) }),
     });
   } catch (error) {
-    return unavailable(error instanceof Error ? error.message : String(error));
+    return unavailable(messageOf(error));
   }
   const refused = refusal(response.status);
   if (refused !== undefined) return unavailable(refused);

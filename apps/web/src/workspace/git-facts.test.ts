@@ -1,6 +1,16 @@
 import type { GitFacts, GitFactsDoc, JsonObject, Terminal } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
-import { FAILED_ROUNDS_KEPT, type FactsRead, type FactsRounds, nextDocs, shownGit } from "./git-facts.ts";
+import {
+  FAILED_ROUNDS_KEPT,
+  type FactsRead,
+  type FactsRounds,
+  nextDocs,
+  sendsDocEvents,
+  settleRead,
+  shownGit,
+  watchesOf,
+} from "./git-facts.ts";
+import { machine as viewOf } from "../roster/fake-core.test-support.ts";
 import { layoutSpaces } from "./model.ts";
 
 const clean: GitFacts = { branch: "main", detached: false, onDefault: true, ahead: 0, behind: 0, dirty: false };
@@ -125,5 +135,67 @@ describe("layout spaces with git facts (#404)", () => {
     ]);
     expect(spaces.find((space) => space.machine === undefined)?.git?.branch).toBe("feat/x");
     expect(spaces.find((space) => space.machine === "box")?.git).toBeUndefined();
+  });
+});
+
+describe("settleRead: one machine's read", () => {
+  const before: FactsRounds = {
+    docs: new Map([
+      ["", doc("main")],
+      ["laptop", doc("feat/a")],
+    ]),
+    misses: new Map([
+      ["", 1],
+      ["laptop", 2],
+    ]),
+  };
+
+  test("replaces only that machine's document and clears its run of failures", () => {
+    const next = settleRead(before, ["", doc("dev")]);
+    expect(next.docs.get("")).toEqual(doc("dev"));
+    expect(next.docs.get("laptop")).toEqual(doc("feat/a"));
+    expect(next.misses.has("")).toBe(false);
+    expect(next.misses.get("laptop")).toBe(2);
+  });
+
+  test("keeps the order of the machines it does not touch, so an unchanged round reads as unchanged", () => {
+    const next = settleRead(before, ["", doc("main")]);
+    expect([...next.docs.keys()]).toEqual(["", "laptop"]);
+    expect([...next.misses.keys()]).toEqual(["laptop"]);
+  });
+
+  test("a failed read keeps that machine's last document and counts the failure", () => {
+    const next = settleRead(before, ["laptop", "failed"]);
+    expect(next.docs.get("laptop")).toEqual(doc("feat/a"));
+    expect(next.misses.get("laptop")).toBe(3);
+    expect(next.docs.get("")).toEqual(doc("main"));
+  });
+
+  test("a machine that never had a document keeps none after a failed read", () => {
+    const next = settleRead(before, ["box", "failed"]);
+    expect(next.docs.has("box")).toBe(false);
+    expect(next.misses.has("box")).toBe(false);
+  });
+});
+
+describe("which cores send document events", () => {
+  test("a version at or above the hc floor sends them; an unknown or older one is polled", () => {
+    expect(sendsDocEvents("0.1.17")).toBe(true);
+    expect(sendsDocEvents("0.1.22")).toBe(true);
+    expect(sendsDocEvents("0.1.16")).toBe(false);
+    expect(sendsDocEvents("")).toBe(false);
+  });
+
+  test("the local core is watched by its feature, each connected peer by its version", () => {
+    const watches = watchesOf(
+      [viewOf("laptop"), { ...viewOf("old"), version: "0.1.16" }, viewOf("gone", "unreachable")],
+      true,
+    );
+    expect(watches).toEqual([
+      { key: "", on: undefined, events: true },
+      { key: "laptop", on: "laptop", events: true },
+      { key: "old", on: "old", events: false },
+    ]);
+    expect(watchesOf([viewOf("laptop")], false)[0]).toEqual({ key: "", on: undefined, events: false });
   });
 });

@@ -8,7 +8,7 @@ import {
   routeCores,
   type Terminal,
 } from "@doriface/protocol";
-import { Button, Notice, SettingRow, Switch } from "@doriface/ui";
+import { Button, Notice, SettingRow, Switch, cn } from "@doriface/ui";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useConnection } from "../connection/store.ts";
 import { type DesktopNotices, desktopNotices } from "../push/desktop-notices.ts";
@@ -16,7 +16,7 @@ import { pushSettings, type PushView } from "../push/push-settings.ts";
 import { useMachineOrder } from "../workspace/use-machine-order.ts";
 import { useMachines } from "../roster/use-machines.ts";
 import { noticeControls } from "./notice-controls.ts";
-import { sectionStackClass } from "../appearance/row-classes.ts";
+import { rowReachClass, sectionStackClass } from "../appearance/row-classes.ts";
 import { Subgroup } from "./settings-layout.tsx";
 import { SwitchRow } from "./switch-row.tsx";
 
@@ -161,7 +161,7 @@ export function NotificationsSection() {
     void settings.setPrefs({ ...view.prefs, events: { ...view.prefs.events, [event]: on } });
   return (
     <div className={sectionStackClass} data-push-state={blocked ? "blocked" : view.on ? "on" : "off"}>
-      <div className="flex flex-col">
+      <div className={cn("flex flex-col", rowReachClass)}>
         <SettingRow
           title="Notifications on this device"
           description={statusText(view)}

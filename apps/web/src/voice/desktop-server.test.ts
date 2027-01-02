@@ -89,17 +89,6 @@ describe("a language macOS recognizes only on Apple's servers (Korean without it
   });
 });
 
-describe("a language macOS cannot recognize at all here", () => {
-  test("says so with device-mac and starts nothing", async () => {
-    const shell = new Shell();
-    shell.reachOf = "none";
-    const { dictation } = desktop(shell);
-    await dictation.start();
-    expect(dictation.state).toEqual({ kind: "error", reason: "device-mac" });
-    expect(shell.starts).toEqual([]);
-  });
-});
-
 describe("macOS's own error is shown, never swallowed", () => {
   test("an unnamed error shows the service reason with the NSError domain and code", async () => {
     const shell = new Shell();

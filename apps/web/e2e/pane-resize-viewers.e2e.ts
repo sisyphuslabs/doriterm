@@ -13,15 +13,16 @@ test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 const PAGES = 4;
 
 /**
- * Counts what a PDF viewer draws, as events rather than timings: each raster is a write of a PDF page canvas's `width` (a terminal's canvases are not counted), each
- * blank page a page that turns `aria-busy`, each frame one animation frame callback.
+ * Counts what a PDF viewer draws, as events rather than timings: each raster is a write of a PDF page canvas's `width` (a
+ * terminal's canvases are not counted), except the 0 with which a page far from the view gives its raster up (#5278);
+ * each blank page a page that turns `aria-busy`, each frame one animation frame callback.
  */
 const COUNT_DRAWS = `{
   const counts = { rasters: 0, blanks: 0, frames: 0 };
   window.__draws = counts;
   new MutationObserver((records) => {
     for (const record of records) {
-      if (record.target instanceof HTMLCanvasElement && record.target.closest("[data-page]") !== null && record.attributeName === "width")
+      if (record.target instanceof HTMLCanvasElement && record.target.closest("[data-page]") !== null && record.attributeName === "width" && record.target.width > 0)
         counts.rasters += 1;
       if (record.attributeName === "aria-busy" && record.target.getAttribute("aria-busy") === "true") counts.blanks += 1;
     }
@@ -76,6 +77,9 @@ test("a divider drag beside a PDF keeps its pages drawn and rasters each page on
   const viewer = page.getByRole("region", { name: "spec.pdf viewer" });
   const sheets = viewer.locator("[data-page]");
   await expect(sheets).toHaveCount(PAGES, { timeout: 15_000 });
+  // Only pages near the view are drawn (#5278).
+  const shown = sheets.locator("canvas:not(.invisible)");
+  await expect(sheets.first().locator("canvas:not(.invisible)")).toHaveCount(1, { timeout: 15_000 });
   await expect(viewer.locator('[data-page][aria-busy="true"]')).toHaveCount(0, { timeout: 15_000 });
   const draws = (): Promise<Draws> =>
     page.evaluate(() => {
@@ -106,8 +110,11 @@ test("a divider drag beside a PDF keeps its pages drawn and rasters each page on
   expect(during.blanks - drawn.blanks).toBe(0);
 
   await page.mouse.up();
-  // Let go, every page is drawn again once at its final width, and none blanks while it is.
-  await expect.poll(async () => (await draws()).rasters - drawn.rasters, { timeout: 15_000 }).toBe(PAGES);
+  // Let go, every page that is drawn is drawn again once at its final width, and none blanks while it is.
+  await expect
+    .poll(async () => (await draws()).rasters - drawn.rasters - (await shown.count()), { timeout: 15_000 })
+    .toBe(0);
+  expect(await shown.count()).toBeGreaterThan(0);
   await expect(viewer.locator('[data-page][aria-busy="true"]')).toHaveCount(0);
   const settled = await draws();
   expect(settled.blanks - drawn.blanks).toBe(0);

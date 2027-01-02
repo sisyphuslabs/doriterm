@@ -130,6 +130,12 @@ function laneName(terminal: Terminal): string | undefined {
  */
 export const phoneTabTitle = (name: string): string | null => (name === "" ? null : name);
 
+/** The role an orchestrator gives a terminal it runs: `lead` for the one that leads, `lane` for the ones it started. */
+const ROLE_LABEL = "dori.role";
+
+/** Whether a terminal leads the others, as its label says; it is marked wherever a person picks a terminal. */
+export const isLead = (terminal: Terminal): boolean => terminal.labels[ROLE_LABEL] === "lead";
+
 /** The id of the machine an address is on: this one for a bare `t7`, the named machine for `machine/t7`. */
 export const machineId = (address: string): string => idOfMachine(machineOf(address));
 
@@ -150,6 +156,7 @@ export function toAgent(terminal: Terminal, nowMs: number): Agent {
     space,
     age: formatAge(terminal.status_ms ?? terminal.created_ms, nowMs),
     kind: markKind(terminal),
+    ...(isLead(terminal) ? { lead: true } : {}),
   };
   return machine === undefined ? agent : Object.assign(agent, { machine });
 }
@@ -232,6 +239,7 @@ export function layoutSpaces(
         tabShapes,
         tabKeys,
         statuses: new Set(live.map(agentStatus)),
+        lead: live.some(isLead),
         spot,
       };
     });
@@ -254,6 +262,7 @@ export function layoutSpaces(
     if (entry.machine !== undefined) Object.assign(space, { machine: entry.machine });
     const attention = ATTENTION.find((status) => entry.statuses.has(status));
     if (attention !== undefined) Object.assign(space, { attention });
+    if (entry.lead) Object.assign(space, { lead: true });
     const git = entry.dir === "" ? undefined : shownGit(gitOf?.(entry.machine, entry.dir));
     if (git !== undefined) Object.assign(space, { git });
     return space;

@@ -19,4 +19,11 @@ describe("the palette's matcher", () => {
     expect(matches(row, "actions  split")).toBe(true);
     expect(matches(row, "split left")).toBe(false);
   });
+
+  test("the lead is found by its badge's word, and by no other row's", () => {
+    const agent = { label: "orders", group: "Agents" };
+    expect(matches({ ...agent, lead: true }, "lead")).toBe(true);
+    expect(matches({ ...agent, lead: true }, "orders lead")).toBe(true);
+    expect(matches(agent, "lead")).toBe(false);
+  });
 });

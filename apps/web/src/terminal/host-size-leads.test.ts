@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { type GridSize, HostSize, type SizedStream, type ViewGrid } from "./host-size.ts";
+import type { GridSize } from "./given-sizes.ts";
+import { HostSize, type SizedStream, type ViewGrid } from "./host-size.ts";
 
 const stream: SizedStream = { resize: () => true, focus: () => true };
 

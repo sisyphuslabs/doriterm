@@ -1,11 +1,14 @@
+import { GIT_FACTS_DOC } from "@doriface/protocol";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { setCoreDoc } from "./core-doc.ts";
 
 test.use({ serviceWorkers: "block" });
 
 /** The mesh reader's document reads: the mesh status, its approval and the joins. */
 const MESH_READ = /"method":"doc\.get","params":\{"name":"doriface-(mesh|mesh-approve|joins)"/;
 const JOINS_READ = /"method":"doc\.get","params":\{"name":"doriface-joins"\}/;
+const FACTS_READ = new RegExp(`"method":"doc\\.get","params":\\{"name":"${GIT_FACTS_DOC}"`);
 const idOf = (frame: string): string | undefined => /"id":(\d+)/.exec(frame)?.[1];
 
 test("opening the command palette draws nothing of the workspace again", async ({ page }) => {
@@ -25,6 +28,7 @@ test("opening the command palette draws nothing of the workspace again", async (
       .slice(sent)
       .some((each) => idOf(each) === id && MESH_READ.test(each));
   });
+  setCoreDoc(GIT_FACTS_DOC, null);
   await page.reload();
   const terminal = page.locator(`[data-terminal="${address}"]`);
   await expect(terminal).toContainText("$", { timeout: 15_000 });
@@ -57,6 +61,20 @@ test("opening the command palette draws nothing of the workspace again", async (
   await page.keyboard.press("Control+Shift+P");
   await expect(page.getByRole("combobox", { name: "Command" })).toBeFocused();
   releaseMeshReads();
+  // A computer writes its git facts, and no row shows anything else for it (#5332).
+  const asked = socket.sent().length;
+  setCoreDoc(GIT_FACTS_DOC, { v: 1, dirs: {} });
+  const factsRead = (): string | undefined =>
+    socket
+      .sent()
+      .slice(asked)
+      .find((frame) => FACTS_READ.test(frame));
+  await expect
+    .poll(() => {
+      const id = idOf(factsRead() ?? "");
+      return id !== undefined && socket.received().some((frame) => idOf(frame) === id && frame.includes('"dirs"'));
+    })
+    .toBe(true);
   // Two frames: the page has taken the answers and drawn what they change.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await drawn.evaluate(({ again }) => again())).toEqual([]);

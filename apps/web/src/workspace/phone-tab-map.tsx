@@ -1,6 +1,6 @@
-import { cn, PinnedMark, StatusChip, StatusIndicator, statusRank } from "@doriface/ui";
+import { cn, LeadBadge, PinnedMark, StatusChip, StatusIndicator, statusRank } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
-import { type Session, terminalTitle } from "./model.ts";
+import { isLead, type Session, terminalTitle } from "./model.ts";
 import { tabLabel } from "./phone-space-rows.ts";
 import { paneKindOf } from "./pane-kinds.tsx";
 import { shapePanels, shapePanes, type PanelLeaf, type TabShape } from "../layout/tab-shape.ts";
@@ -29,11 +29,18 @@ function tabTarget(name: string, shape: TabShape, live: ReadonlyMap<string, Sess
   );
   const count = sessions.length + panels.length;
   if (lead !== undefined) {
-    return { label: tabLabel(name, lead), count, status: agentStatus(lead), address: lead.address, panel: null };
+    return {
+      label: tabLabel(name, lead),
+      count,
+      status: agentStatus(lead),
+      address: lead.address,
+      panel: null,
+      leads: sessions.some(isLead),
+    };
   }
   const panel = panels[0];
   if (panel === undefined) return null;
-  return { label: name || panelTitle(panel), count, panel, status: null, address: null };
+  return { label: name || panelTitle(panel), count, panel, status: null, address: null, leads: false };
 }
 
 /**
@@ -65,25 +72,38 @@ export function TabMap({ name, shape, pinned, live, tails, onOpen, onOpenPanel }
           <StatusIndicator status={status} />
         )}
         <span className="min-w-0 truncate text-base font-semibold text-foreground">{label}</span>
+        {target.leads ? <LeadBadge /> : null}
         <span className="shrink-0 text-sm text-muted-foreground">{`${count} ${count === 1 ? "pane" : "panes"}`}</span>
         <span className="flex-1" />
         {pinned ? <PinnedMark /> : null}
         {status === "blocked" || status === "working" ? <StatusChip status={status} glyph={false} /> : null}
       </button>
       <div data-tab-map-shape className={cn("flex", count === 1 ? "h-36" : "h-44")}>
-        <ShapeView shape={shape} live={live} tails={tails} onOpen={onOpen} onOpenPanel={onOpenPanel} />
+        <ShapeView
+          alone={count === 1}
+          shape={shape}
+          live={live}
+          tails={tails}
+          onOpen={onOpen}
+          onOpenPanel={onOpenPanel}
+        />
       </div>
     </section>
   );
 }
 
-function ShapeView(props: Omit<TabMapProps, "name" | "pinned">) {
+function ShapeView(props: Omit<TabMapProps, "name" | "pinned"> & { readonly alone: boolean }) {
   const { shape } = props;
   if (shape.kind === "panel") return <PanelCell panel={shape} onOpen={props.onOpenPanel} />;
   if (shape.kind === "pane") {
     const session = props.live.get(shape.address);
     return session === undefined ? null : (
-      <PaneCell session={session} lines={props.tails.get(shape.address) ?? []} onOpen={props.onOpen} />
+      <PaneCell
+        session={session}
+        marked={!props.alone && isLead(session)}
+        lines={props.tails.get(shape.address) ?? []}
+        onOpen={props.onOpen}
+      />
     );
   }
   return (
@@ -99,6 +119,8 @@ function ShapeView(props: Omit<TabMapProps, "name" | "pinned">) {
 
 function PaneCell(props: {
   readonly session: Session;
+  /** Which pane of a split tab leads; a tab's only pane is marked by the header over it. */
+  readonly marked: boolean;
   readonly lines: readonly string[];
   readonly onOpen: (address: string) => void;
 }) {
@@ -124,6 +146,7 @@ function PaneCell(props: {
       <span className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border bg-chrome px-2">
         <StatusIndicator status={status} decorative className="size-3" />
         <span className="min-w-0 truncate text-xs font-medium text-foreground">{title}</span>
+        {props.marked ? <LeadBadge className="h-4" /> : null}
       </span>
       <span
         aria-hidden

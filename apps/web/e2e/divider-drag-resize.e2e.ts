@@ -147,14 +147,43 @@ interface Restyle {
 const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value)) : {};
 
-/** An invalidation in words: its reason, the node, the attribute or detail, and the function that made it. */
+/** The selectors of the style rules that an invalidation came from. */
+const selectorsOf = (data: Record<string, unknown>): string =>
+  (Array.isArray(data["selectors"]) ? data["selectors"] : [])
+    .map((each: unknown) => recordOf(each)["selector"])
+    .filter((selector) => typeof selector === "string")
+    .join(", ");
+
+/**
+ * An invalidation in words: its reason, the node and whether all below it is meant, the style rules it came from, the
+ * attribute or detail, and the function that made it.
+ */
 function reasonOf(event: Record<string, unknown>): string {
   const data = recordOf(recordOf(event["args"])["data"]);
   const by = recordOf(Array.isArray(data["stackTrace"]) ? data["stackTrace"][0] : undefined);
-  return [data["reason"], data["nodeName"], data["changedAttribute"], data["extraData"], by["functionName"], by["url"]]
+  const below = data["subtree"] === true ? "and all below it" : "";
+  const rules = selectorsOf(data);
+  return [
+    data["reason"],
+    data["nodeName"],
+    below,
+    rules && `by ${rules}`,
+    data["selectorPart"],
+    data["changedAttribute"],
+    data["extraData"],
+    by["functionName"],
+    by["url"],
+  ]
     .filter((part) => typeof part === "string" && part !== "")
     .join(" ");
 }
+
+/** The first reasons, those that name a style rule or a whole subtree before the rest: enough to tell which it was (#5100). */
+const told = ({ why }: Restyle): string =>
+  why
+    .toSorted((a, b) => Number(/ below it| by /.test(b)) - Number(/ below it| by /.test(a)))
+    .slice(0, 12)
+    .join("; ");
 
 /** The style recalculations while `act` runs. */
 async function restyled(cdp: CDPSession, act: () => Promise<unknown>): Promise<readonly Restyle[]> {
@@ -218,6 +247,60 @@ async function openMachineSplit(page: Page, argv: readonly string[]) {
   return { left, right, at: { x: line.x + line.width / 2, y: line.y + line.height / 2 } };
 }
 
+/**
+ * Puts on the page's body the class of every style rule that asks for an element's neighbours, its place among them or what
+ * it holds. Chromium passes over a rule whose ancestor is not there by a quick check that is wrong now and then; with the
+ * class there it never passes, so a rule that can restyle a terminal for what comes beside it does so in every run (#5100).
+ */
+const meetEveryNeighbourRule = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const classes = new Set<string>();
+    const read = (rules: CSSRuleList): void => {
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule) {
+          // Each selector of a list by itself, out of a leading :is() or :where(): its first class with its escapes, then
+          // the rest without them, as a class's own name can hold a "+".
+          for (const selector of rule.selectorText.split(/(?<!\\),(?![^()]*\))/)) {
+            const [, first, rest = ""] = /^\s*(?::(?:is|where)\()*\.((?:\\.|[\w-])+)(.*)$/s.exec(selector) ?? [];
+            if (first !== undefined && /[+~](?!=)|:has\(|-child|-of-type|:empty/.test(rest.replace(/\\./g, "")))
+              classes.add(first.replace(/\\(.)/g, "$1"));
+          }
+        }
+        if ("cssRules" in rule) read((rule as CSSGroupingRule).cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) read(sheet.cssRules);
+    document.body.classList.add(...classes);
+    return classes.size;
+  });
+
+test("what comes and goes beside a terminal restyles only itself, whichever style rule is met (#5100)", async ({
+  page,
+}) => {
+  const { left } = await openMachineSplit(page, ["sh", "-c", COLOURED]);
+  await expect(left).toContainText("red 120", { timeout: 15_000 });
+  expect(await meetEveryNeighbourRule(page), "style rules about neighbours").toBeGreaterThan(0);
+  await nextFrames(page);
+  const cdp = await page.context().newCDPSession(page);
+  const passes = await restyled(cdp, async () => {
+    await left.evaluate((terminal) => {
+      const beside = document.createElement("div");
+      beside.id = "beside";
+      beside.className = "pointer-events-none absolute inset-0";
+      terminal.after(beside);
+    });
+    await nextFrames(page);
+    await page.evaluate(() => document.querySelector("#beside")?.remove());
+    await nextFrames(page);
+  });
+  const largest = passes.reduce((most, pass) => (pass.elements > most.elements ? pass : most));
+  const held = await left.evaluate((terminal) => terminal.querySelectorAll("*").length);
+  expect(
+    largest.elements,
+    `elements restyled at once, against ${held} in a terminal, because: ${told(largest)}`,
+  ).toBeLessThan(held);
+});
+
 for (const source of ["local", "networked"] as const) {
   test(`a divider drag over ${source} terminals keeps style recalculations smaller than a pane`, async ({ page }) => {
     const { left, right, at } =
@@ -239,10 +322,9 @@ for (const source of ["local", "networked"] as const) {
     await page.mouse.up();
     expect(passes.length, "style recalculations while the divider moved").toBeGreaterThan(0);
     const largest = passes.reduce((most, pass) => (pass.elements > most.elements ? pass : most));
-    // A restyle of the whole page names a node near the root; the first reasons are enough to tell which (#5100).
     expect(
       largest.elements,
-      `elements restyled at once, against ${Math.min(...held)} in a terminal, because: ${largest.why.slice(0, 12).join("; ")}`,
+      `elements restyled at once, against ${Math.min(...held)} in a terminal, because: ${told(largest)}`,
     ).toBeLessThan(Math.min(...held));
   });
 }

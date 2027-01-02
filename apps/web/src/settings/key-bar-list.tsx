@@ -8,7 +8,7 @@ import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
 import { inVisibleOrder } from "./key-order.ts";
-import { listRowClass, rowValueClass } from "../appearance/row-classes.ts";
+import { listRowClass, rowListClass, rowValueClass } from "../appearance/row-classes.ts";
 import { Subgroup } from "./settings-layout.tsx";
 
 export interface KeyBarListProps {
@@ -76,7 +76,7 @@ export function KeyBarList({ settings, host, readOnly, editing }: KeyBarListProp
   return (
     // While a key is picked up this list owns Escape, so the screen's own close shortcut cannot fire under the move.
     <Subgroup label={title} title={title} data-captures-keys={picked === null ? undefined : ""}>
-      <ul ref={list} className="relative overflow-hidden">
+      <ul ref={list} className={cn("relative overflow-hidden", rowListClass)}>
         {shown.map((entry, index) => {
           const place = rowPlacement(entry.id, index, drag, settle);
           return (

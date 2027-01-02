@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import {
   encodeFrame,
   encodeInputMark,
@@ -22,6 +22,10 @@ const OTHER_CORE = "ffd1f2a3b4c5d6e7f8091a2b3c4d5e6f";
 const HELLO_REPLY = encoder.encode(`{"jsonrpc":"2.0","id":0,"result":{"framed":true,"core":{"id":"${CORE}"}}}\n`);
 const KEY = { paste: false, breaks: false, behindPaste: false, behindUpload: false };
 const S = 1000;
+
+/** Letters behind a terminal's letters go out this much later, with all that came meanwhile (signal-space.ts). */
+const lettersGo = (): void => void jest.advanceTimersByTime(2);
+afterEach(() => void jest.useRealTimers());
 
 const bytesOf = (...parts: readonly Uint8Array[]): Uint8Array => new Uint8Array(Buffer.concat(parts));
 const data = (channel: number, text: string): Uint8Array => encodeFrame(channel, FrameKind.Data, encoder.encode(text));
@@ -171,12 +175,14 @@ describe("what counts as silence", () => {
   const LINES = { paste: true, breaks: true };
 
   test("input without a mark is input: the terminal's line did not stand still, before its first mark either", async () => {
+    jest.useFakeTimers();
     const it = await rig();
     const start = it.time;
     for (let second = 0; second <= 15; second += 1) {
       it.time = start + second * S;
       void it.link.send(data(4, "."));
       void it.link.send(second === 0 ? marked(5, "", { ...LINES, at: start }) : data(5, "."));
+      lettersGo();
     }
     const enter = { at: start + S, behindPaste: true };
     await it.link.send(bytesOf(marked(4, "\r", enter), marked(5, "\r", enter)));
@@ -287,12 +293,14 @@ describe("a marked piece is judged once it is whole", () => {
 
 describe("the end of the refused stream", () => {
   test("both sides are told, the page with the first input not typed, and nothing follows on it either way", async () => {
+    jest.useFakeTimers();
     const it = await rig();
     await it.link.send(bytesOf(marked(4, "x", { at: it.time, n: 6 }), marked(5, "y", { at: it.time })));
     const late = it.time - 11 * S;
     await it.link.send(
       bytesOf(marked(4, "\r", { at: late, n: 7 }), data(4, "no mark"), marked(5, "z", { at: it.time })),
     );
+    lettersGo();
     await it.core.reply(bytesOf(data(4, "output"), encodeFrame(4, FrameKind.Close), data(5, "more")));
     expect(it.core.frames().map(shown)).toEqual(["4/0 x", "5/0 y", "4/2 ", "5/0 z"]);
     expect(new FrameDecoder().push(it.page()).map(shown)).toEqual(['4/2 {"reason":"late_input","from":7}', "5/0 more"]);
@@ -380,8 +388,8 @@ describe("everything else passes as it came", () => {
     const it = await rig();
     await it.link.send(marked(4, "key", { at: it.time }));
     it.time += 20 * S;
-    await it.link.send(data(4, "+answer"));
-    expect(it.typed(4)).toBe("key+answer");
+    await it.link.send(data(4, "\u001b[?1;2c"));
+    expect(it.typed(4)).toBe("key\u001b[?1;2c");
   });
 
   const page = bytesOf(
@@ -398,11 +406,13 @@ describe("everything else passes as it came", () => {
   const core = bytesOf(data(4, "output"), encodeFrame(4, FrameKind.Credit, new Uint8Array(4)), data(0, "{}"));
 
   test("byte for byte, wherever the pieces are cut", async () => {
+    jest.useFakeTimers();
     await Promise.all(
       Array.from({ length: 40 }, async (_, less) => {
         const size = less + 1;
         const it = await rig();
         for (let at = 0; at < page.byteLength; at += size) void it.link.send(page.subarray(at, at + size));
+        lettersGo();
         for (let at = 0; at < core.byteLength; at += size) void it.core.reply(core.subarray(at, at + size));
         expect(bytesOf(...it.core.sent)).toEqual(bytesOf(HELLO, page));
         expect(it.page()).toEqual(core);
@@ -470,6 +480,7 @@ describe("the clock a page reads", () => {
 });
 
 test("the clock's answer says how old the oldest key was that this host took in the last 11 minutes", async () => {
+  jest.useFakeTimers();
   const it = await rig();
   const start = it.time;
   const oldest = async (): Promise<number> => (await clockAnswer(it)).oldest;
@@ -484,6 +495,7 @@ test("the clock's answer says how old the oldest key was that this host took in 
   said.push(await oldest());
   it.time += TAKEN_FOR_MS;
   await it.link.send(marked(2, "e", { at: it.time - 300 }));
+  lettersGo();
   said.push(await oldest());
   it.time += 1;
   said.push(await oldest());

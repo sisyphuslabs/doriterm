@@ -1,5 +1,6 @@
 import type { NoticeAuthorization } from "../shared/bridge.ts";
 import type { NoticeAuthorizationAddon } from "./notice-addon.ts";
+import { messageOf } from "@doriface/protocol";
 
 /** UNAuthorizationStatus by name: the two provisional grants show notices too, so they read as authorized. */
 function authorizationOf(status: unknown): NoticeAuthorization {
@@ -37,7 +38,7 @@ async function readStanding(preferences: object, addon?: NoticeAuthorizationAddo
     try {
       return authorizationOf(await addon.noticeAuthorization());
     } catch (error) {
-      console.log(`notification authorization unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      console.log(`notification authorization unavailable: ${messageOf(error)}`);
       // A native read that is unavailable must not break Settings; try the shell's reader below.
     }
   }

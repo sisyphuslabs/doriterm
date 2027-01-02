@@ -13,11 +13,12 @@ import {
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
-/** A fresh phone's bar, mockup P8's row (#3185), then the strip's own keys and the pinned pair. */
+/** A fresh phone's bar, mockup P8's row (#3185) with Shift Tab after Tab, then the strip's own keys and the pinned pair. */
 const BAR_KEYS = [
   "Escape",
   "Control",
   "Tab",
+  "Shift Tab",
   "Control C",
   "Control D",
   "Arrow keys",
@@ -258,4 +259,16 @@ test("reduced motion moves the bar without animating it", async ({ page }) => {
   await openPhoneTerminal(page);
   const durations = await keysBar(page).evaluate((el) => getComputedStyle(el).transitionDuration);
   expect(durations.split(",").every((value) => Number.parseFloat(value) === 0)).toBe(true);
+});
+
+test("a fresh phone's row has Shift Tab, and a tap sends the terminal what the two keys send on a keyboard (#5901)", async ({
+  page,
+}) => {
+  const terminal = await openPhoneTerminal(page);
+  // cat -v prints every byte it reads, Escape as ^[, once a line ends.
+  await page.keyboard.type("cat -v\r");
+  await expect(page.getByRole("button", { name: "Session actions for cat" })).toBeVisible();
+  await key(page, "Shift Tab").click();
+  await page.keyboard.type("x\r");
+  await expect(terminal).toContainText("^[[Zx", { timeout: 10_000 });
 });

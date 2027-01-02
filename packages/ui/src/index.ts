@@ -56,6 +56,7 @@ export {
   type ApprovalPrompt,
 } from "./components/approval-prompt.ts";
 export { Badge, type BadgeProps } from "./components/badge.tsx";
+export { LEAD_LABEL, LeadBadge } from "./components/lead-badge.tsx";
 export { WaitingKeysCard, type WaitingKey, type WaitingKeysCardProps } from "./components/waiting-keys-card.tsx";
 export { Button, type ButtonProps } from "./components/button.tsx";
 export { ColorSwatch, type ColorSwatchProps } from "./components/color-swatch.tsx";

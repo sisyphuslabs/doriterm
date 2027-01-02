@@ -4,6 +4,7 @@ import { cn } from "../lib/cn.ts";
 import { Button } from "./button.tsx";
 import { fieldLabelClass } from "./control-styles.ts";
 import { Kbd } from "./kbd.tsx";
+import { LeadBadge } from "./lead-badge.tsx";
 import { overlaySurface } from "./overlay.ts";
 import { matches } from "./palette-match.ts";
 import { agentCount, shownStatus, statusCounts, withStatus } from "./palette-status.ts";
@@ -23,6 +24,8 @@ export interface Command {
   readonly hint?: ReactNode;
   /** An agent's state, shown as its glyph and word after the hint. */
   readonly status?: AgentStatus;
+  /** An agent that leads the others: marked beside its label, and found by that word. */
+  readonly lead?: boolean;
   /** Listed but not runnable right now, as its disabled toolbar button; the hint says why. */
   readonly disabled?: boolean;
   /**
@@ -193,9 +196,10 @@ export function CommandPalette({
                       )}
                     >
                       {command.icon}
-                      <span title={command.label} className="min-w-0 flex-1 truncate">
+                      <span title={command.label} className={cn("min-w-0 truncate", command.lead !== true && "flex-1")}>
                         {command.label}
                       </span>
+                      {command.lead === true ? <LeadBadge className="mr-auto" /> : null}
                       {command.hint === undefined ? null : (
                         <span
                           {...(typeof command.hint === "string" ? { title: command.hint } : {})}

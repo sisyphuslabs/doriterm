@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 /**
  * Why doriface-host stopped before it was serving. The CLI prints one `startup-error` line for it and exits with the
  * code's own exit status, so a launcher (the desktop app) reads the reason instead of parsing prose or usage text.
@@ -92,7 +93,7 @@ export const errnoOf = (error: unknown): string | undefined => {
 /** A listener that could not bind `address`: in use, refused, or anything else. */
 export function listenError(error: unknown, address: string): StartupError {
   const errno = errnoOf(error);
-  const reason = error instanceof Error ? error.message : String(error);
+  const reason = messageOf(error);
   if (errno === "EADDRINUSE") {
     return new StartupError("port-in-use", `${address} is already in use (${reason})`, { address }, { cause: error });
   }
@@ -108,6 +109,4 @@ export function listenError(error: unknown, address: string): StartupError {
 }
 
 export const asStartupError = (error: unknown): StartupError =>
-  error instanceof StartupError
-    ? error
-    : new StartupError("startup-failed", error instanceof Error ? error.message : String(error), {}, { cause: error });
+  error instanceof StartupError ? error : new StartupError("startup-failed", messageOf(error), {}, { cause: error });

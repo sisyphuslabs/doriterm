@@ -1,15 +1,8 @@
-import {
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type PointerEvent as ReactPointerEvent, type RefObject, useCallback } from "react";
+import { cancelNextTap } from "../lib/follow-press.ts";
 import { useCommittedRef } from "../lib/use-committed-ref.ts";
-import { type Settle, useSettle } from "./drag-settle.ts";
-import { cancelNextTap, followPress } from "../lib/follow-press.ts";
-import { edgeScroll, edgeStep, useClickLatch } from "./tab-drag-helpers.ts";
+import { type DragShown, useDragPress } from "./drag-press.ts";
+import { edgeScroll, edgeStep } from "./tab-drag-helpers.ts";
 import { drawnOffset, type DragState, landingIndex, landingLeft, measure, type Strip } from "./tab-drop-geometry.ts";
 
 interface Press {
@@ -33,16 +26,8 @@ export interface TabDragOut {
   readonly cancel: () => void;
 }
 
-export interface TabDrag {
-  readonly drag: DragState | null;
-  readonly settle: Settle | null;
-  /** The tab a held touch has lifted, before it moves. */
-  readonly lifted: string | null;
+export interface TabDrag extends DragShown<DragState> {
   readonly onPointerDown: (event: ReactPointerEvent<HTMLElement>, id: string, index: number) => void;
-  /** Whether a touch press is under way, so the strip can keep the browser's own long-press menu out of it. */
-  readonly touching: () => boolean;
-  /** Swallows the click that ends a drag, so dropping a tab never selects it. */
-  readonly onClickCapture: (event: { stopPropagation(): void; preventDefault(): void }) => void;
 }
 
 export interface TabDragOptions {
@@ -64,15 +49,8 @@ export function useTabDrag(
   ids: readonly string[],
   options: TabDragOptions,
 ): TabDrag {
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const [settle, setSettle] = useSettle();
-  const [lifted, setLifted] = useState<string | null>(null);
-  const press = useRef<Press | null>(null);
-  const { arm: swallowNextClick, onClickCapture } = useClickLatch();
-  const stop = useRef<() => void>(() => undefined);
+  const { shown, press, setDrag, setLifted, setSettle, swallowNextClick, begin } = useDragPress<Press, DragState>(ids);
   const latest = useCommittedRef(options);
-
-  const end = useCallback(() => stop.current(), []);
 
   const update = useCallback(() => {
     const current = press.current;
@@ -90,7 +68,7 @@ export function useTabDrag(
     };
     setDrag(next);
     return next;
-  }, [list]);
+  }, [list, press, setDrag]);
 
   const finish = useCallback(
     (commit: boolean) => {
@@ -113,7 +91,7 @@ export function useTabDrag(
       setSettle({ id: last.id, offset, running: false });
       if (to !== last.from) latest.current.onMove?.(last.id, to);
     },
-    [latest, setSettle, swallowNextClick, update],
+    [latest, press, setSettle, swallowNextClick, update],
   );
 
   const onPointerDown = useCallback(
@@ -133,7 +111,6 @@ export function useTabDrag(
         detached: false,
         dragging: null,
       };
-      press.current = current;
       const at = (moved: PointerEvent): void => {
         current.clientX = moved.clientX;
         current.clientY = moved.clientY;
@@ -178,38 +155,22 @@ export function useTabDrag(
         }
         update();
       };
-      stop.current = followPress(event, {
-        hold: true,
-        onLift: () => setLifted(id),
+      begin(event, current, {
         onMove,
         onDrop: (up) => {
           at(up);
           finish(true);
         },
-        // Its menu opens instead of a tap selecting the tab; the tap's mousedown would close the menu at once.
-        onHoldRelease: (up) => {
-          swallowNextClick();
-          cancelNextTap();
-          latest.current.onHoldRelease?.(id, up.clientX, up.clientY);
-        },
+        onHoldRelease: (held, x, y) => latest.current.onHoldRelease?.(held, x, y),
         onCancel: () => finish(false),
         onEnd: () => {
           window.cancelAnimationFrame(frame);
           if (current.detached) latest.current.onDragOut?.cancel();
-          press.current = null;
-          setDrag(null);
-          setLifted(null);
         },
       });
     },
-    [finish, latest, list, swallowNextClick, update],
+    [begin, finish, latest, list, press, setDrag, setLifted, update],
   );
 
-  // A tab that opens or closes mid-drag changes every index, so the drag gives up.
-  const order = ids.join("\n");
-  useEffect(() => end, [order, end]);
-
-  const touching = useCallback(() => press.current?.touch === true, []);
-
-  return { drag, settle, lifted, touching, onPointerDown, onClickCapture };
+  return { ...shown, onPointerDown };
 }

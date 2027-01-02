@@ -1,13 +1,13 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import electronBinary from "electron";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { release, tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
+import { release } from "node:os";
 import { join } from "node:path";
 import { windowMaterial } from "../src/config/window-material.ts";
 import type { DesktopPlatform } from "../src/shared/bridge.ts";
-import { scratchHcSession } from "./hc-session.ts";
 import { appArgs, launchOptions, packagedExecutable } from "./launch.ts";
+import { endScratchApp, type ScratchApp, scratchApp } from "./scratch-app.ts";
 
 const CLOSE_TAB = process.platform === "darwin" ? "Meta+KeyW" : "Control+Shift+KeyW";
 
@@ -19,36 +19,17 @@ const NEW_WINDOW_CLICKS = [
 ] as const;
 type NewWindowClick = (typeof NEW_WINDOW_CLICKS)[number];
 
-interface Scratch {
-  readonly hc: ReturnType<typeof scratchHcSession>;
-  readonly profile: string;
-  readonly env: Record<string, string>;
-}
-let scratch: Scratch | undefined;
+let scratch: ScratchApp | undefined;
 let launched: ElectronApplication | undefined;
 
 const profileArg = (profile: string): string => `--user-data-dir=${profile}`;
 
 test.beforeAll(async () => {
-  const hc = scratchHcSession();
-  const profile = mkdtempSync(join(tmpdir(), "dd-windows-"));
-  const env = Object.fromEntries(
-    Object.entries({ ...process.env, ...hc.env }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  scratch = { hc, profile, env };
-  launched = await electron.launch(await launchOptions([profileArg(profile)], { env }));
+  scratch = scratchApp();
+  launched = await electron.launch(await launchOptions([profileArg(scratch.profile)], { env: scratch.env }));
 });
 
-test.afterAll(async () => {
-  try {
-    await launched?.close();
-  } finally {
-    if (scratch !== undefined) {
-      await scratch.hc.dispose();
-      rmSync(scratch.profile, { recursive: true, force: true });
-    }
-  }
-});
+test.afterAll(() => endScratchApp(launched, scratch));
 
 const running = (): ElectronApplication => {
   if (launched === undefined) throw new Error("the app did not launch");

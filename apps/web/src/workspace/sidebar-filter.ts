@@ -1,4 +1,4 @@
-import type { Agent, Space } from "@doriface/ui";
+import { type Agent, LEAD_LABEL, type Space } from "@doriface/ui";
 import { ancestorsOf, withShape } from "./agent-tree.ts";
 import { type AgentGroup, type MachineGroup, tabsIn } from "./sidebar-model.ts";
 
@@ -24,12 +24,18 @@ export function matchesQuery(query: string, labels: readonly string[]): boolean 
   return words(query).every((word) => lower.some((label) => subsequence(word, label)));
 }
 
-/** What an agent row shows: its name, its detail and, for an agent on another machine, that machine. */
-const agentLabels = (agent: Agent): string[] => [agent.name, agent.detail ?? "", agent.machine ?? ""];
+/** What an agent row shows: its name, the lead's badge, its detail and, for an agent on another machine, that machine. */
+const agentLabels = (agent: Agent): string[] => [
+  agent.name,
+  agent.lead === true ? LEAD_LABEL : "",
+  agent.detail ?? "",
+  agent.machine ?? "",
+];
 
-/** What a space row shows: its name, its git branch when it shows one and, unless its header says it, its machine. */
+/** What a space row shows: its name, the lead's badge, its git branch when it shows one and, unless its header says it, its machine. */
 const spaceLabels = (space: Space, hideMachine: boolean): string[] => [
   space.name,
+  space.lead === true ? LEAD_LABEL : "",
   space.git?.branch ?? "",
   ...(hideMachine ? [] : [space.machine ?? ""]),
 ];

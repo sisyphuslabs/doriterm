@@ -1,5 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
+import { cn } from "../lib/cn.ts";
 import { IconButton } from "./icon-button.tsx";
+import { LeadBadge } from "./lead-badge.tsx";
 import { Menu } from "./menu.tsx";
 import { MenuItem } from "./menu-item.tsx";
 import { StatusIndicator } from "./status.tsx";
@@ -37,7 +39,8 @@ export function TabOverflowMenu({
             onClick={() => onSelect?.(tab.id)}
           >
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+              <span className={cn("min-w-0 truncate", tab.lead !== true && "flex-1")}>{tab.title}</span>
+              {tab.lead === true ? <LeadBadge className="mr-auto" /> : null}
               {active ? (
                 <span className="shrink-0 [&_svg]:text-foreground">
                   <Check aria-hidden />

@@ -6,6 +6,7 @@ import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import { PhoneViewerScreen } from "./phone-viewer-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
 import { TabPanel } from "./phone-bottom-bar.tsx";
+import { PhoneLeadLine } from "./phone-lead-line.tsx";
 import { PhoneListScreen } from "./phone-list-screen.tsx";
 import { usePhonePaneViews } from "./phone-pane-screen.tsx";
 import { PhoneTabBar } from "./phone-tab-bar.tsx";
@@ -49,6 +50,12 @@ export function PhoneShell(props: PhoneShellProps) {
   const { sectionView, panelView } = usePhonePaneViews(props);
 
   const listBg = sectionView === null || section === "devices" ? "bg-sidebar" : "bg-card";
+  const rootBar = (
+    <>
+      <PhoneLeadLine terminals={terminals} onOpen={onOpen} />
+      <PhoneTabBar section={section} terminals={terminals} onSection={props.onSection} />
+    </>
+  );
   const list: PhoneScreen = {
     key: "list",
     pushed: false,
@@ -74,11 +81,10 @@ export function PhoneShell(props: PhoneShellProps) {
             />
           )}
         </TabPanel>
-        <PhoneTabBar section={section} terminals={terminals} onSection={props.onSection} />
+        {rootBar}
       </div>
     ),
   };
-  const rootBar = <PhoneTabBar section={section} terminals={terminals} onSection={props.onSection} />;
   // A space's views share one PushStack screen under one nav bar and segment, and the root tab bar stays at its foot
   // (audit F1): switching Terminals, Files `/` and Changes glides the thumb in place instead of playing push/pop
   // slides; drilling into a subfolder, file or terminal still pushes.

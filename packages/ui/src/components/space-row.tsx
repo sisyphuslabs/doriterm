@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
 import { useRowFloors } from "./row-floors.ts";
+import { LEAD_LABEL, LeadBadge } from "./lead-badge.tsx";
 import { SpaceAvatar } from "./space-avatar.tsx";
 import { type AvatarColor, type SpaceGit, gitHead, gitCounts, gitText, gitWords } from "./space-details.ts";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
@@ -16,6 +17,8 @@ export interface Space {
   readonly tabs: number;
   /** The most urgent agent status inside, if any. */
   readonly attention?: AgentStatus;
+  /** The terminal that leads the others is in it. */
+  readonly lead?: boolean;
   /** Its avatar colour; a folder stands in until one is assigned. */
   readonly color?: AvatarColor;
   readonly git?: SpaceGit;
@@ -50,7 +53,8 @@ export function SpaceRow({
   const row = useRef<HTMLButtonElement | null>(null);
   const machine = hideMachine ? undefined : space.machine;
   const git = space.git === undefined ? undefined : gitText(space.git);
-  useRowFloors(row, `${space.name}\u0000${machine ?? ""}\u0000${git ?? ""}`);
+  useRowFloors(row, `${space.name}\u0000${machine ?? ""}\u0000${git ?? ""}\u0000${space.lead === true ? "lead" : ""}`);
+  const label = space.lead === true ? `${space.name}, ${LEAD_LABEL}` : space.name;
   const mark =
     space.color === undefined ? (
       <Folder aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -64,7 +68,7 @@ export function SpaceRow({
       ref={row}
       type="button"
       aria-current={selected ? "true" : undefined}
-      {...(rail ? { "aria-label": space.name } : {})}
+      {...(rail ? { "aria-label": label } : {})}
       onClick={() => onSelect?.(space.id)}
       className={cn(
         "flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md text-left text-sm text-foreground outline-none",
@@ -83,7 +87,7 @@ export function SpaceRow({
   // On the rail the name shows in our own tooltip to the right of the avatar. A native title tooltip is an OS window
   // at the pointer: on macOS it covered the window buttons above the rail's first avatar.
   return rail ? (
-    <Tooltip label={space.name} side="right">
+    <Tooltip label={label} side="right">
       {button}
     </Tooltip>
   ) : (
@@ -95,9 +99,10 @@ function rowText(space: Space, machine: string | undefined, chevron: boolean) {
   const gitLabel = space.git === undefined ? undefined : gitWords(space.git);
   return (
     <>
-      <span title={space.name} data-floor="name" className="min-w-0 flex-1 truncate">
+      <span title={space.name} data-floor="name" className={cn("min-w-0 truncate", space.lead !== true && "flex-1")}>
         {space.name}
       </span>
+      {space.lead === true ? <LeadBadge className="mr-auto -ml-1" /> : null}
       {space.git === undefined ? null : (
         <span
           data-git

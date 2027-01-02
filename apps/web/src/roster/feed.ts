@@ -40,6 +40,8 @@ export class RosterFeed {
   #loaded = false;
   #feed: Promise<FeedLink> | undefined;
   #closed = false;
+  /** The stream events arrive on now; one that replaces it takes over only once it is open itself. */
+  #heard: Promise<FeedLink> | undefined;
   #reopens = 0;
   #pendingReopen: (() => void) | undefined;
 
@@ -52,6 +54,11 @@ export class RosterFeed {
     this.#sink = sink;
     this.#schedule = schedule;
     this.#map = known;
+  }
+
+  /** Whether events arrive now. */
+  get open(): boolean {
+    return this.#heard !== undefined;
   }
 
   /** Asks the core for the first picture and the stream; a first answer that failed is asked again by `start`. */
@@ -77,6 +84,7 @@ export class RosterFeed {
           return subscribed;
         }
         this.#reopens = 0;
+        this.#heard = feed;
         this.#map = fromSnapshot(subscribed.snapshot);
         this.#publish();
         this.#sink.gap();
@@ -93,6 +101,7 @@ export class RosterFeed {
           this.#publish();
         });
         subscribed.onClose((info) => {
+          if (this.#heard === feed) this.#heard = undefined;
           if (this.#closed || this.#feed !== feed || info.reason === "detached") return;
           this.#feed = undefined;
           this.#reopen();

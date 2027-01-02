@@ -2,11 +2,8 @@
 // the clipboard itself on the click and hands over only an invite link.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { buildPairingUrl, hostIdOf } from "@doriface/crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions } from "./launch.ts";
+import { endScratchApp, type ScratchApp, scratchApp } from "./scratch-app.ts";
 
 const signPub = new Uint8Array(32).map((_, index) => (index * 37 + 11) % 256);
 const INVITE = buildPairingUrl({
@@ -19,33 +16,15 @@ const INVITE = buildPairingUrl({
 });
 const PRIVATE = "hunter2 is my password";
 
-interface Scratch {
-  readonly hc: ReturnType<typeof scratchHcSession>;
-  readonly profile: string;
-}
-let scratch: Scratch | undefined;
+let scratch: ScratchApp | undefined;
 let launched: ElectronApplication | undefined;
 
 test.beforeAll(async () => {
-  const hc = scratchHcSession();
-  const profile = mkdtempSync(join(tmpdir(), "dd-paste-invite-"));
-  scratch = { hc, profile };
-  const env = Object.fromEntries(
-    Object.entries({ ...process.env, ...hc.env }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  launched = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
+  scratch = scratchApp();
+  launched = await electron.launch(await launchOptions([`--user-data-dir=${scratch.profile}`], { env: scratch.env }));
 });
 
-test.afterAll(async () => {
-  try {
-    await launched?.close();
-  } finally {
-    if (scratch !== undefined) {
-      await scratch.hc.dispose();
-      rmSync(scratch.profile, { recursive: true, force: true });
-    }
-  }
-});
+test.afterAll(() => endScratchApp(launched, scratch));
 
 const running = (): ElectronApplication => {
   if (launched === undefined) throw new Error("the app did not launch");

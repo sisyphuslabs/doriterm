@@ -2,66 +2,29 @@
 // another and reconnects to it, and the terminals (still running in hc's core) come back.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { encodeRequest, isJsonObject, MESH_STATUS_DOC, parseJsonRpc } from "@doriface/protocol";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { scratchHcSession } from "./hc-session.ts";
 import { liveHostPids } from "./host-pids.ts";
 import { dropUplinkThroughRestart, launchOptions, pressNewTab } from "./launch.ts";
+import { endScratchApp, type ScratchApp, scratchApp } from "./scratch-app.ts";
 
-/** A scratch hc session and a scratch profile, made only when the tests run (not on --list). */
-interface Scratch {
-  readonly hc: ReturnType<typeof scratchHcSession>;
-  readonly profile: string;
-  readonly shellHome: string;
-  /** While this file exists, a host the app starts waits before it runs (the e2e host wrapper's hold). */
-  readonly hold: string;
-}
-let scratch: Scratch | undefined;
+/** While this file exists, a host the app starts waits before it runs (the e2e host wrapper's hold). */
+const holdOf = (shellHome: string): string => join(shellHome, "hold-host");
+
+let scratch: ScratchApp | undefined;
 let launched: ElectronApplication | undefined;
 
 test.beforeAll(async () => {
-  const hc = scratchHcSession();
-  // A scratch profile, so the app always starts on first run with nothing saved.
-  const profile = mkdtempSync(join(tmpdir(), "dd-profile-"));
-  // A shell that starts clean: bash without profile or rc files (macOS's /etc/bashrc sets a prompt with
-  // the host and user) and a scratch HOME, so the screenshot shows nothing of this machine.
-  const shellHome = mkdtempSync(join(tmpdir(), "dd-shell-"));
-  writeFileSync(join(shellHome, "clean-shell"), "#!/bin/sh\nexec /bin/bash --noprofile --norc -i\n", { mode: 0o755 });
-  const hold = join(shellHome, "hold-host");
-  scratch = { hc, profile, shellHome, hold };
-  const env = Object.fromEntries(
-    Object.entries({
-      ...process.env,
-      ...hc.env,
-      // A bare name found on PATH, so the terminal title is "clean-shell" rather than a scratch path.
-      SHELL: "clean-shell",
-      PATH: `${shellHome}:${process.env["PATH"] ?? ""}`,
-      HOME: shellHome,
-      PS1: "$ ",
-      ENV: "",
-      BASH_SILENCE_DEPRECATION_WARNING: "1",
-      DORIFACE_E2E_HOST_HOLD: hold,
-      DORIFACE_E2E_HOST_PIDS: join(shellHome, "host-pids"),
-    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  const args = [`--user-data-dir=${profile}`];
-  launched = await electron.launch(await launchOptions(args, { env }));
+  scratch = scratchApp("bash", (shellHome) => ({
+    DORIFACE_E2E_HOST_HOLD: holdOf(shellHome),
+    DORIFACE_E2E_HOST_PIDS: join(shellHome, "host-pids"),
+  }));
+  launched = await electron.launch(await launchOptions([`--user-data-dir=${scratch.profile}`], { env: scratch.env }));
 });
 
-test.afterAll(async () => {
-  try {
-    await launched?.close();
-  } finally {
-    if (scratch !== undefined) {
-      await scratch.hc.dispose();
-      rmSync(scratch.profile, { recursive: true, force: true });
-      rmSync(scratch.shellHome, { recursive: true, force: true });
-    }
-  }
-});
+test.afterAll(() => endScratchApp(launched, scratch));
 
 function localHostPids(main: number): number[] {
   if (scratch === undefined) throw new Error("no scratch session");
@@ -138,13 +101,13 @@ test("when the app's own host stays down past 1.5 s, the status bar says Reconne
   if (host === undefined) throw new Error("the app runs no doriface-host");
 
   // The new host is held until the notice is seen: an outage past the 1.5 s a lost link goes unsaid is said (#2904).
-  writeFileSync(scratch.hold, "");
+  writeFileSync(holdOf(scratch.shellHome), "");
   process.kill(host, "SIGKILL");
   const reconnecting = page.getByRole("status").filter({ hasText: /Reconnecting/ });
   await expect(reconnecting).toBeVisible({ timeout: 15_000 });
   // Down, the bar never says Connected beside its Reconnecting (#2378).
   await expect(connected(page)).toHaveCount(0);
-  rmSync(scratch.hold);
+  rmSync(holdOf(scratch.shellHome));
 
   await expect.poll(() => localHostPids(main).filter((pid) => pid !== host).length, { timeout: 30_000 }).toBe(1);
   await expect(reconnecting).toHaveCount(0, { timeout: 30_000 });
@@ -173,7 +136,7 @@ test("while the app's host is out of the mesh, the bar says so, the app restarts
       timeout: 30_000,
     });
   if (scratch === undefined) throw new Error("no scratch session");
-  writeFileSync(scratch.hold, "");
+  writeFileSync(holdOf(scratch.shellHome), "");
   try {
     await dropUplinkThroughRestart(hostId);
     await expect(offline).toBeVisible({ timeout: 15_000 });
@@ -182,9 +145,9 @@ test("while the app's host is out of the mesh, the bar says so, the app restarts
     await expect.poll(() => localHostPids(main), { timeout: 30_000 }).not.toContain(first);
     await expect(offline).toHaveAttribute("data-mesh-recovery", "restarting");
     await expect(offline.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await Promise.all([reattached(), rm(scratch.hold)]);
+    await Promise.all([reattached(), rm(holdOf(scratch.shellHome))]);
   } finally {
-    rmSync(scratch.hold, { force: true });
+    rmSync(holdOf(scratch.shellHome), { force: true });
   }
   await expect(offline).toHaveAttribute("data-mesh-recovery", "retry", { timeout: 30_000 });
   const automatic = localHostPids(main);

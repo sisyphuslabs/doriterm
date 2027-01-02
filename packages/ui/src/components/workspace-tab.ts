@@ -14,6 +14,8 @@ export interface WorkspaceTab {
   readonly controls?: string;
   /** Pinned in front of the others (#1561): drawn as its icon alone, with no close button. */
   readonly pinned?: boolean;
+  /** It shows the terminal that leads the others: marked beside its title, and beside its icon while pinned. */
+  readonly lead?: boolean;
   /** Its close was taken and waits (#2913): the close button is busy, and turns into a spinner if the wait goes on. */
   readonly closing?: boolean;
 }

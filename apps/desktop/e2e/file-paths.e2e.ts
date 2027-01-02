@@ -1,52 +1,23 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions, pressNewTab } from "./launch.ts";
+import { endScratchApp, type ScratchApp, scratchApp } from "./scratch-app.ts";
 
 // #3224 in the app: a file on this computer's disk, for a terminal of this computer's core, is pasted as its path
 // whatever its size, and no bytes are sent. The page learns the path only through the preload (webUtils).
 
-interface Scratch {
-  readonly hc: ReturnType<typeof scratchHcSession>;
-  readonly profile: string;
-  readonly shellHome: string;
-}
-let scratch: Scratch | undefined;
+let scratch: ScratchApp | undefined;
 let launched: ElectronApplication | undefined;
 
 test.beforeAll(async () => {
-  const hc = scratchHcSession();
-  const profile = mkdtempSync(join(tmpdir(), "dd-file-paths-"));
-  const shellHome = mkdtempSync(join(tmpdir(), "dd-file-paths-shell-"));
-  writeFileSync(join(shellHome, "clean-shell"), "#!/bin/sh\nexec /bin/sh -i\n", { mode: 0o755 });
-  scratch = { hc, profile, shellHome };
-  const env = Object.fromEntries(
-    Object.entries({
-      ...process.env,
-      ...hc.env,
-      SHELL: "clean-shell",
-      PATH: `${shellHome}:${process.env["PATH"] ?? ""}`,
-      HOME: shellHome,
-    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  launched = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
+  scratch = scratchApp("sh");
+  launched = await electron.launch(await launchOptions([`--user-data-dir=${scratch.profile}`], { env: scratch.env }));
 });
 
-test.afterAll(async () => {
-  try {
-    await launched?.close();
-  } finally {
-    if (scratch !== undefined) {
-      await scratch.hc.dispose();
-      rmSync(scratch.profile, { recursive: true, force: true });
-      rmSync(scratch.shellHome, { recursive: true, force: true });
-    }
-  }
-});
+test.afterAll(() => endScratchApp(launched, scratch));
 
 /** A 12 MB file in the shell's home, its name with a space, and its sha256. */
 function bigFile(name: string): { readonly path: string; readonly sha: string } {

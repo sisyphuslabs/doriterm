@@ -169,7 +169,7 @@ function SpacesLists({
   const unlisted = filtering || linkDown ? [] : machines.coming.filter((one) => !one.listed);
   const noteOf = (machine: MachineEntry) =>
     comes(machine) ? <ComingNote name={machine.name} /> : <MachineNotice name={machine.name} />;
-  const header = (machine: MachineEntry, tabs: number | undefined, button: HeaderButton | undefined) => {
+  const header = (machine: MachineEntry, tabs: number | undefined, lead: boolean, button: HeaderButton | undefined) => {
     const unreadable = whatOf(machine);
     return (
       <MachineHeader
@@ -192,6 +192,7 @@ function SpacesLists({
         connected={!linkDown && unreadable === undefined && machine.state === "connected"}
         rail={rail}
         collapsed={folded.has(machine.core)}
+        lead={lead && folded.has(machine.core)}
         // A filter opens every machine to show its matches, so a fold toggle there would change a state nothing shows (#850).
         {...(filtering ? {} : { onToggle: () => toggle(machine.core) })}
         onNewSpace={() => newSpaceOn(machine)}
@@ -232,7 +233,14 @@ function SpacesLists({
               core={machine.core}
               name={machine.name}
               reorder={reorderOf(machine, index)}
-              header={(button) => header(machine, tabs, button)}
+              header={(button) =>
+                header(
+                  machine,
+                  tabs,
+                  own.some((space) => space.lead === true),
+                  button,
+                )
+              }
               onRemove={
                 !machine.local && removable(machines.views.find((view) => view.id === machine.core))
                   ? machines.remove

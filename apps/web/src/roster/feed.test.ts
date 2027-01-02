@@ -70,3 +70,38 @@ test("a feed that is closed opens nothing again, whether it was waiting or not (
   await early.listed();
   expect(early.waits).toEqual([]);
 });
+
+test("events are heard only while a stream is open, also when one asked for besides it fails (#5821)", async () => {
+  const closes: (() => void)[] = [];
+  const stream = {
+    snapshot: { machines: [], terminals: [] },
+    onSnapshot: () => undefined,
+    onEvent: () => undefined,
+    onClose: (run: (info: { reason: string }) => void) => void closes.push(() => run({ reason: "closed_by_core" })),
+    close: () => undefined,
+  } as unknown as FeedLink;
+  const second = Promise.withResolvers<FeedLink>();
+  const answers = [Promise.resolve(stream), second.promise];
+  const connection = {
+    closed: false,
+    call: () => new Promise(() => {}),
+    subscribe: () => answers.shift() ?? new Promise(() => {}),
+  } as unknown as RosterLink;
+  const feed = new RosterFeed(
+    connection,
+    { terminals: () => undefined, event: () => undefined, gap: () => undefined },
+    () => () => undefined,
+  );
+  feed.start();
+  expect(feed.open).toBe(false);
+  await new Promise((resolve) => void setImmediate(resolve));
+  expect(feed.open).toBe(true);
+
+  feed.start();
+  second.reject(new Error("the core is busy"));
+  await second.promise.catch(() => undefined);
+  expect(feed.open).toBe(true);
+  closes[0]?.();
+  expect(feed.open).toBe(false);
+  feed.close();
+});

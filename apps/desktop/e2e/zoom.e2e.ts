@@ -1,18 +1,11 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions, pressNewTab } from "./launch.ts";
+import { endScratchApp, type ScratchApp, scratchApp } from "./scratch-app.ts";
 
-interface Scratch {
-  readonly hc: ReturnType<typeof scratchHcSession>;
-  readonly profile: string;
-  readonly shellHome: string;
-  readonly env: Record<string, string>;
-}
-let scratch: Scratch | undefined;
+let scratch: ScratchApp | undefined;
 let launched: ElectronApplication | undefined;
 
 // One app, one profile: the last test relaunches it to read the text size it saved.
@@ -24,37 +17,11 @@ const launch = async (): Promise<ElectronApplication> => {
 };
 
 test.beforeAll(async () => {
-  const hc = scratchHcSession();
-  const profile = mkdtempSync(join(tmpdir(), "dd-profile-"));
-  const shellHome = mkdtempSync(join(tmpdir(), "dd-shell-"));
-  writeFileSync(join(shellHome, "clean-shell"), "#!/bin/sh\nexec /bin/bash --noprofile --norc -i\n", { mode: 0o755 });
-  const env = Object.fromEntries(
-    Object.entries({
-      ...process.env,
-      ...hc.env,
-      SHELL: "clean-shell",
-      PATH: `${shellHome}:${process.env["PATH"] ?? ""}`,
-      HOME: shellHome,
-      PS1: "$ ",
-      ENV: "",
-      BASH_SILENCE_DEPRECATION_WARNING: "1",
-    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  scratch = { hc, profile, shellHome, env };
+  scratch = scratchApp("bash");
   launched = await launch();
 });
 
-test.afterAll(async () => {
-  try {
-    await launched?.close();
-  } finally {
-    if (scratch !== undefined) {
-      await scratch.hc.dispose();
-      rmSync(scratch.profile, { recursive: true, force: true });
-      rmSync(scratch.shellHome, { recursive: true, force: true });
-    }
-  }
-});
+test.afterAll(() => endScratchApp(launched, scratch));
 
 const app = (): ElectronApplication => {
   if (launched === undefined) throw new Error("the app did not launch");

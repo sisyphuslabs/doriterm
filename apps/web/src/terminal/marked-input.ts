@@ -40,6 +40,8 @@ export interface MarkedInputEvents {
 
 /** A line taken for dead is asked this often while something waits for it. */
 const DEAD_ASK_MS = 1_000;
+/** The machine that answers again is back; the core's own repaint of its viewer may still be on the way for this long. */
+const REPAINT_MS = 1_000;
 /** A host may keep input this long behind a Ctrl+C before it refuses it, while the core answers past it. */
 const REFUSED_WITHIN_MS = 2_000;
 const encoder = new TextEncoder();
@@ -66,7 +68,12 @@ export class MarkedInput {
    * The stream whose line to the machine broke or fell silent: what goes into it is lost. No single answer may decide
    * whether that ever ends, so whoever wants to type into it asks again ({@link ready}).
    */
-  #dead: { readonly stream: Stream; readonly why: "lost" | "silent" } | null = null;
+  #dead: { readonly stream: Stream; readonly why: "lost" | "silent"; answeredAt?: number } | null = null;
+
+  /** The stream the core has repainted since the machine's line broke: it is on the new line. */
+  #repainted: Stream | null = null;
+  /** Breaks that machine.list told of and the terminal has not: a repaint read meanwhile is an earlier break's. */
+  #untold = 0;
 
   /** Looks again at a silence that was not believed. */
   #again: ReturnType<typeof setTimeout> | undefined;
@@ -95,6 +102,17 @@ export class MarkedInput {
     return this.#clock().keepsApart;
   }
 
+  /** Whether the viewer is on the machine's new line already, as the core's repaint shows. */
+  get repainted(): boolean {
+    return this.#repainted !== null && this.#repainted === this.#stream();
+  }
+
+  /** The machine's line is said to be down: a repaint from before says nothing of the next line. */
+  lineDown(): void {
+    this.#repainted = null;
+    this.#untold += 1;
+  }
+
   /** Whether typed input can go now; if not, asks for what is missing. */
   ready(): boolean {
     if (this.#dead !== null && this.#dead.stream === this.#stream()) {
@@ -110,6 +128,7 @@ export class MarkedInput {
 
   /** A stream has opened: its output tells of the machine's line. */
   opened(stream: Stream, { go, doubt }: MarkedInputEvents): void {
+    this.#untold = 0;
     const here: Opened = {
       marks: new InputMarks(stream.channel),
       unanswered: [],
@@ -120,15 +139,24 @@ export class MarkedInput {
     stream.onData((bytes) => {
       const { machine } = this;
       const lost = machine === undefined ? null : reader.read(bytes, machine);
-      if (lost !== null) doubt();
+      if (lost !== null) {
+        doubt();
+        // The sentence can come first, and a break too short for machine.list leaves only that.
+        this.#untold = Math.max(-1, this.#untold - 1);
+      }
       if (lost === "last") {
         this.#dead = { stream, why: "lost" };
+        this.#repainted = null;
         // The core reattaches the viewer and repaints. When a program has printed the sentence no repaint comes: then the
-        // machine's answer ends the wait, with a new viewer.
+        // machine's answer ends the wait, a while after it, with a new viewer.
         this.#askDead();
         return;
       }
       here.heardAt = performance.now();
+      const paints = lost === "earlier" || (this.#dead?.stream === stream && this.#dead.why === "lost");
+      // The repaint of an earlier break: the sentence of the last one is on its way, and its repaint behind it.
+      if (paints && this.#untold > 0) return;
+      if (paints) this.#repainted = stream;
       // Behind the sentence comes the repaint, over the new line; output alone does not say that a silent line goes on.
       if (this.#dead?.stream !== stream || (this.#dead.why !== "lost" && lost !== "earlier")) return;
       this.#dead = null;
@@ -224,10 +252,16 @@ export class MarkedInput {
     const own = this.machine === undefined;
     clearTimeout(this.#again);
     if (news === "answered") {
-      const dead = this.#dead?.stream;
-      if (dead === undefined) return;
-      this.#dead = null;
-      if (dead === stream) (own ? go : renew)();
+      const dead = this.#dead;
+      if (dead === null) return;
+      const over = (): void => {
+        if (this.#dead !== dead) return;
+        this.#dead = null;
+        if (dead.stream === this.#stream()) (own ? go : renew)();
+      };
+      if (dead.why === "silent") return over();
+      dead.answeredAt ??= performance.now();
+      this.#again = setTimeout(over, dead.answeredAt + REPAINT_MS - performance.now());
       return;
     }
     if (news === "silent") {

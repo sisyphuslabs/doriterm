@@ -1,4 +1,5 @@
-import { Button, SettingRow, TechnicalDetails, formatAge } from "@doriface/ui";
+import { rowListClass } from "../appearance/row-classes.ts";
+import { Button, SettingRow, TechnicalDetails, formatAge, cn } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import type { ConnectionState } from "../connection/store.ts";
@@ -78,7 +79,7 @@ export function MeshMachineList({
   // A browser in one mesh says so once, on its device row; in several, every machine names the mesh it is in (#2861).
   const meshes = new Set(entries.flatMap((entry) => entry.target.meshId ?? []));
   return (
-    <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
+    <ul aria-label="Machines" className={cn("flex flex-col divide-y divide-border", rowListClass)}>
       {sortedMachines(entries).map((entry) => (
         <AgentSkill
           key={entry.target.hostId}

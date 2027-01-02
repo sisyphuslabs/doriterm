@@ -1,52 +1,20 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { TITLEBAR_CONTROLS, TRAFFIC_LIGHTS } from "../src/config/window.ts";
 import { atRest } from "./at-rest.ts";
-import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions } from "./launch.ts";
+import { endScratchApp, type ScratchApp, scratchApp } from "./scratch-app.ts";
 
 test.skip(process.platform !== "darwin", "the hidden-inset titlebar and its window buttons exist only on macOS");
 
-interface Scratch {
-  readonly hc: ReturnType<typeof scratchHcSession>;
-  readonly profile: string;
-  readonly shellHome: string;
-}
-let scratch: Scratch | undefined;
+let scratch: ScratchApp | undefined;
 let launched: ElectronApplication | undefined;
 
 test.beforeAll(async () => {
-  const hc = scratchHcSession();
-  const profile = mkdtempSync(join(tmpdir(), "dd-titlebar-"));
-  const shellHome = mkdtempSync(join(tmpdir(), "dd-titlebar-shell-"));
-  writeFileSync(join(shellHome, "clean-shell"), "#!/bin/sh\nexec /bin/sh -i\n", { mode: 0o755 });
-  scratch = { hc, profile, shellHome };
-  const env = Object.fromEntries(
-    Object.entries({
-      ...process.env,
-      ...hc.env,
-      SHELL: "clean-shell",
-      PATH: `${shellHome}:${process.env["PATH"] ?? ""}`,
-      HOME: shellHome,
-    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  const args = [`--user-data-dir=${profile}`];
-  launched = await electron.launch(await launchOptions(args, { env }));
+  scratch = scratchApp("sh");
+  launched = await electron.launch(await launchOptions([`--user-data-dir=${scratch.profile}`], { env: scratch.env }));
 });
 
-test.afterAll(async () => {
-  try {
-    await launched?.close();
-  } finally {
-    if (scratch !== undefined) {
-      await scratch.hc.dispose();
-      rmSync(scratch.profile, { recursive: true, force: true });
-      rmSync(scratch.shellHome, { recursive: true, force: true });
-    }
-  }
-});
+test.afterAll(() => endScratchApp(launched, scratch));
 
 const running = (): ElectronApplication => {
   if (launched === undefined) throw new Error("the app did not launch");

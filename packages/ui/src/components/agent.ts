@@ -21,6 +21,8 @@ export interface Agent {
   /** The key of the mark drawn for what the agent runs. */
   readonly kind?: string;
   readonly pinned?: boolean;
+  /** It leads the other agents: marked beside its name wherever it is listed. */
+  readonly lead?: boolean;
   /** How far the agent's own todo list has got, when it draws one: `done` of `total`. */
   readonly todo?: { readonly done: number; readonly total: number };
   /** How deep the row sits under the agent that started it; absent or 0 for a top-level row. */

@@ -35,7 +35,7 @@ function tabRows(
   onClose: (address: string) => void,
 ): readonly ReactElement[] {
   // Two tabs can show terminals with one title (two agents both "claude"): their Close buttons then say which tab.
-  return switchTabRows(space, terminals, active, needs).map(({ at, shown, name, closes }) => {
+  return switchTabRows(space, terminals, active, needs).map(({ at, shown, lead, name, closes }) => {
     const { detail: _where, ...agent } = toAgent(shown, nowMs);
     const said = rowDetail(space.tabNames[at] ?? "", shown);
     // Each row closes its tab as the desktop strip's close does, questions included (#1463).
@@ -46,6 +46,7 @@ function tabRows(
             agent={{
               ...agent,
               name,
+              lead,
               ...(said === "" ? {} : { detail: said }),
               ...(space.tabPins[at] === true ? { pinned: true } : {}),
             }}

@@ -1,5 +1,6 @@
 import type { DesktopPlatform } from "../shared/bridge.ts";
 import type { NoticeAuthorizationAddon } from "./notice-addon.ts";
+import { messageOf } from "@doriface/protocol";
 
 /**
  * Whether this system can show notifications, answered without asking the OS for permission (#1958). On macOS,
@@ -9,8 +10,6 @@ import type { NoticeAuthorizationAddon } from "./notice-addon.ts";
  */
 export const noticesSupported = (platform: DesktopPlatform, notification: { isSupported(): boolean }): boolean =>
   platform === "darwin" || notification.isSupported();
-
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * The app's own request for notification permission, made with its first notice, once per run (#1958). macOS can read
@@ -40,7 +39,7 @@ export class NoticeRequest {
       .requestNoticeAuthorization()
       .then(
         () => undefined,
-        (error: unknown) => console.log(`notification permission request failed: ${message(error)}`),
+        (error: unknown) => console.log(`notification permission request failed: ${messageOf(error)}`),
       )
       .finally(() => {
         this.#pending = false;

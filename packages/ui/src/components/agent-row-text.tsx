@@ -1,8 +1,10 @@
 import { useRef } from "react";
+import { cn } from "../lib/cn.ts";
 import { todoLabel } from "./agent-labels.ts";
 import { brandKindOf } from "./agent-marks.ts";
 import { OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
 import type { AgentTreeGuide } from "./agent-tree-geometry.ts";
+import { LEAD_LABEL, LeadBadge } from "./lead-badge.tsx";
 import { useRowFloors } from "./row-floors.ts";
 import { STATUS_LABEL } from "./agent-status.ts";
 import { StatusChip } from "./status.tsx";
@@ -18,9 +20,14 @@ export function compactRow(agent: Agent, chip: string, parentName: string | unde
       >
         {chip}
       </span>
-      <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
+      <span
+        title={agent.name}
+        data-floor="name"
+        className={cn("min-w-0 truncate text-foreground", agent.lead !== true && "flex-1")}
+      >
         {agent.name}
       </span>
+      {agent.lead === true ? <LeadBadge className="mr-auto -ml-1" /> : null}
       {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
       <time data-numeric className="shrink-0 text-sm text-muted-foreground">
         {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
@@ -32,6 +39,7 @@ export function compactRow(agent: Agent, chip: string, parentName: string | unde
 export function railLabel(agent: Agent): string {
   return [
     agent.name,
+    ...(agent.lead === true ? [LEAD_LABEL] : []),
     STATUS_LABEL[agent.status],
     ...(agent.todo === undefined ? [] : [todoLabel(agent.todo)]),
     ...(agent.ownerless === true ? ["ownerless"] : []),
@@ -96,6 +104,7 @@ export function useAgentFloors(agent: Agent, cells: readonly AgentTreeGuide[], d
       brandKind,
       todo,
       agent.ownerless === true ? "ownerless" : "",
+      agent.lead === true ? "lead" : "",
       cells.length,
       disclosure ? "1" : "0",
       cells.join(""),

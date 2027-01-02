@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { INPUT_LATE_MS } from "@doriface/protocol";
+import { INPUT_LATE_MS, messageOf } from "@doriface/protocol";
 import { shellQuote } from "./via.ts";
 
 /** The host's own command that ssh reaches a machine through (its ProxyCommand). */
@@ -58,7 +58,7 @@ export async function sshLineCommand(args: readonly string[]): Promise<number> {
   if (host === undefined || port === undefined) return 2;
   const done = Promise.withResolvers<number>();
   const failed = (error: unknown): void => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`${messageOf(error)}\n`);
     socket.destroy();
     done.resolve(1);
   };

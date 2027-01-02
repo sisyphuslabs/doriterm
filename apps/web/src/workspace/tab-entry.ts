@@ -2,15 +2,15 @@ import { STATUS_ORDER, type WorkspaceTab } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type LayoutTab } from "../layout/layout-model.ts";
 import { tabInstanceOf } from "../layout/find-tab.ts";
-import { programKind, type Session, tabName, tabTitle } from "./model.ts";
+import { isLead, programKind, type Session, tabName, tabTitle } from "./model.ts";
 import { panelId } from "./tab-identifiers.ts";
 import { panelIcon } from "./panel-icon.tsx";
 import { frontIcon } from "./tab-live.tsx";
 
 /**
- * A tab as the strip draws it: its name, else its agent's title (#1541), else its place in its space (1, 2, ...), with the icon of its agent,
- * else of its first pane's program, and the state that most needs the person among its panes. No machine label: the bar
- * shows one space's tabs, and a space is one machine's (#404, #478).
+ * A tab as the strip draws it: its name, else its agent's title (#1541), else its place in its space (1, 2, ...), with the
+ * icon of its agent, else of its first pane's program, the state that most needs the person among its panes, and whether
+ * one of them leads the others. No machine label: the bar shows one space's tabs, and a space is one machine's (#404, #478).
  */
 export function tabEntry(
   tab: LayoutTab,
@@ -40,6 +40,7 @@ export function tabEntry(
     pinned: tab.pinned,
     ...(icon === undefined ? {} : { icon }),
     ...(status === undefined ? {} : { status }),
+    ...(shown.some(isLead) ? { lead: true } : {}),
     ...(closeWaiting !== null && tab.panes.some((pane) => pane.address === closeWaiting) ? { closing: true } : {}),
   };
 }

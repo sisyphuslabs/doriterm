@@ -50,7 +50,8 @@ export function clampShares(shares: readonly number[], mins: readonly number[]):
   const floorSum = floor.reduce((sum, value) => sum + value, 0);
   if (floorSum >= 1) return floor.map((value) => (floorSum === 0 ? 1 / count : value / floorSum));
   const fixed = shares.map(() => false);
-  for (let pass = 0; pass < count; pass += 1) {
+  /** What the shares at their floor leave, and the shares that still divide it. */
+  const left = (): { readonly room: number; readonly freeSum: number; readonly freeCount: number } => {
     let fixedSum = 0;
     let freeSum = 0;
     let freeCount = 0;
@@ -61,7 +62,10 @@ export function clampShares(shares: readonly number[], mins: readonly number[]):
         freeCount += 1;
       }
     }
-    const room = 1 - fixedSum;
+    return { room: 1 - fixedSum, freeSum, freeCount };
+  };
+  for (let pass = 0; pass < count; pass += 1) {
+    const { room, freeSum, freeCount } = left();
     let changed = false;
     for (let index = 0; index < count; index += 1) {
       if (fixed[index] === true) continue;
@@ -73,20 +77,10 @@ export function clampShares(shares: readonly number[], mins: readonly number[]):
     }
     if (!changed) break;
   }
-  let fixedSum = 0;
-  let freeSum = 0;
-  let freeCount = 0;
-  for (let index = 0; index < count; index += 1) {
-    if (fixed[index] === true) fixedSum += floor[index] ?? 0;
-    else {
-      freeSum += shares[index] ?? 0;
-      freeCount += 1;
-    }
-  }
+  const { room, freeSum, freeCount } = left();
   if (freeCount === 0) {
-    return floor.map((value, index) => (index === count - 1 ? value + (1 - fixedSum) : value));
+    return floor.map((value, index) => (index === count - 1 ? value + room : value));
   }
-  const room = 1 - fixedSum;
   return shares.map((share, index) => {
     if (fixed[index] === true) return floor[index] ?? 0;
     return freeSum > 0 ? (room * share) / freeSum : room / freeCount;

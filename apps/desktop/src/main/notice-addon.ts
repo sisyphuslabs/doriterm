@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { messageOf } from "@doriface/protocol";
 
 const require = createRequire(import.meta.url);
 
@@ -32,7 +33,7 @@ export function loadNoticeAuthorization(
       };
     }
   } catch (error) {
-    console.log(`notification authorization unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    console.log(`notification authorization unavailable: ${messageOf(error)}`);
   }
   return undefined;
 }

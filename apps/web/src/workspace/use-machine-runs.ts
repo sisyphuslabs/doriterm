@@ -19,13 +19,17 @@ import type { TypeAhead } from "./use-type-ahead.ts";
  */
 export type Place = (address: string, how: () => Showing) => unknown;
 
+/** Places one start's terminal, once. */
+type Arrive = (address: string) => void;
+
 export interface MachineRuns {
   readonly newTerminalOn: (machine: string) => void;
   /**
    * New terminal with these run parameters, on this machine or the one `on` names; `place` puts it somewhere else than a
-   * new tab, and `failed` runs when it did not start.
+   * new tab, and `failed` runs when it did not start. `onceListed` places it as soon as the feed lists it, where nothing
+   * else shows it until then: a busy disk can hold the run's answer back for seconds (#5906).
    */
-  readonly start: (params: TerminalRunParams, place?: Place, failed?: () => void) => void;
+  readonly start: (params: TerminalRunParams, place?: Place, failed?: () => void, onceListed?: boolean) => void;
   /**
    * Whether this page's start of the terminal at `address` has not settled yet: its run has not failed, and the tab its
    * answer places has not been saved or refused (nor skipped, for a terminal closed or ended meanwhile).
@@ -69,6 +73,16 @@ export function useMachineRuns(
       return next;
     });
   }, []);
+  // What places each start that does not wait for its answer, by the name the feed will list its terminal under.
+  const [onListed] = useState(() => new Map<string, { readonly machine: string | null; readonly place: Arrive }>());
+  useEffect(() => {
+    if (onListed.size === 0) return;
+    for (const { name, state, address } of terminals) {
+      if (name == null || state !== "live") continue;
+      const waiting = onListed.get(name);
+      if (waiting !== undefined && waiting.machine === (machineOf(address) ?? null)) waiting.place(address);
+    }
+  }, [onListed, terminals]);
   const live = useCallback(
     (opening: Opening): string | null => {
       const found = fed.current.find(
@@ -94,7 +108,7 @@ export function useMachineRuns(
   // terminal is listed (shown alone in a transient tab), and a later placement would find it there and write no tab.
   const openedNow = useCommittedRef(opened);
   const start = useCallback(
-    (params: TerminalRunParams, place: Place = openedNow.current, failed?: () => void): void => {
+    (params: TerminalRunParams, place: Place = openedNow.current, failed?: () => void, onceListed = false): void => {
       if (refused(params.on ?? null)) return failed?.();
       const core = machineName(connection);
       const giveBack = yieldKeyboard();
@@ -107,7 +121,12 @@ export function useMachineRuns(
       if (opening !== null) setInFlight((prev) => new Map(prev).set(opening.name, seen));
       // Placed either way, unless it was closed or ended before the run answered (#2913): its tab would wait for a terminal
       // that is gone. Claimed (its view takes the keyboard) only while the keyboard is still the new terminal's.
-      const placed = (address: string): void => {
+      let arrived = false;
+      const placed: Arrive = (address) => {
+        // The feed and the answer both tell of it, in either order.
+        if (arrived) return;
+        arrived = true;
+        if (opening !== null) onListed.delete(opening.name);
         if (!placeable(seen, fed.current, address, endingNow)) {
           settle(opening?.name);
           return typeAhead.release(hold);
@@ -120,11 +139,13 @@ export function useMachineRuns(
         typeAhead.deliver(hold, address);
         void Promise.resolve(saving).finally(() => settle(opening?.name));
       };
+      if (onceListed && opening !== null) onListed.set(opening.name, { machine: opening.machine, place: placed });
       void startTerminal(
         (run) => runWithAttach(connection, openingCallsOf(connection), run, display, opening),
         params,
         core,
       ).then((started) => {
+        if (opening !== null) onListed.delete(opening.name);
         if (!mounted.current) return settle(opening?.name);
         if (started.ok) return placed(started.address);
         const openedAnyway = opening === null ? null : live(opening);
@@ -137,7 +158,7 @@ export function useMachineRuns(
         return refresh();
       });
     },
-    [connection, fed, live, openedNow, moves, refresh, refused, settle, toasts, typeAhead, yieldKeyboard],
+    [connection, fed, live, onListed, openedNow, moves, refresh, refused, settle, toasts, typeAhead, yieldKeyboard],
   );
   const newTerminalOn = useCallback((machine: string): void => start({ on: machine }), [start]);
   const opening = useCallback(

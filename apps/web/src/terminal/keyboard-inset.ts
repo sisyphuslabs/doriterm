@@ -22,19 +22,20 @@ export function keyboardInset(layoutHeight: number, viewport: ViewportBox): numb
 
 /**
  * How tall the soft keyboard is, in CSS px: the visual viewport's shortfall from the layout viewport. Unlike the inset,
- * a pan (iOS scrolling the visual viewport to keep a focused field in view) leaves it unchanged, so it decides whether
- * the keyboard is up.
+ * a pan (iOS scrolling the visual viewport to keep a focused field in view) leaves it unchanged, and so does a pinch zoom,
+ * which shrinks the viewport by its scale: so it decides whether the keyboard is up.
  */
 export function keyboardHeight(layoutHeight: number, viewport: ViewportBox): number {
-  if (Math.abs(viewport.scale - 1) > 0.01) return 0;
-  return Math.max(0, Math.round(layoutHeight - viewport.height));
+  // A page that is not active has a viewport of no height at scale 0: that is no keyboard.
+  if (viewport.scale === 0) return 0;
+  return Math.max(0, Math.round(layoutHeight - viewport.height * viewport.scale));
 }
 
 /**
  * A layout viewport this much shorter than its tallest at the same width may have a keyboard in it (a browser that
  * resizes the page for the keyboard instead of overlaying it): more than a toolbar collapsing, less than any keyboard.
  */
-const LAYOUT_KEYBOARD_MIN = 150;
+export const LAYOUT_KEYBOARD_MIN = 150;
 /** A keyboard comes up within this long of the tap or focus that asked for it; a later shrink is something else. */
 export const KEYBOARD_REQUEST_MS = 3000;
 
@@ -148,7 +149,8 @@ export function useSoftKeyboard(scope: HTMLElement | null): {
       const layoutHeight = document.documentElement.clientHeight;
       const inset = viewport === null ? 0 : keyboardInset(layoutHeight, viewport);
       const overlaid = viewport === null ? 0 : keyboardHeight(layoutHeight, viewport);
-      const open = layoutKeyboard.measure(window.innerWidth, layoutHeight, performance.now()) || overlaid > 0;
+      const layoutOpen = layoutKeyboard.measure(window.innerWidth, layoutHeight, performance.now());
+      const open = layoutOpen || overlaid >= LAYOUT_KEYBOARD_MIN;
       if (wasOpen && !open && typingIn(scope) && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }

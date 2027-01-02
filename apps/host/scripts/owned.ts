@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 /** What `withOwned` listens on: `process` in the bench, an EventEmitter in a test. */
 export interface Signals {
   once(event: "SIGINT" | "SIGTERM", listener: () => void): unknown;
@@ -28,9 +29,7 @@ export async function withOwned<T>(
       stopOnce().then(
         () => exit(SIGNAL_EXIT[signal]),
         (error: unknown) => {
-          process.stderr.write(
-            `${signal}: could not stop: ${error instanceof Error ? error.message : String(error)}\n`,
-          );
+          process.stderr.write(`${signal}: could not stop: ${messageOf(error)}\n`);
           exit(1);
         },
       );

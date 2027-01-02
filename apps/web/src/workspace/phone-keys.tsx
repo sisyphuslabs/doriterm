@@ -1,5 +1,5 @@
 import { machineOf } from "@doriface/protocol";
-import { ExtraKeysBar, KeyboardButton, Menu, MenuItem } from "@doriface/ui";
+import { ExtraKeysBar, KeyboardButton, LeadBadge, Menu, MenuItem } from "@doriface/ui";
 import { TextSelect } from "lucide-react";
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -11,7 +11,7 @@ import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { InputBox } from "./input-box.tsx";
-import { type Session, terminalTitle } from "./model.ts";
+import { isLead, type Session, terminalTitle } from "./model.ts";
 import { sendDraft } from "./send-draft.ts";
 import { useRideMotion } from "./use-ride-motion.ts";
 import { useShown } from "./use-shown.ts";
@@ -230,6 +230,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
               }}
             >
               {terminalTitle(entry)}
+              {isLead(entry) ? <LeadBadge className="ml-2" /> : null}
               {machineOf(entry.address) === undefined ? null : (
                 <span className="ml-2 text-xs text-muted-foreground">{machineOf(entry.address)}</span>
               )}

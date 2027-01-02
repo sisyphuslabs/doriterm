@@ -1,3 +1,4 @@
+import { rowListClass, rowReachClass } from "../appearance/row-classes.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 import { MachinesListError } from "../workspace/machines-list-error.tsx";
 import type { HcConnection } from "@doriface/client";
@@ -101,8 +102,8 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
   const arranged = useMachineOrder(connection, entries).entries;
   const now = useNow();
   return (
-    <div className="flex flex-col gap-3">
-      <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
+    <div className={cn("flex flex-col gap-3", rowReachClass)}>
+      <ul aria-label="Machines" className={cn("flex flex-col divide-y divide-border", rowListClass)}>
         {arranged.map((entry) => {
           // The machine the page reaches is one row among the others, in the person's order (#2531).
           const view = views.find((each) => each.id === entry.core);

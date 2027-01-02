@@ -1,4 +1,5 @@
 import type { ByteLink } from "@doriface/client";
+import type { GitFacts } from "@doriface/protocol";
 import {
   encodeFrame,
   type Frame,
@@ -315,6 +316,16 @@ describe("writeGitFacts", () => {
     const { connection, sets } = core(null, 1);
     expect(await writeGitFacts(connection, doc)).toBe("written");
     expect(sets.map((set) => set.version)).toEqual([1, 2]);
+  });
+
+  test("facts as readGitFacts produces them are unchanged on a second write, whatever order their keys came in", async () => {
+    const facts = await readGitFacts(repo("key-order"));
+    const probe = { v: 1 as const, dirs: { "/r": facts as GitFacts } };
+    const first = core(null, 0);
+    expect(await writeGitFacts(first.connection, probe)).toBe("written");
+    const second = core(first.sets[0]?.value ?? null, 0);
+    expect(await writeGitFacts(second.connection, probe)).toBe("unchanged");
+    expect(second.sets).toEqual([]);
   });
 });
 

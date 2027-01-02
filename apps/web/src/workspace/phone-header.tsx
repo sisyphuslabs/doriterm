@@ -1,11 +1,11 @@
 import type { HcConnection } from "@doriface/client";
 import { machineOf, terminalSpaceName } from "@doriface/protocol";
-import { Button, NeedsYouPill, StatusChip, StatusIndicator } from "@doriface/ui";
+import { Button, LeadBadge, NeedsYouPill, StatusChip, StatusIndicator } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { useFitsWithin, useFittedLines } from "./fit-lines.ts";
 import { agentStatus, nextNeedingYou, waitingBesides } from "./attention.ts";
-import { type Session, spaceOfAddress, terminalTitle } from "./model.ts";
+import { isLead, type Session, spaceOfAddress, terminalTitle } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import { useSpaceSelection } from "../layout/space-selection.ts";
 import { PhoneSessionSheet } from "./phone-session-sheet.tsx";
@@ -130,6 +130,8 @@ export function PhoneHeader({
         {/* What the link is doing replaces the muted place in this same row, so the terminal keeps its rows (#2853). The
             dot and the place give way first, as one: the title keeps its characters before the place keeps any. */}
         <div className="flex min-w-0 items-center gap-1">
+          {/* On this line, not beside the title: the title keeps its whole width, and the badge stays while the link speaks. */}
+          {isLead(terminal) ? <LeadBadge className="h-4" /> : null}
           <PhoneTerminalLine
             address={terminal.address}
             connection={connection}

@@ -55,19 +55,21 @@ export class ByteQueue {
   }
 
   async #deliver(): Promise<void> {
-    const handler = this.#handler;
-    const chunk = handler === undefined ? undefined : this.#chunks.shift();
-    if (handler === undefined || chunk === undefined) {
-      this.#pumping = false;
-      this.#hooks.onDrained?.();
-      return;
+    for (;;) {
+      const handler = this.#handler;
+      const chunk = handler === undefined ? undefined : this.#chunks.shift();
+      if (handler === undefined || chunk === undefined) {
+        this.#pumping = false;
+        this.#hooks.onDrained?.();
+        return;
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- delivers queued chunks strictly in order, one at a time
+        await handler(chunk);
+      } catch (error) {
+        this.#pumping = false;
+        throw error;
+      }
     }
-    try {
-      await handler(chunk);
-    } catch (error) {
-      this.#pumping = false;
-      throw error;
-    }
-    return this.#deliver();
   }
 }

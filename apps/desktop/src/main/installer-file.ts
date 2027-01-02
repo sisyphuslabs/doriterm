@@ -1,4 +1,5 @@
 import { closeSync, openSync } from "node:fs";
+import { messageOf } from "@doriface/protocol";
 
 /**
  * Windows: throws when the downloaded installer cannot be opened, because it is gone, locked or not readable.
@@ -9,7 +10,7 @@ export function openInstaller(file: string): void {
     closeSync(openSync(file, "r"));
   } catch (error) {
     // Node ends its message with the path, which tells a person nothing.
-    const reason = (error instanceof Error ? error.message : String(error)).split(", open ")[0];
+    const reason = messageOf(error).split(", open ")[0];
     throw new Error(`Windows could not open the downloaded installer (${reason})`, { cause: error });
   }
 }

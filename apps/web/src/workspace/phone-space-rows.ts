@@ -1,6 +1,6 @@
 import { statusRank, type Agent } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
-import { liveAddresses, liveTabsOf, type Session, terminalTitle, toAgent } from "./model.ts";
+import { isLead, liveAddresses, liveTabsOf, type Session, terminalTitle, toAgent } from "./model.ts";
 import type { ListedSpace } from "../layout/listed-space.ts";
 
 /** A tab as a phone names it: its own name, else the terminal it shows; never its place among its space's tabs. */
@@ -79,6 +79,8 @@ export interface SwitchTabRow {
   /** The pane the row opens: the open one when it is this tab's, else the tab's first live pane; with Needs you, its pane that waits on the person. */
   readonly shown: Session;
   readonly name: string;
+  /** One of the tab's live panes leads the others, as the desktop strip marks the tab. */
+  readonly lead: boolean;
   /** What its Close button names: the row's name, with "tab N" added when another row reads the same name. */
   readonly closes: string;
 }
@@ -100,12 +102,15 @@ export function switchTabRows(
     const shown = needs
       ? live.find((entry) => agentStatus(entry) === "blocked")
       : (live.find((entry) => entry.address === active) ?? live[0]);
-    return shown === undefined ? [] : [{ at, shown, name: tabLabel(space.tabNames[at] ?? "", shown) }];
+    return shown === undefined
+      ? []
+      : [{ at, shown, lead: live.some(isLead), name: tabLabel(space.tabNames[at] ?? "", shown) }];
   });
   const twins = (name: string): boolean => rows.filter((each) => each.name === name).length > 1;
-  return rows.map(({ at, shown, name }) => ({
+  return rows.map(({ at, shown, lead, name }) => ({
     at,
     shown,
+    lead,
     name,
     closes: twins(name) ? `${name}, tab ${at + 1}` : name,
   }));

@@ -1,5 +1,6 @@
 import { cn } from "@doriface/ui";
 import { useState, type ReactNode } from "react";
+import { copyText } from "../copy-text.ts";
 import type { DspNode } from "../document.ts";
 import { Glyph } from "../icons.tsx";
 import { useSurface } from "../interaction.tsx";
@@ -20,25 +21,6 @@ import {
 } from "./stack-frames.ts";
 import { FrameRow, LibraryFold, SplitPane } from "./stack-rows.tsx";
 import { StackHead } from "./stack-head.tsx";
-
-function copyToClipboard(text: string): void {
-  if (typeof navigator === "undefined") return;
-  const clipboard = navigator.clipboard;
-  if (clipboard !== undefined) {
-    void clipboard.writeText(text).catch(() => undefined);
-    return;
-  }
-  if (typeof document === "undefined") return;
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.append(area);
-  area.select();
-  document.execCommand("copy");
-  area.remove();
-}
 
 export function Stacktrace({ node }: { readonly node: DspNode }): ReactNode {
   const surface = useSurface();
@@ -78,7 +60,7 @@ export function Stacktrace({ node }: { readonly node: DspNode }): ReactNode {
     });
   };
   const copy = (): void => {
-    copyToClipboard(traceText(error, frames));
+    copyText(traceText(error, frames));
   };
 
   const rootClass = cn(

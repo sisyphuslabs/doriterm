@@ -1,50 +1,21 @@
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions, pressNewTab } from "./launch.ts";
+import { endScratchApp, type ScratchApp, scratchApp } from "./scratch-app.ts";
 
 // #701 in the app: an image alone on the system clipboard, pasted with the app's own paste command, goes to the
 // terminal's machine as a file and its path is pasted, as in a browser. IMAGE_PASTE_OUT keeps the capture.
 
-interface Scratch {
-  readonly hc: ReturnType<typeof scratchHcSession>;
-  readonly profile: string;
-  readonly shellHome: string;
-}
-let scratch: Scratch | undefined;
+let scratch: ScratchApp | undefined;
 let launched: ElectronApplication | undefined;
 
 test.beforeAll(async () => {
-  const hc = scratchHcSession();
-  const profile = mkdtempSync(join(tmpdir(), "dd-image-paste-"));
-  const shellHome = mkdtempSync(join(tmpdir(), "dd-image-paste-shell-"));
-  writeFileSync(join(shellHome, "clean-shell"), "#!/bin/sh\nexec /bin/sh -i\n", { mode: 0o755 });
-  scratch = { hc, profile, shellHome };
-  const env = Object.fromEntries(
-    Object.entries({
-      ...process.env,
-      ...hc.env,
-      SHELL: "clean-shell",
-      PATH: `${shellHome}:${process.env["PATH"] ?? ""}`,
-      HOME: shellHome,
-    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  launched = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
+  scratch = scratchApp("sh");
+  launched = await electron.launch(await launchOptions([`--user-data-dir=${scratch.profile}`], { env: scratch.env }));
 });
 
-test.afterAll(async () => {
-  try {
-    await launched?.close();
-  } finally {
-    if (scratch !== undefined) {
-      await scratch.hc.dispose();
-      rmSync(scratch.profile, { recursive: true, force: true });
-      rmSync(scratch.shellHome, { recursive: true, force: true });
-    }
-  }
-});
+test.afterAll(() => endScratchApp(launched, scratch));
 
 test("an image alone on the clipboard, pasted in the app, lands beside the terminal and its path is pasted (#701)", async () => {
   if (launched === undefined) throw new Error("the app did not launch");

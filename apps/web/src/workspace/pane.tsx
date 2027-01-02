@@ -10,7 +10,7 @@ import type { TerminalEnd, TerminalEndFacts } from "../terminal/terminal-end.ts"
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { TerminalView } from "../terminal/terminal-view.tsx";
 import { KeepScreenOffline } from "./machine-offline.tsx";
-import { type Session, terminalTitle } from "./model.ts";
+import { isLead, type Session, terminalTitle } from "./model.ts";
 import { picksPane } from "./pane-focus.ts";
 import { PaneFrame, type PaneDriver, type PaneFrameActions } from "./pane-frame.tsx";
 import { SessionMenuItems, useSessionMenuFocus } from "./session-menu.tsx";
@@ -87,6 +87,7 @@ export function Pane(props: PaneProps) {
       machine={machine}
       title={title}
       icon={<SquareTerminal aria-hidden className="size-3.5 shrink-0" />}
+      lead={isLead(terminal)}
       label={`${title} terminal`}
       focused={focused}
       split={split}

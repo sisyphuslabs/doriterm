@@ -4,6 +4,7 @@ import { ROW_FEEL } from "../lib/row-feel.ts";
 import { AgentMark } from "./agent-mark.tsx";
 import { AGENT_TREE_DISCLOSURE_PX, AGENT_TREE_GUIDE_PX, guideCells } from "./agent-tree-geometry.ts";
 import { AgentTreeGutter } from "./agent-tree-guides.tsx";
+import { LeadBadge, LeadInitial } from "./lead-badge.tsx";
 import { StatusIndicator } from "./status.tsx";
 import type { Agent } from "./agent.ts";
 import { compactRow, railLabel, rowMetadata, useAgentFloors } from "./agent-row-text.tsx";
@@ -97,9 +98,10 @@ export function AgentRow({
         aria-label={label}
         title={label}
         {...selection}
-        className={rowClass("flex h-(--row) w-full items-center justify-center rounded-md outline-none")}
+        className={rowClass("relative flex h-(--row) w-full items-center justify-center rounded-md outline-none")}
       >
         <StatusIndicator status={agent.status} decorative />
+        {agent.lead === true ? <LeadInitial /> : null}
       </button>
     );
   }
@@ -149,6 +151,7 @@ export function AgentRow({
       >
         {agent.name}
       </span>
+      {agent.lead === true ? <LeadBadge className="-ml-1" /> : null}
       {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
       {rowMetadata(agent, shownAge, compactBlocked)}
     </button>

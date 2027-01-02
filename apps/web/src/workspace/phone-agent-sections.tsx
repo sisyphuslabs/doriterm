@@ -83,10 +83,11 @@ export function PhoneAgentSection(props: { readonly group: AgentGroup; readonly 
         // Full-width dividers separate top-level peers only; consecutive sub-agents use an inset divider on the body
         // so nothing slices across the vertical tree stem (#3371). A sub-agent's row says so itself (data-nested): read
         // through :has() here, each node a terminal inserts as it opens over this list restyled the whole page (#3459 S1).
+        // Nor `* + *`: a rule about any two neighbours restyles a whole terminal when a node comes beside it (#5100).
         className={cn(
           "mx-2 flex flex-col rounded-xl border border-border bg-surface",
           "[&>*]:rounded-none",
-          "[&>*+*:not([data-nested])]:border-t [&>*+*:not([data-nested])]:border-border",
+          "[&>:not([data-nested],:first-child)]:border-t [&>:not([data-nested],:first-child)]:border-border",
           "[&>[data-nested]+[data-nested]_[data-card-body]]:border-t [&>[data-nested]+[data-nested]_[data-card-body]]:border-border/50",
           "[&>:first-child_[data-agent-card]]:rounded-t-xl [&>:last-child_[data-agent-card]]:rounded-b-xl",
         )}

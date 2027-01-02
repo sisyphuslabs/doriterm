@@ -1,5 +1,5 @@
 /* The rules pdf.js's TextLayer relies on, from pdfjs-dist/web/pdf_viewer.css (Apache-2.0, Mozilla Foundation). The
-   layer is invisible; it only gives find the same glyph geometry the canvas was drawn with. */
+   layer overlays transparent selectable glyphs on the canvas for native text selection and Find match geometry. */
 .pdf-text-layer {
   position: absolute;
   inset: 0;
@@ -16,7 +16,14 @@
   color: transparent;
   position: absolute;
   white-space: pre;
+  cursor: text;
   transform-origin: 0% 0%;
+}
+
+.pdf-text-layer ::selection {
+  background: rgb(0 0 255 / 0.25);
+  background: color-mix(in srgb, var(--brand) 30%, transparent);
+  color: transparent;
 }
 
 .pdf-text-layer > :not(.markedContent),

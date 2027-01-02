@@ -1,3 +1,4 @@
+import { rowReachClass } from "../appearance/row-classes.ts";
 import { messageOf } from "@doriface/protocol";
 import {
   AA_GRAPHIC,
@@ -8,6 +9,7 @@ import {
   SettingRow,
   ThemeBrowser,
   type ThemeOption,
+  cn,
 } from "@doriface/ui";
 import { useRef, useState } from "react";
 import {
@@ -75,7 +77,7 @@ export function AppearanceSection() {
   const shownKind = appearance.mode === "system" ? (systemDark ? "dark" : "light") : appearance.mode;
 
   return (
-    <div className="flex flex-col">
+    <div className={cn("flex flex-col", rowReachClass)}>
       <SettingRow
         title="Appearance"
         description="System follows this device's light or dark setting."

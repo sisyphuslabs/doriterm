@@ -1,4 +1,5 @@
 import type { NoticeAnswer } from "../shared/bridge.ts";
+import { messageOf } from "@doriface/protocol";
 
 /** The part of an Electron Notification a show is judged by: `show()` itself and the `show`/`failed` events it raises. */
 export interface Shown {
@@ -33,7 +34,7 @@ export function showAndAnswer(shown: Shown, wait: Wait = timer, settleMs: number
     try {
       shown.show();
     } catch (error) {
-      settle({ accepted: false, reason: error instanceof Error ? error.message : String(error) });
+      settle({ accepted: false, reason: messageOf(error) });
     }
     if (!settled) cancel = wait(settleMs, () => settle({ accepted: true }));
   });

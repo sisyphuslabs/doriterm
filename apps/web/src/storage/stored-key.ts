@@ -48,3 +48,53 @@ export async function readStoredKey(storage: KeyValueStore, key: KeyName, inUse 
   if (!(await nullMeansDeleted(storage, subtle, inUse))) throw new KeyUnreadableError(key);
   return storage.get(key);
 }
+
+export interface StoredPair {
+  readonly kind: "webcrypto";
+  readonly privateKey: CryptoKey;
+  readonly publicKey: Uint8Array;
+}
+
+/** A private key kept as bytes, where the browser cannot keep a CryptoKey. */
+export interface StoredSecret {
+  readonly kind: "raw";
+  readonly privateKey: Uint8Array;
+}
+
+export function isStoredKey(value: unknown): value is StoredPair | StoredSecret {
+  if (typeof value !== "object" || value === null) return false;
+  const kind: unknown = Reflect.get(value, "kind");
+  const privateKey: unknown = Reflect.get(value, "privateKey");
+  if (kind === "raw") return privateKey instanceof Uint8Array && privateKey.length === 32;
+  return (
+    kind === "webcrypto" && privateKey instanceof CryptoKey && Reflect.get(value, "publicKey") instanceof Uint8Array
+  );
+}
+
+/**
+ * Whether this store gives a stored CryptoKey back, tried with `pair` under `probe`. WebKit's IndexedDB can hand one back
+ * as null (bugs.webkit.org 312279, #1329), refuse to clone it at write time with a DataCloneError (#1634), or store it
+ * and refuse to clone it back out, as WebKit 27 does (#3368): then the key must be kept as bytes, or the device is new on
+ * every load.
+ *
+ * Any other failure (busy, quota, abort) says nothing about whether it can keep a CryptoKey, so it is raised rather
+ * than read as "this browser cannot": answering false there would quietly drop a working browser to raw bytes.
+ */
+export async function keepsKeyPair(storage: KeyValueStore, probe: string, pair: StoredPair): Promise<boolean> {
+  try {
+    await storage.put(probe, pair);
+  } catch (cause) {
+    if (refusesToClone(cause)) return false;
+    throw cause;
+  }
+  let back: unknown = null;
+  try {
+    back = await storage.get(probe);
+  } catch (cause) {
+    if (!refusesToClone(cause)) throw cause;
+  } finally {
+    // The probe is a real private key: it must not stay behind once the answer is known (review of #2890).
+    await storage.put(probe, null);
+  }
+  return isStoredKey(back) && back.kind === "webcrypto";
+}

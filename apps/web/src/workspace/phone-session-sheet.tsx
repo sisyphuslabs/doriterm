@@ -1,11 +1,12 @@
 import { terminalDir } from "@doriface/protocol";
 import { Button, IconButton, Sheet, cn } from "@doriface/ui";
-import { CircleAlert, Copy, Ellipsis, Pencil, Power, Search, TextSelect } from "lucide-react";
+import { CircleAlert, Copy, Ellipsis, Pencil, Power, Search, SquareTerminal, TextSelect } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { runAction } from "../keys/dispatcher.ts";
 import { nextNeedingYou, waitingBesides } from "./attention.ts";
 import type { Session } from "./model.ts";
 import { usePhoneSessionExtras } from "./phone-session-extras.ts";
+import { useLeadPlaces } from "./use-lead-places.ts";
 import { useAskSession } from "./session-context.ts";
 
 export interface PhoneSessionSheetProps {
@@ -72,6 +73,7 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
   // Find in terminal would only close this sheet, and the row waits for the machine to come back.
   const offline = terminal.offline === true;
   const { browse, tabs } = usePhoneSessionExtras();
+  const leads = useLeadPlaces(terminals, address);
   const act = (run: () => void) => () => {
     setOpen(false);
     run();
@@ -94,13 +96,18 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
           </Row>
         </div>
       )}
-      {nextAgent === null && offline ? null : (
+      {nextAgent === null && leads.length === 0 && offline ? null : (
         <div className="flex flex-col border-t border-border pt-1">
           {nextAgent === null ? null : (
             <Row icon={<CircleAlert aria-hidden />} onClick={act(() => onOpen(nextAgent))}>
               Open the next agent that needs you ({waiting})
             </Row>
           )}
+          {leads.map((lead) => (
+            <Row key={lead.address} icon={<SquareTerminal aria-hidden />} onClick={act(() => onOpen(lead.address))}>
+              {`Open the lead, ${lead.name} (${lead.space} · ${lead.machine}${lead.offline ? " · offline" : ""})`}
+            </Row>
+          ))}
           {offline ? null : (
             <Row icon={<Search aria-hidden />} onClick={act(() => runAction("terminal.search", "menu"))}>
               Find in terminal

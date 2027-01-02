@@ -1,7 +1,8 @@
+import { rowListClass } from "../appearance/row-classes.ts";
 import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { formatBytes, type MeshRelayUsage, relayUsageKindWord } from "@doriface/protocol";
-import { Notice, SettingRow } from "@doriface/ui";
+import { Notice, SettingRow, cn } from "@doriface/ui";
 import { useConnection } from "../connection/store.ts";
 import { type RelayUsageState as UsageState, useRelayUsage } from "../mesh/use-relay-usage.ts";
 import { addressOf } from "./host-route.ts";
@@ -22,7 +23,7 @@ export function RelayUsageRows({ usage }: { readonly usage: MeshRelayUsage }) {
   if (usage.days.length === 0) return <Detail>Nothing has passed through the relay yet.</Detail>;
   const days = sumOf(usage.days);
   return (
-    <ul aria-label="Relay usage" className="flex flex-col divide-y divide-border">
+    <ul aria-label="Relay usage" className={cn("flex flex-col divide-y divide-border", rowListClass)}>
       <li>
         <SettingRow
           className="border-b-0"

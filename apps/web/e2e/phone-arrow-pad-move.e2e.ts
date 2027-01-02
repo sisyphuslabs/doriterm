@@ -55,9 +55,9 @@ test("the arrow pad drags by its grabber, stays on screen, pins with its padlock
   const screen = await terminal.innerText();
 
   // A drag moves the pad by the drag's distance, its tail no longer points at the key, and no key reaches the program.
-  await drag(page, -60, -180);
+  await drag(page, -30, -180);
   await expect.poll(async () => (await box(pad(page))).y).toBeCloseTo(before.y - 180, 0);
-  expect((await box(pad(page))).x).toBeCloseTo(before.x - 60, 0);
+  expect((await box(pad(page))).x).toBeCloseTo(before.x - 30, 0);
   await expect(pad(page).locator('[data-slot="pad-tail"]')).toHaveCount(0);
   await expect(textarea).toBeFocused();
   await atRest(page);

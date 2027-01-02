@@ -5,12 +5,29 @@ import { sonioxRecognizer, sonioxSocketUrl, type SonioxCapture, type SonioxSocke
 class FakeSocket extends EventTarget implements SonioxSocket {
   readonly sent: (string | ArrayBuffer)[] = [];
   closed = false;
+  readonly listenerCounts = new Map<string, number>();
   readonly url: string;
   readonly protocols: readonly string[];
   constructor(url: string, protocols: readonly string[]) {
     super();
     this.url = url;
     this.protocols = protocols;
+  }
+  override addEventListener(
+    type: string,
+    callback: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ): void {
+    this.listenerCounts.set(type, (this.listenerCounts.get(type) ?? 0) + 1);
+    super.addEventListener(type, callback, options);
+  }
+  override removeEventListener(
+    type: string,
+    callback: EventListenerOrEventListenerObject | null,
+    options?: boolean | EventListenerOptions,
+  ): void {
+    this.listenerCounts.set(type, Math.max(0, (this.listenerCounts.get(type) ?? 0) - 1));
+    super.removeEventListener(type, callback, options);
   }
   send(data: string | ArrayBuffer): void {
     this.sent.push(data);
@@ -253,5 +270,46 @@ describe("Soniox dictation", () => {
     expect(() => sonioxSocketUrl("http://api.soniox.com")).toThrow("https");
     expect(() => sonioxSocketUrl("https://stt.example.eu/")).toThrow("soniox.com");
     expect(() => sonioxSocketUrl("https://evilsoniox.com/")).toThrow("soniox.com");
+  });
+
+  test.each(["error", "close"] as const)(
+    "early socket %s before open rejects opened promise and cleans up open/error/close listeners",
+    async (failureEvent) => {
+      const { session, capture, ended, dialed, errorOf } = rig({ opens: false });
+      session.start();
+      const socket = await dialed;
+      expect(socket.listenerCounts.get("open")).toBe(1);
+      expect(socket.listenerCounts.get("error")).toBe(2);
+      expect(socket.listenerCounts.get("close")).toBe(2);
+
+      socket.dispatchEvent(new Event(failureEvent));
+      await ended;
+      await Promise.resolve();
+      expect(errorOf()).toBe("network");
+      expect(capture.closed).toBe(true);
+      expect(socket.closed).toBe(true);
+      // The opened promise removed all three of its listeners so the async closure holding key.apiKey can be collected.
+      expect(socket.listenerCounts.get("open")).toBe(0);
+      expect(socket.listenerCounts.get("error")).toBe(1);
+      expect(socket.listenerCounts.get("close")).toBe(1);
+
+      // Even if an open event arrived later, nothing is sent on the closed socket.
+      socket.dispatchEvent(new Event("open"));
+      await Promise.resolve();
+      expect(socket.sent).toEqual([]);
+    },
+  );
+
+  test("abort before socket opens removes opened promise listeners immediately", async () => {
+    const { session, ended, dialed, errorOf } = rig({ opens: false });
+    session.start();
+    const socket = await dialed;
+    expect(socket.listenerCounts.get("open")).toBe(1);
+    session.abort();
+    await ended;
+    expect(errorOf()).toBe("aborted");
+    expect(socket.listenerCounts.get("open")).toBe(0);
+    expect(socket.listenerCounts.get("error")).toBe(1);
+    expect(socket.listenerCounts.get("close")).toBe(1);
   });
 });

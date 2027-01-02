@@ -11,6 +11,7 @@ import {
 import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
 import { requestControl } from "../control.ts";
+import { noHostReason } from "../host-unreached.ts";
 import { typeDigits, typeWhat } from "./digits.ts";
 import { pause, waitForHost, waitSeconds } from "./wait-host.ts";
 import { DeviceStore } from "../state/devices.ts";
@@ -85,7 +86,9 @@ async function openUnasked(stateDir: string, mcp: readonly Scope[] | undefined, 
 async function openOffer(stateDir: string, mcp: readonly Scope[] | undefined): Promise<PendingPairing> {
   const answer = await requestControl(stateDir, { op: "pair", mcp });
   if (answer === undefined)
-    throw new Error("doriface-host is not running on this state dir: it asks here before a device connects");
+    throw new Error(
+      `doriface-host is not running on this state dir (${noHostReason(stateDir)}): it asks here before a device connects`,
+    );
   const offer = pendingFromWire(answer);
   // An older host does not ask here: its link is not shown.
   if (Object(answer).asks !== true) throw new Error(OLDER_HOST);

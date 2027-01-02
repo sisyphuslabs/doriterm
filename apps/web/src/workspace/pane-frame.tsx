@@ -1,5 +1,5 @@
 import { useLines } from "../roster/line-wait.ts";
-import { Badge, Button, cn, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
+import { Badge, Button, cn, IconButton, LeadBadge, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
 import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
 import type { Axis } from "@doriface/protocol/layout";
 import {
@@ -87,6 +87,8 @@ export interface PaneFrameProps extends PaneFrameActions {
   readonly kind: string;
   readonly title: string;
   readonly icon?: ReactNode;
+  /** Its terminal leads the others: the header marks it beside the title. */
+  readonly lead?: boolean;
   readonly focused: boolean;
   /** True when the tab holds more than one pane: only then does the pane get a header, as herdr-app frames panes. */
   readonly split: boolean;
@@ -152,6 +154,7 @@ export function PaneFrame(props: PaneFrameProps) {
       <h2 title={title} className={cn("min-w-0 truncate", told && "w-0 max-w-fit grow")}>
         {title}
       </h2>
+      {props.lead === true ? <LeadBadge /> : null}
       {told ? <PaneHolder driver={driver} /> : null}
       <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} machine={props.machine} />
     </header>

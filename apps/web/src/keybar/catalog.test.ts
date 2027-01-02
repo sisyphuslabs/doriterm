@@ -74,11 +74,12 @@ test("the default bar is the same on either host: it carries no key only a Mac h
   expect(defaultRowOn("other").slice(0, 3)).toEqual(["Escape", "Control", "Tab"]);
 });
 
-test("the default strip is mockup P8's: esc ctrl tab ^C ^D, the arrow pad, Paste, | and ~", () => {
+test("the default strip is mockup P8's with Shift Tab after Tab: esc ctrl tab ⇧tab ^C ^D, the arrow pad, Paste, | and ~", () => {
   expect(DEFAULT_KEY_IDS).toEqual([
     "esc",
     "ctrl",
     "tab",
+    "shifttab",
     "interrupt",
     "ctrl-d",
     PAD_KEY_ID,

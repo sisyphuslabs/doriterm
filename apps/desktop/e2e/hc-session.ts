@@ -1,12 +1,15 @@
 import { test } from "@playwright/test";
 import { encodeRequest, isJsonObject, JsonRpcParseError, parseJsonRpc } from "@doriface/protocol";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   constants,
   copyFileSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -71,12 +74,35 @@ export function scratchHcSession(hc = process.env["HC_BIN"]): {
   );
   const dispose = async (): Promise<void> => {
     rmSync(own, { force: true });
-    const output = execFileSync(hc, ["connect", "--session", name], {
+    const from = performance.now();
+    const {
+      stdout: output,
+      stderr,
+      status: exit,
+      signal,
+      error: failed,
+    } = spawnSync(hc, ["connect", "--session", name], {
       env: { ...process.env, ...env },
       input: `${encodeRequest(1, "server.status")}\n${encodeRequest(2, "server.stop")}\n`,
       encoding: "utf8",
       timeout: CORE_EXIT_BOUND_MS,
     });
+    // One that hung until the limit is told below, with what it said until then.
+    if (failed !== undefined && Reflect.get(failed, "code") !== "ETIMEDOUT") throw failed;
+    /** What is known when the core did not answer as it should (#4629). */
+    const seen = (): string =>
+      [
+        `hc connect ended with ${signal ?? exit} after ${Math.round(performance.now() - from)} ms`,
+        `stdout: ${output.trim() || "nothing"}`,
+        `stderr: ${stderr.trim() || "nothing"}`,
+        `the core's socket is ${existsSync(env.HC_SOCKET) ? "there" : "gone"}`,
+        ...readdirSync(coreDir)
+          .filter((file) => file.endsWith(".log"))
+          .map(
+            (file) => `${file}: ${readFileSync(join(coreDir, file), "utf8").trim().split("\n").slice(-15).join("\n")}`,
+          ),
+      ].join("\n");
+    if (exit !== 0) throw new Error(`hc connect to the scratch core failed\n${seen()}`);
     // A line that is not JSON (hc's own words on a failed connect) is no reply and is passed over, as the web twin does.
     const replies = output
       .split("\n")
@@ -92,9 +118,9 @@ export function scratchHcSession(hc = process.env["HC_BIN"]): {
     const status = replies.find((reply) => reply.kind === "success" && reply.id === 1);
     const pid = status?.kind === "success" && isJsonObject(status.result) ? status.result["pid"] : undefined;
     if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0)
-      throw new Error(`the scratch core did not name its pid, so its exit cannot be awaited: ${output}`);
+      throw new Error(`the scratch core did not name its pid, so its exit cannot be awaited\n${seen()}`);
     if (!replies.some((reply) => reply.kind === "success" && reply.id === 2))
-      throw new Error(`server.stop got no success reply from the scratch core: ${output}`);
+      throw new Error(`server.stop got no success reply from the scratch core\n${seen()}`);
     await waitForCoreExit(pid);
     rmSync(dir, { recursive: true, force: true });
   };

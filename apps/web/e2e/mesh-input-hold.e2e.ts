@@ -158,10 +158,10 @@ test("keys typed while the machine's line is down are held, said so, and reach i
   }
   // o m o ㅐ 한, then Ctrl+C, in the order typed, each exactly once: nothing dropped, nothing twice, nothing reordered.
   expect(hex(out)).toBe("6f6d6fe38590ed959c03");
-  // A connected machine can still have a viewer on its old line (#4113).
-  // Even when the core wins that race, the page must have obtained a fresh viewer.
+  // A connected machine can still have a viewer on its old line (#4113): then the page opens one of its own, once. When
+  // the core's repaint shows that its viewer is on the new line already, the page keeps that one (#5885).
   const address = await terminal.getAttribute("data-terminal");
-  expect(await page.evaluate(() => Reflect.get(window, "__dorifaceAttachLog"))).toEqual([address]);
+  expect([[], [address]]).toContainEqual(await page.evaluate(() => Reflect.get(window, "__dorifaceAttachLog")));
 });
 
 test("keys held past the limit are dropped and said to be not sent, and keys typed after Type on go through", async () => {

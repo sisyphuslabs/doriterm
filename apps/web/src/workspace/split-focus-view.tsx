@@ -1,8 +1,8 @@
-import { cn, IconButton, StatusChip, StatusIndicator } from "@doriface/ui";
+import { cn, IconButton, LEAD_LABEL, LeadBadge, StatusChip, StatusIndicator } from "@doriface/ui";
 import { Maximize2 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { agentStatus } from "./attention.ts";
-import { type Session, terminalTitle } from "./model.ts";
+import { isLead, type Session, terminalTitle } from "./model.ts";
 import { clampRatio, DEFAULT_RATIO, splitBeside, storedRatio, storeRatio } from "./split-focus.ts";
 import { useShown } from "./use-shown.ts";
 
@@ -84,6 +84,7 @@ function Half(props: {
   const { session, share, focused, terminal, onFocus, onExpand } = props;
   const [now = session] = useShown([session]);
   const title = terminalTitle(now);
+  const named = isLead(session) ? `${title}, ${LEAD_LABEL}` : title;
   const status = agentStatus(session);
   // Muted beside the name, as P3 draws it: what the agent runs, else the folder a shell is in.
   const beside = now.status?.app || (now.cwd.split("/").findLast(Boolean) ?? "");
@@ -111,7 +112,7 @@ function Half(props: {
         <button
           type="button"
           aria-pressed={focused}
-          aria-label={focused ? `${title}, in focus` : `Focus ${title}`}
+          aria-label={focused ? `${named}, in focus` : `Focus ${named}`}
           onClick={() => onFocus(session.address)}
           className={cn(
             "flex min-w-0 flex-1 items-baseline gap-1.5 text-left text-sm",
@@ -119,6 +120,7 @@ function Half(props: {
           )}
         >
           <span className="min-w-0 shrink-0 truncate">{title}</span>
+          {isLead(session) ? <LeadBadge className="self-center" /> : null}
           {beside === "" || beside === title ? null : (
             <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">{beside}</span>
           )}

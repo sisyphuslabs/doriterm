@@ -13,6 +13,7 @@ export const sameAgent = (a: Agent, b: Agent): boolean =>
   a.machine === b.machine &&
   a.age === b.age &&
   a.pinned === b.pinned &&
+  a.lead === b.lead &&
   a.icon === b.icon &&
   a.kind === b.kind &&
   (a.depth ?? 0) === (b.depth ?? 0) &&

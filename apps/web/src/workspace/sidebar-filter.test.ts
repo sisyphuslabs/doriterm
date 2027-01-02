@@ -131,6 +131,11 @@ describe("filterSpaces", () => {
     expect(filterSpaces(branched, "parser", null).map((one) => one.id)).toEqual(["s4"]);
   });
 
+  test("the lead's badge a row shows is a label too", () => {
+    const led = [...spaces, { ...space("s5", "shop"), lead: true }];
+    expect(filterSpaces(led, "lead", null).map((one) => one.id)).toEqual(["s5"]);
+  });
+
   test("the machine is not searched where the row hides it", () => {
     expect(filterSpaces(spaces, "lap", null, { hideMachine: true })).toEqual([]);
   });

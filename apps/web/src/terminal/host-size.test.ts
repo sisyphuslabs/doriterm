@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { fitGrid, type GridSize, HostSize, type SizedStream, type ViewGrid } from "./host-size.ts";
+import type { GridSize } from "./given-sizes.ts";
+import { fitGrid, HostSize, type SizedStream, type ViewGrid } from "./host-size.ts";
 
 function recorder(): SizedStream & { readonly frames: string[] } {
   const frames: string[] = [];

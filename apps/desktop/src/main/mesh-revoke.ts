@@ -3,6 +3,7 @@ import { isMeshRevokeAnswer, type MeshRevokeAnswer } from "../shared/mesh-revoke
 import { assertAppFrame } from "./app-frame.ts";
 import type { IpcSender } from "./ipc-handlers.ts";
 import { pairEndpointUrl } from "./pair-offer.ts";
+import { messageOf } from "@doriface/protocol";
 
 /** A revoke is signed and pushed to the members it can reach: longer than a list, far shorter than a join. */
 const REVOKE_TIMEOUT_MS = 30_000;
@@ -28,7 +29,7 @@ export async function requestMeshRevoke(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    return { refused: "failed", reason: error instanceof Error ? error.message : String(error) };
+    return { refused: "failed", reason: messageOf(error) };
   }
   if (response.status === 404)
     return { refused: "failed", reason: "This computer's host is too old to disconnect a machine." };

@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { MIN_SAMPLES } from "./bench-stats.ts";
+import { messageOf } from "@doriface/protocol";
 
 export const USAGE = `usage: latency-bench.ts relay --relay <url> --code <code shown by doriface-host pair> [counts]
        latency-bench.ts healthz --relay <url> [counts]
@@ -50,7 +51,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
       },
     });
   } catch (error) {
-    throw new UsageError(error instanceof Error ? error.message : String(error));
+    throw new UsageError(messageOf(error));
   }
   const { values, positionals } = parsed;
   if (positionals.length !== 1) throw new UsageError("name one mode: relay, healthz or direct");

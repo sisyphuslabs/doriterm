@@ -101,17 +101,15 @@ export class HcPipe implements Link {
       },
     });
     this.#coalescer = coalescer;
-    const next = async (): Promise<void> => {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- reads stdout chunks sequentially in order
       const { done, value } = await reader.read();
-      if (done) {
-        if (!this.#closed) await coalescer.flush();
-        return;
-      }
+      if (done) break;
       // Once closed, replies still coming are read and dropped, so the draining child never blocks on a full stdout.
+      // oxlint-disable-next-line no-await-in-loop -- preserves strict byte order and backpressure into the coalescer
       if (!this.#closed) await coalescer.push(value);
-      return next();
-    };
-    return next();
+    }
+    if (!this.#closed) await coalescer.flush();
   }
 
   async #pumpLog(): Promise<void> {

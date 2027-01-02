@@ -19,6 +19,11 @@ const FILE = "devices.json";
 export const DEVICES_FILE = FILE;
 /** Whether an app ever used this host. An app that is not in the records, or no more, still counts. */
 export const APP_FILE = "app-uses-host.json";
+/** What a host without the file answers: nobody is paired. */
+const NONE_PAIRED: { readonly keys: ReadonlySet<string>; readonly mcp: ReadonlySet<string> } = {
+  keys: new Set(),
+  mcp: new Set(),
+};
 
 export interface PairedDevice {
   /** base64url of the device's X25519 static public key. */
@@ -114,10 +119,14 @@ export class DeviceStore {
    */
   pairedKeys(): { readonly keys: ReadonlySet<string>; readonly mcp: ReadonlySet<string> } {
     const stamp = fileStamp(this.#path);
-    if (stamp !== undefined && this.#paired?.stamp === stamp) return this.#paired;
+    if (stamp === undefined) {
+      this.#paired = undefined;
+      return NONE_PAIRED;
+    }
+    if (this.#paired?.stamp === stamp) return this.#paired;
     const devices = this.list();
     const paired = { keys: keysOf(devices), mcp: keysOf(devices.filter((device) => device.mcp !== undefined)) };
-    this.#paired = stamp === undefined ? undefined : { stamp, ...paired };
+    this.#paired = { stamp, ...paired };
     return paired;
   }
 

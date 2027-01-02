@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { copyText } from "../copy-text.ts";
 import { Popover } from "../popover.tsx";
 import { type Json, strings } from "../props.ts";
 import { rowCopyText } from "./text.ts";
@@ -13,27 +14,6 @@ export interface RowMenuState {
   readonly row: Json;
   readonly x: number;
   readonly y: number;
-}
-
-function copyText(text: string): void {
-  const host =
-    typeof navigator === "undefined"
-      ? undefined
-      : (navigator as { readonly clipboard?: { writeText(value: string): Promise<void> } | undefined });
-  if (host?.clipboard !== undefined) {
-    void host.clipboard.writeText(text).catch(() => undefined);
-    return;
-  }
-  if (typeof document === "undefined") return;
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.append(area);
-  area.select();
-  document.execCommand("copy");
-  area.remove();
 }
 
 export function RowMenu({

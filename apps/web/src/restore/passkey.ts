@@ -1,6 +1,5 @@
+import { isStoredKey } from "../storage/stored-key.ts";
 import { bytesEqual } from "@doriface/crypto";
-import { storedKey } from "../connection/card-key.ts";
-import { isStored } from "../connection/device-key.ts";
 import { prfSalt } from "./keys.ts";
 
 interface CredentialRef {
@@ -26,7 +25,13 @@ export const isRestoreWebKit = (agent: string): boolean =>
 
 /** Never export durable CryptoKeys (including ones held by a WebKit version that can clone them). */
 export function rawCardForEnrollment(agent: string, device: unknown, card: unknown): Uint8Array | undefined {
-  if (!isRestoreWebKit(agent) || !isStored(device) || device.kind !== "raw" || !storedKey(card) || card.kind !== "raw")
+  if (
+    !isRestoreWebKit(agent) ||
+    !isStoredKey(device) ||
+    device.kind !== "raw" ||
+    !isStoredKey(card) ||
+    card.kind !== "raw"
+  )
     return undefined;
   return Uint8Array.from(card.privateKey);
 }

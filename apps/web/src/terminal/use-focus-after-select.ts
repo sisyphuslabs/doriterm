@@ -2,9 +2,10 @@ import type { WTerm } from "@wterm/react";
 import { useEffect } from "react";
 import { currentPlatform } from "../keys/trigger.ts";
 import { copiedText } from "./copied-text.ts";
+import { isCopyKey } from "./copy-key.ts";
 import { heldSelection, holdSelection, releaseSelection } from "./held-selection.ts";
 import { longPressed } from "./long-press.ts";
-import { mayTakeFocus } from "./may-take-focus.ts";
+import { keyboardIsIdle, mayTakeFocus } from "./may-take-focus.ts";
 
 /** Keys that leave the held selection for a copy that is about to read it. */
 function keepsSelection(event: KeyboardEvent): boolean {
@@ -19,7 +20,7 @@ function keepsSelection(event: KeyboardEvent): boolean {
  */
 function copies(event: KeyboardEvent): boolean {
   const copyKey = event.metaKey || (event.ctrlKey && currentPlatform() !== "mac");
-  return copyKey && !event.altKey && event.key.toLowerCase() === "c";
+  return copyKey && !event.altKey && isCopyKey(event);
 }
 
 /**
@@ -64,7 +65,17 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
         return;
       drop();
     };
+    let copyingFallback = false;
+    /** What a copy without the clipboard API has to put there: the selection may be another one by then. */
+    let pending: string | undefined;
     const copy = (event: ClipboardEvent): void => {
+      if (pending !== undefined && event.clipboardData !== null) {
+        event.clipboardData.setData("text/plain", pending);
+        event.preventDefault();
+        pending = undefined;
+        return;
+      }
+      if (copyingFallback || !keyboardIsIdle(element)) return;
       const held = heldSelection(element);
       if (held === null || event.defaultPrevented || event.clipboardData === null) return;
       const selection = document.getSelection();
@@ -72,7 +83,40 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       event.clipboardData.setData("text/plain", copiedText(held.text, trimCopy));
       event.preventDefault();
     };
+    const fallbackCopy = (text: string): void => {
+      if (typeof document.execCommand !== "function") return;
+      pending = text;
+      let taken = false;
+      try {
+        document.execCommand("copy");
+        taken = pending === undefined;
+      } catch {
+        // A browser that throws here gets the text from the field below.
+      } finally {
+        // Left behind, it would replace what the next copy puts on the clipboard.
+        pending = undefined;
+      }
+      if (taken || document.body === null) return;
+      const prev = document.activeElement;
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;";
+      copyingFallback = true;
+      try {
+        document.body.append(area);
+        area.focus({ preventScroll: true });
+        area.select();
+        document.execCommand("copy");
+      } finally {
+        area.remove();
+        if (prev instanceof HTMLElement && prev.isConnected) prev.focus({ preventScroll: true });
+        copyingFallback = false;
+      }
+    };
     const onKeyDown = (event: KeyboardEvent): void => {
+      // Typed into a dialog or another field: no business of this terminal's selection.
+      if (!keyboardIsIdle(element)) return;
       if (!keepsSelection(event)) {
         drop();
         return;
@@ -87,9 +131,15 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       event.preventDefault();
       event.stopPropagation();
       const copied = copiedText(held.text, trimCopy);
-      if (copied !== "") void navigator.clipboard?.writeText(copied).catch(() => undefined);
       // The next Ctrl+C is the program's again. Not before the key is up: its repeats would stop the program.
       if (event.ctrlKey && !event.shiftKey) document.addEventListener("keyup", drop, { once: true });
+      if (copied === "") return;
+      const clipboard = navigator.clipboard;
+      if (typeof clipboard?.writeText === "function") {
+        void clipboard.writeText(copied).catch(() => fallbackCopy(copied));
+      } else {
+        fallbackCopy(copied);
+      }
     };
     // Text no key came with (dictated, picked, suggested) ends the selection as a typed key does, once it is committed:
     // what is still composing leaves it (#592).
@@ -100,6 +150,7 @@ export function useFocusAfterSelect(wt: WTerm | null, trimCopy: boolean): void {
       if (event.data !== "") drop();
     };
     const selectionChanged = (): void => {
+      if (copyingFallback) return;
       const selection = document.getSelection();
       if (selection !== null && !selection.isCollapsed) drop();
     };

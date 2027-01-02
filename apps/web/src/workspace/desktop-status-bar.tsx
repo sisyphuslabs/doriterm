@@ -12,6 +12,7 @@ import { useMeshUplink } from "../mesh/use-mesh-uplink.ts";
 import { agentStatus, nextNeedingYou } from "./attention.ts";
 import { type Session } from "./model.ts";
 import { HistoryGapStatus, UnsentStatus } from "./history-gap-status.tsx";
+import { LeadStatus } from "./lead-status.tsx";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { useMachineDownWhy } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
@@ -62,7 +63,7 @@ export interface DesktopStatusBarProps {
   readonly tablet?: TabletStatus;
 }
 
-/** The desktop's footer: where the focused terminal is, how many there are and who needs you, and the palette. */
+/** The desktop's footer: where the focused terminal is, how many there are and who needs you, where the lead is, and the palette. */
 export function DesktopStatusBar(props: DesktopStatusBarProps) {
   const { tablet, onPalette, loaded } = props;
   const paletteKeys = useActionKeys("app.palette");
@@ -73,6 +74,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
         <>
           <WorkspacePlace {...props} />
           {loaded ? <TerminalCount {...props} /> : null}
+          <LeadStatus terminals={props.terminals} focusedAddress={props.focusedAddress} onOpen={props.onOpen} />
           <EndedStatus />
           <ConnectionItems {...props} />
         </>

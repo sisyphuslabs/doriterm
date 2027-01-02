@@ -161,6 +161,11 @@ export class Roster {
     return () => this.#changes.delete(listener);
   }
 
+  /** Whether events arrive now: without them, what a listener waits for may have happened unheard. */
+  get hears(): boolean {
+    return this.#feed?.open === true;
+  }
+
   onDoc(listener: DocHeard): () => void {
     this.#docHeard.add(listener);
     return () => this.#docHeard.delete(listener);

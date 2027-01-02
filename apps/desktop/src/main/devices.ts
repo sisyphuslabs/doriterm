@@ -5,6 +5,7 @@ import {
   type PairedDevicesAnswer,
   type RevokeDeviceAnswer,
 } from "../shared/bridge.ts";
+import { messageOf } from "@doriface/protocol";
 
 /** Long enough for a host still starting, short enough to keep Settings responsive. */
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -59,7 +60,7 @@ export async function requestPairedDevices(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    return unavailable(error instanceof Error ? error.message : String(error));
+    return unavailable(messageOf(error));
   }
   const refusal = routeRefusal(response.status);
   if (refusal !== undefined) return unavailable(refusal);
@@ -87,7 +88,7 @@ export async function revokePairedDevice(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    return unavailable(error instanceof Error ? error.message : String(error));
+    return unavailable(messageOf(error));
   }
   if (response.status === 404) {
     const devices = await requestPairedDevices(endpoint, timeoutMs);

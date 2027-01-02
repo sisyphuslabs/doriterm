@@ -8,7 +8,7 @@ import { triggerKeys, type Platform } from "../keys/trigger.ts";
 import type { SectionId } from "../settings/settings-sections.tsx";
 import { statusRank } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
-import { spaceOfAddress, terminalTitle } from "./model.ts";
+import { isLead, spaceOfAddress, terminalTitle } from "./model.ts";
 import type { ListedSpace } from "../layout/listed-space.ts";
 import { jumpOf } from "./palette-jumps.ts";
 import { agentWhere } from "./palette-where.ts";
@@ -71,6 +71,7 @@ export function paletteCommands(source: PaletteSource): Command[] {
         status: agentStatus(terminal),
         where: agentWhere(terminal, source.host, source.spaceOf?.(terminal.address)),
       };
+      if (isLead(terminal)) Object.assign(row, { lead: true });
       return machine === undefined ? row : Object.assign(row, { hint: machine });
     });
   return [

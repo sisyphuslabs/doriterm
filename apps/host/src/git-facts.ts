@@ -89,7 +89,13 @@ export async function collectGitFacts(
   return { v: 1, dirs: dirsInOrder as Record<string, GitFacts> };
 }
 
-const same = (a: GitFactsDoc | undefined, b: GitFactsDoc): boolean => JSON.stringify(a) === JSON.stringify(b);
+// Key order is not content: parseGitFacts lists a directory's fields in its own order, collection in another.
+const sortedKeys = (_key: string, value: unknown): unknown =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).toSorted(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
+    : value;
+const same = (a: GitFactsDoc | undefined, b: GitFactsDoc): boolean =>
+  JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
 
 const toJson = (doc: GitFactsDoc): JsonValue => ({
   v: 1,

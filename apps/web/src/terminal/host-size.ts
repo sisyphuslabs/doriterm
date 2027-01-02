@@ -1,16 +1,12 @@
+import { GivenSizes, type GridSize, type ResizedStream } from "./given-sizes.ts";
+
 /** The part of a terminal stream that makes its viewer the one whose size the host takes. */
-export interface SizedStream {
-  resize(cols: number, rows: number): boolean;
+export interface SizedStream extends ResizedStream {
   focus(gained: boolean): boolean;
 }
 
-export interface GridSize {
-  readonly cols: number;
-  readonly rows: number;
-}
-
 /** What keeps the host from hearing the grid's sizes: a pinch moving, the terminal's box moving (grid-hold.ts). */
-export type SizeHold = "pinch" | "move";
+export type SizeHold = "pinch" | "move" | "screen";
 
 /** The view's grid: fitted to its box while `autoResize` is on, or held at a size it is given (wterm's WTerm). */
 export interface ViewGrid extends GridSize {
@@ -62,9 +58,7 @@ export class HostSize {
   #held: GridSize | null = null;
   #holding = false;
   readonly #holds = new Set<SizeHold>();
-  #sent: GridSize | null = null;
-  /** The sizes this view gave the core (its attach, then its resizes), the oldest still-unmatched one first. */
-  #given: GridSize[] = [];
+  readonly #sizes = new GivenSizes();
   /** While watching or following the pty: the pty's size is one this view gave the core, so its own sizes reach it. */
   #leads = false;
   /**
@@ -83,11 +77,6 @@ export class HostSize {
   #matchingPty = false;
   /** Listeners notified synchronously whenever `#followingPty` changes or a followed PTY size updates (#3406). */
   readonly #followListeners = new Set<(following: boolean) => void>();
-  /**
-   * Listeners told each size the program redraws for: one this view gives the host, or another viewer's that this view's
-   * grid takes to follow the pty. Not each refit a hold keeps here.
-   */
-  readonly #sentListeners = new Set<(grid: GridSize) => void>();
 
   constructor(deferred: boolean) {
     this.#touch = deferred;
@@ -118,8 +107,7 @@ export class HostSize {
    * viewer's that this view's grid follows.
    */
   onSent(listener: (grid: GridSize) => void): () => void {
-    this.#sentListeners.add(listener);
-    return () => void this.#sentListeners.delete(listener);
+    return this.#sizes.onSent(listener);
   }
 
   #setFollowing(following: boolean): void {
@@ -139,7 +127,7 @@ export class HostSize {
     this.#setFollowing(false);
     fitOwnBox(view);
     const asked = { cols: view.cols, rows: view.rows };
-    this.#given = [asked];
+    this.#sizes.asked(asked);
     this.#leads = false;
     return asked;
   }
@@ -185,7 +173,7 @@ export class HostSize {
       this.#withMatchingPty(() => view.resize(size.cols, size.rows));
       // The program redraws for the size another viewer gave it, and this grid now draws at that size: the redraw that
       // follows is its answer, as for a size this view sends.
-      for (const listener of this.#sentListeners) listener(size);
+      this.#sizes.tell(size);
     }
     this.#setFollowing(true);
   }
@@ -193,7 +181,7 @@ export class HostSize {
   resize(stream: SizedStream | null, cols: number, rows: number): void {
     if (this.#matchingPty) return;
     if (this.#holding) this.#held = { cols, rows };
-    else if (this.#sizesHost()) this.#send(stream, { cols, rows });
+    else if (this.#sizesHost()) this.#sizes.send(stream, { cols, rows });
     else if (this.#background) this.#unsent = { cols, rows };
   }
 
@@ -218,9 +206,7 @@ export class HostSize {
     // The attach that went may be the one sent ahead with the terminal's run, at the last size any view had (#3312): that
     // is the size this view gave the core, not the box asks() fitted, which was never sent. Kept as the box, a fresh
     // terminal's answer read as another viewer's and held the phone at a stale grid, blank rows over its keys.
-    this.#given = [answer.asked];
-    // Reset #sent to the live pty size so a later hold release never skips sending a size that matches a prior stream (#3594).
-    this.#sent = answer.size;
+    this.#sizes.asked(answer.asked);
     this.ptySized(stream, view, answer.size, undefined, false);
     if (answer.reattach === "in use") this.focus(stream, true);
     else if (this.#lossUntold) this.focus(stream, false);
@@ -244,7 +230,8 @@ export class HostSize {
 
   /**
    * A pinch is moving (the grid refits to each step here, redesign section 7) or the terminal's box is moving (the grid
-   * keeps its size, #3459 U5): the host hears none of it until every hold is released.
+   * keeps its size, #3459 U5), or the screen is changing its height (the grid follows, screen-settle.ts): the host hears
+   * none of it until every hold is released.
    */
   hold(by: SizeHold): void {
     this.#holds.add(by);
@@ -263,23 +250,14 @@ export class HostSize {
       if (this.#background) this.#unsent = held;
       return;
     }
-    if (held.cols !== this.#sent?.cols || held.rows !== this.#sent.rows) this.#send(stream, held);
-  }
-
-  #send(stream: SizedStream | null, grid: GridSize): void {
-    if (stream?.resize(grid.cols, grid.rows) !== true) return;
-    this.#sent = grid;
-    this.#given.push(grid);
-    // Forgotten as the core names them (ptySized), however many are on their way; this is for a core that never does.
-    if (this.#given.length > 1_000) this.#given = this.#given.slice(-1_000);
-    for (const listener of this.#sentListeners) listener(grid);
+    if (!this.#sizes.isPty(held)) this.#sizes.send(stream, held);
   }
 
   /** The size held in the background goes first, so the focus that makes this view active applies it (#2390). */
   #sendUnsent(stream: SizedStream | null): void {
     const unsent = this.#unsent;
     this.#unsent = null;
-    if (unsent !== null) this.#send(stream, unsent);
+    if (unsent !== null) this.#sizes.send(stream, unsent);
   }
 
   focus(stream: SizedStream | null, gained: boolean): void {
@@ -293,14 +271,9 @@ export class HostSize {
         const view = this.#view;
         this.#withMatchingPty(() => fitOwnBox(view));
         const own = { cols: view.cols, rows: view.rows };
-        const lastGiven = this.#given.at(-1);
-        const needsResize =
-          this.#unsent !== null ||
-          lastGiven === undefined ||
-          own.cols !== lastGiven.cols ||
-          own.rows !== lastGiven.rows;
+        const needsResize = this.#unsent !== null || !this.#sizes.isLastGiven(own);
         this.#unsent = null;
-        if (needsResize) this.#send(stream, own);
+        if (needsResize) this.#sizes.send(stream, own);
       } else if (wasBackground) {
         this.#sendUnsent(stream);
       }
@@ -326,8 +299,8 @@ export class HostSize {
     const own = { cols: view.cols, rows: view.rows };
     if (this.#holding) this.#held = own;
     // A size the pty has already is only a sign of use: the program redraws nothing for it.
-    else if (own.cols === this.#sent?.cols && own.rows === this.#sent.rows) stream?.resize(own.cols, own.rows);
-    else this.#send(stream, own);
+    else if (this.#sizes.isPty(own)) stream?.resize(own.cols, own.rows);
+    else this.#sizes.send(stream, own);
   }
 
   /**
@@ -341,28 +314,24 @@ export class HostSize {
   ptySized(stream: SizedStream | null, view: ViewGrid, size: GridSize, leads?: boolean, news = true): void {
     this.#view = view;
     if (stream === null) return;
-    this.#sent = size;
-    const matched = this.#given.findIndex((given) => given.cols === size.cols && given.rows === size.rows);
+    const matched = this.#sizes.ptyIs(size);
     if (this.#touch) {
       // A phone in use draws its own grid while it leads; once another viewer took the size it follows, as one that only
       // watches does, until it is used again (#2976).
-      if (!this.#watching && !this.#followingPty && (leads ?? matched >= 0)) return this.#named(matched);
+      if (!this.#watching && !this.#followingPty && (leads ?? matched >= 0)) return this.#sizes.named(matched);
     } else if (!this.#background && this.#focused && !this.#followingPty && (leads ?? (matched >= 0 || !news))) {
       // The view in use keeps its box while the pty has its size. Once another viewer was used, the program draws for that
       // one's grid, and in this one its redraw would write over lines that never reached the history (#5562).
-      return this.#named(matched);
+      return this.#sizes.named(matched);
     }
     this.#leads = leads ?? matched >= 0;
-    // The core may say this view leads at a size it has not given yet (its preference applied on taking control).
-    const mine = this.#leads ? Math.max(matched, 0) : matched;
     if (!this.#leads) {
       // The core keeps the last size this view gave it, which it applies again once this view leads.
-      this.#given = this.#given.slice(-1);
+      this.#sizes.keepLast();
       this.#followPty(view, size);
       return;
     }
-    // Sizes sent before this one are behind the core now.
-    this.#given = this.#given.slice(mine);
+    this.#sizes.named(matched);
     const wasFollowing = this.#followingPty;
     this.#setFollowing(false);
     if (this.#watching) {
@@ -373,16 +342,11 @@ export class HostSize {
       this.#withMatchingPty(() => fitOwnBox(view));
       if (view.cols !== size.cols || view.rows !== size.rows) {
         this.#unsent = null;
-        this.#send(stream, { cols: view.cols, rows: view.rows });
+        this.#sizes.send(stream, { cols: view.cols, rows: view.rows });
         return;
       }
     }
     if (this.#background) this.#sendUnsent(stream);
-  }
-
-  /** The core named one of the sizes this view gave: those sent before it are behind the core now. */
-  #named(matched: number): void {
-    if (matched > 0) this.#given = this.#given.slice(matched);
   }
 
   /** Called before each person's input is sent: the first one makes this view the one in use. */
@@ -393,7 +357,7 @@ export class HostSize {
       // Fitted while still watching, so the grid's own resize is not sent ahead of the size below.
       fitOwnBox(view);
       this.#watching = false;
-      this.#send(stream, this.#held ?? { cols: view.cols, rows: view.rows });
+      this.#sizes.send(stream, this.#held ?? { cols: view.cols, rows: view.rows });
       if (this.#focused) stream?.focus(true);
       return;
     }
@@ -402,7 +366,7 @@ export class HostSize {
       this.#background = false;
       this.#unsent = null;
       this.#withMatchingPty(() => fitOwnBox(view));
-      this.#send(stream, this.#held ?? { cols: view.cols, rows: view.rows });
+      this.#sizes.send(stream, this.#held ?? { cols: view.cols, rows: view.rows });
     }
   }
 }

@@ -1,7 +1,7 @@
 import { Button, TechnicalDetails, cn } from "@doriface/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { captionClass, cardClass } from "../appearance/row-classes.ts";
+import { captionClass, cardClass, rowReachClass } from "../appearance/row-classes.ts";
 
 /** A row's state as words beside a dot of its tone: the dot is never the only way the state is told (HIG, color). */
 export interface RowStatus {
@@ -31,7 +31,8 @@ export function StatusText({ status }: { readonly status: RowStatus }) {
  * 36rem of width the state and last seen take columns of their own.
  */
 const ROW = cn(
-  "grid min-h-(--settings-row-min) grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border py-3 pr-[var(--settings-row-reach,0px)] last:border-b-0",
+  "grid min-h-(--settings-row-min) grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border py-3 last:border-b-0",
+  rowReachClass,
   "@xl/hub:grid-cols-[auto_minmax(0,1fr)_10.5rem_7.5rem_8rem] @xl/hub:gap-x-4",
 );
 
@@ -62,7 +63,7 @@ export function Section({
 /** What a group says in place of rows: nothing paired yet, still asking, or why it cannot list them here. */
 export function EmptyRow({ children }: { readonly children: ReactNode }) {
   return (
-    <li data-list-row className="py-3 pr-[var(--settings-row-reach,0px)] text-sm text-muted-foreground">
+    <li data-list-row className={cn("py-3 text-sm text-muted-foreground", rowReachClass)}>
       {children}
     </li>
   );

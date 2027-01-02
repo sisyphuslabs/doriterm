@@ -1,15 +1,6 @@
-import {
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type PointerEvent as ReactPointerEvent, type RefObject, useCallback } from "react";
 import { useCommittedRef } from "../lib/use-committed-ref.ts";
-import { type Settle, useSettle } from "./drag-settle.ts";
-import { cancelNextTap, followPress } from "../lib/follow-press.ts";
-import { useClickLatch } from "./tab-drag-helpers.ts";
+import { type DragShown, useDragPress } from "./drag-press.ts";
 import { type ListDragState, measureRows, type RowSlot, rowLandingIndex, rowLandingTop } from "./list-drop-geometry.ts";
 
 interface Press {
@@ -22,16 +13,8 @@ interface Press {
   dragging: { readonly slots: readonly RowSlot[]; readonly gap: number; readonly listTop: number } | null;
 }
 
-export interface ListDrag {
-  readonly drag: ListDragState | null;
-  readonly settle: Settle | null;
-  /** The row a held touch has lifted, before it moves. */
-  readonly lifted: string | null;
+export interface ListDrag extends DragShown<ListDragState> {
   readonly onPointerDown: (event: ReactPointerEvent<HTMLElement>, id: string, index: number) => void;
-  /** Whether a touch press is under way, so the list can keep the browser's own long-press menu out of it. */
-  readonly touching: () => boolean;
-  /** Swallows the click that ends a drag, so dropping a row never opens it. */
-  readonly onClickCapture: (event: { stopPropagation(): void; preventDefault(): void }) => void;
 }
 
 export interface ListDragOptions {
@@ -57,15 +40,8 @@ export function useListDrag(
   ids: readonly string[],
   options: ListDragOptions,
 ): ListDrag {
-  const [drag, setDrag] = useState<ListDragState | null>(null);
-  const [settle, setSettle] = useSettle();
-  const [lifted, setLifted] = useState<string | null>(null);
-  const press = useRef<Press | null>(null);
-  const { arm: swallowNextClick, onClickCapture } = useClickLatch();
-  const stop = useRef<() => void>(() => undefined);
+  const { shown, press, setDrag, setSettle, swallowNextClick, begin } = useDragPress<Press, ListDragState>(ids);
   const latest = useCommittedRef(options);
-
-  const end = useCallback(() => stop.current(), []);
 
   const update = useCallback(() => {
     const current = press.current;
@@ -83,7 +59,7 @@ export function useListDrag(
     };
     setDrag(next);
     return next;
-  }, [list]);
+  }, [list, press, setDrag]);
 
   const finish = useCallback(
     (commit: boolean) => {
@@ -98,7 +74,7 @@ export function useListDrag(
       setSettle({ id: last.id, offset, running: false });
       if (to !== last.from) latest.current.onMove?.(last.id, to);
     },
-    [latest, setSettle, swallowNextClick, update],
+    [latest, press, setSettle, swallowNextClick, update],
   );
 
   const onPointerDown = useCallback(
@@ -109,16 +85,13 @@ export function useListDrag(
       const { clientX, clientY } = event;
       const touch = event.pointerType === "touch";
       const current: Press = { id, from: index, touch, startY: clientY, clientY, clientX, dragging: null };
-      press.current = current;
       const at = (moved: PointerEvent): void => {
         current.clientY = moved.clientY;
         current.clientX = moved.clientX;
       };
       const onScroll = (): void => void update();
       window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-      stop.current = followPress(event, {
-        hold: true,
-        onLift: () => setLifted(id),
+      begin(event, current, {
         onMove: (moved) => {
           at(moved);
           const element = list.current;
@@ -133,29 +106,15 @@ export function useListDrag(
           at(up);
           finish(true);
         },
-        // Its menu opens instead of a tap opening the row; the tap's mousedown would close the menu at once.
-        onHoldRelease: (up) => {
-          swallowNextClick();
-          cancelNextTap();
-          latest.current.onHoldRelease?.(id, up.clientX, up.clientY);
-        },
+        onHoldRelease: (held, x, y) => latest.current.onHoldRelease?.(held, x, y),
         onCancel: () => finish(false),
         onEnd: () => {
           window.removeEventListener("scroll", onScroll, { capture: true });
-          press.current = null;
-          setDrag(null);
-          setLifted(null);
         },
       });
     },
-    [finish, latest, list, swallowNextClick, update],
+    [begin, finish, latest, list, press, update],
   );
 
-  // A row that comes or goes mid-drag changes every index, so the drag gives up.
-  const order = ids.join("\n");
-  useEffect(() => end, [order, end]);
-
-  const touching = useCallback(() => press.current?.touch === true, []);
-
-  return { drag, settle, lifted, touching, onPointerDown, onClickCapture };
+  return { ...shown, onPointerDown };
 }

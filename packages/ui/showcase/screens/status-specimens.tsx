@@ -64,6 +64,7 @@ export function StatusSpecimens() {
             {[...AGENTS_NEEDS_YOU, ...AGENTS_DONE, ...AGENTS_WORKING, ...AGENTS_IDLE].map((agent) => (
               <AgentRow key={agent.id} agent={agent} selected={agent.id === "a2"} />
             ))}
+            <AgentRow agent={{ id: "lead", name: "release train", detail: "lead", status: "idle", lead: true }} />
             <AgentRow agent={{ id: "h", name: "Claude Code", detail: "hover", status: "working" }} data-force="hover" />
             <AgentRow agent={{ id: "f", name: "Codex", detail: "focus-visible", status: "idle" }} data-force="focus" />
             <AgentRow
