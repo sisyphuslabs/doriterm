@@ -1,4 +1,25 @@
 {
+  "apps/desktop/src/main/browser-views.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/desktop/src/main/host-owner.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/desktop/src/main/ipc-handlers.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/desktop/src/main/main.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/desktop/src/main/updater.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/desktop/src/preload/preload.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/desktop/src/shared/bridge.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/desktop/test/preload-update-status.test.ts": {
     "doriterm-testing/no-module-mock": 1
   },
@@ -7,6 +28,15 @@
   },
   "apps/host/install/install-mac.test.ts": {
     "doriterm-testing/no-flake-masking": 2
+  },
+  "apps/host/src/cli.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/host/src/connect/dial.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/host/src/e2ee/accept.ts": {
+    "eslint/max-lines": 1
   },
   "apps/host/src/e2ee/first-line-hc.test.ts": {
     "doriterm-testing/no-flake-masking": 1
@@ -20,12 +50,27 @@
   "apps/host/src/end-sweeper.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 4
   },
+  "apps/host/src/gateway.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/host/src/hc-version-check.test.ts": {
     "doriterm-testing/no-fixed-sleep": 1,
     "doriterm-testing/no-flake-masking": 1
   },
   "apps/host/src/host-info.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 2
+  },
+  "apps/host/src/host.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/host/src/mcp/one-tool.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/host/src/mcp/serve.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/host/src/member-link.ts": {
+    "eslint/max-lines": 1
   },
   "apps/host/src/mesh/auto-admission.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 1
@@ -42,17 +87,29 @@
   "apps/host/src/mesh/convergence.test.ts": {
     "doriterm-testing/no-flake-masking": 3
   },
+  "apps/host/src/mesh/dial-policy.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/host/src/mesh/fold-ack-count.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/host/src/mesh/gossip.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/host/src/mesh/handshake-reach.test.ts": {
     "doriterm-testing/no-flake-masking": 3
+  },
+  "apps/host/src/mesh/host-mesh.ts": {
+    "eslint/max-lines": 1
   },
   "apps/host/src/mesh/host-offers.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
   "apps/host/src/mesh/host-stop-launch.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 1
+  },
+  "apps/host/src/mesh/join-dial.ts": {
+    "eslint/max-lines": 1
   },
   "apps/host/src/mesh/join.test.ts": {
     "doriterm-testing/no-flake-masking": 1
@@ -87,6 +144,9 @@
   "apps/host/src/mesh/sync-host.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/host/src/mesh/sync.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/host/src/mesh/two-member.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
@@ -102,6 +162,9 @@
   "apps/host/src/relay/relay.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/host/src/resume/resume-watch.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/host/src/revoke-host.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
@@ -114,11 +177,26 @@
   "apps/host/src/state/lock.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/host/src/state/lock.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/host/src/state/mesh-transact.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/host/src/state/mesh.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/host/src/state/pairing-store.test.ts": {
     "doriterm-testing/no-flake-masking": 1
+  },
+  "apps/host/src/state/pairing.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/host/src/state/win32/native.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/host/src/state/win32/private-state.ts": {
+    "eslint/max-lines": 1
   },
   "apps/host/src/testing/bridge-teardown.test.ts": {
     "doriterm-testing/no-flake-masking": 1
@@ -184,6 +262,9 @@
   "apps/web/e2e/worker-host.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/web/src/browser/browser-pane.tsx": {
+    "eslint/max-lines": 1
+  },
   "apps/web/src/connection/direct-budget.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
@@ -196,14 +277,59 @@
   "apps/web/src/connection/relay-path.test.ts": {
     "doriterm-testing/no-flake-masking": 4
   },
+  "apps/web/src/connection/store.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/desktop/bridge.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/dsp/icons.tsx": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/dsp/session.ts": {
+    "eslint/max-lines": 1
+  },
   "apps/web/src/mesh/join-command.test.ts": {
     "doriterm-testing/no-flake-masking": 1
+  },
+  "apps/web/src/mesh/join-request-card.tsx": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/mesh/mesh-reader.ts": {
+    "eslint/max-lines": 1
   },
   "apps/web/src/push/push-route.test.ts": {
     "doriterm-testing/no-flake-masking": 3
   },
   "apps/web/src/terminal/hangul-width-parity.hc.test.ts": {
     "doriterm-testing/no-flake-masking": 2
+  },
+  "apps/web/src/terminal/held-input.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/terminal/host-size.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/terminal/terminal-view.tsx": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/terminal/use-terminal-attach.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/vault/mesh-vault.ts": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/viewer/pdf-view.tsx": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/workspace/desktop-shell.tsx": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/workspace/pane-kinds.tsx": {
+    "eslint/max-lines": 1
+  },
+  "apps/web/src/workspace/phone-terminal.tsx": {
+    "eslint/max-lines": 1
   },
   "packages/client/src/event-feed.test.ts": {
     "doriterm-testing/no-fixed-sleep": 1
@@ -213,6 +339,12 @@
   },
   "packages/client/src/rtt.test.ts": {
     "doriterm-testing/no-fixed-sleep": 1
+  },
+  "packages/crypto/src/secure-link.ts": {
+    "eslint/max-lines": 1
+  },
+  "packages/crypto/src/secured-link.ts": {
+    "eslint/max-lines": 1
   },
   "packages/ghostty-wasm/src/webview.test.ts": {
     "doriterm-testing/no-flake-masking": 1
@@ -252,6 +384,12 @@
   },
   "packages/relay-client/src/uplink-sessions.test.ts": {
     "doriterm-testing/no-flake-masking": 1
+  },
+  "packages/relay-client/src/uplink.ts": {
+    "eslint/max-lines": 1
+  },
+  "packages/telemetry/src/client.ts": {
+    "eslint/max-lines": 1
   },
   "tests/ci/web-build-version.test.ts": {
     "doriterm-testing/no-flake-masking": 2

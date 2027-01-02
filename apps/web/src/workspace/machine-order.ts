@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { arrangeIds, type DocEdit, DocWriteError, moveInOrder, UnansweredWriteError } from "@doriface/protocol/layout";
 import type { MachineEntry } from "../roster/machine-entries.ts";
 
@@ -49,7 +50,7 @@ export function orderNotSaved(cause: unknown): {
         };
     }
   }
-  const description = `The machine order could not be written: ${cause instanceof Error ? cause.message : String(cause)}.`;
+  const description = `The machine order could not be written: ${messageOf(cause)}.`;
   return cause instanceof UnansweredWriteError
     ? { title: unsure, description: `${description} Retry if your move is not there.` }
     : { title, description };

@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
 import { moveSpace as movedIn } from "@doriface/protocol/layout";
 import { useCallback } from "react";
@@ -26,7 +27,7 @@ export function useSpaceMove(
   return useCallback(
     (id: string, to: number): void => {
       void moveSpace(latest.current.layouts, id, to).catch((cause: unknown) => {
-        latest.current.refused(cause instanceof Error ? cause.message : String(cause));
+        latest.current.refused(messageOf(cause));
       });
     },
     [latest],

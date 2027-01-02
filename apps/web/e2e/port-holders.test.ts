@@ -174,3 +174,71 @@ withScratchTools("a tool that exits 1 without output found no listener, not a fa
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+// lsof exits 1 for "some error was detected" even when it printed the matching listener; that holder must be kept.
+withScratchTools("an lsof that exits 1 but prints its listener keeps the holder", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "lsof-listener-exit-1-"));
+  try {
+    writeTool(scratch, "ss", "exit 2\n");
+    writeTool(
+      scratch,
+      "lsof",
+      "printf 'p4242\\ncbun\\nn127.0.0.1:1\\n'\necho \"lsof: WARNING: can't stat()\" >&2\nexit 1\n",
+    );
+    const found = listPortHolders([1], { PATH: scratch });
+    expect(found.unnamed).toBeUndefined();
+    expect(found.holders).toEqual([{ port: 1, pid: 4242, command: "bun" }]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+withLsof(
+  "a real listener is named when lsof exits 1 after printing it",
+  async () => {
+    if (lsofPath === null) throw new Error("lsof is missing");
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const scratch = mkdtempSync(join(tmpdir(), "lsof-real-exit-1-"));
+    try {
+      writeTool(scratch, "ss", "exit 2\n");
+      writeTool(scratch, "lsof", `"${lsofPath}" "$@"\necho "lsof: WARNING: can't stat()" >&2\nexit 1\n`);
+      const found = listPortHolders([address.port], { PATH: scratch });
+      expect(found.unnamed).toBeUndefined();
+      expect(found.holders.find((holder) => holder.port === address.port)?.pid).toBe(process.pid);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+  15_000,
+);
+
+// Guards: exit 1 is a failure, not "no listener", unless it printed nothing at all or printed a listener.
+withScratchTools("an lsof that exits 1 with stderr and no listener is a failed lookup", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "lsof-stderr-exit-1-"));
+  try {
+    writeTool(scratch, "ss", "exit 2\n");
+    writeTool(scratch, "lsof", "echo 'lsof: no permission to inspect processes' >&2\nexit 1\n");
+    const found = listPortHolders([1], { PATH: scratch });
+    expect(found.holders).toEqual([]);
+    expect(found.unnamed).toContain("lsof failed with exit 1");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+withScratchTools("an lsof that exits 1 with unparseable output is a failed lookup, not a free port", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "lsof-garbage-exit-1-"));
+  try {
+    writeTool(scratch, "ss", "exit 2\n");
+    writeTool(scratch, "lsof", "echo 'something unexpected'\nexit 1\n");
+    const found = listPortHolders([1], { PATH: scratch });
+    expect(found.holders).toEqual([]);
+    expect(found.unnamed).toContain("lsof failed with exit 1");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});

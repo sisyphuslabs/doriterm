@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { shareScreen } from "./mirrored-screens.ts";
 import type { OutputPacer } from "./output-pacer.ts";
 import { pasteInto } from "./terminal-port.ts";
-import type { TerminalInputPath } from "./use-terminal-input.ts";
+import type { TerminalInputPath } from "./terminal-input-path.ts";
 import { screenText } from "./screen-text.ts";
 
 /** Resolves once the pacer has written what it holds, or as `signal` aborts. */

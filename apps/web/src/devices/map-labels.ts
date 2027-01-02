@@ -1,4 +1,5 @@
-import type { LabelAnchor, MapLabel, MapPoint } from "./map-layout.ts";
+import type { LabelAnchor, MapLabel } from "./map-layout.ts";
+import type { MapPoint } from "./map-geometry.ts";
 
 /** What a label slot is measured in: the label block's height. */
 export interface LabelMetrics {

@@ -1,10 +1,9 @@
 import { pressNewTab } from "./fixtures.ts";
-import { type ChildProcess, spawn } from "node:child_process";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { pairByLink } from "./helper-program.ts";
 import { devices, expect, type Locator, type Page, test } from "@playwright/test";
 import { routeRelaySockets } from "./relay-route.ts";
 import { PRIVATE_RELAY_SKIP } from "./private-relay.ts";
+import { type RelayHost, startRelayHost } from "./relay-terminal.ts";
 import { commandModifier } from "./platform-keys.ts";
 
 // A real hc reached through the private relay: the relay-host helper runs it under wrangler dev, so these specs need
@@ -16,42 +15,14 @@ test.describe.configure({ mode: "serial" });
 // Pairing over the relay, then a workspace and a shell reached through it, takes longer than a loopback test.
 test.setTimeout(240_000);
 
-interface Relayed {
-  readonly relayUrl: string;
-}
-
-const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-relay-host.ts");
-let helper: ChildProcess | undefined;
-let relayed: Relayed | undefined;
-
-let reader: AsyncIterator<string> | undefined;
-
-/** The next line the helper prints that starts with `prefix`, without the prefix; other lines are skipped. */
-async function nextLine(prefix: string): Promise<string> {
-  const next = await reader?.next();
-  if (next === undefined || next.done === true) throw new Error(`relay-host ended before a ${prefix.trim()} line`);
-  return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-}
+let host: RelayHost;
 
 test.beforeAll(async () => {
   test.setTimeout(180_000);
-  // Playwright sets FORCE_COLOR for its workers; wrangler would colour the line the helper waits for.
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  const env = { ...inherited, NO_COLOR: "1" };
-  helper = spawn("bun", [HELPER], { stdio: ["pipe", "pipe", "inherit"], env });
-  if (helper.stdout === null) throw new Error("relay-host has no stdout");
-  reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  relayed = JSON.parse(await nextLine("READY ")) as Relayed;
+  host = await startRelayHost();
 });
 
-test.afterAll(async () => {
-  const running = helper;
-  if (running === undefined) return;
-  running.kill("SIGTERM");
-  await expect.poll(() => running.exitCode ?? running.signalCode, { timeout: 60_000 }).not.toBeNull();
-  // The helper exits 0 only once its relayed host, hc core included, has stopped cleanly (#2061).
-  expect(running.exitCode).toBe(0);
-});
+test.afterAll(() => host?.stop());
 
 /** Every href the page asked to open in a new tab; window.open is stubbed so a test never leaves the page. */
 const opened = (page: Page): Promise<string[]> =>
@@ -59,9 +30,8 @@ const opened = (page: Page): Promise<string[]> =>
 
 /** Pairs this page with the relayed host by its link, as a person would, and opens a terminal on it over the relay. */
 async function pairAndOpen(page: Page, newTab: (page: Page) => Locator): Promise<Locator> {
-  if (relayed === undefined) throw new Error("no relayed host");
   // Pairing dials the link's relay; the workspace then dials the production one, as every release build does (#452).
-  await routeRelaySockets(page, relayed.relayUrl);
+  await routeRelaySockets(page, host.relayUrl);
   await page.addInitScript(() => {
     const seen: string[] = [];
     Object.defineProperty(window, "__opened", { value: seen });
@@ -70,14 +40,7 @@ async function pairAndOpen(page: Page, newTab: (page: Page) => Locator): Promise
       return null;
     };
   });
-  helper?.stdin?.write("PAIR\n");
-  await page.goto(`/pair${await nextLine("LINK ")}`);
-  await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
-  await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("link", { name: "Open terminals" })
-    .or(page.getByRole("button", { name: "Open terminals" }))
-    .click();
+  await pairByLink(page, await host.pairingFragment());
   // "+" opens the new-item menu since #548; pressNewTab picks its Terminal item (the phone header's starts one at once).
   await pressNewTab(newTab(page), { timeout: 60_000 });
   const terminal = page.locator("[data-terminal]").last();

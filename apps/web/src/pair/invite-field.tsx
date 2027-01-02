@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, Field, Input, Notice } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -48,7 +49,7 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
       if (isOwnInvite(parsed.offer.hostId, connectionStore.settings)) throw new Error(OWN_INVITE);
       showOffer(candidate, hash < 0 ? { ...parsed.offer, target: "mesh" } : parsed.offer);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(messageOf(cause));
     } finally {
       setBusy(false);
     }
@@ -64,11 +65,7 @@ export function InviteField({ onOffer }: { readonly onOffer?: (offer: PairingOff
         size="lg"
         disabled={!online}
         aria-describedby={online ? undefined : "join-needs-network"}
-        onClick={() =>
-          void pasteInvite().then(apply, (cause: unknown) =>
-            setError(cause instanceof Error ? cause.message : String(cause)),
-          )
-        }
+        onClick={() => void pasteInvite().then(apply, (cause: unknown) => setError(messageOf(cause)))}
       >
         Paste invite
       </Button>

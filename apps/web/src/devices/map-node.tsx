@@ -1,7 +1,8 @@
 import { cn } from "@doriface/ui";
 import { Monitor } from "lucide-react";
 import type { ReactNode } from "react";
-import type { MapLabel, MapPoint, OrbitNode } from "./map-layout.ts";
+import type { MapLabel, OrbitNode } from "./map-layout.ts";
+import type { MapPoint } from "./map-geometry.ts";
 import type { LinkTone } from "./map-model.ts";
 
 /**

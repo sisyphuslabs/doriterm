@@ -1,4 +1,4 @@
-import { DEFAULT_PUSH_PREFS, type PushHostLine, type PushPrefs } from "@doriface/protocol";
+import { DEFAULT_PUSH_PREFS, type PushHostLine, type PushPrefs, messageOf } from "@doriface/protocol";
 import { type ConnectionSettings, isConfigured } from "../connection/settings.ts";
 import { connectionStore } from "../connection/store.ts";
 import { MoveQueue } from "./move-queue.ts";
@@ -70,8 +70,7 @@ function expect(reply: PushHostLine, what: string): void {
   if (reply.t === "error") throw new Error(`The host refused to ${what}: ${reply.reason}`);
 }
 
-const failure = (what: string, error: unknown): string =>
-  `Could not ${what}. ${error instanceof Error ? error.message : String(error)}`;
+const failure = (what: string, error: unknown): string => `Could not ${what}. ${messageOf(error)}`;
 
 /** Settings > Notifications: this device's permission, its subscription on the host, and what it asks to hear. */
 class PushSettings {

@@ -90,3 +90,5 @@ export function moreState(page: number, pageCount: number, total: unknown, size:
   const offer = rawSize !== undefined && rawSize > 0 ? Math.max(1, Math.floor(rawSize)) : undefined;
   return { done: false, offer, left: undefined, pagesLeft };
 }
+
+export const formatCount = (value: number): string => Math.round(value).toLocaleString("en-US");

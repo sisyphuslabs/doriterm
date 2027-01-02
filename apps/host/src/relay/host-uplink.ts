@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HostIdentity } from "@doriface/crypto";
 import {
   type CreateSocket,
@@ -160,7 +161,7 @@ export class HostUplink implements PairingSlotRegistrar {
     const uplink = this.#uplink;
     if (uplink === undefined) return;
     this.#releasing = uplink.clearPairSlot().catch((error: unknown) => {
-      const why = error instanceof Error ? error.message : String(error);
+      const why = messageOf(error);
       this.#options.log(`relay: could not release the pairing slot: ${why}`);
     });
   }

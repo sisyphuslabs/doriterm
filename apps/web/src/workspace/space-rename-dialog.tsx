@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
@@ -21,8 +22,6 @@ export interface SpaceRenameProps {
   readonly onAsk: (id: string | null) => void;
   readonly children: ReactNode;
 }
-
-const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
 /** Renaming spaces for everything inside it (SpaceRenameContext), and the Rename question for the space asked about. */
 export function SpaceRename({ connection, terminals, layouts, spaces, ask, onAsk, children }: SpaceRenameProps) {

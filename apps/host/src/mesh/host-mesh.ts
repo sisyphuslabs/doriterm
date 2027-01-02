@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { Signed, View } from "@doriface/mesh";
 import {
   base64urlEncode,
@@ -16,7 +17,6 @@ import type { PairingSlots } from "../pairing-slots.ts";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
 import type { UnaskedPass } from "../state/first-device.ts";
 import type { PendingPairing } from "../state/pairing.ts";
-import { messageOf } from "./add-refusal.ts";
 import { DEFAULT_SCOPES, type Scope } from "../state/scopes.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
 import { NOT_ASKED, type Readiness } from "./format-readiness.ts";

@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import {
+  ATTACHED_DOC,
   isJsonObject,
   type JsonValue,
   MESH_STATUS_DOC,
@@ -12,7 +13,6 @@ import {
   type SoloJoins,
   isConflict,
 } from "@doriface/protocol";
-import { ATTACHED_DOC } from "./attached-doc.ts";
 
 /**
  * herdr's documents: `doc.get` (with `on`, a connected machine's document, read through its line) and a `doc.set` that

@@ -19,7 +19,7 @@
     "approval-live.ts": "c68e4be47b2df15f00fb139cdd64910b98002d2543a5ac13b756292f5b87b7d7",
     "approval-person-words.ts": "a0d25abda9636f361676535f5a67ec4f2aeb711d017b07a4a7fd0c9ac37d9395",
     "approval-probe.ts": "25fa9a52e8cb77b7e2d1c328f8bf57ce5186dccb5eb77064873fedc15f8ce0e5",
-    "approval-prompt.ts": "8fdbafd39d59cfa9c22fcb563c08c300345e23659e349a8436f54debd925bd42",
+    "approval-prompt.ts": "66b87f0168c9b79dbfa97603789abe30758e3e58bbd136cc9784725eb8ab1c82",
     "approval-records.ts": "a1c8cb285b362b1e911048ee55f4dd69fa986f08e5ac3a1ea2e521748c5c3ec1",
     "approval-reply.ts": "939a93db6152cd8a112d492f77da063b673b633bb8ce1ff638babd78b0f565eb",
     "approval-rows.ts": "0a8682ee80752f6ed715edc0461e50cacad858c9899707d3df3bd7cbfbc7334a",
@@ -30,6 +30,7 @@
     "json.ts": "b6e2af9b8f63e8721a2d18d249f49fb06da0ad0075675ae3ae27524bf43cd1e5",
     "jsonrpc.ts": "e8696790c3aa62d12705dbb1971e7cf4d9f74359baeed54b1421c96a3d0900a7",
     "person-asked.ts": "d5a11771d839e09d5bc723fec7121562c967646f2c8d3dcd92a5198dad670093",
+    "terminal-dir.ts": "7ecd7a2d95691237d93318d287dfe8a85bf03de4212bbe3bc8774021d165dafb",
     "terminal-opener.ts": "6cfb78cfb15a90b803e1574e0b27fe6f17872efddaa9e91a546cce1b96e55cea"
   }
 }

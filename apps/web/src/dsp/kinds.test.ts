@@ -1,15 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { DspNode } from "./document.ts";
-import {
-  buttonTooltip,
-  groupTurnChildren,
-  isGfmTableHead,
-  isTableSeparatorRow,
-  readableArgs,
-  spaceTurnSections,
-  tableColumnAlign,
-  tableRowCells,
-} from "./kinds.tsx";
+import { buttonTooltip } from "./controls/button.tsx";
+import { groupTurnChildren, spaceTurnSections } from "./turn/turn-sections.ts";
+import { isGfmTableHead, isTableSeparatorRow, tableColumnAlign, tableRowCells } from "./content/markdown-table.tsx";
+import { readableArgs } from "./content/code.tsx";
 
 const node = (id: string, chatPart?: string): DspNode => ({
   id,

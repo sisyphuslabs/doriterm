@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { base64urlDecode, closeCodeOf } from "@doriface/crypto";
 import { JOIN_NO_COMMIT, JoinRefused, meshInviteOf, type MeshLines } from "@doriface/mesh/join";
 import type { BrowserIdentity } from "./identity.ts";
@@ -105,7 +106,7 @@ export class BrowserJoin {
       } else if (!refusedResume && (await this.#storage.get(JOIN_ANCHOR_KEY)) != null) {
         this.#show({ phase: "interrupted" });
       } else {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = messageOf(error);
         this.#show({
           phase: "refused",
           reason: refusedResume

@@ -13,7 +13,7 @@ import {
   spaceOfAddress,
   type SpacesSource,
 } from "./model.ts";
-import { adoptLoose } from "../layout/layout-model.ts";
+import { adoptLoose } from "../layout/build-tabs.ts";
 
 const terminal = (fields: Partial<Terminal>): Terminal => ({
   address: "t1",

@@ -109,18 +109,23 @@ async function stopLeftovers(): Promise<void> {
 
 let stopping = false;
 let stopMachine: (() => Promise<void>) | undefined;
-/** Exits 0 only when told to stop; a setup that failed or a doriface-host that stopped by itself exits non-zero (#1279). */
+/**
+ * Exits 0 only when told to stop; a setup that failed, a doriface-host that stopped by itself (#1279), or a machine
+ * whose stop failed exits non-zero (#2591).
+ */
 async function shutdown(code = 0): Promise<void> {
   if (stopping) return;
   stopping = true;
   host.kill("SIGTERM");
   await host.exited;
   await stopCore();
+  let machineStopFailed = false;
   try {
     await stopMachine?.();
   } catch (error) {
     // The rest of the teardown still runs: the leftovers check, the stopped word and the run dir's removal (#2527 review).
     console.error(error);
+    machineStopFailed = true;
   }
   if (layout) {
     await stopLeftovers();
@@ -130,7 +135,8 @@ async function shutdown(code = 0): Promise<void> {
   }
   rmSync(savedEnv, { force: true });
   rmSync(dir, { recursive: true, force: true });
-  process.exit(code);
+  // A machine that could not be stopped fails the run even on a normal stop (#2591).
+  process.exit(machineStopFailed && code === 0 ? 1 : code);
 }
 process.once("SIGTERM", () => void shutdown());
 process.once("SIGINT", () => void shutdown());

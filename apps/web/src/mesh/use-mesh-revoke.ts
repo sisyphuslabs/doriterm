@@ -1,4 +1,4 @@
-import { isJsonObject } from "@doriface/protocol";
+import { isJsonObject, messageOf } from "@doriface/protocol";
 import { useMemo } from "react";
 import { HOST_TOOL, mcpRequester, openBrowserMcp } from "../connection/browser-mcp.ts";
 import { isConfigured, type ConnectionSettings } from "../connection/settings.ts";
@@ -38,7 +38,7 @@ function mcpMeshRevoke(settings: ConnectionSettings): MeshRevoke {
         link.close();
       }
     } catch (error) {
-      return { refused: error instanceof Error ? error.message : String(error) };
+      return { refused: messageOf(error) };
     }
   };
 }

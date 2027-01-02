@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { MeshUplink } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
@@ -78,7 +79,7 @@ export function useMeshRecovery(
     try {
       await restart();
     } catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
+      failure = messageOf(error);
     }
     update(attempt, { ...attempt, pending: false, failure });
   }, [connection, restart, outage, active]);

@@ -1,8 +1,41 @@
 import { describe, expect, test } from "bun:test";
 import { clampPage, moreState, pageWindow, pagerPageCount, pagerRange } from "./pages.ts";
 import { foldCrumbs } from "./breadcrumb.tsx";
-import { keysText, parseMenuEntries } from "./menu-items.ts";
-import { parseNavItems } from "./nav-list.tsx";
+import { allMenuItems, chosenMarks, keysText, parseMenuEntries } from "./menu-items.ts";
+import { parseNavItems } from "./nav-items.ts";
+
+describe("chosenMarks", () => {
+  const entries = parseMenuEntries([
+    { id: "wrap", checked: true },
+    {
+      id: "view",
+      items: [
+        { id: "list", radio: "view", checked: true },
+        { id: "grid", radio: "view" },
+      ],
+    },
+    { id: "asc", radio: "order", checked: true },
+    { id: "copy" },
+  ]);
+  const items = new Map(allMenuItems(entries).map((item) => [item.id, item]));
+  const choose = (id: string) => {
+    const item = items.get(id);
+    if (item === undefined) throw new Error(id);
+    return chosenMarks(entries, item, (other) => other.checked === true);
+  };
+
+  test("a checkbox turns only itself", () => {
+    expect(choose("wrap")).toEqual({ checked: false, marks: { wrap: false, list: true, grid: false, asc: true } });
+  });
+
+  test("a radio item turns off its own group only, also inside a submenu", () => {
+    expect(choose("grid")).toEqual({ checked: true, marks: { wrap: true, list: false, grid: true, asc: true } });
+  });
+
+  test("a plain item leaves every mark alone", () => {
+    expect(choose("copy")).toBeUndefined();
+  });
+});
 
 describe("clampPage", () => {
   test("clamps a page into one through the page count", () => {

@@ -4,7 +4,7 @@ import { SUITE_RECORD_MAX } from "./suite-record.ts";
 
 /** Handshake payloads are one JSON line (at most 256 bytes with its LF), then raw stream bytes where allowed. */
 const MAX_LINE = 256;
-const MAX_DEVICE_NAME = 64;
+export const MAX_DEVICE_NAME = 64;
 /** IK message 1 may carry the first stream bytes, normally the hc `hello` line. */
 export const MAX_EARLY_BYTES = 4096;
 const MAX_LAN_URLS = 8;

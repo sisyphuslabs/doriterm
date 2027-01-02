@@ -1,6 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import type { LayoutTab } from "../layout/layout-model.ts";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 
 /** The shell-action tests' world: one tab with one pane on t1, and the spaces the space keys count. */
 export const terminal = (address: string): Terminal => ({

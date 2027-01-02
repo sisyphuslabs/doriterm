@@ -100,21 +100,29 @@ test.describe("a touch phone", () => {
     await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
     await ready(page);
     const opening = await inserted(page, "[data-settings-sheet]");
+    // Read in the first frame they play in: a busy computer can answer a later question only once they have ended.
+    const moving = await page.evaluateHandle(() => ({
+      under: new Promise<{ slide: number[]; shade: number[] }>((resolve) => {
+        const look = (): void => {
+          const screen = document.querySelector("[data-workspace] > *");
+          const [slide = [], shade = []] = [screen, screen?.querySelector(":scope > div[inert]")].map((element) =>
+            (element?.getAnimations() ?? []).map((motion) => Number(motion.effect?.getComputedTiming().duration ?? 0)),
+          );
+          if (slide.length === 0) requestAnimationFrame(look);
+          else resolve({ slide, shade });
+        };
+        look();
+      }),
+    }));
     await page.getByRole("link", { name: "Settings" }).click();
     // Opaque: a push that also faded would show the list through the screen mid-slide.
     expect((await opening()).motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
     // The list itself, not a copy, moves off under the sheet for the push and dims by a shade's opacity, which the
     // compositor plays (#3090); then the workspace is hidden (#879).
-    const under = await page
-      .locator("[data-workspace] > *")
-      .first()
-      .evaluate((screen) => ({
-        slide: screen.getAnimations().map((motion) => Number(motion.effect?.getComputedTiming().duration ?? 0)),
-        shade: (screen.querySelector(":scope > div[inert]")?.getAnimations() ?? []).map((motion) =>
-          Number(motion.effect?.getComputedTiming().duration ?? 0),
-        ),
-      }));
-    expect(under).toEqual({ slide: [MOTION.push.duration], shade: [MOTION.push.duration] });
+    expect(await moving.evaluate((armed) => armed.under)).toEqual({
+      slide: [MOTION.push.duration],
+      shade: [MOTION.push.duration],
+    });
     await expect(page.locator("[data-workspace] h1")).toBeHidden();
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
 

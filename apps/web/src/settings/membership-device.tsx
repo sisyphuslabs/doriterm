@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { base64urlDecode } from "@doriface/crypto";
 import type { HcConnection } from "@doriface/client";
 import { Button, ConfirmDialog, Notice, useNow } from "@doriface/ui";
@@ -28,7 +29,7 @@ export function RemovedMembership() {
       if (!othersStay) await forgetStorageMark();
       window.location.assign("/join");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(messageOf(cause));
     }
   };
   return (
@@ -70,7 +71,7 @@ export function LeaveMeshDialog({ open, close }: { readonly open: boolean; reado
       if (!othersStay) await forgetStorageMark();
       window.location.assign(othersStay ? "/settings#machines" : "/join");
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(messageOf(error));
     } finally {
       setBusy(false);
     }

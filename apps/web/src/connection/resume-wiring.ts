@@ -1,7 +1,7 @@
 import { hostClocks } from "./host-clock.ts";
 import { trackSessionResumed } from "../telemetry/track.ts";
 import { recordRelayLink } from "./relay-stall-probe.ts";
-import type { OpenConnection } from "./connect.ts";
+import type { OpenConnection } from "./open-connection.ts";
 import { SessionInput, sessionInput } from "./session-input.ts";
 import { SessionResumer } from "./session-resume.ts";
 import type { ReconnectSight } from "./visibility-watch.ts";

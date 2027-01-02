@@ -5,11 +5,12 @@ import { terminal as live } from "../roster/fake-core.test-support.ts";
 import { act, createElement, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { adoptLoose } from "../layout/layout-model.ts";
-import { type Layout, useLayout } from "./use-layout.ts";
+import { adoptLoose } from "../layout/build-tabs.ts";
+import { type Layout } from "./tab-layout.ts";
+import { useLayout } from "./use-layout.ts";
 import type { MachineLayout } from "../layout/use-layout-docs.ts";
 
-// An edit whose link went down is made again once the link is back (use-layout.ts). The link can come back two ways: a
+// An edit whose link went down is made again once the link is back (use-layout-edits.ts). The link can come back two ways: a
 // new connection, on which the old write was refused, or the same session carried on over a new socket (contract
 // v1.11), on which the old write is still under way and lands. Only the first may be made again: a swap or a divider
 // move made twice is not the change the person made.

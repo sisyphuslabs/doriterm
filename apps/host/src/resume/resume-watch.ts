@@ -10,15 +10,14 @@ import { eventAddress, type HcEvent, openedByAgent, type Terminal } from "@dorif
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "../mesh/hc-machines.ts";
 import { takeReport } from "./intake.ts";
 import { Osc7577Scanner } from "./osc7577.ts";
-import { type FactsOf, processFacts, processStarts } from "./process-facts.ts";
+import { sweepOwners } from "./owner-sweep.ts";
+import { type FactsOf, processFacts } from "./process-facts.ts";
 import { ResumeStore } from "./records.ts";
 import { relaunch } from "./relaunch.ts";
 import type { RunStarted } from "./run-tokens.ts";
 
 /** The finishes that end a terminal for good; any other (the core stopping, a lost program) keeps its record. */
 const FINAL: ReadonlySet<string> = new Set(["exited", "killed"]);
-/** How long an owner may be gone before its record goes: one that exited as the terminal ended still resumes. */
-export const OWNER_EXIT_GRACE_MS = 2_000;
 /** A line that closes this soon after it answered for a client had a core that was ending: the watch looks again. */
 const LAST_ANSWER_MS = 2_000;
 
@@ -63,8 +62,6 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
   const queues = new Map<string, Promise<unknown>>();
   /** The terminals tracked by this host and not yet looked at. One from an earlier host's file is never among them. */
   const unseen = new Set<string>();
-  /** When each record's owner was first seen gone. */
-  const gone = new Map<string, number>();
   let open: HcConnection | undefined;
   /** The connection of a watch still opening, from the moment it sorts the stored terminals (see `restore`). */
   let restoring: HcConnection | undefined;
@@ -77,12 +74,21 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
   // A hello the core never answers would hold `stop` for the handshake deadline; stopping ends it instead.
   const stopping = new AbortController();
 
+  const owners = sweepOwners({
+    store,
+    alive: () => roots.keys(),
+    factsOf: options.factsOf,
+    graceMs: options.ownerExitGraceMs,
+    everyMs: options.sweepMs,
+    log,
+  });
+
   const forget = (address: string): void => {
     streams.get(address)?.close();
     streams.delete(address);
     roots.delete(address);
     queues.delete(address);
-    gone.delete(address);
+    owners.forget(address);
     unseen.delete(address);
     store.forget(address);
   };
@@ -279,46 +285,13 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
     watchRun(connection, run).catch((error: unknown) => log(`resume: watching ${run.address}: ${String(error)}`));
   };
 
-  /** A record whose owner is gone while its terminal lives on is over; one the terminal's end took keeps. */
-  const sweep = async (): Promise<void> => {
-    const owners = [...roots.keys()].flatMap((address) => {
-      const record = store.entry(address)?.record;
-      return record === undefined ? [] : [{ address, record }];
-    });
-    if (owners.length === 0) return;
-    const startedByPid =
-      options.factsOf === undefined ? await processStarts(owners.map(({ record }) => record.pid)) : undefined;
-    const facts =
-      startedByPid === undefined
-        ? await Promise.all(owners.map(({ record }) => factsOf(record.pid, { cwd: false })))
-        : undefined;
-    owners.forEach(({ address, record }, index) => {
-      const ownerStarted = startedByPid !== undefined ? startedByPid.get(record.pid) : facts?.[index]?.started;
-      if (ownerStarted !== undefined && ownerStarted === record.started) gone.delete(address);
-      else if (!gone.has(address)) gone.set(address, Date.now());
-      else if (Date.now() - (gone.get(address) ?? 0) >= (options.ownerExitGraceMs ?? OWNER_EXIT_GRACE_MS)) {
-        gone.delete(address);
-        store.clear(address, record.pid);
-      }
-    });
-  };
-  let sweeping = false;
-  const timer = setInterval(() => {
-    if (sweeping || stopped) return;
-    sweeping = true;
-    sweep()
-      .catch((error: unknown) => log(`resume: looking for owners: ${String(error)}`))
-      .finally(() => (sweeping = false));
-  }, options.sweepMs ?? 500);
-  timer.unref();
-
   return {
     ensure,
     started,
     stop: async () => {
       stopped = true;
       stopping.abort(new Error("the host is stopping"));
-      clearInterval(timer);
+      owners.stop();
       for (const stream of streams.values()) stream.close();
       streams.clear();
       queues.clear();

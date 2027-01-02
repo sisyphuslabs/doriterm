@@ -4,7 +4,7 @@ import type { HcConnection } from "@doriface/client";
 import { type HcEvent, HOST_INFO_DOC, type MachineView } from "@doriface/protocol";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import { useHostInfos } from "./host-facts.ts";
 
 beforeAll(() => {

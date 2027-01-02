@@ -33,17 +33,18 @@ export function checkFirst(
 /**
  * What the notice says while typed input may not have arrived (#5286): a machine added by hand, over ssh or with a
  * command, still runs what was typed once its line is back (#5322), while a mesh member and this page's own computer
- * keep the doubt. A machine the list has not named yet is taken as added by hand, as Settings tells them apart
+ * keep the doubt. So does one added over ssh on a member that cuts its line off when it falls silent (`cutsOff`). A machine the list has not named yet is taken as added by hand, as Settings tells them apart
  * (`meshLineHostId`): until machine.list answers, the code cannot say it is a mesh member.
  */
 export function unknownNotice(
   address: string,
   views: readonly MachineView[],
+  cutsOff = false,
 ): { readonly title: string; readonly hint: string } {
   const machine = machineOf(address);
   const member =
     machine !== undefined && views.some((view) => view.name === machine && meshLineHostId(view) !== undefined);
-  return machine !== undefined && !member
+  return machine !== undefined && !member && !cutsOff
     ? { title: "Typed input may still run later", hint: "Check the terminal before you type again." }
     : { title: "Typed input may not have arrived", hint: "Check the terminal before you type on." };
 }

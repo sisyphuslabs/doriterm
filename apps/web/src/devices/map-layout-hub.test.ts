@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  countBadgeBox,
-  layoutOrbit,
-  type MapEntry,
-  type MapLabel,
-  type MapMode,
-  type OrbitLayout,
-} from "./map-layout.ts";
+import { countBadgeBox, type MapMode } from "./map-geometry.ts";
+import { layoutOrbit, type MapEntry, type MapLabel, type OrbitLayout } from "./map-layout.ts";
 import type { Box } from "./map-labels.ts";
 
 /** The gap an orbit node keeps round its disc from every label (map-layout.ts `taken`). */

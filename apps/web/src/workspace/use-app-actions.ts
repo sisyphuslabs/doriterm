@@ -5,7 +5,7 @@ import { toggleShortcuts } from "../keys/shortcuts-store.ts";
 import type { Direction } from "../layout/neighbor.ts";
 import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
 import { PANEL_MODS } from "@doriface/protocol/panels";
-import type { Layout, PaneTarget } from "./use-layout.ts";
+import type { Layout, PaneTarget } from "./tab-layout.ts";
 import { steppedAgents } from "./agent-order.ts";
 import { closeFocused, closeTabKey } from "./close-keys.ts";
 import { nextNeedingYou } from "./attention.ts";

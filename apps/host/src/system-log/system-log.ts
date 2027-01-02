@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { reportEvent } from "./windows-event.ts";
 import { type JoinMark, JOIN_TAG, markIn, markLine } from "./join-mark.ts";
 
@@ -107,7 +108,7 @@ export function systemLogOf(
         const texts = await system.read(tag, since);
         return { marks: texts.flatMap((text) => markIn(hostId, text) ?? []) };
       } catch (error) {
-        return { unavailable: error instanceof Error ? error.message : String(error) };
+        return { unavailable: messageOf(error) };
       }
     },
   };

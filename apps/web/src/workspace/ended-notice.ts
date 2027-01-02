@@ -2,7 +2,7 @@ import { machineOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { useSyncExternalStore } from "react";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import { endedByItself, TYPED_SIGNALS, type TerminalEndFacts } from "../terminal/terminal-end.ts";
 import { terminalTitle } from "./display-name.ts";
 

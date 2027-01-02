@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { JsonValue } from "@doriface/protocol";
-import { ATTACHED_DOC } from "./attached-doc.ts";
+import { ATTACHED_DOC, type JsonValue } from "@doriface/protocol";
 import { ATTACHED_GRACE_MS, ATTACHED_POLL_MS, AttachedMirror } from "./attached-mirror.ts";
 import type { MemberEntry } from "../state/authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
@@ -63,6 +62,7 @@ function mirrored() {
     selfHostId: self.hostId,
     clock,
     log,
+    cutsOff: ({ name }) => name === "mine",
   });
   machines.seed({ name: "a", target: meshVia(PROGRAM, STATE, a.hostId), via: true, id: a.hcId });
   return { clock, machines, docs, mirror };
@@ -132,8 +132,8 @@ describe("a machine attached to one member is listed on every member (#2997)", (
       v: 1,
       self: self.hostId,
       machines: [
-        { name: "mine", temporary: false, state: "connected" },
-        { name: "fly", temporary: false, state: "connected" },
+        { name: "mine", temporary: false, state: "connected", cutsOff: true },
+        { name: "fly", temporary: false, state: "connected", cutsOff: false },
       ],
     });
     mirror.stop();

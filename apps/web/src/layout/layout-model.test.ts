@@ -1,24 +1,12 @@
 import type { JsonObject, Terminal } from "@doriface/protocol";
 import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
 import { describe, expect, test } from "bun:test";
-import {
-  adoptLoose,
-  afterClosing,
-  awayCore,
-  blockFor,
-  borrowed,
-  borrowedAddresses,
-  buildTabs,
-  endedWith,
-  keepMounts,
-  keepTransient,
-  layoutIds,
-  looseKey,
-  newMounts,
-  pick,
-  TRANSIENT,
-  type LayoutTab,
-} from "./layout-model.ts";
+import { adoptLoose, buildTabs } from "./build-tabs.ts";
+import { afterClosing, keepTransient, pick } from "./pick-tab.ts";
+import { awayCore, blockFor, borrowed, borrowedAddresses, endedWith } from "./borrowed.ts";
+import { keepMounts, newMounts } from "./mounts.ts";
+import { layoutIds, looseKey } from "./terminal-ids.ts";
+import { TRANSIENT, type LayoutTab } from "./layout-model.ts";
 import { NO_VIEW } from "./view.ts";
 import { HOME_SPACE } from "./placement.ts";
 import { absentPanes, absentRemotePanes } from "../workspace/use-dead-panes.ts";

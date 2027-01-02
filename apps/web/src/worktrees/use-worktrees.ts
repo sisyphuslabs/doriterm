@@ -8,6 +8,7 @@ import {
   worktreeStatesArgv,
   type WorktreeList,
   type WorktreeState,
+  messageOf,
 } from "@doriface/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { run, type GitRead } from "../changes/read-changes.ts";
@@ -35,7 +36,7 @@ async function settled<T>(read: Promise<GitRead<T>>): Promise<GitRead<T>> {
   try {
     return await read;
   } catch (error) {
-    return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
+    return { kind: "refused", reason: messageOf(error) };
   }
 }
 

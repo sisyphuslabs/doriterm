@@ -1,4 +1,4 @@
-import type { FrameTimer } from "./output-pacer.ts";
+import type { FrameTimer } from "./frame-timing.ts";
 
 /** Animation frames that run only when the test says so. */
 export function manualFrames() {

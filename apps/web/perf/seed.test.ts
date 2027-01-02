@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FRAME_BYTES } from "../src/terminal/output-pacer.ts";
+import { FRAME_BYTES } from "../src/terminal/catch-up.ts";
 import { INITIAL_STREAM_CHUNKS, streamChunkMarker, streamingAgentProgram } from "./seed.ts";
 
 describe("streamingAgentProgram", () => {

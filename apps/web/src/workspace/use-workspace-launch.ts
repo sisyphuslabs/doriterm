@@ -6,7 +6,7 @@ import { guideStore } from "../pair/first-run-guide.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
 import { runParamsFor, type StartSpace, templateRun } from "./new-terminal.ts";
 import { PICKED, type Showing } from "./showing.ts";
-import type { PaneTarget } from "./use-layout.ts";
+import type { PaneTarget } from "./tab-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
 import { useClosedElsewhere } from "./use-closed-elsewhere.ts";
 import type { WorkspaceState, WorkspaceRoute } from "./use-workspace-state.ts";

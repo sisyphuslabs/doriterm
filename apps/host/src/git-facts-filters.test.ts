@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gitRunner, readGitFacts } from "./git-facts.ts";
+import { gitRunner } from "./git-run.ts";
+import { readGitFacts } from "./git-read.ts";
 import { type GitFixture, gitFixture } from "./testing/git-fixture.ts";
 
 let fx: GitFixture;

@@ -6,8 +6,9 @@ import {
   type TerminalKillParams,
   type TerminalLabelParams,
   type TerminalRmParams,
+  messageOf,
 } from "@doriface/protocol";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 
 /**
  * The label a renamed session carries; terminalTitle reads it before hc's name and the program's title. herdr-app's
@@ -86,7 +87,7 @@ export class EndFailed extends Error {
   readonly killed: boolean;
 
   constructor(address: string, killed: boolean, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    super(messageOf(cause), { cause });
     this.name = "EndFailed";
     this.address = address;
     this.killed = killed;
@@ -140,7 +141,7 @@ export interface EndFailure {
   readonly cause: unknown;
 }
 
-const reason = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause)).replace(/\.$/, "");
+const reason = (cause: unknown): string => messageOf(cause).replace(/\.$/, "");
 
 /**
  * The notice for a tab's failed Ends, shown once the tab is gone (#1278): each session by name with its own cause, and

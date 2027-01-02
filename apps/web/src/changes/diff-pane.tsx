@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { Button, cn, EmptyState, IconButton, SegmentedControl, Spinner } from "@doriface/ui";
 import { FileText, FileWarning, GitBranch } from "lucide-react";
@@ -32,8 +33,7 @@ function useDiff(connection: HcConnection, folder: string, path: string, on: str
     setRead("reading");
     readDiff(connection, folder, path, on).then(
       (diff) => current && setRead(diff),
-      (error: unknown) =>
-        current && setRead({ kind: "refused", reason: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => current && setRead({ kind: "refused", reason: messageOf(error) }),
     );
     return () => {
       current = false;

@@ -9,6 +9,7 @@ import {
   parseMeshStatus,
   parseSoloJoins,
   SOLO_JOINS_DOC,
+  messageOf,
 } from "@doriface/protocol";
 import type { Schedule } from "../roster/feed.ts";
 import { isOwnJoin } from "./own-join.ts";
@@ -90,7 +91,7 @@ export function answeredIn(value: JsonValue): Answered | undefined {
 
 const failedRead = (error: unknown): MeshRead => ({
   phase: "failed",
-  message: error instanceof Error ? error.message : String(error),
+  message: messageOf(error),
 });
 
 /** Whether this answer ended a waiting device's request for good: it was denied, or its last try was wrong. */

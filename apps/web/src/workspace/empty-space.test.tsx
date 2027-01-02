@@ -9,9 +9,9 @@ import { EmptySpace } from "./empty-space.tsx";
 import { LayoutUnread } from "./layout-unread.tsx";
 import type { ListedSpace } from "../layout/listed-space.ts";
 import { SpaceCloseContext } from "./space-close-context.ts";
-import * as layoutModel from "../layout/layout-model.ts";
+import * as findTab from "../layout/find-tab.ts";
 import type { LayoutTab } from "../layout/layout-model.ts";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 import { useLayout } from "./use-layout.ts";
 import type { MachineLayout } from "../layout/use-layout-docs.ts";
 
@@ -61,7 +61,7 @@ const DOC: JsonObject = {
 };
 
 const quiet = (): void => undefined;
-const TAB_NOT_TOLD_APART: string = layoutModel.TAB_NOT_TOLD_APART;
+const TAB_NOT_TOLD_APART: string = findTab.TAB_NOT_TOLD_APART;
 const identityOf = (entry: Pick<LayoutTab, "key" | "spot">): string =>
   entry.spot !== undefined && entry.spot.of > 1 ? `${entry.key}#${entry.spot.of}.${entry.spot.at}` : entry.key;
 

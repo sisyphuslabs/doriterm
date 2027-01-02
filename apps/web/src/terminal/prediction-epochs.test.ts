@@ -231,3 +231,14 @@ describe("a submitted line starts a new epoch (mosh become_tentative on CR)", ()
     expect(texts(h)).toEqual([]);
   });
 });
+
+test("output that changes no prediction leaves the drawn cells the same array, so nothing is drawn again", () => {
+  const h = harness();
+  confirmed(h);
+  h.predictor.typed("s", "key");
+  const drawn = h.predictor.visible();
+  expect(drawn).toHaveLength(1);
+  h.predictor.wrote();
+  h.predictor.wrote();
+  expect(h.predictor.visible()).toBe(drawn);
+});

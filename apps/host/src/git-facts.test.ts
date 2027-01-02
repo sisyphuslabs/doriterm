@@ -19,18 +19,13 @@ import { join } from "node:path";
 import {
   collectGitFacts,
   dirsOf,
-  GIT_TIMED_OUT,
-  type GitPlaces,
   type GitFactsMemory,
-  gitRunner,
   KEEP_TIMED_OUT_TICKS,
-  parseStatus,
   publishGitFacts,
-  readGitFacts,
-  type RunGit,
-  runGit,
   writeGitFacts,
 } from "./git-facts.ts";
+import { GIT_TIMED_OUT, gitRunner, type RunGit, runGit } from "./git-run.ts";
+import { type GitPlaces, parseStatus, readGitFacts } from "./git-read.ts";
 
 const root = mkdtempSync(join(tmpdir(), "git-facts-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

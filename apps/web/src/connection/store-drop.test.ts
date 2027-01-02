@@ -1,7 +1,8 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { type HcConnection, HcTimeoutError } from "@doriface/client";
 import { CloseCode } from "@doriface/relay-client";
-import { LoopbackTokenError, type OpenConnection } from "./connect.ts";
+import { LoopbackTokenError } from "./connect.ts";
+import { type OpenConnection } from "./open-connection.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 import type { ConnectionState } from "./store.ts";
 import { LinkCloseError } from "./ws-link.ts";

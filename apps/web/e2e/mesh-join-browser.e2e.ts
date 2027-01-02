@@ -1,8 +1,5 @@
-import { spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type MeshHosts, startMeshHosts } from "./mesh-hosts.ts";
 import { JOIN_ENTRY_URL, serveJoinEntry } from "./mesh-join-entry.ts";
 
 // #1413's browser join was proved in a bun process only: the web modules ran there, on a memory store and a raw key,
@@ -13,25 +10,11 @@ import { JOIN_ENTRY_URL, serveJoinEntry } from "./mesh-join-entry.ts";
 test.use({ serviceWorkers: "block" });
 test.setTimeout(300_000);
 
-const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-mesh-hosts.ts");
 const PHONE = { width: 390, height: 844 };
 const DEVICE_NAME = "Chrome on Android";
 const MEMBER_NAME = "chrome-on-android";
 
-let helper: ChildProcess | undefined;
-let reader: AsyncIterator<string> | undefined;
-let bHostId = "";
-
-async function nextLine(prefix: string): Promise<string> {
-  const next = await reader?.next();
-  if (next === undefined || next.done === true) throw new Error(`mesh-hosts ended before a ${prefix.trim()} line`);
-  return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-}
-
-async function ask(line: string, prefix: string): Promise<string> {
-  helper?.stdin?.write(`${line}\n`);
-  return nextLine(prefix);
-}
+let hosts: MeshHosts;
 
 const at = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
@@ -123,22 +106,10 @@ async function keptKindOf(page: Page): Promise<"webcrypto" | "raw"> {
 }
 
 test.beforeAll(async () => {
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  helper = spawn("bun", [HELPER], {
-    stdio: ["pipe", "pipe", "inherit"],
-    env: { ...inherited, NO_COLOR: "1" },
-  });
-  if (helper.stdout === null) throw new Error("mesh-hosts has no stdout");
-  reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  ({ bHostId } = JSON.parse(await nextLine("READY ")) as { bHostId: string });
+  hosts = await startMeshHosts();
 });
 
-test.afterAll(async () => {
-  const running = helper;
-  if (running === undefined) return;
-  running.kill("SIGTERM");
-  await expect.poll(() => running.exitCode ?? running.signalCode, { timeout: 90_000 }).not.toBeNull();
-});
+test.afterAll(() => hosts?.stop());
 
 test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach the other machine over the relay", async ({
   browser,
@@ -158,9 +129,9 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
   // The code the page derives goes to the inviting machine, which approves it only if its pending join shows the same.
   await page.exposeFunction(
     "approveJoinCode",
-    async (code: string) => (await ask(`APPROVE ${code}`, "APPROVED ")) === "yes",
+    async (code: string) => (await hosts.ask(`APPROVE ${code}`, "APPROVED ")) === "yes",
   );
-  const hash = await ask("MESH", "LINK ");
+  const hash = await hosts.ask("MESH", "LINK ");
 
   // Everything below runs inside the page: `join` and `reach` are the modules under src/mesh, on the browser's default
   // deps, so the device key, the signing key and the membership are the page's own.
@@ -199,7 +170,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
   expect(proof["again"]).toBe(`this browser is in mesh ${meshId} already`);
 
   // The machines' own view of the join: b learned the admission by gossip from a, which is what lets it admit the page.
-  const machines: unknown = JSON.parse(await ask("STATUS", "MEMBERS "));
+  const machines: unknown = JSON.parse(await hosts.ask("STATUS", "MEMBERS "));
   expect(field(machines, "meshId")).toBe(meshId);
   for (const machine of ["a", "b"]) {
     const held = listOf(machines, machine).map((member) => ({
@@ -216,7 +187,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
       if (typeof reach !== "function") throw new Error("the join entry exports no reach");
       return Reflect.apply(reach, loaded, [target]);
     },
-    { specifier: JOIN_ENTRY_URL, target: bHostId },
+    { specifier: JOIN_ENTRY_URL, target: hosts.bHostId },
   );
   expect(field(reached, "path")).toBe("relay");
   expect(at(reached, "framed")).toBe(true);
@@ -224,7 +195,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
 
   // The inviter cannot forward this request: its host has stopped. The other member's terminal and the page's own
   // authorization still work through a fresh direct session to that member.
-  expect(await ask("STOP_INVITER", "STOPPED ")).toBe("inviter");
+  expect(await hosts.ask("STOP_INVITER", "STOPPED ")).toBe("inviter");
   const surviving: Answer = await page.evaluate(
     async ({ specifier, target }) => {
       const loaded: unknown = await import(specifier);
@@ -232,9 +203,9 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
       if (typeof reach !== "function") throw new Error("the join entry exports no reach");
       return Reflect.apply(reach, loaded, [target]);
     },
-    { specifier: JOIN_ENTRY_URL, target: bHostId },
+    { specifier: JOIN_ENTRY_URL, target: hosts.bHostId },
   );
-  expect(field(surviving, "hostId")).toBe(bHostId);
+  expect(field(surviving, "hostId")).toBe(hosts.bHostId);
   expect(listOf(surviving, "terminals")).toContain("on-b");
 
   // The membership and the page's keys came back from IndexedDB in a new document, not from anything this run held.

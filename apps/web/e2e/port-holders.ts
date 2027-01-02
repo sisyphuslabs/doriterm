@@ -54,7 +54,7 @@ interface PortTool {
   readonly name: string;
   readonly args: (port: number) => string[];
   readonly parse: (output: string) => readonly Parsed[];
-  /** Whether this run's exit status means "no listener found" rather than "the tool itself failed". */
+  /** Whether this run reported cleanly (no listener, or its listeners on stdout) rather than the tool itself failing. */
   readonly noMatch: (status: number | null, stdout: string, stderr: string) => boolean;
 }
 
@@ -77,9 +77,12 @@ const TOOLS: readonly PortTool[] = [
     // nothing listens, which would read as a failed lookup.
     args: (port: number) => ["-w", "-nP", `-iTCP:${String(port)}`, "-sTCP:LISTEN", "-F", "pcn"],
     parse: lsofFields,
-    // lsof exits 1 with no output when nothing matches; anything else is its failure (another status, or a message).
+    // lsof exits 1 with no output when nothing matches. It can also exit 1 after printing the listeners it found (some
+    // error was detected too), so a parsed listener is kept; anything else is its failure (another status, or a message
+    // with no listener).
     noMatch: (status: number | null, stdout: string, stderr: string) =>
-      status === 0 || (status === 1 && stdout.trim() === "" && stderr.trim() === ""),
+      status === 0 ||
+      (status === 1 && (lsofFields(stdout).length > 0 || (stdout.trim() === "" && stderr.trim() === ""))),
   },
 ];
 

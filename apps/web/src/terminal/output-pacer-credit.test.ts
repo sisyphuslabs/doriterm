@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { FRAME_BYTES, HIDDEN_DRAIN_MS, OutputPacer } from "./output-pacer.ts";
+import { FRAME_BYTES } from "./catch-up.ts";
+import { HIDDEN_DRAIN_MS, OutputPacer } from "./output-pacer.ts";
 import { manualFrames, manualTimers, text } from "./output-pacer.test-support.ts";
 
 // Observe writes and credit on the same timeline as the output-pacer-credit model.

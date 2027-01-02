@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { type EntrySpot, sameJson } from "@doriface/protocol/layout";
@@ -35,8 +36,6 @@ export interface SpaceCloseProps {
   readonly phone: boolean;
   readonly children: ReactNode;
 }
-
-const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
 /** Closing spaces for everything inside it (SpaceCloseContext), and the question for the space asked about. */
 export function SpaceClose({

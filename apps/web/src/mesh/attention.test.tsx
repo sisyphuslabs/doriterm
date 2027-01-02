@@ -3,7 +3,7 @@ import { meshFixture } from "@doriface/host/testing";
 import { MAX_MESH_NOTICES, type MeshNotice, type MeshStatus } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MeshBanners } from "./attention.tsx";
+import { MeshBanners } from "./mesh-banners.tsx";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
 const fixture = meshFixture(NOW);

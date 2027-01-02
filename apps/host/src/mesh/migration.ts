@@ -1,5 +1,5 @@
-import { HcRpcError, type MachineView } from "@doriface/protocol";
-import { kindOf, messageOf } from "./add-refusal.ts";
+import { HcRpcError, type MachineView, messageOf } from "@doriface/protocol";
+import { kindOf } from "./add-refusal.ts";
 import type { HcMachines } from "./hc-machines.ts";
 import type { AddReservation } from "./line-grants.ts";
 

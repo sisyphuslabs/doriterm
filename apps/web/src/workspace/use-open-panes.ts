@@ -5,7 +5,7 @@ import { homeOf } from "../browser/browser-route.ts";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { samePanelTarget } from "../layout/layout-model.ts";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 
 /**
  * Where each kind of pane opens, by one rule (#3330): from a pane (a link in a terminal's output, a file in Files) it goes

@@ -23,7 +23,10 @@ test("the phone Settings list uses the layout components", async () => {
 test.each([
   "agent-invite.tsx",
   "../devices/hub-rows.tsx",
-  "../mesh/attention.tsx",
+  "../mesh/expired-join-row.tsx",
+  "../mesh/mesh-banners.tsx",
+  "../mesh/pending-row.tsx",
+  "../mesh/removed-rows.tsx",
   "packs-sheet.tsx",
   "custom-key-sheet.tsx",
   "mcp-section.tsx",

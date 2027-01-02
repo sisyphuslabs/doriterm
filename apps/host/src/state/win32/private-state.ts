@@ -65,6 +65,7 @@ export const PRIVATE_STATE_FILES = [
   "mcp-roster.json",
   "mcp-sign.json",
   "mesh-formats.json",
+  "mesh-confirmed.json",
   "resume.json",
   "restore-blobs.json",
   "relay-usage.json",

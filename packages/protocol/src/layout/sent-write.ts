@@ -1,3 +1,4 @@
+import { messageOf } from "../message-of.ts";
 import { isJsonObject, type JsonObject, type JsonValue } from "../json.ts";
 
 /** A write whose answer never came: the version it was made at, and what it (and any try after it at that version) sent. */
@@ -15,7 +16,7 @@ export class UnansweredWriteError extends Error {
   readonly sent: SentWrite;
 
   constructor(cause: unknown, sent: SentWrite) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    super(messageOf(cause), { cause });
     this.sent = sent;
   }
 }

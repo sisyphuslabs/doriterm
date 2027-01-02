@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
 import { Notice } from "@doriface/ui";
@@ -57,7 +58,7 @@ export function SessionsPanel({ connection, host, heading = true }: SessionsPane
       typeWhenShown: host.typeWhenShown,
     }).catch((cause: unknown) => {
       setHandled((was) => new Set([...was].filter((address) => !retry.has(address))));
-      setFailure(cause instanceof Error ? cause.message : String(cause));
+      setFailure(messageOf(cause));
     });
   };
   return (

@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, Notice } from "@doriface/ui";
 import { Camera } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -17,7 +18,7 @@ function noticeOf(cause: unknown): ScanFailureNotice {
   }
   return {
     title: "The camera did not start",
-    body: cause instanceof Error ? cause.message : String(cause),
+    body: messageOf(cause),
   };
 }
 

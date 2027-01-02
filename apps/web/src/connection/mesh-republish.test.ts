@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { HcConnection } from "@doriface/client";
-import type { OpenConnection } from "./connect.ts";
+import type { OpenConnection } from "./open-connection.ts";
 import { MeshConnections } from "./mesh-connections.ts";
 import { type ConnectionSettings, DEFAULT_SETTINGS, type MemberTarget } from "./settings.ts";
 import { silentFrames } from "./silent-frames.test-support.ts";

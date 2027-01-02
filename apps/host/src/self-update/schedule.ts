@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { UpdateOutcome } from "./self-update.ts";
 
 export const FIRST_CHECK_MS = 5 * 60 * 1000;
@@ -40,7 +41,7 @@ export function scheduleSelfUpdate(options: ScheduleOptions): void {
       options.log(describeOutcome(outcome));
       if (outcome.kind === "updated") return options.onUpdated(outcome.version);
     } catch (error) {
-      options.log(`self-update: ${error instanceof Error ? error.message : String(error)}`);
+      options.log(`self-update: ${messageOf(error)}`);
     }
     timer(() => void once(), later());
   };

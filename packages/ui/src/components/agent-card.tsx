@@ -1,7 +1,7 @@
 import { type ComponentProps, Fragment, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { AgentMark } from "./agent-mark.tsx";
-import type { Agent } from "./agent-row.tsx";
+import type { Agent } from "./agent.ts";
 import { brandKindOf } from "./agent-marks.ts";
 import { OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
 import { guideCells } from "./agent-tree-geometry.ts";

@@ -10,6 +10,7 @@ import { noticeTop } from "./held-notice-place.ts";
 import { checkFirst, titleOf, unknownNotice } from "./held-notice-words.ts";
 import type { OutputPacer } from "./output-pacer.ts";
 import { type Hold, typingStates, useHold } from "./typing-state.ts";
+import { useCutsOff } from "./use-cuts-off.ts";
 import { useMachineLine } from "./use-machine-line.ts";
 
 interface HeldNoticeProps {
@@ -35,7 +36,9 @@ const INTERRUPT = {
  */
 export function HeldNotice(props: HeldNoticeProps) {
   const hold = useHold(props.address);
-  return hold === null ? null : <Notice {...props} hold={hold} />;
+  const { views } = useMachinesContext();
+  const cutsOff = useCutsOff(props.connection, props.address, views, hold !== null);
+  return hold === null ? null : <Notice {...props} hold={hold} doubt={unknownNotice(props.address, views, cutsOff)} />;
 }
 
 function Notice({
@@ -46,11 +49,10 @@ function Notice({
   onTypeOn,
   onInterrupt,
   hold,
-}: HeldNoticeProps & { readonly hold: Hold }) {
+  doubt,
+}: HeldNoticeProps & { readonly hold: Hold; readonly doubt: ReturnType<typeof unknownNotice> }) {
   const notice = useRef<HTMLDivElement | null>(null);
   useEffect(() => answersHeld(wt.element, onTypeOn), [wt, onTypeOn]);
-  const { views } = useMachinesContext();
-  const doubt = unknownNotice(address, views);
   // The doubt can come while the notice stands.
   const clearInDoubt = useSyncExternalStore(
     typingStates.subscribe,

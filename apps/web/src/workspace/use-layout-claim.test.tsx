@@ -3,7 +3,8 @@ import type { JsonObject, Terminal } from "@doriface/protocol";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { newTabWrite, terminalRow } from "../layout/pane-writes.ts";
-import { type Layout, useLayout } from "./use-layout.ts";
+import { type Layout } from "./tab-layout.ts";
+import { useLayout } from "./use-layout.ts";
 import type { MachineLayout } from "../layout/use-layout-docs.ts";
 
 // A late split, one whose start answered after the person picked another tab, places its pane in its own tab without

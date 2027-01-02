@@ -178,6 +178,54 @@ test("a line that answers in time says nothing, and typing on costs one question
   expect(answers.length).toBeLessThanOrEqual(4);
 });
 
+for (const { what, enter } of [
+  { what: "Enter", enter: "\r" },
+  { what: "Enter as the kitty protocol writes it", enter: "\u001b[13u" },
+  { what: "Enter with Caps Lock on, as the kitty protocol writes it", enter: "\u001b[13;65u" },
+  { what: "a line sent whole", enter: "echo hi\r" },
+])
+  test(`${what} within a second of an answer is asked for at once: a connection that ends then leaves it in no doubt (#5539)`, async () => {
+    const { terminal, answers } = session();
+    const { held, notices } = terminal();
+    held.send("l");
+    jest.advanceTimersByTime(8);
+    answers.shift()?.();
+    await settle();
+    jest.advanceTimersByTime(300);
+    held.send("s");
+    jest.advanceTimersByTime(8);
+    // A letter waits for its turn, and the Enter does not wait with it.
+    expect(answers).toHaveLength(0);
+    held.send(enter);
+    jest.advanceTimersByTime(8);
+    expect(answers).toHaveLength(1);
+    answers.shift()?.();
+    await settle();
+    held.ended();
+    expect([held.held, notices]).toEqual([false, []]);
+    // The question that the letter had booked is not asked as well.
+    jest.advanceTimersByTime(5_000);
+    expect(answers).toHaveLength(0);
+  });
+
+test("Enter behind a question that is still out is asked for as soon as that has its answer (#5539)", async () => {
+  const { input, terminal, answers } = session();
+  const { held } = terminal();
+  held.send("l");
+  jest.advanceTimersByTime(8);
+  held.send("\r");
+  jest.advanceTimersByTime(8);
+  expect(answers).toHaveLength(1);
+  answers.shift()?.();
+  await settle();
+  jest.advanceTimersByTime(8);
+  expect(answers).toHaveLength(1);
+  // Unanswered it stays in doubt, whatever the terminal has printed.
+  input.heard();
+  held.ended();
+  expect(held.held).toBe(true);
+});
+
 test("a paste is asked for once, so that a key long after it is judged again; the terminal's own answers ask nothing", () => {
   const { terminal, answers } = session();
   const { held } = terminal();

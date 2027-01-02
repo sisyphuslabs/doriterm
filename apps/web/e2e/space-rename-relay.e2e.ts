@@ -1,10 +1,9 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { pressNewTab } from "./fixtures.ts";
+import { pairByLink } from "./helper-program.ts";
 import { routeRelaySockets } from "./relay-route.ts";
 import { PRIVATE_RELAY_SKIP } from "./private-relay.ts";
+import { type RelayHost, startRelayHost } from "./relay-terminal.ts";
 import { RUN_DIR } from "./run-dir.ts";
 import { shellEnv } from "./shell-env.ts";
 
@@ -16,39 +15,14 @@ test.use({ serviceWorkers: "block" });
 test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
 
-const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-relay-host.ts");
-let helper: ChildProcess | undefined;
-let reader: AsyncIterator<string> | undefined;
-let relayUrl = "";
-
-/** The next line the helper prints that starts with `prefix`, without the prefix; other lines are skipped. */
-async function nextLine(prefix: string): Promise<string> {
-  const next = await reader?.next();
-  if (next === undefined || next.done === true) throw new Error(`relay-host ended before a ${prefix.trim()} line`);
-  return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-}
+let host: RelayHost;
 
 test.beforeAll(async () => {
   test.setTimeout(180_000);
-  // Playwright sets FORCE_COLOR for its workers; wrangler would colour the line the helper waits for.
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  helper = spawn("bun", [HELPER], {
-    stdio: ["pipe", "pipe", "inherit"],
-    env: { ...inherited, ...shellEnv(RUN_DIR), NO_COLOR: "1" },
-  });
-  if (helper.stdout === null) throw new Error("relay-host has no stdout");
-  reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  ({ relayUrl } = JSON.parse(await nextLine("READY ")) as { relayUrl: string });
+  host = await startRelayHost({ env: shellEnv(RUN_DIR) });
 });
 
-test.afterAll(async () => {
-  const running = helper;
-  if (running === undefined) return;
-  running.kill("SIGTERM");
-  await expect.poll(() => running.exitCode ?? running.signalCode, { timeout: 60_000 }).not.toBeNull();
-  // The helper exits 0 only once its relayed host, hc core included, has stopped cleanly (#2061).
-  expect(running.exitCode).toBe(0);
-});
+test.afterAll(() => host?.stop());
 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Workspace" });
 const spaceRows = (page: Page) =>
@@ -61,15 +35,8 @@ async function pairedDevice(browser: Browser): Promise<Page> {
   const page = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
   await page.setViewportSize({ width: 1440, height: 900 });
   // Pairing dials the link's relay; the workspace then dials the production one, as every release build does (#452).
-  await routeRelaySockets(page, relayUrl);
-  helper?.stdin?.write("PAIR\n");
-  await page.goto(`/pair${await nextLine("LINK ")}`);
-  await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
-  await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("link", { name: "Open terminals" })
-    .or(page.getByRole("button", { name: "Open terminals" }))
-    .click();
+  await routeRelaySockets(page, host.relayUrl);
+  await pairByLink(page, await host.pairingFragment());
   return page;
 }
 

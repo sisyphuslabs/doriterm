@@ -10,7 +10,7 @@ import type { Session } from "./model.ts";
 import type { ListedSpace } from "../layout/listed-space.ts";
 import type { PanelPlace, PhoneSection } from "../layout/phone-route.ts";
 import { holdTyping } from "./pending-typing.ts";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 import { PushedScreen } from "../transitions/pushed-screen.tsx";
 import { PhoneNavBar } from "../transitions/phone-nav-bar.tsx";
 import { PhoneDevicesScreen } from "../devices/phone-devices-screen.tsx";

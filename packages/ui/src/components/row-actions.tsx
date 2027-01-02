@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cn } from "../lib/cn.ts";
-import { ContextMenu } from "./menu.tsx";
+import { ContextMenu } from "./context-menu.tsx";
 import { skipMenuHandler, skipTouchMenu } from "./menu-events.ts";
 
 export interface RowWithActionsProps {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import type { OpenConnection, OpenOptions } from "./connect.ts";
+import type { OpenConnection, OpenOptions } from "./open-connection.ts";
 import { hostFailure } from "./host-failure.ts";
 import {
   DialBudget,

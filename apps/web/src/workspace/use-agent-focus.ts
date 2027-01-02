@@ -2,7 +2,7 @@ import { useSteady } from "@doriface/ui";
 import type { FocusRequest } from "@doriface/protocol/panels";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { focusStep, type FocusTarget } from "./agent-focus.ts";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 
 export interface AgentFocus {
   /** A pane an agent asked this device to show while the person was busy, offered with Go; null when none waits. */

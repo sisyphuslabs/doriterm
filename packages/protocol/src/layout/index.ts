@@ -1,29 +1,21 @@
+export { addTab, editTab, renameSpace, renameTab } from "./document-tabs.ts";
 export {
-  addTab,
   docSpaces,
-  editTab,
   type EntrySpot,
   findSpace,
   findTab,
-  LAYOUT_DOC,
-  moveSpace,
-  moveTab,
-  moveTabToSpace,
-  type MovePicks,
-  readDocument,
-  removeSpace,
-  removeTab,
-  removeTabs,
-  renameSpace,
-  renameTab,
   type SpaceEntry,
   spaceEntries,
   type TabEntry,
-  type TabPick,
   tabEntries,
   tabsOf,
-} from "./document.ts";
-export type { DocSpace, DocTab, NewSpace, ReadDocument } from "./document.ts";
+} from "./document-entries.ts";
+export { LAYOUT_DOC, readDocument } from "./document.ts";
+export { moveSpace, moveTab, moveTabToSpace, type MovePicks } from "./document-move.ts";
+export { removeSpace, removeTab, removeTabs, type TabPick } from "./document-remove.ts";
+export type { DocSpace } from "./document-entries.ts";
+export type { DocTab, ReadDocument } from "./document.ts";
+export type { NewSpace } from "./document-tabs.ts";
 export { closeSet, pinEdit, PINS_DOC, placePinned, readPinsDocument, storedPins } from "./pins.ts";
 export {
   childrenOf,

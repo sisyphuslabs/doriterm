@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import type { ChangesFile, ChangesSummary } from "@doriface/protocol/panels";
 import { Button, cn, EmptyState, Input, ROW_FEEL, Spinner } from "@doriface/ui";
@@ -17,8 +18,7 @@ export function useChanges(connection: HcConnection, folder: string, on: string 
     setShown("reading");
     readChanges(connection, folder, on).then(
       (read) => current && setShown(read),
-      (error: unknown) =>
-        current && setShown({ kind: "refused", reason: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => current && setShown({ kind: "refused", reason: messageOf(error) }),
     );
     return () => {
       current = false;
@@ -83,7 +83,7 @@ function CommitBox(props: {
       if (done.kind === "read") setMessage("");
       else setRefusal(done.reason);
     } catch (error: unknown) {
-      setRefusal(error instanceof Error ? error.message : String(error));
+      setRefusal(messageOf(error));
     } finally {
       setBusy(false);
     }

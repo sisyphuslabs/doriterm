@@ -1,6 +1,6 @@
 import type { WTerm } from "@wterm/react";
 import { CursorOverlay } from "./cursor-overlay.ts";
-import { type FrameTimer, nextFrame } from "./output-pacer.ts";
+import { type FrameTimer, nextFrame } from "./frame-timing.ts";
 
 /** What decides whether a terminal's cursor blinks right now. */
 export interface BlinkState {

@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import type { GitMarks } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
@@ -95,7 +96,7 @@ export function useFileTree(
         );
       };
       void readFolder(connection, join(root, path), on).then(show, (error: unknown) =>
-        show({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
+        show({ phase: "failed", reason: messageOf(error) }),
       );
     },
     [connection, root, on, ask],

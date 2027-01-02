@@ -26,7 +26,7 @@ export interface MachineLayout {
   readonly machineId: string | null;
   /**
    * The permanent id of the core that runs this machine's terminals: this core's own from its hello, an added machine's
-   * from machine.list. What a borrowed pane names its machine by (layout-model.ts); absent or empty when none is known.
+   * from machine.list. What a borrowed pane names its machine by (borrowed.ts); absent or empty when none is known.
    */
   readonly coreId?: string;
   readonly doc: JsonObject | null;

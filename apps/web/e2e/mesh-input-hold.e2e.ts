@@ -1,11 +1,8 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { errors, expect, type Locator, type Page, test } from "@playwright/test";
 import { HOLD_MS } from "../src/terminal/held-input.ts";
+import { type MeshHosts, startMeshHosts } from "./mesh-hosts.ts";
 import { PRIVATE_RELAY_SKIP } from "./private-relay.ts";
-import { routeRelaySockets } from "./relay-route.ts";
 
 // #1489: keys typed into a terminal on another mesh member while that member's line is down. hc drops what is written to
 // such a terminal meanwhile and keeps the stream open, so nothing failed as far as the page could tell. The page holds
@@ -17,64 +14,29 @@ test.use({ serviceWorkers: "block" });
 test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
 
-const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-mesh-hosts.ts");
-let helper: ChildProcess | undefined;
-let reader: AsyncIterator<string> | undefined;
-let relayUrl = "";
+let hosts: MeshHosts;
 let machine = "";
 let page: Page;
 let terminal: Locator;
 
-async function nextLine(prefix: string): Promise<string> {
-  const next = await reader?.next();
-  if (next === undefined || next.done === true) throw new Error(`mesh-hosts ended before a ${prefix.trim()} line`);
-  return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-}
-
 const ANSWERS = { STOP: "STOPPED", BOOT: "BOOTED", START: "STARTED" } as const;
 async function ask(line: keyof typeof ANSWERS): Promise<void> {
-  helper?.stdin?.write(`${line}\n`);
-  await nextLine(ANSWERS[line]);
+  await hosts.ask(line, ANSWERS[line]);
 }
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(300_000);
-  // Playwright sets FORCE_COLOR for its workers; wrangler would colour the line the helper waits for.
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  helper = spawn("bun", [HELPER], { stdio: ["pipe", "pipe", "inherit"], env: { ...inherited, NO_COLOR: "1" } });
-  if (helper.stdout === null) throw new Error("mesh-hosts has no stdout");
-  reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  ({ relayUrl, machine } = JSON.parse(await nextLine("READY ")) as { relayUrl: string; machine: string });
-
-  page = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
-  // Installed before the app loads and left running, so a spec can pause the page's timers while a line is down.
-  await page.clock.install();
-  await routeRelaySockets(page, relayUrl);
-  helper.stdin?.write("PAIR\n");
-  await page.goto(`/pair${await nextLine("LINK ")}`);
-  await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
-  await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("link", { name: "Open terminals" })
-    .or(page.getByRole("button", { name: "Open terminals" }))
-    .click();
-  const row = page
-    .getByRole("button", { name: /\bon-b\b/ })
-    .filter({ hasText: machine })
-    .first();
-  await expect(row).toBeVisible({ timeout: 60_000 });
-  await row.click();
-  terminal = page.locator(`[data-terminal^="${machine}/"]:visible`).first();
-  await expect(terminal).toContainText("$", { timeout: 30_000 });
-  await terminal.click();
+  hosts = await startMeshHosts();
+  ({ machine } = hosts);
+  // The clock is installed before the app loads and left running, so a spec can pause the page's timers while a line is
+  // down.
+  page = await hosts.pairedPage(browser, (opened) => opened.clock.install());
+  terminal = await hosts.openOnB(page);
 });
 
 test.afterAll(async () => {
   await page?.context().close();
-  const running = helper;
-  if (running === undefined) return;
-  running.kill("SIGTERM");
-  await expect.poll(() => running.exitCode ?? running.signalCode, { timeout: 90_000 }).not.toBeNull();
+  await hosts?.stop();
 });
 
 /**

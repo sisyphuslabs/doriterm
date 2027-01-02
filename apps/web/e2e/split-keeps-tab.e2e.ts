@@ -194,6 +194,51 @@ test("a split from a tab saved while its terminal starts focuses the new pane, a
   }
 });
 
+const answersStart = (frame: string): boolean => frame.includes('"result":{"address"');
+
+for (const later of ["a split", "a second new tab"] as const)
+  test(`a new tab whose start is answered right behind the one of ${later} asked for after it opens behind that one`, async ({
+    page,
+  }) => {
+    clearLayout();
+    const link = await routeHcSocket(page);
+    await page.goto("/");
+    let first = "";
+    const firstAnswer = link.holdFromHost((frame) => {
+      if (answersStart(frame)) first ||= frame;
+      return frame === first;
+    });
+    await pressNewTab(
+      page
+        .getByRole("button", { name: "New tab" })
+        .or(page.getByRole("button", { name: "New terminal" }))
+        .first(),
+    );
+    // Listed by the feed before its start is answered.
+    const earlier = page.locator("#tab-panel-transient [data-terminal]");
+    await expect(earlier).toContainText("$", { timeout: 15_000 });
+    const earlierAddress = (await earlier.getAttribute("data-terminal")) ?? "";
+    const answered = Promise.withResolvers<void>();
+    const laterAnswer = link.holdFromHost((frame) => {
+      if (!answersStart(frame) || frame === first) return false;
+      answered.resolve();
+      return true;
+    });
+    if (later === "a split") await page.getByRole("button", { name: "Split right" }).first().click();
+    else await pressNewTab(page.getByRole("button", { name: "New tab" }).first());
+    await answered.promise;
+
+    // Both in one turn of the page, before the later terminal's view is there to take the keyboard.
+    laterAnswer();
+    firstAnswer();
+    const selected = page.locator('[role="tabpanel"]:not([hidden]) [data-focused="true"] [data-terminal]');
+    await expect(page.locator('[role="tabpanel"]:not(#tab-panel-transient) [data-terminal]')).toHaveCount(2, {
+      timeout: 15_000,
+    });
+    await expect(selected.getByRole("textbox")).toBeFocused();
+    await expect(selected).not.toHaveAttribute("data-terminal", earlierAddress);
+  });
+
 test("a split that starts while the person types in the sidebar filter leaves the keyboard there", async ({ page }) => {
   const link = await routeHcSocket(page);
   await page.goto("/");

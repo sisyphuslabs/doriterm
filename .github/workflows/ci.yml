@@ -863,7 +863,7 @@ jobs:
           CI: "1"
           E2E_EXPECT_SIZE_CONTROL: "on"
         run: |
-          specs="e2e/terminal-links-reattach.e2e.ts e2e/attach-two-sizes.e2e.ts e2e/pane-resize-viewers.e2e.ts e2e/phone-retarget.e2e.ts e2e/divider-drag-resize.e2e.ts e2e/resize-veil.e2e.ts e2e/split-resize.e2e.ts e2e/terminal-resize-scroll.e2e.ts"
+          specs="e2e/terminal-links-reattach.e2e.ts e2e/attach-two-sizes.e2e.ts e2e/pane-resize-viewers.e2e.ts e2e/phone-retarget.e2e.ts e2e/divider-drag-resize.e2e.ts e2e/resize-veil.e2e.ts e2e/split-resize.e2e.ts e2e/terminal-resize-scroll.e2e.ts e2e/two-widths-history.e2e.ts"
           # A name that matches no file would run nothing and still pass.
           for spec in $specs; do test -f "$spec" || { echo "::error::$spec does not exist"; exit 1; }; done
           bun run test:e2e $specs

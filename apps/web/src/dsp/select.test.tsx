@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterAll, expect, test } from "bun:test";
 import type { DspNode } from "./document.ts";
 import { SurfaceProvider } from "./interaction.tsx";
-import { Select } from "./kinds-controls.tsx";
+import { Select } from "./controls/select.tsx";
 
 const registered = !GlobalRegistrator.isRegistered;
 if (registered) GlobalRegistrator.register();

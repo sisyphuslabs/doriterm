@@ -1,4 +1,4 @@
-import { type FrameTimer, nextFrame } from "./output-pacer.ts";
+import { type FrameTimer, nextFrame } from "./frame-timing.ts";
 
 export interface EndHolder {
   readonly stop: () => void;

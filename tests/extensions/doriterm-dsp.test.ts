@@ -1210,7 +1210,7 @@ describe("doriterm-dsp slash-command popups", () => {
     harness.sendKey("\r", () => harness.editor.insert("\n"));
     await harness.waitFor((node) => findNode(node, "dock/bar/think")?.["open"] === true, "think picker opens");
 
-    // The client sends this same toggle event when a pick, or an outside click, closes the picker (kinds-controls.tsx).
+    // The client sends this same toggle event when a pick, or an outside click, closes the picker (controls/select.tsx).
     harness.sendEvent({ ev: "toggle", id: "dock/bar/think", open: false });
     await harness.waitFor((node) => findNode(node, "dock/bar/think")?.["open"] === false, "think picker closes");
 

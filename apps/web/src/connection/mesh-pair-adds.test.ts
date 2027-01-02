@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { MeshConnections, type MemberConnection, type StoreFactory } from "./mesh-connections.ts";
+import { MeshConnections } from "./mesh-connections.ts";
+import { type MemberConnection, type StoreFactory } from "./held-members.ts";
 import { DEFAULT_SETTINGS, type ConnectionSettings } from "./settings.ts";
 
 /** What a pairing hands over for one machine: the selected host, with no roster of its own. */

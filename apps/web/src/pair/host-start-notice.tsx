@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -47,7 +48,7 @@ export function HostStartNotice({
       })
       .catch((error: unknown) => {
         setInstalling(null);
-        setInstallError({ error: error instanceof Error ? error.message : String(error) });
+        setInstallError({ error: messageOf(error) });
       });
   };
   return (

@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
 import { useEffect, useEffectEvent, useState } from "react";
 import { endedAnyway } from "./session-actions.ts";
@@ -45,7 +46,7 @@ export function useSessionQuestion(
     work().then(
       () => (askNow.current === ask ? onDone() : undefined),
       (cause: unknown) => {
-        const error = cause instanceof Error ? cause.message : String(cause);
+        const error = messageOf(cause);
         if (askNow.current !== ask) return console.error(`${ask.kind} ${ask.address}: ${error}`);
         setAction({ error, endedDespite: endedAnyway(cause) });
       },

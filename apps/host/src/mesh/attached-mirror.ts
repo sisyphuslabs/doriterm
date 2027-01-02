@@ -1,7 +1,7 @@
 import { fallbacks } from "@doriface/mesh";
-import type { MachineView } from "@doriface/protocol";
-import { addRefusalOf, messageOf } from "./add-refusal.ts";
-import { ATTACHED_DOC, type AttachedMachine, attachedDocOf, type LineForms, parseAttachedDoc } from "./attached-doc.ts";
+import { ATTACHED_DOC, type MachineView, messageOf } from "@doriface/protocol";
+import { addRefusalOf } from "./add-refusal.ts";
+import { type AttachedMachine, attachedDocOf, type LineForms, parseAttachedDoc } from "./attached-doc.ts";
 import { ATTACHED_ADD_LIMITS, AddPacer, type Paced, runLimited } from "./attached-pacing.ts";
 import type { Clock } from "./clock.ts";
 import type { HcMachines } from "./hc-machines.ts";
@@ -21,6 +21,8 @@ export interface AttachedMirrorOptions extends LineForms {
   readonly selfHostId: string;
   readonly clock: Clock;
   readonly log: (line: string) => void;
+  /** Whether this host cuts its line to that machine off when it falls silent, as it last started one (#5322). */
+  readonly cutsOff: (machine: MachineView) => boolean;
   /** Whether this core's attached document is this host's to write, with that many machines to list in it (#5583). */
   readonly writes?: (machines: number) => Promise<boolean>;
 }
@@ -99,7 +101,7 @@ export class AttachedMirror {
     const { machines, docs, selfHostId, log } = this.#options;
     const list = await machines.list();
     const inView = machinesOf(view).some((member) => member.hostId === selfHostId);
-    const own = () => attachedDocOf(selfHostId, list, view, this.#options);
+    const own = () => attachedDocOf(selfHostId, list, view, this.#options, this.#options.cutsOff);
     if ((await this.#options.writes?.(own().machines.length)) ?? true) {
       await publishAttached(docs, own, selfHostId).catch((error: unknown) =>
         log(`mesh: cannot write this host's attached machines: ${messageOf(error)}`),

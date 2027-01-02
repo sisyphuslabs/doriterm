@@ -9,7 +9,8 @@ import { act, createElement, type ReactNode, useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useKeyboardClaim } from "../terminal/use-keyboard-claim.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
-import { type Layout, useLayout } from "./use-layout.ts";
+import { type Layout } from "./tab-layout.ts";
+import { useLayout } from "./use-layout.ts";
 import { type MachineRuns, useMachineRuns } from "./use-machine-runs.ts";
 import { CATCHER_ATTRIBUTES, useTypeAhead } from "./use-type-ahead.ts";
 

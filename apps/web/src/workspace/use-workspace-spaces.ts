@@ -4,7 +4,7 @@ import { spaceIdOfKey } from "../layout/view.ts";
 import { useCallback, useEffect, useMemo } from "react";
 import { nextAfterClosing, phoneSpaces } from "./phone-space-rows.ts";
 import { spacesInOrder } from "./sidebar-model.ts";
-import { findTerminal, tabInstance } from "../layout/layout-model.ts";
+import { findTerminal, tabInstance } from "../layout/find-tab.ts";
 import { liveTabs, spaceOfAddress, type Session } from "./model.ts";
 import type { ListedSpace } from "../layout/listed-space.ts";
 import { useSpaceMove } from "./space-order.ts";
@@ -55,7 +55,12 @@ export function useWorkspaceSpaces(
       unreadable: (machine: string | null) => layouts.find((each) => each.machine === machine)?.unreadable,
     };
   }, [coreId, readLayouts, fed.loaded, layouts]);
-  return { spaceSelection, countsRead, selectSpace, spaceKeys, spacesRead };
+  // The space with no tab the person picked: the workspace over the panes starts a shell in it (#5378).
+  const emptySpace =
+    layout.selectedSpace === null || layout.active !== null
+      ? undefined
+      : spaces.find((each) => each.id === layout.selectedSpace);
+  return { emptySpace, spaceSelection, countsRead, selectSpace, spaceKeys, spacesRead };
 }
 
 export function usePhoneSpace(
@@ -65,6 +70,9 @@ export function usePhoneSpace(
   spacesRead: boolean,
 ) {
   const listedSpace = phone.space === null ? undefined : spaces.find((each) => each.id === phone.space);
+  // Back says where it goes: the space it was opened from, by name once the spaces are read (the chevron alone until
+  // then), else the Spaces list when it was opened from there.
+  const backTo = phone.space === null ? (phone.section === "spaces" ? "Spaces" : null) : (listedSpace?.name ?? "");
   const phoneSpace: ListedSpace | "loading" | null =
     phone.space === null ? null : (listedSpace ?? (spacesRead ? null : "loading"));
   // The space's Files state is its inspector's (the doriterm.ui doc), shared with the desktop and every other device:
@@ -100,7 +108,7 @@ export function usePhoneSpace(
   useEffect(() => {
     if (spaceGone) dropSpace();
   }, [spaceGone, dropSpace]);
-  return { listedSpace, phoneSpace, phoneUi, phoneRecent, openOnPhone };
+  return { backTo, listedSpace, phoneSpace, phoneUi, phoneRecent, openOnPhone };
 }
 
 export function phoneTabClose(

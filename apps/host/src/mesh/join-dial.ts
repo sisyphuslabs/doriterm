@@ -10,7 +10,7 @@ import {
   secureLink,
 } from "@doriface/crypto";
 import { checkName } from "@doriface/mesh";
-import { meshLeaveWords } from "@doriface/protocol";
+import { meshLeaveWords, messageOf } from "@doriface/protocol";
 import {
   connectRelayClient,
   type CreateSocket,
@@ -34,7 +34,6 @@ import { MeshStore } from "../state/mesh.ts";
 import { PairingStore } from "../state/pairing.ts";
 import { SuitePins } from "../state/suite-pins.ts";
 import { type JoinTarget, type MeshInvite, meshInviteOf } from "@doriface/mesh/join";
-import { messageOf } from "./add-refusal.ts";
 import { InMeshRefused } from "./in-mesh-refused.ts";
 import { JoinRefused } from "./invite.ts";
 import { JOINER_EXPECTS, MeshLines } from "./lines.ts";

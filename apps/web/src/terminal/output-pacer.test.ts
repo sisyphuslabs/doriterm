@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { dirname, join } from "node:path";
-import { FRAME_BYTES, OutputPacer, SYNCHRONIZED_HOLD_CAP_MS, SYNCHRONIZED_UNPACED_MS } from "./output-pacer.ts";
+import { FRAME_BYTES } from "./catch-up.ts";
+import { OutputPacer } from "./output-pacer.ts";
+import { SYNCHRONIZED_HOLD_CAP_MS, SYNCHRONIZED_UNPACED_MS } from "./held-update.ts";
 import { bytes, CLOSE, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";
 
 describe("OutputPacer.busy", () => {

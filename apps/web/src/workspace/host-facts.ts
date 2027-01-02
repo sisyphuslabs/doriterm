@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { HOST_INFO_DOC, type HostInfo, type MachineView, parseHostInfo } from "@doriface/protocol";
 import { createContext, use, useEffect, useMemo, useState } from "react";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
 
 /** What a machine's host wrote about it (null: this machine), or undefined when it wrote nothing or could not be asked. */

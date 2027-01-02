@@ -25,14 +25,7 @@ test.beforeAll(async ({ browser }) => {
     await noteAnswers(fresh);
     await fresh.addInitScript(() => void Reflect.set(window, "__dorifaceAttachLog", []));
   });
-  await page
-    .getByRole("button", { name: /\bon-b\b/ })
-    .filter({ hasText: hosts.machine })
-    .first()
-    .click({ timeout: 60_000 });
-  const shown = page.locator(`[data-terminal^="${hosts.machine}/"]:visible`).first();
-  await expect(shown).toContainText("$", { timeout: 30_000 });
-  address = (await shown.getAttribute("data-terminal")) ?? "";
+  address = (await (await hosts.openOnB(page)).getAttribute("data-terminal")) ?? "";
   terminal = page.locator(`[data-terminal="${address}"]`);
 });
 

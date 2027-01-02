@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { MouseEvent, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
-import { type TabActions, TabItem, type TabItemProps, type TabOffers, type WorkspaceTab } from "./tab-item.tsx";
+import { type TabActions, type TabItemProps, type TabOffers, type WorkspaceTab } from "./workspace-tab.ts";
+import { TabItem } from "./tab-item.tsx";
 
 const OFFERS: TabOffers = { move: false, rename: true, newTab: true, pin: true, close: true, closeSet: true };
 

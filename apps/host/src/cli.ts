@@ -42,6 +42,7 @@ import { defaultStateDir } from "./state/files.ts";
 import { resolveRelayTraffic } from "./relay/traffic.ts";
 import { RESUME_EXEC, resumeExecCommand } from "./resume/resume-exec.ts";
 import { TOKEN_VAR } from "./resume/run-tokens.ts";
+import { SSH_LINE, sshLineCommand } from "./mesh/ssh-line.ts";
 import { hostProfile, serveDefaults } from "./state/profile.ts";
 import { systemLogOf } from "./system-log/system-log.ts";
 import { recordUpdate } from "./telemetry/host-events.ts";
@@ -79,6 +80,7 @@ async function main(args: readonly string[]): Promise<void> {
     "verify-release": (given) => verifyReleaseCommand(given, out),
     [RESUME_EXEC]: resumeExecCommand,
     [CONTROL_REQUEST]: controlRequestCommand,
+    [SSH_LINE]: sshLineCommand,
   };
   const run = command === undefined ? undefined : coded[command];
   if (run !== undefined) {

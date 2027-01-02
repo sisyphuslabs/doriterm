@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { Pairing } from "../state/devices.ts";
 import type { JoinMark } from "./join-mark.ts";
 import type { SystemLog } from "./system-log.ts";
@@ -9,7 +10,7 @@ export function joinMarks(system: SystemLog | undefined, hostId: string, log: (l
     system?.write(hostId, mark).catch((error: unknown) => {
       if (said) return;
       said = true;
-      log(`system log: who comes in is not written there: ${error instanceof Error ? error.message : String(error)}`);
+      log(`system log: who comes in is not written there: ${messageOf(error)}`);
     });
   };
   return {

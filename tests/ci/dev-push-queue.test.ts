@@ -255,6 +255,7 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
     "deploy-web-pr.yml",
     "from-zero.yml",
     "input-comparison.yml",
+    "old-openssh.yml",
     "perf.yml",
     "react-doctor.yml",
     "render-bench.yml",

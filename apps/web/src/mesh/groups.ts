@@ -164,13 +164,38 @@ export interface Disagreement {
   readonly names: readonly string[];
 }
 
-/** The pinned via form of a mesh line (design section 7.2); what it dials is its last word, a hostId. */
-const MESH_LINE = / connect --mesh --state-dir '(?:[^']|'\\'')*' (\S+)$/;
+/**
+ * The pinned via forms of a host's lines (design section 7.2): what follows is a member's hostId, and for a machine added
+ * on that member (#2997) its name there. The path is quoted for `sh`, on Windows with double quotes.
+ */
+const OWN_LINE = / connect --(mesh|attached) --state-dir (?:'(?:[^']|'\\'')*'|"[^"]*") (\S+)(?: (\S+))?$/;
+
+/** The member that a line of this form goes to and, for a machine added there, what that member calls it. */
+function ownLine(machine: MachineView): { readonly hostId: string; readonly name: string | undefined } | undefined {
+  const [, kind, hostId = "", name] = (machine.via === true && OWN_LINE.exec(machine.target)) || [];
+  return HOST_ID_PATTERN.test(hostId) && (kind === "attached") === (name !== undefined) ? { hostId, name } : undefined;
+}
 
 /** The member a machine.list entry is the mesh line to, or undefined for any other machine. */
 export function meshLineHostId(machine: MachineView): string | undefined {
-  const dialed = machine.via === true ? MESH_LINE.exec(machine.target)?.[1] : undefined;
-  return dialed !== undefined && HOST_ID_PATTERN.test(dialed) ? dialed : undefined;
+  const line = ownLine(machine);
+  return line?.name === undefined ? line?.hostId : undefined;
+}
+
+/** A machine added by hand on a member: that member, as this core calls it, and the machine's name there. */
+export interface AddedOnMember {
+  readonly member: string;
+  readonly hostId: string;
+  readonly name: string;
+}
+
+/** Where the machine called `machine` here was added by hand, when that was on a member this core has a line to. */
+export function addedOnMember(machine: string | undefined, views: readonly MachineView[]): AddedOnMember | undefined {
+  const view = views.find((each) => each.name === machine);
+  const line = view === undefined ? undefined : ownLine(view);
+  if (line?.name === undefined) return undefined;
+  const member = views.find((each) => meshLineHostId(each) === line.hostId);
+  return member === undefined ? undefined : { member: member.name, hostId: line.hostId, name: line.name };
 }
 
 /**

@@ -1,6 +1,8 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { KittyPngTranscoder, MAX_PAYLOAD_BYTES, MAX_PNG_BYTES, type PngDecoder, type Rgba } from "./kitty-png.ts";
+import { KittyPngTranscoder } from "./kitty-png.ts";
+import { MAX_PAYLOAD_BYTES, MAX_PNG_BYTES } from "./kitty-commands.ts";
+import { type PngDecoder, type Rgba } from "./png-decoder.ts";
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");

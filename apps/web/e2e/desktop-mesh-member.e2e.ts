@@ -1,8 +1,5 @@
-import type { ChildProcess } from "node:child_process";
-import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { expect, type Page, test } from "@playwright/test";
+import { type MeshHosts, startMeshHosts } from "./mesh-hosts.ts";
 import { JOIN_ENTRY_URL, serveJoinEntry } from "./mesh-join-entry.ts";
 import { openSettingsSection } from "./settings-sections.ts";
 
@@ -13,47 +10,21 @@ import { openSettingsSection } from "./settings-sections.ts";
 test.use({ serviceWorkers: "block" });
 test.setTimeout(300_000);
 
-const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-mesh-hosts.ts");
 const TOKEN = "desktop-mesh-member-token-0123456789";
 
-let helper: ChildProcess | undefined;
-let reader: AsyncIterator<string> | undefined;
-let ready: { readonly loopbackUrl: string; readonly aHostId: string } | undefined;
-
-async function nextLine(prefix: string): Promise<string> {
-  const next = await reader?.next();
-  if (next === undefined || next.done === true) throw new Error(`mesh-hosts ended before a ${prefix.trim()} line`);
-  return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-}
-
-async function ask(line: string, prefix: string): Promise<string> {
-  helper?.stdin?.write(`${line}\n`);
-  return nextLine(prefix);
-}
+let hosts: MeshHosts;
 
 test.beforeAll(async () => {
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  helper = spawn("bun", [HELPER], {
-    stdio: ["pipe", "pipe", "inherit"],
-    env: { ...inherited, NO_COLOR: "1", LOOPBACK_TOKEN: TOKEN },
-  });
-  if (helper.stdout === null) throw new Error("mesh-hosts has no stdout");
-  reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  ready = JSON.parse(await nextLine("READY ")) as { loopbackUrl: string; aHostId: string };
+  hosts = await startMeshHosts({ loopbackToken: TOKEN });
 });
 
-test.afterAll(async () => {
-  const running = helper;
-  if (running === undefined) return;
-  running.kill("SIGTERM");
-  await expect.poll(() => running.exitCode ?? running.signalCode, { timeout: 90_000 }).not.toBeNull();
-});
+test.afterAll(() => hosts?.stop());
 
 test("the desktop app on its own computer's host becomes a member of that host's mesh, so the Soniox key can be set", async ({
   page,
 }) => {
-  const own = ready;
-  if (own === undefined || own.loopbackUrl === "") throw new Error("mesh-hosts named no loopback address for a");
+  const own = hosts;
+  if (own.loopbackUrl === "") throw new Error("mesh-hosts named no loopback address for a");
   const settings = { mode: "loopback", loopbackUrl: own.loopbackUrl, token: TOKEN, hostId: "" };
   // The page is the desktop app's own window: its shell starts this computer's host and hands the page its endpoint.
   await page.addInitScript(
@@ -76,7 +47,7 @@ test("the desktop app on its own computer's host becomes a member of that host's
   await expect
     .poll(
       async () => {
-        const held: unknown = JSON.parse(await ask("STATUS", "MEMBERS "));
+        const held: unknown = JSON.parse(await hosts.ask("STATUS", "MEMBERS "));
         const count = (machine: "a" | "b"): number => {
           const list: unknown = typeof held === "object" && held !== null ? Reflect.get(held, machine) : undefined;
           return Array.isArray(list) ? list.length : 0;
@@ -134,7 +105,9 @@ const digits = (fingerprint: string): string => fingerprint.replaceAll(" ", "");
 
 /** The names a's own mesh status lists. */
 const memberNames = async (): Promise<string[]> => {
-  const held = JSON.parse(await ask("STATUS", "MEMBERS ")) as { readonly a: readonly { readonly name: string }[] };
+  const held = JSON.parse(await hosts.ask("STATUS", "MEMBERS ")) as {
+    readonly a: readonly { readonly name: string }[];
+  };
   return held.a.map((member) => member.name);
 };
 
@@ -142,8 +115,8 @@ test("the desktop app shows no join card for itself, and one for another device 
   page,
   browser,
 }) => {
-  const own = ready;
-  if (own === undefined || own.loopbackUrl === "") throw new Error("mesh-hosts named no loopback address for a");
+  const own = hosts;
+  if (own.loopbackUrl === "") throw new Error("mesh-hosts named no loopback address for a");
   const waiting = waitingJoins(page);
   const settings = { mode: "loopback", loopbackUrl: own.loopbackUrl, token: TOKEN, hostId: "" };
   await page.addInitScript(
@@ -201,7 +174,7 @@ test("the desktop app shows no join card for itself, and one for another device 
         if (typeof joinMesh !== "function") throw new Error("the join entry exports no join");
         await Reflect.apply(joinMesh, loaded, [fragment, name]);
       },
-      { specifier: JOIN_ENTRY_URL, fragment: await ask("MESH", "LINK "), name: mine.name },
+      { specifier: JOIN_ENTRY_URL, fragment: await hosts.ask("MESH", "LINK "), name: mine.name },
     );
     joined.catch(() => undefined);
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { MeshConnections, type MemberConnection } from "./mesh-connections.ts";
+import { MeshConnections } from "./mesh-connections.ts";
+import { type MemberConnection } from "./held-members.ts";
 import { type ConnectionSettings, DEFAULT_SETTINGS, loadSettings } from "./settings.ts";
 
 // Every window of the app holds its own copy of the paired machines and writes to the one localStorage they share.

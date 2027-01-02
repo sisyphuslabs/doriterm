@@ -1,15 +1,4 @@
-import {
-  IconButton,
-  MachineHeader,
-  RowWithActions,
-  SidebarSection,
-  SpaceRow,
-  cn,
-  type Space,
-  type Waiting,
-  waitingProps,
-} from "@doriface/ui";
-import { Plus } from "lucide-react";
+import { MachineHeader, RowWithActions, SidebarSection, SpaceRow, cn, type Space } from "@doriface/ui";
 import { use, useMemo, useRef, useState } from "react";
 import { CountsReadContext } from "../devices/use-machine-counts.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
@@ -24,7 +13,6 @@ import { removable } from "./machine-removal.ts";
 import { SpaceList, type SpaceReorder } from "./space-list.tsx";
 import { SpaceNameInput } from "./space-name-input.tsx";
 import { filterMachineGroups, filterSpaces } from "./sidebar-filter.ts";
-import { FilterButton } from "./sidebar-filter-field.tsx";
 import { machineGroups } from "./sidebar-model.ts";
 import { useCollapsed, useSpaceColors } from "./sidebar-prefs.ts";
 import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
@@ -32,6 +20,8 @@ import { useMachineReorder } from "./use-machine-reorder.tsx";
 import { useSpaceSelection } from "../layout/space-selection.ts";
 import { useMachinesContext } from "../roster/use-machines.ts";
 import { useCutOff, useLines } from "../roster/line-wait.ts";
+import { NewSpaceThere } from "./new-space-there.tsx";
+import { sectionHeading } from "./section-heading.tsx";
 
 export interface SpacesGroupProps {
   /** Opens a machine's first terminal, from its header. */
@@ -47,28 +37,6 @@ export interface SpacesGroupProps {
 
 const ALARM = new Set(["unreachable", "needs_login"]);
 const COMING_STATES = new Set(["connecting", "unreachable"]);
-
-/**
- * herdr-app's row under a machine with no spaces yet: starts the first one there. It is a ghost Button's inks, so its
- * disabled state dims with them, never a fade over its label (#1243).
- */
-function NewSpaceThere({ waiting, onClick }: { readonly waiting: Waiting | null; readonly onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      {...waitingProps(waiting)}
-      onClick={onClick}
-      className={cn(
-        "flex h-(--row) min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground/85 outline-none",
-        "not-data-disabled:hover:bg-hover not-data-disabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        "data-disabled:text-disabled-ink data-disabled:[&_svg]:text-disabled-glyph",
-      )}
-    >
-      <Plus aria-hidden className="size-4 shrink-0" />
-      <span className="truncate">New space there</span>
-    </button>
-  );
-}
 
 /**
  * The spaces. With one machine they are one list whose header starts a new space; once more than one machine is
@@ -298,34 +266,4 @@ function SpacesLists({
       )}
     </SidebarSection>
   );
-}
-
-/** A grouped list has per-machine counts and actions. The phone and rail already have their own controls. */
-function sectionHeading({
-  count,
-  local,
-  rail,
-  phone,
-  filterable,
-  start,
-  waiting,
-}: Pick<SpacesGroupProps, "rail" | "phone" | "filterable"> & {
-  readonly count: number | undefined;
-  readonly local: MachineEntry | undefined;
-  readonly start: () => void;
-  readonly waiting: Waiting | null;
-}) {
-  const label = count === undefined ? {} : { count };
-  const showFilter = filterable && !rail;
-  const showNew = count !== undefined && local !== undefined && !rail && !phone;
-  if (!showFilter && !showNew) return label;
-  return {
-    ...label,
-    action: (
-      <span className="-mr-1 flex items-center gap-0.5">
-        {showFilter ? <FilterButton /> : null}
-        {showNew ? <IconButton label="New space" icon={<Plus />} waiting={waiting} onClick={start} /> : null}
-      </span>
-    ),
-  };
 }

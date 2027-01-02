@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { useCommittedRef } from "@doriface/ui";
 import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal } from "@doriface/protocol";
@@ -32,7 +33,7 @@ export async function resumeEnds(
       if (!stillWanted()) return;
       if (isGone(cause)) ends.remove(end.address, end);
       else {
-        const reason = cause instanceof Error ? cause.message : String(cause);
+        const reason = messageOf(cause);
         console.error(`finish the End of ${end.address} later: ${reason}`);
       }
     }

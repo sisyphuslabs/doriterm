@@ -4,7 +4,7 @@ import { useCommittedRef } from "@doriface/ui";
 import { useEffect, useMemo, useState } from "react";
 import { docCalls } from "../roster/doc-calls.ts";
 import { LayoutDocs } from "../roster/docs.ts";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 
 export interface AskDocs {
   readonly docs: LayoutDocs;

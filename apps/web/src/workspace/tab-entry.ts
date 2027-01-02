@@ -1,6 +1,7 @@
 import { STATUS_ORDER, type WorkspaceTab } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
-import { type LayoutTab, tabInstanceOf } from "../layout/layout-model.ts";
+import { type LayoutTab } from "../layout/layout-model.ts";
+import { tabInstanceOf } from "../layout/find-tab.ts";
 import { programKind, type Session, tabName, tabTitle } from "./model.ts";
 import { panelId } from "./tab-identifiers.ts";
 import { panelIcon } from "./panel-icon.tsx";

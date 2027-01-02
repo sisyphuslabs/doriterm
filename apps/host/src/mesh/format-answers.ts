@@ -1,34 +1,14 @@
-import { isRecord, readJson, writePrivateJson } from "../state/files.ts";
-import { messageOf } from "./add-refusal.ts";
 import type { FormatSupport } from "./format-readiness.ts";
+import { type PeerFile, PeerValues } from "./peer-file.ts";
 
 /** In the host's state dir: what each machine last said it reads, kept across restarts. */
 export const FORMATS_FILE = "mesh-formats.json";
 
-/** Where the answers are kept, and where a file that cannot be read or written is reported. */
-export interface AnswerFile {
-  readonly path: string;
-  readonly log: (line: string) => void;
-}
-
 const sameReads = (a: readonly number[] | undefined, b: readonly number[] | undefined): boolean =>
   a === b || (a !== undefined && b !== undefined && a.length === b.length && a.every((value, i) => value === b[i]));
 
-function loaded(file: AnswerFile): readonly (readonly [string, readonly number[]])[] {
-  try {
-    const value = readJson(file.path);
-    if (value === undefined) return [];
-    if (!isRecord(value) || value["v"] !== 1 || !isRecord(value["reads"])) throw new Error("not a format answer file");
-    return Object.entries(value["reads"]).flatMap(([hostId, reads]) =>
-      Array.isArray(reads) && reads.every((format) => Number.isSafeInteger(format))
-        ? [[hostId, reads as readonly number[]] as const]
-        : [],
-    );
-  } catch (error) {
-    file.log(`mesh: format answers not read, asked again: ${messageOf(error)}`);
-    return [];
-  }
-}
+const readsOf = (stored: unknown): readonly number[] | undefined =>
+  Array.isArray(stored) && stored.every((format) => Number.isSafeInteger(format)) ? stored : undefined;
 
 /**
  * Not a record on purpose: a capability written into the signed DAG is the very thing an older member cannot read. With a
@@ -36,19 +16,17 @@ function loaded(file: AnswerFile): readonly (readonly [string, readonly number[]
  * said last, instead of holding every client admission back until it is back (#3069). A later answer replaces it.
  */
 export class FormatAnswers {
-  readonly #reads = new Map<string, readonly number[] | undefined>();
-  readonly #file: AnswerFile | undefined;
+  readonly #reads: PeerValues<readonly number[] | undefined>;
 
-  constructor(file?: AnswerFile) {
-    this.#file = file;
-    if (file !== undefined) for (const [hostId, reads] of loaded(file)) this.#reads.set(hostId, reads);
+  constructor(file?: PeerFile) {
+    this.#reads = new PeerValues<readonly number[] | undefined>(
+      { what: "format answers", field: "reads", parse: readsOf, stored: (reads) => reads, durable: true },
+      file,
+    );
   }
 
   record(hostId: string, reads: readonly number[] | undefined): void {
-    const known = this.#reads.has(hostId);
-    const before = this.#reads.get(hostId);
-    this.#reads.set(hostId, reads);
-    if (!known || !sameReads(before, reads)) this.#save();
+    if (!this.#reads.has(hostId) || !sameReads(this.#reads.get(hostId), reads)) this.#reads.set(hostId, reads);
   }
 
   /**
@@ -58,27 +36,10 @@ export class FormatAnswers {
    * a statement from every machine it has ever met. The review of #956 asked for it.
    */
   keep(signPubs: ReadonlySet<string>): void {
-    let dropped = false;
-    for (const hostId of this.#reads.keys()) {
-      if (signPubs.has(hostId)) continue;
-      this.#reads.delete(hostId);
-      dropped = true;
-    }
-    if (dropped) this.#save();
+    this.#reads.keep(signPubs);
   }
 
   all(): readonly FormatSupport[] {
-    return [...this.#reads].map(([hostId, reads]) => ({ hostId, reads }));
-  }
-
-  #save(): void {
-    const file = this.#file;
-    if (file === undefined) return;
-    const reads = Object.fromEntries([...this.#reads].filter(([, held]) => held !== undefined));
-    try {
-      writePrivateJson(file.path, { v: 1, reads });
-    } catch (error) {
-      file.log(`mesh: format answers not kept: ${messageOf(error)}`);
-    }
+    return this.#reads.all().map(([hostId, reads]) => ({ hostId, reads }));
   }
 }

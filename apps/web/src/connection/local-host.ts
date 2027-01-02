@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { type ConnectionSettings, isConfigured } from "./settings.ts";
 import { loadPairing, type PairedConnections, type Pairing, type PairingWaitOptions } from "../pair/load-handshake.ts";
 import { deviceName } from "../device/device-name.ts";
@@ -69,7 +70,7 @@ export const opensOnWorkspace = (settings: ConnectionSettings, desktop: boolean)
 /** Why this computer's host did not start: the shell's typed failure, or any other error as an unknown one. */
 export function startFailure(cause: unknown): HostStartFailure {
   if (cause instanceof HostStartError) return cause.failure;
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = messageOf(cause);
   return { code: "unknown", message, details: message };
 }
 

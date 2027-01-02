@@ -6,7 +6,8 @@ import { GhosttyCore } from "@wterm/ghostty";
 import { terminal } from "../roster/fake-core.test-support.ts";
 import type { Backfill } from "./history-backfill.ts";
 import { deliverOutput } from "./output-delivery.ts";
-import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
+import { FRAME_BYTES } from "./catch-up.ts";
+import { OutputPacer } from "./output-pacer.ts";
 import { RepaintLines } from "./repaint-lines.ts";
 
 const encoder = new TextEncoder();

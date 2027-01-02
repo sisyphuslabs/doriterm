@@ -375,7 +375,7 @@ test.describe("on a phone", () => {
     await page.keyboard.press("Enter");
     await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
     await page.keyboard.type("sleep 1; for i in $(seq 1 400); do echo away-$i; done");
-    await page.keyboard.press("Enter");
+    await keyArrived(link, "\r", () => page.keyboard.press("Enter"));
     await link.drop(true);
     await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toContain("away-400");
     await page.goBack();

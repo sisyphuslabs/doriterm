@@ -30,7 +30,7 @@ function threeMembers(closeRevokedOnMerge = false) {
     }
   };
   const [atA, atB, atC] = [a, b, c].map((member) =>
-    net.add(member, records, closeRevokedOnMerge ? closeOnMerge(member.name) : undefined),
+    net.add(member, records, { onView: closeRevokedOnMerge ? closeOnMerge(member.name) : undefined }),
   );
   if (atA === undefined || atB === undefined || atC === undefined) throw new Error("no hosts");
   const sync = {

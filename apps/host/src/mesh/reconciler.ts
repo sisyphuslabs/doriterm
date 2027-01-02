@@ -1,4 +1,4 @@
-import { type MachineView, type MeshReplacedMachine, replacedMachineText } from "@doriface/protocol";
+import { type MachineView, type MeshReplacedMachine, replacedMachineText, messageOf } from "@doriface/protocol";
 import type { Clock } from "./clock.ts";
 import type { HcMachines } from "./hc-machines.ts";
 import { fallbacks } from "@doriface/mesh";
@@ -11,7 +11,7 @@ import { renameToMeshName } from "./line-names.ts";
 import { replacedOf } from "./replaced.ts";
 import { type AddWait, ProbeBackoff } from "./probe-backoff.ts";
 import { migrate } from "./migration.ts";
-import { addRefusalOf, messageOf, reachedRefusalOf } from "./add-refusal.ts";
+import { addRefusalOf, reachedRefusalOf } from "./add-refusal.ts";
 import { ListedLines, type MeshEntry } from "./listed-lines.ts";
 
 /** Section 8.1: a named STUCK state is retried when the view or `machine.list` changes, or every 10 minutes. */

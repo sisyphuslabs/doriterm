@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { JsonObject } from "../json.ts";
-import { addTab, moveTab, tabsOf } from "./document.ts";
+import { addTab } from "./document-tabs.ts";
+import { moveTab } from "./document-move.ts";
+import { tabsOf } from "./document-entries.ts";
 import { closeSet, pinEdit, placePinned, readPinsDocument, storedPins } from "./pins.ts";
 
 const tab = (id: string): JsonObject => ({ id, name: id });

@@ -1,6 +1,6 @@
 import type { Holder } from "../desktop/local-files.ts";
 import { HcTimeoutError } from "@doriface/client";
-import { HcRpcError, machineOf } from "@doriface/protocol";
+import { HcRpcError, machineOf, messageOf } from "@doriface/protocol";
 import { decide, type FilePlan, fileRefToken, MAX_PUT_BYTES, megabytesUp, type Reach } from "./file-plan.ts";
 import { type PieceCalls, putFile } from "./file-pieces.ts";
 import { browserToPng, type Sendable, sendable, type ToPng } from "./paste-files.ts";
@@ -27,7 +27,7 @@ type Sent = { readonly text: string; readonly note?: string } | string;
 /** Why a call failed, by herdr's error kind, as herdr-app's notices name it. */
 function failure(cause: unknown): string {
   if (cause instanceof HcRpcError) return cause.hint === undefined ? cause.kind : `${cause.kind}: ${cause.hint}`;
-  return cause instanceof Error ? cause.message : String(cause);
+  return messageOf(cause);
 }
 
 const onOf = (machine: string | null | undefined) => (machine === null || machine === undefined ? {} : { on: machine });

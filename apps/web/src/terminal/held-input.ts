@@ -2,9 +2,10 @@ import type { HcConnection, TerminalStream } from "@doriface/client";
 import { type InputKind, type InputNotices, type SessionInput, sessionInput } from "../connection/session-input.ts";
 import { KEY_LATE_MS } from "../connection/input-answers.ts";
 import { ageMs, type Moment, momentNow } from "../connection/moment.ts";
+import { waitingInput } from "../connection/waiting-input.ts";
 import type { UnprovenLinks } from "../connection/wake.ts";
 import type { Refused } from "./input-marks.ts";
-import { addsNothing, isInterrupt, isSignal, lineBegunAfter, textOf } from "./line-begun.ts";
+import { addsNothing, isInterrupt, isSignal, lineBegunAfter, runsLine, textOf } from "./line-begun.ts";
 import type { MachineLines } from "./machine-lines.ts";
 import type { MarkedInput, TypedInput } from "./marked-input.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
@@ -557,7 +558,8 @@ export class HeldInput {
     if (session === undefined) return false;
     const machine = this.#hold?.machine();
     const blank = !lineBegun && addsNothing(textOf(data));
-    const input = { kind, at, lineBegun, blank, ...(machine === undefined ? {} : { machine }) };
+    const runs = typed && runsLine(textOf(data));
+    const input = { kind, at, lineBegun, blank, runs, ...(machine === undefined ? {} : { machine }) };
     const written = session.write(write, input, { notSent: this.#notSent, late: this.#late.tell });
     if (written && typed) {
       // One typed on the keyboard went out: the button's must not follow it, nor may the notice say that none was sent.
@@ -645,6 +647,7 @@ export class HeldInput {
     this.#heldBytes += sizeOf(entry);
     this.pending.push({ ...entry, waited: true });
     if (this.#tooMuch()) return this.#drop("overflow", machine);
+    if (this.#sink() === null) waitingInput.typed(this.#connection());
     if (machine !== undefined || this.#sink() === null || !this.#markable(entry.kind) || this.#apart?.waits === true)
       this.#expireIn(machine);
     this.#age();

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { END_TOLERANCE_PX, fromEndOf, holdFromEnd, type ReaderInput, type ReplayWriter } from "./hold-view-from-end.ts";
-import { type FrameTimer, OutputPacer } from "./output-pacer.ts";
+import { type FrameTimer } from "./frame-timing.ts";
+import { OutputPacer } from "./output-pacer.ts";
 import { bytes, KIB, manualTimers } from "./output-pacer.test-support.ts";
 
 /** Animation frames that run only when the test says so. */

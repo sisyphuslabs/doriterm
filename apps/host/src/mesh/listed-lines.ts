@@ -1,7 +1,7 @@
+import { messageOf } from "@doriface/protocol";
 import type { MachineView } from "@doriface/protocol";
 import type { Clock } from "./clock.ts";
 import type { HcMachines } from "./hc-machines.ts";
-import { messageOf } from "./add-refusal.ts";
 import { meshHostOf } from "./via.ts";
 
 /** How long a status read waits for herdr's `machine.list` before it reports the last list it holds (#754). */

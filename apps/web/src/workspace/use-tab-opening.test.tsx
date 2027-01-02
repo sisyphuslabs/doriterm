@@ -6,7 +6,8 @@ import { tabKey } from "../layout/view.ts";
 import { act, type SetStateAction, startTransition, use } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { MachineLayout } from "../layout/use-layout-docs.ts";
-import { buildTabs, type LayoutTab } from "../layout/layout-model.ts";
+import { buildTabs } from "../layout/build-tabs.ts";
+import { type LayoutTab } from "../layout/layout-model.ts";
 import { type TabOpening, type TabOpeningDeps, useTabOpening } from "./use-tab-opening.ts";
 
 let root: Root;

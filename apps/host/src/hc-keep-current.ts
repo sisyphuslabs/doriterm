@@ -1,7 +1,7 @@
 import { accessSync, constants, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { compareHcVersions, HC_VERSION_RECOMMENDED } from "@doriface/protocol";
+import { compareHcVersions, HC_VERSION_RECOMMENDED, messageOf } from "@doriface/protocol";
 import { hcInstallDir, installHc } from "./hc-install.ts";
 
 export interface Ran {
@@ -94,7 +94,7 @@ export async function keepHcCurrent(deps: KeepCurrentDeps): Promise<KeepCurrent>
     deps.log(`hc updated from ${deps.version} to ${now}; all ${terminals} terminals kept running`);
     return { kind: "updated", from: deps.version, to: now, terminals };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = messageOf(error);
     deps.log(`hc update did not complete: ${reason}`);
     return { kind: "failed", reason };
   }

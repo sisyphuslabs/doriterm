@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { base64urlEncode } from "@doriface/crypto";
 import { checkName } from "@doriface/mesh";
 import { Button, buttonVariants, Field, Input, Notice } from "@doriface/ui";
@@ -36,7 +37,7 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
       await carryInvite(`${location.origin}/pair#${params}`);
       setCopied(true);
     } catch (error) {
-      setCopyError(error instanceof Error ? error.message : String(error));
+      setCopyError(messageOf(error));
     }
   };
   return (

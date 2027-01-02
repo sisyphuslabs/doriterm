@@ -9,7 +9,7 @@ import {
   SecureLinkError,
 } from "@doriface/crypto";
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
-import type { OpenConnection } from "../connection/connect.ts";
+import type { OpenConnection } from "../connection/open-connection.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";

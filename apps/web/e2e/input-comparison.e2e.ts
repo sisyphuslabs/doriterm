@@ -140,7 +140,7 @@ interface Terminal {
 }
 
 async function open(browser: Browser, build: keyof typeof origins, row: number): Promise<Terminal> {
-  const host = await startRelayHost(PUBLISHED);
+  const host = await startRelayHost({ repo: PUBLISHED });
   hosts.push(host);
   const origin = origins[build];
   const context = await browser.newContext({

@@ -1,4 +1,4 @@
-import { HcRpcError, type TerminalRunParams } from "@doriface/protocol";
+import { HcRpcError, type TerminalRunParams, messageOf } from "@doriface/protocol";
 
 export interface RunFailure {
   readonly machine: string;
@@ -35,7 +35,7 @@ export async function startTerminal(
     }
     return {
       ok: false,
-      failure: { machine, kind: "connection", message: error instanceof Error ? error.message : String(error) },
+      failure: { machine, kind: "connection", message: messageOf(error) },
     };
   }
 }

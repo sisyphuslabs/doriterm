@@ -1,7 +1,9 @@
 import type { WTerm } from "@wterm/react";
 import type { OverlaySource } from "./prediction-cells.ts";
 import type { DisplayMode } from "./prediction-display.ts";
-import { type PredictedCell, type PredictionEvent, Predictor } from "./prediction.ts";
+import type { PredictedCell } from "./predicted-cell.ts";
+import type { PredictionEvent } from "./predictor-io.ts";
+import { Predictor } from "./prediction.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
 /**

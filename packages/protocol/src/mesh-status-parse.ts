@@ -37,47 +37,7 @@ import {
   SOLO_JOINS_VERSION,
   type SoloJoins,
 } from "./mesh-status.ts";
-
-type StuckKind = Exclude<MeshStuckReason["kind"], "unknown">;
-type StuckOf<K extends StuckKind> = Extract<MeshStuckReason, { readonly kind: K }>;
-
-/** One reader per STUCK kind; `satisfies` makes a kind added to MeshStuckReason without a reader a type error. */
-const STUCK_REASONS = {
-  name_taken: objectOf<StuckOf<"name_taken">>({ kind: oneOf("name_taken"), member: readId, name: readName }),
-  invalid_name: objectOf<StuckOf<"invalid_name">>({
-    kind: oneOf("invalid_name"),
-    member: readId,
-    name: readString,
-    message: readString,
-  }),
-  copied_core: objectOf<StuckOf<"copied_core">>({ kind: oneOf("copied_core"), member: readId }),
-  line_idle: objectOf<StuckOf<"line_idle">>({ kind: oneOf("line_idle"), member: readId }),
-  possibly_revoked: objectOf<StuckOf<"possibly_revoked">>({ kind: oneOf("possibly_revoked") }),
-  read_only: objectOf<StuckOf<"read_only">>({
-    kind: oneOf("read_only"),
-    until: readTime,
-    by: listOf(readId),
-    at: nullable(readTime),
-  }),
-  removed_undecidable: objectOf<StuckOf<"removed_undecidable">>({ kind: oneOf("removed_undecidable") }),
-  log_full: objectOf<StuckOf<"log_full">>({ kind: oneOf("log_full"), records: readCount }),
-  counter_behind: objectOf<StuckOf<"counter_behind">>({
-    kind: oneOf("counter_behind"),
-    file: readCount,
-    mesh: readCount,
-  }),
-} satisfies { readonly [K in StuckKind]: Reader<StuckOf<K>> };
-
-const isStuckKind = (kind: unknown): kind is StuckKind =>
-  typeof kind === "string" && Object.hasOwn(STUCK_REASONS, kind);
-
-/** A reason of a kind a newer host added reads as `unknown` and keeps no other key: this reader cannot check them. */
-function readStuckReason(value: unknown): MeshStuckReason | undefined {
-  if (!isJsonObject(value)) return undefined;
-  const kind = value["kind"];
-  if (typeof kind !== "string") return undefined;
-  return isStuckKind(kind) ? STUCK_REASONS[kind](value) : { kind: "unknown" };
-}
+import { readStuckReason } from "./mesh-stuck-parse.ts";
 
 const readLineState: Reader<MeshLineState | "unknown"> = oneOfOrUnknown<MeshLineState>(
   "self",
@@ -91,11 +51,13 @@ const readLineState: Reader<MeshLineState | "unknown"> = oneOfOrUnknown<MeshLine
 );
 const readText = when((value): value is string => typeof value === "string" && value.length > 0);
 const readGate = objectOf<MeshGate>({ kind: oneOf("offline"), refusals: readCount, nextProbeAt: readTime });
+
 /** A gate of a kind a newer host added reads as none: a gate is display only, and this reader cannot show that one. */
 const readGateOrNone: Reader<MeshGate | null> = (value) =>
   isJsonObject(value) && typeof value["kind"] === "string" && value["kind"] !== "offline"
     ? null
     : nullable(readGate)(value);
+
 const readReplaced = objectOf<MeshReplacedMachine>({
   name: readName,
   kind: oneOfOrUnknown("ssh", "connect", "command"),
@@ -168,6 +130,7 @@ const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed
   expiresAt: readTime,
   kind: oneOf("machine", "client", "agent", "device"),
 });
+
 /** Whole and known, or nothing: what cannot be read must not make an approval look smaller than it may be. */
 const readScopes = (value: unknown): readonly McpScope[] | undefined => {
   const listed: readonly unknown[] = Array.isArray(value) ? value : [];
@@ -193,6 +156,7 @@ const readPending: Reader<MeshPendingJoin> = (value) => {
     ...(mcp === undefined ? {} : { mcp }),
   };
 };
+
 /**
  * Approving a join grants what its kind says, so a join of a kind a newer host added is left out: this reader could not
  * say what approving it grants (#1139). So is one that cannot be read; the others and the mesh are read as they are.
@@ -201,6 +165,7 @@ const readPendingList: Reader<readonly MeshPendingJoin[]> = (value) =>
   Array.isArray(value)
     ? value.map((join: unknown) => readPending(join)).filter((join) => join !== undefined)
     : undefined;
+
 const readBudget = objectOf<MeshBudget>({ waiting: readCount, halvedUntil: nullable(readTime) });
 
 const STATUS: Shape<Omit<MeshStatus, keyof MeshStatusExtras>> = {

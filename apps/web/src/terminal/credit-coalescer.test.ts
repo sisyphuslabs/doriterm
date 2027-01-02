@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { CreditCoalescer, MANUAL_CREDIT_STEP_BYTES } from "./credit-coalescer.ts";
-import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
+import { FRAME_BYTES } from "./catch-up.ts";
+import { OutputPacer } from "./output-pacer.ts";
 
 describe("CreditCoalescer manual credit batching", () => {
   afterEach(() => jest.useRealTimers());

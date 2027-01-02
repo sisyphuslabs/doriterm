@@ -1,53 +1,12 @@
-import { useRef, type ComponentProps, type ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "../lib/cn.ts";
 import { ROW_FEEL } from "../lib/row-feel.ts";
-import { todoLabel } from "./agent-labels.ts";
 import { AgentMark } from "./agent-mark.tsx";
-import { brandKindOf } from "./agent-marks.ts";
-import { OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
-import {
-  AGENT_TREE_DISCLOSURE_PX,
-  AGENT_TREE_GUIDE_PX,
-  guideCells,
-  type AgentTreeGuide,
-} from "./agent-tree-geometry.ts";
+import { AGENT_TREE_DISCLOSURE_PX, AGENT_TREE_GUIDE_PX, guideCells } from "./agent-tree-geometry.ts";
 import { AgentTreeGutter } from "./agent-tree-guides.tsx";
-import { useRowFloors } from "./row-floors.ts";
-import type { AvatarColor } from "./space-details.ts";
-import { STATUS_LABEL } from "./agent-status.ts";
-import { StatusChip, StatusIndicator, type AgentStatus } from "./status.tsx";
-
-export interface Agent {
-  readonly id: string;
-  readonly name: string;
-  readonly status: AgentStatus;
-  /** The tab name or the agent's title, after a middle dot. */
-  readonly detail?: string;
-  /** The space the agent's terminal is in: the phone card's last line, beside the machine. */
-  readonly space?: string;
-  /** The colour of that space's avatar, as the spaces list draws it: the phone card leads with that tile. */
-  readonly spaceColor?: AvatarColor;
-  /** Shown for agents on another machine. */
-  readonly machine?: string;
-  /** Pre-formatted age: "<1m", "4m", "2h". */
-  readonly age?: string;
-  readonly icon?: ReactNode;
-  /** The key of the mark drawn for what the agent runs. */
-  readonly kind?: string;
-  readonly pinned?: boolean;
-  /** How far the agent's own todo list has got, when it draws one: `done` of `total`. */
-  readonly todo?: { readonly done: number; readonly total: number };
-  /** How deep the row sits under the agent that started it; absent or 0 for a top-level row. */
-  readonly depth?: number;
-  /** One cell per level above the row, as the list it is drawn in shapes them. */
-  readonly guides?: readonly AgentTreeGuide[];
-  /** The rows of the agent's subtree in the list it is drawn in: what a folded row counts. */
-  readonly descendants?: number;
-  /** The most urgent of the agent and its live sub-agents, a sub-agent's done read as idle. */
-  readonly urgency?: AgentStatus;
-  /** The agent that started it ended or went away: it runs on with no owner until someone closes it. */
-  readonly ownerless?: boolean;
-}
+import { StatusIndicator } from "./status.tsx";
+import type { Agent } from "./agent.ts";
+import { compactRow, railLabel, rowMetadata, useAgentFloors } from "./agent-row-text.tsx";
 
 export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect" | "children" | "className"> {
   readonly agent: Agent;
@@ -194,101 +153,4 @@ export function AgentRow({
       {rowMetadata(agent, shownAge, compactBlocked)}
     </button>
   );
-}
-
-function compactRow(agent: Agent, chip: string, parentName: string | undefined) {
-  return (
-    <>
-      <span className="sr-only">{STATUS_LABEL[agent.status]}, </span>
-      <span
-        aria-hidden
-        className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-selected px-1 font-mono text-2xs text-muted-foreground"
-      >
-        {chip}
-      </span>
-      <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
-        {agent.name}
-      </span>
-      {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
-      <time data-numeric className="shrink-0 text-sm text-muted-foreground">
-        {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
-      </time>
-    </>
-  );
-}
-
-function railLabel(agent: Agent): string {
-  return [
-    agent.name,
-    STATUS_LABEL[agent.status],
-    ...(agent.todo === undefined ? [] : [todoLabel(agent.todo)]),
-    ...(agent.ownerless === true ? ["ownerless"] : []),
-  ].join(", ");
-}
-
-function rowMetadata(agent: Agent, shownAge: string | undefined, compactBlocked: boolean) {
-  return (
-    <>
-      {agent.detail === undefined ? (
-        <span className="flex-1" />
-      ) : (
-        <>
-          <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground">
-            ·
-          </span>
-          <span
-            title={agent.detail}
-            data-floor="detail"
-            className="min-w-0 flex-auto shrink-3 truncate text-muted-foreground"
-          >
-            {agent.detail}
-          </span>
-        </>
-      )}
-      {agent.machine === undefined ? null : (
-        <span
-          title={agent.machine}
-          data-floor="machine"
-          data-row-meta
-          className="min-w-0 max-w-[35%] shrink-2 truncate text-2xs text-muted-foreground"
-        >
-          {agent.machine}
-        </span>
-      )}
-      {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
-      {agent.ownerless === true ? <OwnerlessMark /> : null}
-      {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
-      {agent.pinned === true ? <PinnedMark /> : null}
-      {shownAge === undefined ? null : (
-        <time data-numeric data-row-meta className="min-w-7 shrink-0 text-right text-xs text-muted-foreground">
-          {shownAge}
-        </time>
-      )}
-    </>
-  );
-}
-
-function useAgentFloors(agent: Agent, cells: readonly AgentTreeGuide[], disclosure: boolean) {
-  const row = useRef<HTMLButtonElement | null>(null);
-  // The age and tree indent are in the key too: wider ages or deeper indents leave less room for the parts.
-  const shownAge = agent.age === "<1m" ? undefined : agent.age;
-  const brandKind = brandKindOf(agent.kind);
-  const todo = agent.todo === undefined ? undefined : `${agent.todo.done}/${agent.todo.total}`;
-  useRowFloors(
-    row,
-    [
-      agent.name,
-      agent.detail,
-      agent.machine,
-      shownAge,
-      brandKind,
-      todo,
-      agent.ownerless === true ? "ownerless" : "",
-      cells.length,
-      disclosure ? "1" : "0",
-      cells.join(""),
-    ].join("\u0000"),
-    { nameFirst: true },
-  );
-  return { row, shownAge, brandKind };
 }

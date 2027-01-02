@@ -36,7 +36,7 @@
     {
       "id": "layout-edit-replay",
       "spec": "specs/tla/layout-edit-replay.tla.ts",
-      "watch": ["apps/web/src/workspace/use-layout.ts"],
+      "watch": ["apps/web/src/workspace/use-layout-edits.ts"],
       "description": "A layout edit caught by a lost link is applied once, whether its session resumes or a new one opens"
     },
     {
@@ -222,7 +222,7 @@
     {
       "id": "output-pacer-credit",
       "spec": "specs/tla/output-pacer-credit.tla.ts",
-      "watch": ["apps/web/src/terminal/output-pacer.ts"],
+      "watch": ["apps/web/src/terminal/output-pacer.ts", "apps/web/src/terminal/catch-up.ts"],
       "description": "Ordinary PTY output stays ordered across frames, visibility changes and drains, with credit only for written bytes"
     },
     {

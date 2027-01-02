@@ -24,6 +24,7 @@ const machine = (fields: Partial<MachineView> & Pick<MachineView, "name" | "targ
 });
 const list: readonly MachineView[] = [
   machine({ name: "box1", target: "me@10.0.0.7:2222" }),
+  machine({ name: "cmd", target: "wsl.exe sh -c", via: true }),
   machine({ name: "a", target: meshVia(PROGRAM, STATE, hostIdFor("a")), via: true }),
   machine({ name: "far", target: attachedVia(PROGRAM, STATE, { hostId: hostIdFor("b"), name: "far" }), via: true }),
 ];
@@ -52,15 +53,27 @@ function endpoint(): ByteLink & {
   };
 }
 
-function served(asks: readonly string[] = []) {
+/** `config`: what ssh says of the person's own configuration; by default it names a way to the machine. */
+function served(
+  asks: readonly string[] = [],
+  config: string | Promise<string> = "proxycommand own %h\n",
+  platform: NodeJS.Platform = "linux",
+) {
   const looked: string[] = [];
   const secure = endpoint();
   const reach = endpoint();
   const spawned: (readonly string[])[] = [];
+  const configured: (readonly string[])[] = [];
+  const started: (readonly [string, boolean])[] = [];
+  const waits: AbortSignal[] = [];
   serveAttached(secure, "member-key", {
     list: () => Promise.resolve(list),
     shareable: (entry) => shareable(entry, view, forms),
     spawn: (argv) => (spawned.push(argv), reach),
+    program: PROGRAM,
+    platform,
+    sshConfig: async (args, gone) => (configured.push(args), waits.push(gone), config),
+    startsCutOff: ({ name }, cutsOff) => void started.push([name, cutsOff]),
     look: {
       asksPerson: async (terminal) => (looked.push(terminal), asks.includes(terminal)),
       accepts: async (terminal, mark, typed) => void looked.push(JSON.stringify([terminal, mark, typed])),
@@ -69,7 +82,7 @@ function served(asks: readonly string[] = []) {
     refusal: (coreId) => (coreId === undefined || coreId === "core-b" ? undefined : "core id does not match"),
     log: () => undefined,
   });
-  return { secure, reach, spawned, looked };
+  return { secure, reach, spawned, looked, configured, started, waits };
 }
 
 const keys = (id: number, terminal: string, ...pressed: readonly string[]) => {
@@ -171,6 +184,45 @@ ${line}${JSON.stringify(press)}
     expect(secure.sent).toEqual(["hello back"]);
     reach.end();
     expect(secure.closes).toEqual([1000]);
+  });
+
+  test("a machine over ssh is reached through this host's own program (#5322)", async () => {
+    const { secure, spawned, configured, started } = served([], "controlmaster false\nhostname 10.0.0.7\n");
+    secure.deliver('{"v":1,"name":"box1"}\n');
+    await settle();
+    expect(configured).toEqual([["-p", "2222", "--", "me@10.0.0.7"]]);
+    const [argv = []] = spawned;
+    expect(argv.some((each) => each.startsWith("ProxyCommand=") && each.includes(PROGRAM))).toBe(true);
+    expect(started).toEqual([["box1", true]]);
+  });
+
+  test("on a Mac the line is cut off as well, but later than a page speaks of what was typed: it isn't said to be (#5322)", async () => {
+    const { secure, spawned, started } = served([], "controlmaster false\nhostname 10.0.0.7\n", "darwin");
+    secure.deliver('{"v":1,"name":"box1"}\n');
+    await settle();
+    expect(spawned[0]?.join(" ")).toContain("ssh-line");
+    expect(started).toEqual([["box1", false]]);
+  });
+
+  test("a member that goes while ssh is asked for the configuration: nobody waits for the answer (#5322)", async () => {
+    const said = Promise.withResolvers<string>();
+    const { secure, spawned, waits } = served([], said.promise);
+    secure.deliver('{"v":1,"name":"box1"}\n');
+    await settle();
+    expect(waits.map((gone) => gone.aborted)).toEqual([false]);
+    secure.end();
+    expect(waits.map((gone) => gone.aborted)).toEqual([true]);
+    said.resolve("hostname 10.0.0.7\n");
+    await settle();
+    expect(spawned).toEqual([]);
+  });
+
+  test("a machine added with a command is not looked up in ssh's configuration (#5322)", async () => {
+    const { secure, configured, started } = served([], "controlmaster false\nhostname 10.0.0.7\n");
+    secure.deliver('{"v":1,"name":"cmd"}\n');
+    await settle();
+    expect(configured).toEqual([]);
+    expect(started).toEqual([["cmd", false]]);
   });
 
   test("a closed member's line stops forwarding buffered child output; another line still carries replies", async () => {
@@ -295,6 +347,9 @@ ${line}${JSON.stringify(press)}
       list: () => listGate.promise,
       shareable: (entry) => shareable(entry, view, forms),
       spawn: (argv) => (spawned.push(argv), reach),
+      program: PROGRAM,
+      sshConfig: () => Promise.resolve("proxycommand own %h"),
+      startsCutOff: () => undefined,
       look: { asksPerson: async () => false, accepts: async () => undefined, press: async () => undefined },
       refusal: () => undefined,
       log: () => undefined,

@@ -1,31 +1,16 @@
-import {
-  Badge,
-  Button,
-  IconButton,
-  Input,
-  Notice,
-  SettingRow,
-  TerminalPreview,
-  cn,
-  type TerminalLine,
-} from "@doriface/ui";
+import { Button, Notice, TerminalPreview, type TerminalLine } from "@doriface/ui";
 import { asSentence } from "../storage/sentence.ts";
-import { RotateCcw } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
-import { EMPTY_CONFIG, effective, isDefault, withValues, withoutKey, type TerminalConfig } from "../ghostty/config.ts";
+import { Fragment, useState } from "react";
+import { EMPTY_CONFIG } from "../ghostty/config.ts";
 import { terminalConfigStore, useTerminalConfig, useTerminalConfigError } from "../ghostty/config-store.ts";
 import { KEYS } from "../ghostty/keys.ts";
 import { GROUP_LABEL, type Group, type KeyDef } from "../ghostty/schema.ts";
-import {
-  HISTORY_LINES,
-  lineLoadingLimitStore,
-  parseLineLoadingLimit,
-  useLineLoadingLimit,
-} from "../terminal/line-loading-limit.ts";
-import { KeyControl } from "./terminal-control.tsx";
+import { lineLoadingLimitStore, useLineLoadingLimit } from "../terminal/line-loading-limit.ts";
 import { ImportExport } from "./terminal-import.tsx";
 import { sectionStackClass } from "../appearance/row-classes.ts";
 import { SettingsToolbar, Subgroup } from "./settings-layout.tsx";
+import { KeyRow } from "./terminal-key-row.tsx";
+import { matchesLineLoadingLimit, LineLoadingLimitRow } from "./line-loading-limit.tsx";
 
 const GROUPS: readonly Group[] = ["font", "cursor", "colors", "spacing", "behavior"];
 
@@ -65,140 +50,6 @@ function matches(def: KeyDef, query: string): boolean {
     def.key.includes(needle) ||
     def.label?.toLowerCase().includes(needle) === true ||
     def.description.toLowerCase().includes(needle)
-  );
-}
-
-function KeyRow({
-  def,
-  config,
-  readOnly,
-}: {
-  readonly def: KeyDef;
-  readonly config: TerminalConfig;
-  readonly readOnly: boolean;
-}) {
-  const [invalid, setInvalid] = useState<string | null>(null);
-  const unsupported = def.support.level === "unsupported";
-  const changed = !isDefault(config, def.key);
-  return (
-    <SettingRow
-      id={`terminal-${def.key}`}
-      className="items-start"
-      {...(def.label === undefined ? {} : { configKey: def.key })}
-      title={
-        <span className="flex flex-wrap items-center gap-2 font-mono">
-          {def.label ?? def.key}
-          {unsupported ? <Badge>Not applied</Badge> : null}
-          {def.support.level === "new-terminals" ? <Badge>New terminals</Badge> : null}
-          {/* On the title's line, so the control below has the row's whole width (#2920 review); hidden, not removed,
-              while the key is at its default, so nothing moves when it shows. */}
-          <IconButton
-            label={`Reset ${def.key}`}
-            disabled={readOnly}
-            icon={<RotateCcw />}
-            className={cn("ml-auto", !changed && "invisible")}
-            onClick={() => void terminalConfigStore.update((current) => withoutKey(current, def.key))}
-          />
-        </span>
-      }
-      description={
-        <>
-          {def.description}
-          {unsupported ? ` ${def.support.reason}` : null}
-          {invalid === null ? null : <span className="block text-destructive">{invalid}</span>}
-        </>
-      }
-      control={
-        <KeyControl
-          def={def}
-          values={effective(config, def.key)}
-          disabled={unsupported || readOnly}
-          onCommit={(values) => {
-            setInvalid(null);
-            void terminalConfigStore.update((current) => withValues(current, def.key, values));
-          }}
-          onInvalid={setInvalid}
-        />
-      }
-    />
-  );
-}
-
-function matchesLineLoadingLimit(query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  return (
-    needle === "" ||
-    "line loading limit".includes(needle) ||
-    "lineloading-limit".includes(needle) ||
-    "maximum scrollback lines loaded at once per batch when opening a terminal".includes(needle) ||
-    "history".includes(needle)
-  );
-}
-
-function LineLoadingLimitRow() {
-  const stored = useLineLoadingLimit();
-  const value = String(stored ?? HISTORY_LINES);
-  const [draft, setDraft] = useState(value);
-  const [invalid, setInvalid] = useState<string | null>(null);
-  useEffect(() => {
-    setDraft(value);
-    setInvalid(null);
-  }, [value]);
-  const commit = (): void => {
-    if (draft === value) {
-      setInvalid(null);
-      return;
-    }
-    const parsed = parseLineLoadingLimit(draft);
-    if (!parsed.ok) {
-      setInvalid(parsed.reason);
-      return;
-    }
-    setInvalid(null);
-    lineLoadingLimitStore.set(parsed.value);
-  };
-  return (
-    <SettingRow
-      id="terminal-lineloading-limit"
-      className="items-start"
-      title={
-        <span className="flex flex-wrap items-center gap-2">
-          Line loading limit
-          <Badge>New terminals</Badge>
-          <IconButton
-            label="Reset line loading limit"
-            icon={<RotateCcw />}
-            className={cn("ml-auto", stored === null && "invisible")}
-            onClick={() => lineLoadingLimitStore.reset()}
-          />
-        </span>
-      }
-      description={
-        <>
-          Maximum scrollback lines loaded at once per batch when opening a terminal.
-          {invalid === null ? null : <span className="block text-destructive">{invalid}</span>}
-        </>
-      }
-      control={
-        <span className="relative flex w-full items-center sm:w-56">
-          <Input
-            aria-label="Line loading limit"
-            mono
-            spellCheck={false}
-            autoComplete="off"
-            invalid={invalid !== null}
-            value={draft}
-            onValueChange={setDraft}
-            onBlur={commit}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              commit();
-            }}
-          />
-        </span>
-      }
-    />
   );
 }
 

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
+import { FRAME_BYTES } from "./catch-up.ts";
+import { OutputPacer } from "./output-pacer.ts";
 import { bytes, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";
 
 // A shell redraws its prompt each time the view resizes (bash 3.2 and zsh do on SIGWINCH). Inside an update a program

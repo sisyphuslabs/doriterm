@@ -1,6 +1,6 @@
 import { Button, Notice } from "@doriface/ui";
 import { useAgentFocus } from "./use-agent-focus.ts";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 
 /**
  * Moves this device to a pane an agent asked to show (dt.workspace.focus), or, while the person is typing or clicking,

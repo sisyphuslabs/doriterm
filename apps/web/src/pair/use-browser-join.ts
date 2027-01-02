@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { keepStorage } from "../storage/keep-storage.ts";
 import { base64urlEncode, closeCodeOf, PAIRING_TTL_MS } from "@doriface/crypto";
 import { JOINER_EXPECTS, MeshLines } from "@doriface/mesh/join";
@@ -111,8 +112,7 @@ export function useBrowserJoin() {
         if (refused) await deviceStore.put(JOIN_ANCHOR_KEY, null);
         // A resume that failed in transit still needs its keys; a fresh join that never started a ceremony does not.
         if (join !== undefined && (resume === undefined || refused)) await abandonJoin(join.enrollment);
-        if (run === generation.current)
-          setFailure(refused ? "Ask for a new invite" : error instanceof Error ? error.message : String(error));
+        if (run === generation.current) setFailure(refused ? "Ask for a new invite" : messageOf(error));
       } finally {
         join?.end();
         if (run === generation.current) running.current = false;
@@ -129,7 +129,7 @@ export function useBrowserJoin() {
       const anchor = await loadJoinAnchor();
       if (read === generation.current && anchor !== undefined) await execute(undefined, anchor.name, anchor);
     } catch (error) {
-      if (read === generation.current) setFailure(error instanceof Error ? error.message : String(error));
+      if (read === generation.current) setFailure(messageOf(error));
     }
   }, [execute]);
   useEffect(() => {

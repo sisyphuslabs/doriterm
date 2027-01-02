@@ -15,6 +15,7 @@ import { ROUND_MACHINES } from "./round.ts";
 import { Claims } from "./claims.ts";
 import { Confirmed } from "./confirmed.ts";
 import { FormatAnswers } from "./format-answers.ts";
+import type { PeerFile } from "./peer-file.ts";
 import { retireIfGone, revokedBy } from "./revocation.ts";
 import { Sweeps } from "./sweeps.ts";
 import {
@@ -52,6 +53,8 @@ export interface GossipOptions extends MergeDeps {
   readonly timings?: GossipTimings;
   /** What each member said it reads; the host keeps it in its state dir (`HostSync`). */
   readonly formats?: FormatAnswers;
+  /** Where what each member holds is kept across restarts; without it everything is owed after one. */
+  readonly confirmedFile?: PeerFile;
 }
 
 /**
@@ -69,7 +72,7 @@ export class Gossip implements SyncHost {
   readonly #claims: Claims;
   readonly #dialer: MemberDialer;
   readonly #sessions = new Map<string, SyncSession>();
-  readonly #confirmed = new Confirmed(() => this.records());
+  readonly #confirmed: Confirmed;
   readonly #formats: FormatAnswers;
   readonly #lastSync = new Map<string, number>();
   /** Members a round waits for, until they have answered. */
@@ -86,6 +89,7 @@ export class Gossip implements SyncHost {
     this.#options = options;
     this.#formats = options.formats ?? new FormatAnswers();
     this.#stored = new StoredMesh(options.store);
+    this.#confirmed = new Confirmed(() => this.records(), options.confirmedFile);
     this.#dialer = new MemberDialer({
       policy: options.policy,
       dial: options.dial,

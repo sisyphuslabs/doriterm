@@ -17,6 +17,7 @@ import { HcConnectionClosedError } from "./errors.ts";
 import { HELLO_REQUEST_LINE, HelloReader } from "./hello.ts";
 import type { ByteLink } from "./link.ts";
 import { Listeners, type Unsubscribe } from "./listeners.ts";
+import { MAX_COALESCED_RPC_BYTES, WriteBatch } from "./write-batch.ts";
 
 export interface ChannelHandler {
   frame(frame: Frame): void;
@@ -25,8 +26,6 @@ export interface ChannelHandler {
 
 const utf8 = new TextEncoder();
 const MAX_CHANNEL = 0xffffffff;
-/** What a dialing side puts in one encrypted record (`DIALER_PLAINTEXT`), so a coalesced RPC microtask batch fits in one. */
-export const MAX_COALESCED_RPC_BYTES = 65_518;
 
 export function isStreamChannel(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > RPC_CHANNEL && value <= MAX_CHANNEL;
@@ -45,8 +44,7 @@ export class Wire {
   readonly #channels = new Map<number, ChannelHandler>();
   readonly #helloSettle: PromiseWithResolvers<HelloResult>;
   readonly #linkListeners: readonly Unsubscribe[];
-  readonly #batch: Uint8Array[] = [];
-  #batchBytes = 0;
+  readonly #batch = new WriteBatch();
   #flushScheduled = false;
   #framed = false;
   #heardAt = performance.now();
@@ -95,13 +93,12 @@ export class Wire {
   sendBytes(bytes: Uint8Array, timing: "immediate" | "microtask" = "immediate"): void {
     if (timing === "microtask") return this.#enqueue(bytes);
     if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
-    if (this.#batch.length === 0) {
+    if (this.#batch.empty) {
       this.#writeLink(bytes);
       return;
     }
-    if (this.#batchBytes + bytes.byteLength <= MAX_COALESCED_RPC_BYTES) {
-      const combined = this.#takeBatch(bytes);
-      this.#writeLink(combined);
+    if (this.#batch.fits(bytes)) {
+      this.#writeLink(this.#batch.take(bytes));
       return;
     }
     this.#flushBatch();
@@ -133,7 +130,7 @@ export class Wire {
   /** Credits and RPCs on this wire can share a write. Input drains them in order before the turn ends. */
   #enqueue(frame: Uint8Array): void {
     if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
-    if (this.#batch.length > 0 && this.#batchBytes + frame.byteLength > MAX_COALESCED_RPC_BYTES) {
+    if (!this.#batch.empty && !this.#batch.fits(frame)) {
       this.#flushBatch();
       if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
     }
@@ -141,8 +138,7 @@ export class Wire {
       this.sendBytes(frame);
       return;
     }
-    this.#batch.push(frame);
-    this.#batchBytes += frame.byteLength;
+    this.#batch.add(frame);
     if (!this.#flushScheduled) {
       this.#flushScheduled = true;
       queueMicrotask(() => {
@@ -259,24 +255,9 @@ export class Wire {
     }
   }
 
-  #takeBatch(tail?: Uint8Array): Uint8Array {
-    const chunks = this.#batch.splice(0);
-    const total = this.#batchBytes + (tail?.byteLength ?? 0);
-    this.#batchBytes = 0;
-    if (tail === undefined && chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      out.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    if (tail !== undefined) out.set(tail, offset);
-    return out;
-  }
-
   #flushBatch(): void {
-    if (this.#closeState !== undefined || this.#batch.length === 0) return;
-    this.#writeLink(this.#takeBatch());
+    if (this.#closeState !== undefined || this.#batch.empty) return;
+    this.#writeLink(this.#batch.take());
   }
 
   #flushSafely(): void {
@@ -290,8 +271,7 @@ export class Wire {
   #shutdown(error: Error | undefined): void {
     if (this.#closeState !== undefined) return;
     this.#closeState = { error };
-    this.#batch.length = 0;
-    this.#batchBytes = 0;
+    this.#batch.clear();
     for (const unsubscribe of this.#linkListeners) unsubscribe();
     const reason = error ?? new HcConnectionClosedError("connection closed");
     this.#helloSettle.reject(reason);

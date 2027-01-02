@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import {
   base64urlDecode,
   base64urlEncode,
@@ -85,7 +86,7 @@ export class SuiteKeyStore {
       return suite;
     } catch (error) {
       this.#refusedAt = fileStamp(this.#path) ?? stamp;
-      this.#log(`suite keys unavailable, X25519 only: ${error instanceof Error ? error.message : String(error)}`);
+      this.#log(`suite keys unavailable, X25519 only: ${messageOf(error)}`);
       return undefined;
     }
   }

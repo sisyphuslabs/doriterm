@@ -1,7 +1,7 @@
 import type { ByteLink, HcConnection } from "@doriface/client";
 import { CloseCode, type SecureSession } from "@doriface/crypto";
 import { expect, test } from "bun:test";
-import type { OpenConnection } from "./connect.ts";
+import type { OpenConnection } from "./open-connection.ts";
 import { type ConnectionSettings, DEFAULT_SETTINGS } from "./settings.ts";
 import { UnprovenLinks } from "./wake.ts";
 import { HeldInput } from "../terminal/held-input.ts";

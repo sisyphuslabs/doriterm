@@ -3,7 +3,10 @@ import { freshId, moveTabToSpace } from "@doriface/protocol/layout";
 import { useCallback } from "react";
 import type { Zone } from "../layout/drop-zone.ts";
 import { tabKey } from "../layout/view.ts";
-import { awayCore, findTerminal, landingPane, type LayoutTab } from "../layout/layout-model.ts";
+import { awayCore } from "../layout/borrowed.ts";
+import { findTerminal } from "../layout/find-tab.ts";
+import { landingPane } from "../layout/pick-tab.ts";
+import { type LayoutTab } from "../layout/layout-model.ts";
 import type { SpaceDrop } from "./space-drop.tsx";
 import { draggedTab } from "./tab-identifiers.ts";
 import { paneToTabWrite, tabDropWrite, terminalDropWrite, withoutPane } from "./terminal-drop.ts";
@@ -20,7 +23,7 @@ export interface TerminalDropTarget {
 export interface TerminalDrops {
   /**
    * Whether the tab keyed `tab` takes the terminal as a pane: a tab of a document that takes edits. A terminal of
-   * another machine than the tab's lands as a borrowed pane (layout-model.ts), so one view shows panes of several
+   * another machine than the tab's lands as a borrowed pane (borrowed.ts), so one view shows panes of several
    * machines; where another machine's document shows it now, that document must take the edit that lets it go.
    */
   readonly takesTerminal: (address: string, tab: string) => boolean;

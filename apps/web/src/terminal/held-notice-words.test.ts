@@ -69,8 +69,14 @@ test("a hand-added machine on another computer of the mesh says the input may st
   expect(unknownNotice("box/t1", [view("box", attachedLine, true)])).toEqual(ADDED_BY_HAND);
 });
 
+test("one whose computer cuts its line off when it falls silent says the input may not have arrived (#5322)", () => {
+  expect(unknownNotice("box/t1", [view("box", attachedLine, true)], true)).toEqual(MAY_NOT_HAVE_ARRIVED);
+});
+
 test("a mesh member keeps saying the input may not have arrived", () => {
   expect(unknownNotice("build/t1", [view("build", memberLine, true)])).toEqual(MAY_NOT_HAVE_ARRIVED);
+  const fromWindows = `"C:\\Program Files\\doriface-host.exe" connect --mesh --state-dir "C:\\state" ${"a".repeat(25)}q`;
+  expect(unknownNotice("build/t1", [view("build", fromWindows, true)])).toEqual(MAY_NOT_HAVE_ARRIVED);
 });
 
 test("this page's own computer keeps saying the input may not have arrived", () => {

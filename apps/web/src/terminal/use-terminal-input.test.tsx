@@ -7,7 +7,8 @@ import { createRoot } from "react-dom/client";
 import { FakeCore } from "../../../../packages/client/src/testing/fake-core.ts";
 import { HELLO_REPLY_LINE } from "../../../../packages/client/src/testing/fixtures.ts";
 import type { WTerm } from "@wterm/react";
-import { type TerminalInputPath, useTerminalInput } from "./use-terminal-input.ts";
+import { type TerminalInputPath } from "./terminal-input-path.ts";
+import { useTerminalInput } from "./use-terminal-input.ts";
 
 beforeAll(() => {
   GlobalRegistrator.register();

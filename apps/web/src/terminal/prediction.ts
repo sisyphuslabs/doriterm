@@ -1,80 +1,19 @@
-import { DisplayGate, type DisplayMode, sendInterval } from "./prediction-display.ts";
-import { type PredictionSource, readInput, type SuppressionRule, suppressedBy } from "./prediction-rules.ts";
+import { DisplayGate, sendInterval } from "./prediction-display.ts";
+import { type PredictionSource, readInput, suppressedBy } from "./prediction-rules.ts";
 import { type EchoRoundTrip, EchoRtt, expiryMs } from "./prediction-timing.ts";
-
-export type { DisplayMode } from "./prediction-display.ts";
-export type { PredictionSource, SuppressionRule } from "./prediction-rules.ts";
-export type { EchoRoundTrip } from "./prediction-timing.ts";
-
-/** A cell of the terminal model as wterm's core reports it (`CellData`): the code point, the grapheme, the width. */
-export interface ScreenCell {
-  readonly char: number;
-  readonly chars?: string | undefined;
-  readonly width?: number | undefined;
-}
-
-export interface CursorPosition {
-  readonly row: number;
-  readonly col: number;
-}
-
-/** What the predictor reads from the terminal model; S6 adapts `wt.bridge` to it. It only ever reads. */
-export interface PredictionScreen {
-  cursor(): CursorPosition;
-  cell(row: number, col: number): ScreenCell;
-  cols(): number;
-  rows(): number;
-  altScreen(): boolean;
-}
-
-/**
- * What the predictor did, for a log (S6's `__dorifacePredictLog`). `reset` is the one a person sees: drawn cells
- * vanished because they were judged wrong. `killEpoch` drops only predictions that were never drawn.
- */
-export type PredictionEvent =
-  | { readonly kind: "confirmed"; readonly latencyMs: number }
-  | { readonly kind: "reset" | "killEpoch"; readonly cause: "incorrect" | "expired" | "alt-screen" | "row-left" };
-
-export interface PredictorSources {
-  readonly screen: PredictionScreen;
-  /** Cells one code point takes by the terminal's width table, synchronously; undefined while not yet known (P7). */
-  readonly widthOf: (codepoint: string) => number | undefined;
-  /** An open stream whose link is proven, with nothing queued for it (P6). */
-  readonly linkReady: () => boolean;
-  /** An input method is composing (P5). */
-  readonly composing: () => boolean;
-  readonly now: () => number;
-  /** mosh's display preference; `adaptive` when absent. */
-  readonly mode?: () => DisplayMode;
-  /** The stream only watches (P12). */
-  readonly observe?: boolean;
-  readonly onEvent?: (event: PredictionEvent) => void;
-}
-
-/** What a consumer (the overlay) gets of a prediction: where to draw which glyph over how many cells. */
-export interface PredictedCell {
-  readonly row: number;
-  readonly col: number;
-  readonly text: string;
-  readonly width: 1 | 2;
-}
-
-interface Prediction extends PredictedCell {
-  readonly epoch: number;
-  /** Order of the keys as sent; the program answers them in this order, which is what a causal ack rests on. */
-  readonly seq: number;
-  readonly sentAt: number;
-  /**
-   * Whether the echo of this cell proves the program echoes: not for a blank, nor where the cell already showed the
-   * same text before the key (mosh `CorrectNoCredit`, terminaloverlay.cc:91-109), since either matches with no echo.
-   */
-  readonly credit: boolean;
-  /**
-   * The row whose last column the predictor's own wrap left, when this cell is on a row that wrap carried the predicted
-   * cursor to; null for any other cell.
-   */
-  readonly wrapFrom: number | null;
-}
+import {
+  type CursorPosition,
+  type PredictedCell,
+  type Prediction,
+  shows,
+  movedBack,
+  published,
+  skippedBy,
+  wrapBehind,
+  DrawnCells,
+  blanksAbove,
+} from "./predicted-cell.ts";
+import type { PredictorSources, Verdict } from "./predictor-io.ts";
 
 /** Keys whose predictions expired while the host was silent on them; they were sent, so their echoes may still come. */
 interface Late {
@@ -82,20 +21,6 @@ interface Late {
   /** When they expired, or when the host last answered one of them. */
   readonly since: number;
 }
-
-export type Verdict =
-  | { readonly kind: "predicted"; readonly cell: PredictedCell }
-  | { readonly kind: "popped"; readonly rule: "P8"; readonly cell: PredictedCell }
-  | { readonly kind: "refused"; readonly rule: SuppressionRule };
-
-const cellText = (cell: ScreenCell): string => cell.chars ?? (cell.char === 0 ? " " : String.fromCodePoint(cell.char));
-
-const shows = (cell: ScreenCell, text: string, width: number): boolean =>
-  cellText(cell) === text && (cell.width ?? 1) === width;
-
-const movedBack = (each: Prediction, by: number): Prediction => ({ ...each, col: each.col - by });
-
-const published = ({ row, col, text, width }: PredictedCell): PredictedCell => ({ row, col, text, width });
 
 /**
  * mosh's predictive local echo (design note D1-D4) as a pure model over a read-only screen. Predictions never enter
@@ -129,11 +54,7 @@ export class Predictor {
   #beforeMove: { readonly cursor: CursorPosition; readonly seq: number } | null = null;
   #altScreen = false;
   #scrolledAway = false;
-  #shown: { readonly from: readonly Prediction[]; readonly key: string; readonly cells: readonly PredictedCell[] } = {
-    from: [],
-    key: "",
-    cells: [],
-  };
+  readonly #drawn = new DrawnCells();
 
   constructor(sources: PredictorSources) {
     this.#sources = sources;
@@ -206,7 +127,8 @@ export class Predictor {
     const cursor = screen.cursor();
     const { row, col } = cursor;
     const move = this.#beforeMove;
-    if (move === null) this.#leaveWrapped(row);
+    const blanks = move === null ? blanksAbove(this.#predictions, row, screen) : 0;
+    if (blanks > 0) this.#predictions = this.#predictions.slice(blanks);
     const returned = move?.cursor.row === row && col < move.cursor.col;
     // A wrap can put predictions ahead of the host. Keep them until it catches up or moves above the wrap.
     const waiting = (each: Prediction): boolean => each.wrapFrom !== null && each.wrapFrom <= row && each.row > row;
@@ -261,12 +183,7 @@ export class Predictor {
   /** The cells to draw: those of a confirmed epoch, while the display gate is open. The same array until that changes. */
   visible(): readonly PredictedCell[] {
     const open = !this.#scrolledAway && this.#gate.shows(this.#sources.mode?.() ?? "adaptive");
-    const key = `${String(open)}:${String(this.#confirmedEpoch)}`;
-    if (this.#shown.from === this.#predictions && this.#shown.key === key) return this.#shown.cells;
-    const upTo = this.#confirmedEpoch;
-    const cells = open ? this.#predictions.filter((each) => each.epoch <= upTo).map(published) : [];
-    this.#shown = { from: this.#predictions, key, cells };
-    return cells;
+    return this.#drawn.of(this.#predictions, open ? this.#confirmedEpoch : Number.NEGATIVE_INFINITY);
   }
 
   #predict(text: string, width: 1 | 2, at: CursorPosition): Prediction {
@@ -279,14 +196,6 @@ export class Predictor {
     if (wraps) this.#epoch += 1;
     const before = screen.cell(at.row, at.col);
     const last = this.#predictions.at(-1) ?? this.#late?.keys.at(-1);
-    const wrapFrom =
-      last === undefined
-        ? null
-        : last.wrapFrom !== null && last.row === at.row
-          ? last.wrapFrom
-          : at.col === 0 && at.row === last.row + 1 && last.col + last.width === screen.cols()
-            ? (last.wrapFrom ?? last.row)
-            : null;
     const cell: Prediction = {
       row: at.row,
       col: at.col,
@@ -296,7 +205,7 @@ export class Predictor {
       seq: (this.#seq += 1),
       sentAt: this.#sources.now(),
       credit: text.trim() !== "" && !shows(before, text, width),
-      wrapFrom,
+      wrapFrom: last === undefined ? null : wrapBehind(last, at, screen.cols()),
     };
     this.#predictions = [...this.#predictions, cell];
     this.#cursor = { row: at.row, col: at.col + width };
@@ -347,20 +256,6 @@ export class Predictor {
     this.#gate.update(sendInterval(this.#rtt.estimate?.srtt), this.#predictions.length > 0);
   }
 
-  /**
-   * The host is past a wrap: what still waits in the row above, up to its last column, is blanks that show already. Their
-   * echo proves nothing (`credit`), but the cursor beyond them does, so they go without a judgement (#5728).
-   */
-  #leaveWrapped(row: number): void {
-    const { screen } = this.#sources;
-    const next = this.#predictions.findIndex((each) => each.row !== row - 1);
-    const above = next === -1 ? this.#predictions : this.#predictions.slice(0, next);
-    const last = above.at(-1);
-    if (last === undefined || last.col + last.width !== screen.cols()) return;
-    if (above.every((each) => shows(screen.cell(each.row, each.col), each.text, each.width)))
-      this.#predictions = this.#predictions.slice(above.length);
-  }
-
   /** Takes the late keys that show now off the list, in the order sent, and adds the ones that expired since. */
   #answerLate({ keys, since }: Late, now: number, expiry: number): void {
     const { screen } = this.#sources;
@@ -375,7 +270,7 @@ export class Predictor {
       return;
     }
     const left = [...keys.slice(open), ...this.#predictions];
-    const skipped = this.#skipped(left);
+    const skipped = this.#cursor?.row === row ? skippedBy(left, screen) : 0;
     if (skipped > 0) {
       const back = (left[skipped]?.col ?? 0) - (left[0]?.col ?? 0);
       const moved = left.slice(skipped).map((each) => movedBack(each, back));
@@ -390,23 +285,6 @@ export class Predictor {
     const old = young === -1 ? this.#predictions : this.#predictions.slice(0, young);
     if (old.length > 0) this.#predictions = this.#predictions.slice(old.length);
     if (open > 0 || old.length > 0) this.#late = { keys: [...keys.slice(open), ...old], since: open > 0 ? now : since };
-  }
-
-  /**
-   * How many of `keys` the program left without an echo: it answers in order, so a later key standing where the first one
-   * belongs says that those before it will not come. Told only on one row, where moving the rest back is a shift.
-   */
-  #skipped(keys: readonly Prediction[]): number {
-    const { screen } = this.#sources;
-    const { row, col } = screen.cursor();
-    const first = keys[0];
-    if (first === undefined || first.row !== row || first.col >= col || this.#cursor?.row !== row) return 0;
-    if (keys.some((each) => each.row !== row)) return 0;
-    const cell = screen.cell(row, first.col);
-    return Math.max(
-      0,
-      keys.findIndex((each) => each.credit && shows(cell, each.text, each.width)),
-    );
   }
 
   /**

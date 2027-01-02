@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
 import { signCard } from "@doriface/mesh";
 import {
@@ -11,7 +12,6 @@ import {
   runJoinCeremony,
 } from "@doriface/mesh/join";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
-import { messageOf } from "./add-refusal.ts";
 
 export { JOIN_DEADLINE_MS };
 

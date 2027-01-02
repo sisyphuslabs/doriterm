@@ -12,10 +12,12 @@ import { parseSync } from "oxc-parser";
 // later, each reviewed as a behaviour change.
 // no-restricted-imports holds the import directions of docs/architecture.md, section 3. Its remaining
 // imports go as their owners move the shared file down.
+// max-lines holds the size of a product file (section 3 as well): over 250 lines of code it has more than one job.
 export const RATCHET_RULES = [
   "doriterm-testing/no-fixed-sleep",
   "doriterm-testing/no-flake-masking",
   "doriterm-testing/no-module-mock",
+  "eslint/max-lines",
   "eslint/no-restricted-imports",
 ] as const;
 
@@ -25,7 +27,7 @@ export const SUPPRESSION = "disable-directive";
 // A directive is a comment whose text starts with the directive word, as bun lint reads it. The
 // comments come from the parser's tokens, so a directive inside a string or template never counts.
 const DIRECTIVE = /^[\s*]*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?:\s|$)([\s\S]*)$/;
-const NAMES_A_RULE = /\b(?:no-fixed-sleep|no-flake-masking|no-module-mock|no-restricted-imports)\b/;
+const NAMES_A_RULE = /\b(?:no-fixed-sleep|no-flake-masking|no-module-mock|max-lines|no-restricted-imports)\b/;
 
 export const countSuppressions = (file: string, source: string): number => {
   let count = 0;

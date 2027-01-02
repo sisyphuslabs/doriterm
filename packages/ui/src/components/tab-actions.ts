@@ -1,7 +1,7 @@
 import { type PointerEvent, type RefObject, useMemo, useState } from "react";
 import { useCommittedRef } from "../lib/use-committed-ref.ts";
 import { menuReturnsFocus } from "./menu-focus.ts";
-import type { TabActions, TabOffers } from "./tab-item.tsx";
+import type { TabActions, TabOffers } from "./workspace-tab.ts";
 
 /** The strip's own callbacks, as TabBar takes them. */
 export interface TabCallbacks {

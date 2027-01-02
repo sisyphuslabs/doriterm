@@ -103,6 +103,8 @@ it("skips generated sources by path, so only hand-written files are ratcheted", 
 // violating test beside a copy of the ratchet config (a config's ignorePatterns resolve in its own
 // directory). Listed in .eslintignore, the test is still counted; hidden by the config's
 // ignorePatterns, which --no-ignore does not reach, it is reported as skipped instead of as zero.
+const lines = (count: number): string => Array.from({ length: count }, (_, n) => `export const v${n} = 1;\n`).join("");
+const TOO_LONG = { "apps/some/src/too-long.ts": { "eslint/max-lines": 1 } };
 let listedInEslintignore: ReturnType<typeof lint> | undefined;
 let hiddenByIgnorePatterns: ReturnType<typeof lint> | undefined;
 beforeAll(() => {
@@ -120,6 +122,11 @@ beforeAll(() => {
       'import { mock } from "bun:test";\nmock.module("./dep", () => ({}));\n',
     );
     writeFileSync(join(scratch, "clean.ts"), "export const clean = 1;\n");
+    const source = join(scratch, "apps/some/src");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(join(source, "fits.ts"), `/** Comments and empty lines are not counted. */\n\n${lines(250)}`);
+    writeFileSync(join(source, "too-long.ts"), lines(251));
+    writeFileSync(join(source, "too-long.test.ts"), lines(251));
     writeFileSync(join(scratch, ".eslintignore"), ".github/scripts/hidden.test.ts\n");
     for (const args of [
       ["init", "-q"],
@@ -136,12 +143,16 @@ beforeAll(() => {
 
 it("still counts a violating file that .eslintignore lists", () => {
   expect(listedInEslintignore).toEqual({
-    counts: { ".github/scripts/hidden.test.ts": { "doriterm-testing/no-module-mock": 1 } },
+    counts: { ".github/scripts/hidden.test.ts": { "doriterm-testing/no-module-mock": 1 }, ...TOO_LONG },
     unparsed: [],
     skipped: 0,
   });
 });
 
+it("counts a product file over 250 lines of code, and neither a shorter one nor a test", () => {
+  expect(hiddenByIgnorePatterns?.counts).toEqual(TOO_LONG);
+});
+
 it("reports a file hidden by the ratchet config's ignorePatterns as skipped, not as zero findings", () => {
-  expect(hiddenByIgnorePatterns).toEqual({ counts: {}, unparsed: [], skipped: 1 });
+  expect(hiddenByIgnorePatterns).toEqual({ counts: TOO_LONG, unparsed: [], skipped: 1 });
 });

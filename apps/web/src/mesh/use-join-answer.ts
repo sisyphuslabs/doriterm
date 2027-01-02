@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { useState } from "react";
 import type { Verdict } from "./mesh-reader.ts";
 
@@ -25,7 +26,7 @@ export function useJoinAnswer(onAnswer: (verdict: Verdict, digits?: string) => P
       () => setBusy(undefined),
       (error: unknown) => {
         setBusy(undefined);
-        setFailure(error instanceof Error ? error.message : String(error));
+        setFailure(messageOf(error));
       },
     );
   };

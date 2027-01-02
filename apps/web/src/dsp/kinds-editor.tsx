@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { DspNode } from "./document.ts";
 import { useSurfacePaneFocused, useSurfacePreedit } from "./interaction.tsx";
-import { clampOffset } from "./kinds-input.tsx";
+import { clampOffset } from "./input/input-props.ts";
 import { str } from "./props.ts";
 
 const GRAPHEME = new Intl.Segmenter(undefined, { granularity: "grapheme" });

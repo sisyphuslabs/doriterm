@@ -3,6 +3,7 @@ import {
   agentPairingCode,
   CloseCode,
   closeCodeOf,
+  encodePairingHello,
   fingerprintOf,
   type KeyPair,
   PAIRING_TTL_MS,
@@ -166,6 +167,8 @@ async function resolveHost(target: ConnectTarget, options: DialOptions): Promise
       `this machine has not paired with host ${target.hostId}: run doriface-host connect <pairing link or code> once`,
     );
   }
+  // A name no host accepts is refused here, in its own words, before the relay is asked for anything.
+  encodePairingHello(options.deviceName);
   const relayUrl = options.relayUrl ?? options.defaultRelayUrl;
   if (target.kind === "link") {
     const { hostId, noiseStaticPub, linkSecret } = target.link;

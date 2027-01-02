@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { MachineView } from "@doriface/protocol";
-import { type Roster, rosterFor } from "../roster/roster.ts";
+import { type Roster } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 
 /** hc's states for an added machine whose line is down and being redialed. */
 const DOWN = new Set(["connecting", "unreachable"]);

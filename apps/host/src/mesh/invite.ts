@@ -1,10 +1,10 @@
+import { messageOf } from "@doriface/protocol";
 import { base64urlDecode, base64urlEncode, CloseCode, fingerprintOf, type HostIdentity } from "@doriface/crypto";
 import { type CardBody, checkName, type Signed, type View, verifyCard, viewOf } from "@doriface/mesh";
 import { byDeadline, joinCode, joinCommit, JoinRefused, MeshProtocolError } from "@doriface/mesh/join";
 import { type PlanPolicy, requireWithin } from "@doriface/policy";
 import type { MeshCandidate, MeshStore, OwnCard } from "../state/mesh.ts";
 import type { MeshFile } from "../state/mesh-file.ts";
-import { messageOf } from "./add-refusal.ts";
 import { AuthorizeIndex, indexOf } from "../state/authorize-index.ts";
 import { clientDeviceCount, isRejoin } from "./admission.ts";
 import { announceChange } from "./announce.ts";

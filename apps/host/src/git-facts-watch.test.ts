@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { collectGitFacts, type GitFactsMemory, type GitPlaces, type RunGit, runGit } from "./git-facts.ts";
+import { collectGitFacts, type GitFactsMemory } from "./git-facts.ts";
+import { type GitPlaces } from "./git-read.ts";
+import { type RunGit, runGit } from "./git-run.ts";
 import { GitWatches, REREAD_MS, type WatchPath, watchTargets } from "./git-watch.ts";
 
 /**

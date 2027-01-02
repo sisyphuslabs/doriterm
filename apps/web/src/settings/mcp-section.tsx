@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, cn, ConfirmDialog, McpClientRow } from "@doriface/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { desktopDevices } from "../desktop/device-bridge.ts";
@@ -111,7 +112,7 @@ export function McpSection() {
       try {
         setAnswer(await mcp(request));
       } catch (error) {
-        setAnswer({ state: "unavailable", reason: error instanceof Error ? error.message : String(error) });
+        setAnswer({ state: "unavailable", reason: messageOf(error) });
       } finally {
         setBusy(false);
       }
@@ -137,7 +138,7 @@ export function McpSection() {
             : revoked.reason,
       );
     } catch (error) {
-      setNote(error instanceof Error ? error.message : String(error));
+      setNote(messageOf(error));
     }
     await ask("state");
   };

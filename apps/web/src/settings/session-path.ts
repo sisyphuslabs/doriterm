@@ -1,4 +1,4 @@
-import type { ConnectionPath } from "../connection/connect.ts";
+import type { ConnectionPath } from "../connection/open-connection.ts";
 import type { DirectReason } from "../connection/direct-attempt.ts";
 import { directPathAvailable } from "../connection/direct-switch.ts";
 

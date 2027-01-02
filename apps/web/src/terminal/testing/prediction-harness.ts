@@ -1,11 +1,7 @@
-import {
-  type CursorPosition,
-  type DisplayMode,
-  type PredictionEvent,
-  type PredictionScreen,
-  Predictor,
-  type ScreenCell,
-} from "../prediction.ts";
+import type { CursorPosition, PredictionScreen, ScreenCell } from "../predicted-cell.ts";
+import type { DisplayMode } from "../prediction-display.ts";
+import type { PredictionEvent } from "../predictor-io.ts";
+import { Predictor } from "../prediction.ts";
 
 /**
  * A terminal model the test writes by hand: cells, a cursor, a size, the alternate screen. It wraps as a terminal does:

@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { Button, Dialog, Notice, SettingRow, buttonVariants, cn, fieldLabelClass } from "@doriface/ui";
 import { useLayoutEffect, useState } from "react";
@@ -52,7 +53,7 @@ function InviteAnswer({ connection }: { readonly connection: HcConnection }) {
       setCopied(true);
       setFailure(undefined);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(messageOf(error));
     }
   };
   if (offer.phase === "asking") return <p role="status">Opening the invite…</p>;

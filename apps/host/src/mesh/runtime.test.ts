@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { ATTACHED_DOC, cutsOffIn, type JsonValue } from "@doriface/protocol";
 import { base64urlDecode, type ByteLink, type SecureLink, SecureLinkError } from "@doriface/crypto";
 import { MeshRuntime, type MeshRuntimeOptions } from "./runtime.ts";
+import { cutsOffInTime } from "./ssh-line.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { cardFor } from "../testing/mesh-history.ts";
@@ -14,7 +16,10 @@ const STATE = "/state";
 const [a, b] = [peer("a"), peer("b")];
 const offline = () => Promise.reject(new SecureLinkError(4404, "host is not connected to the relay (4404)"));
 
-function runtime(spawnReach?: MeshRuntimeOptions["spawnReach"]): {
+function runtime(
+  spawnReach?: MeshRuntimeOptions["spawnReach"],
+  more: Partial<MeshRuntimeOptions> = {},
+): {
   clock: FakeClock;
   machines: FakeMachines;
   mesh: MeshRuntime;
@@ -37,7 +42,8 @@ function runtime(spawnReach?: MeshRuntimeOptions["spawnReach"]): {
     stateDir: STATE,
     log: () => undefined,
     look: { asksPerson: async () => false, accepts: async () => undefined, press: async () => undefined },
-    ...(spawnReach === undefined ? {} : { spawnReach }),
+    ...(spawnReach === undefined ? {} : { spawnReach, sshConfig: () => Promise.resolve("proxycommand own %h") }),
+    ...more,
   });
   return { clock, machines, mesh, store };
 }
@@ -191,4 +197,37 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
       mesh.stop();
     },
   );
+
+  test("the document says which machines' lines are cut off, by how each was last started (#5322)", async () => {
+    let written: JsonValue = null;
+    let config = "hostname 10.0.0.7";
+    const { clock, machines, mesh } = runtime(() => silentLine({}), {
+      sshConfig: () => Promise.resolve(config),
+      docs: {
+        get: async () => ({ value: written, version: 1 }),
+        set: async (name, value) => {
+          if (name === ATTACHED_DOC) written = value;
+          return { version: 2 };
+        },
+      },
+    });
+    machines.seed({ name: "box1", target: "me@10.0.0.7", state: "connected" });
+    const says = (): boolean => cutsOffIn(written, a.hostId, "box1");
+    const lineTo = async (): Promise<void> => {
+      let deliver: ((bytes: Uint8Array) => void) | undefined;
+      const secure = silentLine({ onData: (listener) => ((deliver = listener), () => undefined) });
+      mesh.serveAttached(Object.assign(secure, { remoteStatic: base64urlDecode(b.noisePub) }) as unknown as SecureLink);
+      deliver?.(new TextEncoder().encode('{"v":1,"name":"box1"}\n'));
+      await clock.advance(0);
+    };
+    await mesh.attached?.viewChanged(mesh.gossip.view);
+    expect([written !== null, says()]).toEqual([true, false]);
+    await lineTo();
+    expect(says()).toBe(cutsOffInTime(process.platform));
+    // The person names a way of their own to it: the next line is ssh's as it was.
+    config = "proxycommand own %h";
+    await lineTo();
+    expect(says()).toBe(false);
+    mesh.stop();
+  });
 });

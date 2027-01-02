@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { usePreedit } from "../terminal/use-preedit.ts";
 import { SurfaceProvider } from "./interaction.tsx";
-import { SelectSearchLine } from "./kinds-controls.tsx";
+import { SelectSearchLine } from "./controls/option-text.tsx";
 import { SUPPORTED_KINDS } from "./kinds.tsx";
 import { DspSession } from "./session.ts";
 import { DspSurfaceView } from "./surface-view.tsx";

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { FakeCore, machine, terminal } from "../roster/fake-core.test-support.ts";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import PersonAskCard from "./person-ask-card.tsx";
 import { useAskDocs } from "./use-ask-docs.ts";
 

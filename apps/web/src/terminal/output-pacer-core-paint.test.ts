@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { OutputPacer, REPLAY_MAX_BYTES, SYNCHRONIZED_HOLD_CAP_MS } from "./output-pacer.ts";
+import { OutputPacer } from "./output-pacer.ts";
+import { REPLAY_MAX_BYTES } from "./replay-hold.ts";
+import { SYNCHRONIZED_HOLD_CAP_MS } from "./held-update.ts";
 import { bytes, CLOSE, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";
 
 // A core that sends its paint as one synchronized update (herdr-core #232) marks where the replay ends: the paint is held

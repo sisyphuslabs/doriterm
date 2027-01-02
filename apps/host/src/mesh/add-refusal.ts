@@ -1,4 +1,4 @@
-import { HcRpcError } from "@doriface/protocol";
+import { HcRpcError, messageOf } from "@doriface/protocol";
 import type { MemberEntry } from "../state/authorize-index.ts";
 
 /** What the reconciler does after herdr refused a mesh line's `machine.add` under one name (design section 8.1). */
@@ -13,7 +13,6 @@ export type AddRefusal =
   | { readonly kind: "retry"; readonly refused: string; readonly message: string };
 
 export const kindOf = (error: unknown): string => (error instanceof HcRpcError ? error.kind : "unreachable");
-export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * herdr answers `invalid_params` both for a name it refuses and for a via command it will not run (`bad command …`,

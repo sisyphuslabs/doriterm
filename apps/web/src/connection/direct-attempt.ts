@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { ByteLink } from "@doriface/client";
 import { CloseCode, type SecureLink, SecureLinkError } from "@doriface/crypto";
 import { LinkAbortedError, LinkCloseError, openWebSocketLink } from "./ws-link.ts";
@@ -127,7 +128,7 @@ export async function attemptDirect<S extends SecureLink>(options: DirectAttempt
   } catch (error) {
     throw error instanceof DirectFailure
       ? error
-      : new DirectFailure(reasonOf(error, expired), error instanceof Error ? error.message : String(error), {
+      : new DirectFailure(reasonOf(error, expired), messageOf(error), {
           cause: error,
         });
   } finally {

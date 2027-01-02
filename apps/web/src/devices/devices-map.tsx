@@ -12,7 +12,8 @@ import {
   type DetailActions,
   type MapSubject,
 } from "./map-detail.tsx";
-import { COMPACT_BELOW, layoutOrbit, type MapEntry, type MapMode, type OrbitLayout } from "./map-layout.ts";
+import { COMPACT_BELOW, type MapMode } from "./map-geometry.ts";
+import { layoutOrbit, type MapEntry, type OrbitLayout } from "./map-layout.ts";
 import { MapLinks } from "./map-links.tsx";
 import { deviceKey, legendTones, mapCounts, mapItems, matches, movingIds, type LinkState } from "./map-model.ts";
 import { usePausedAway, useReducedMotion, useToneChanges, useWidth } from "./map-motion.ts";

@@ -7,7 +7,7 @@ import {
   cursorBlinks,
   cursorKind,
 } from "./cursor-blink.ts";
-import type { FrameTimer } from "./output-pacer.ts";
+import type { FrameTimer } from "./frame-timing.ts";
 
 const idle: BlinkState = {
   focused: true,

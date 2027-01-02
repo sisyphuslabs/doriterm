@@ -42,6 +42,12 @@ const fireFile = (terminal: Locator, type: "paste" | "drop", name: string, png: 
     [type, name, png] as const,
   );
 
+/**
+ * The program's own word, which the typed line does not hold: a paste is bracketed, and a ^V handed on, only once the
+ * program has asked for it.
+ */
+const programReads = (terminal: Locator): Promise<void> => expect(terminal).toContainText("READY", { timeout: 15_000 });
+
 async function remoteTerminal(page: Page): Promise<Locator> {
   reconnect();
   await machineConnected(MACHINE_NAME);
@@ -73,9 +79,9 @@ test("the path goes in as a bracketed paste when the program asked for one", asy
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
   await page.keyboard.type(
-    "printf '\\033[?2004h'; IFS= read -r line; printf 'GOT:%s\\n' \"$(printf '%s' \"$line\" | tr '\\033' '@')\"\r",
+    "printf '\\033[?2004hREA%s' DY; IFS= read -r line; printf 'GOT:%s\\n' \"$(printf '%s' \"$line\" | tr '\\033' '@')\"\r",
   );
-  await expect(terminal).toContainText("read -r line", { timeout: 15_000 });
+  await programReads(terminal);
   await copyImage(page, await makePng(page, 8, 120));
   await pressPaste(page);
   // The put is async: Enter waits for the pasted path, echoed by the line `read` is filling, or `read` gets an empty line.
@@ -318,9 +324,9 @@ test("an image the clipboard gives after Ctrl+V's wait is pasted by its path the
   await copyImage(page, await makePng(page, 9, 90));
   // With lnext off the tty hands a ^V to `read` as it is, and `tr` shows it as @.
   await page.keyboard.type(
-    "stty -iexten; IFS= read -r line; printf 'GOT:%s\\n' \"$(printf '%s' \"$line\" | tr '\\026' '@')\"\r",
+    "stty -iexten; printf 'REA%s' DY; IFS= read -r line; printf 'GOT:%s\\n' \"$(printf '%s' \"$line\" | tr '\\026' '@')\"\r",
   );
-  await expect(terminal).toContainText("read -r line", { timeout: 15_000 });
+  await programReads(terminal);
   await page.keyboard.press("Control+KeyV");
   await page.keyboard.type("zebra");
   // Past the wait the keys reach the program while the clipboard is still asking, and a notice says it is waiting.

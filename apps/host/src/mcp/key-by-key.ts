@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { PERSON_ONLY, PERSON_RULE } from "../person-only.ts";
 import type { CliResult } from "./hc-cli.ts";
 
@@ -44,7 +45,7 @@ export async function runLooked(
       asked = await isAsked();
     } catch (error) {
       if (done === 0) throw error;
-      throw new Error(`${before}${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new Error(`${before}${messageOf(error)}`, { cause: error });
     }
     if (asked)
       return {

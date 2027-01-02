@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { base64urlDecode, base64urlEncode } from "@doriface/crypto";
 import type { KeyValueStore } from "./idb.ts";
 import { Listeners } from "./listeners.ts";
@@ -62,7 +63,7 @@ export class KeyVault implements KeyValueStore {
       this.#enter("open");
       this.#opened.resolve();
     } catch (error) {
-      this.#failure = error instanceof Error ? error.message : String(error);
+      this.#failure = messageOf(error);
       this.#enter("locked");
     }
   }

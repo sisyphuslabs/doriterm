@@ -1,12 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { lastKeyAnswered, lastKeyAsked, loseAnswers, noteAnswers } from "./answered-keys.ts";
+import { type MeshHosts, startMeshHosts } from "./mesh-hosts.ts";
 import { PRIVATE_RELAY_SKIP } from "./private-relay.ts";
-import { routeRelaySockets } from "./relay-route.ts";
 
 // #5286: only the line between the two computers goes silent, while the page's own line is well and its computer says
 // "connected". Two real doriface-hosts behind the private relay (web-mesh-hosts.ts); the terminal is on the second.
@@ -15,58 +13,26 @@ test.use({ serviceWorkers: "block" });
 test.describe.configure({ mode: "serial" });
 test.setTimeout(150_000);
 
-const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-mesh-hosts.ts");
 let folder = "";
-let helper: ChildProcess | undefined;
-let reader: AsyncIterator<string> | undefined;
+let hosts: MeshHosts;
 let page: Page;
 let terminal: Locator;
 
-async function nextLine(prefix: string): Promise<string> {
-  const next = await reader?.next();
-  if (next === undefined || next.done === true) throw new Error(`mesh-hosts ended before a ${prefix.trim()} line`);
-  return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-}
 async function ask(line: "PAUSE" | "GOON"): Promise<void> {
-  helper?.stdin?.write(`${line}\n`);
-  await nextLine(line === "PAUSE" ? "PAUSED" : "GOING");
+  await hosts.ask(line, line === "PAUSE" ? "PAUSED" : "GOING");
 }
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(300_000);
   folder = mkdtempSync(join(tmpdir(), "mesh-late-"));
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  helper = spawn("bun", [HELPER], { stdio: ["pipe", "pipe", "inherit"], env: { ...inherited, NO_COLOR: "1" } });
-  if (helper.stdout === null) throw new Error("mesh-hosts has no stdout");
-  reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  const { relayUrl, machine } = JSON.parse(await nextLine("READY ")) as { relayUrl: string; machine: string };
-  page = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
-  await noteAnswers(page);
-  await routeRelaySockets(page, relayUrl);
-  helper.stdin?.write("PAIR\n");
-  await page.goto(`/pair${await nextLine("LINK ")}`);
-  await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
-  await page
-    .getByRole("link", { name: "Open terminals" })
-    .or(page.getByRole("button", { name: "Open terminals" }))
-    .click({ timeout: 60_000 });
-  const row = page
-    .getByRole("button", { name: /\bon-b\b/ })
-    .filter({ hasText: machine })
-    .first();
-  await row.click({ timeout: 60_000 });
-  terminal = page.locator(`[data-terminal^="${machine}/"]:visible`).first();
-  await expect(terminal).toContainText("$", { timeout: 30_000 });
-  await terminal.click();
+  hosts = await startMeshHosts();
+  page = await hosts.pairedPage(browser, noteAnswers);
+  terminal = await hosts.openOnB(page);
 });
 
 test.afterAll(async () => {
   await page?.context().close();
-  const running = helper;
-  if (running !== undefined) {
-    running.kill("SIGTERM");
-    await expect.poll(() => running.exitCode ?? running.signalCode, { timeout: 90_000 }).not.toBeNull();
-  }
+  await hosts?.stop();
   rmSync(folder, { recursive: true, force: true });
 });
 

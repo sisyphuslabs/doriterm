@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { type PhoneScreen, PushStack } from "./push-stack.tsx";
+import { type PhoneScreen } from "./phone-layers.ts";
+import { PushStack } from "./push-stack.tsx";
 import {
   FakeCSSTransition,
   type FakeDoc,

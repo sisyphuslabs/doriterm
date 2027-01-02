@@ -1,5 +1,5 @@
 // A GFM table in an assistant reply ("| a | b |" + its "| --- | --- |" separator) rendered as the raw pipe syntax
-// instead of an actual table, because Prose (kinds.tsx) had no table block type at all.
+// instead of an actual table, because Prose (content/markdown.tsx) had no table block type at all.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Page } from "@playwright/test";

@@ -1,9 +1,6 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { pressShortcut } from "./platform-keys.ts";
-import { routeRelaySockets } from "./relay-route.ts";
+import { type MeshHosts, startMeshHosts } from "./mesh-hosts.ts";
 import { PRIVATE_RELAY_SKIP } from "./private-relay.ts";
 
 // #2309: a change made on one device reaches another device behind the real relay without an interaction (#1837,
@@ -17,54 +14,18 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
 
 const PUSHED_MS = 1_500;
-const HELPER = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-mesh-hosts.ts");
-let helper: ChildProcess | undefined;
-let reader: AsyncIterator<string> | undefined;
-let relayUrl = "";
-
-async function nextLine(prefix: string): Promise<string> {
-  const next = await reader?.next();
-  if (next === undefined || next.done === true) throw new Error(`mesh-hosts ended before a ${prefix.trim()} line`);
-  return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-}
-
-async function ask(line: string, prefix: string): Promise<string> {
-  helper?.stdin?.write(`${line}\n`);
-  return nextLine(prefix);
-}
+let hosts: MeshHosts;
 
 test.beforeAll(async () => {
   test.setTimeout(300_000);
-  // Playwright sets FORCE_COLOR for its workers; wrangler would colour the line the helper waits for.
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  helper = spawn("bun", [HELPER], {
-    stdio: ["pipe", "pipe", "inherit"],
-    env: { ...inherited, NO_COLOR: "1", MESH_JOIN: "skip" },
-  });
-  if (helper.stdout === null) throw new Error("mesh-hosts has no stdout");
-  reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  ({ relayUrl } = JSON.parse(await nextLine("READY ")) as { relayUrl: string });
+  hosts = await startMeshHosts({ strangers: true });
 });
 
-test.afterAll(async () => {
-  const running = helper;
-  if (running === undefined) return;
-  running.kill("SIGTERM");
-  await expect.poll(() => running.exitCode ?? running.signalCode, { timeout: 90_000 }).not.toBeNull();
-});
+test.afterAll(() => hosts?.stop());
 
 /** A device paired with a through the relay, on its workspace. */
 async function device(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
-  await routeRelaySockets(page, relayUrl);
-  await page.goto(`/pair${await ask("PAIR", "LINK ")}`);
-  await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
-  await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("link", { name: "Open terminals" })
-    .or(page.getByRole("button", { name: "Open terminals" }))
-    .click();
+  const page = await hosts.pairedPage(browser, undefined, { viewport: { width: 1440, height: 900 } });
   await expect(spaces(page)).toBeVisible({ timeout: 60_000 });
   return page;
 }
@@ -95,7 +56,7 @@ test("a machine that joins the mesh while a device is open shows there as connec
   const watcher = await device(browser);
   // The join takes tens of seconds, so the 10 s read may list b as "connecting" before JOINED: the change that must reach
   // the untouched device in time is its line coming up, online.
-  const machine = await ask("JOIN", "JOINED ");
+  const machine = await hosts.ask("JOIN", "JOINED ");
   await expect(
     spaces(watcher).getByRole("region", { name: machine, exact: true }).locator("[data-machine-dot]"),
   ).toHaveAttribute("data-machine-dot", "online", { timeout: PUSHED_MS });

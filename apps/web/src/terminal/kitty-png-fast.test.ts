@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { deflateSync } from "node:zlib";
-import { browserPngDecoder, type DirectRgba, KittyPngTranscoder, type Rgba, terminalPngDecoder } from "./kitty-png.ts";
+import { browserPngDecoder, type Rgba, terminalPngDecoder } from "./png-decoder.ts";
+import { type DirectRgba } from "./kitty-output.ts";
+import { KittyPngTranscoder } from "./kitty-png.ts";
 import type { TerminalDecoder, TerminalPixels } from "./png-decoder.ts";
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);

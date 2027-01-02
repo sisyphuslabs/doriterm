@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import {
   type Authorization,
   base64urlEncode,
@@ -272,7 +273,7 @@ export async function acceptE2ee(
     // A pairing accepted at its hello whose handshake then failed: a wrong code or secret, or a peer that went quiet.
     if (claim !== undefined && asked !== undefined)
       reportPairing(deps, asked, { code: error instanceof Error ? closeCodeOf(error) : undefined });
-    deps.log(`e2ee handshake refused: ${error instanceof Error ? error.message : String(error)}`);
+    deps.log(`e2ee handshake refused: ${messageOf(error)}`);
     return undefined;
   }
   if (secure.kind !== SessionKind.Session && secure.stream === "mesh") {

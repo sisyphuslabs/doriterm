@@ -49,6 +49,7 @@ export const INPUT_FILES = [
   "packages/relay-client",
   "packages/protocol/src/frame.ts",
   "packages/protocol/src/input-mark.ts",
+  "apps/web/e2e/helper-program.ts",
   "apps/web/e2e/input-accepted.ts",
   "apps/web/e2e/input-comparison.e2e.ts",
   "apps/web/e2e/input-verdict.ts",

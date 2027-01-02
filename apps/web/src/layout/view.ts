@@ -1,4 +1,4 @@
-import { isJsonObject } from "@doriface/protocol";
+import { isJsonObject, messageOf } from "@doriface/protocol";
 import { browserStorage, guardedLocalStorage } from "../storage/guarded.ts";
 import { storedSeen, storedView, viewOn } from "./view-keys.ts";
 
@@ -124,7 +124,7 @@ export function saveView(
     storage.setItem(VIEW_KEY, JSON.stringify(storedView(view, core)));
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return messageOf(error);
   }
 }
 

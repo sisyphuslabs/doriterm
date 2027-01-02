@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DspNode } from "./document.ts";
 import { Glyph } from "./icons.tsx";
-import { formatElapsed, useReducedMotion } from "./kinds-motion.tsx";
+import { formatElapsed } from "./motion/elapsed.tsx";
+import { useReducedMotion } from "./motion/reduced-motion.ts";
 import { Popover } from "./popover.tsx";
 import { records } from "./spans.tsx";
 import { num, object, str } from "./props.ts";

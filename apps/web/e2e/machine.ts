@@ -138,10 +138,11 @@ export function running(pid: number): boolean {
  * Resolves once `pid` has exited. hc answers server.stop before its core has exited, and a core that is not this
  * process's child gives no exit event, so the process table is asked until it is gone or the bound runs out (#2525).
  */
-async function exitOf(pid: number, withinMs: number): Promise<void> {
+export async function exitOf(pid: number, withinMs: number): Promise<void> {
   if (await gone(pid, withinMs)) return;
   // Killed before the throw, so a teardown that stops at the error leaves no core behind it (#2527 review). A core
   // that exited between the last look and the kill needs none; any other refusal is named with the timeout.
+  let killed = true;
   try {
     process.kill(pid, "SIGKILL");
   } catch (error) {
@@ -150,12 +151,16 @@ async function exitOf(pid: number, withinMs: number): Promise<void> {
         cause: error,
       });
     }
+    killed = false;
   }
   // The stop settles only once the core is gone, on this path too (#2525): the kill is waited out, briefly.
   if (!(await gone(pid, KILLED_EXIT_BOUND_MS))) {
     throw new Error(
       `the machine's core (pid ${pid}) did not exit within ${withinMs} ms, nor ${KILLED_EXIT_BOUND_MS} ms after SIGKILL`,
     );
+  }
+  if (!killed) {
+    throw new Error(`the machine's core (pid ${pid}) exited late, just past ${withinMs} ms, before SIGKILL reached it`);
   }
   throw new Error(`the machine's core (pid ${pid}) did not exit within ${withinMs} ms, so it was killed`);
 }

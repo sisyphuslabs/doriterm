@@ -2,7 +2,7 @@ import type { ByteLink } from "@doriface/client";
 import { CloseCode, type SecureSession } from "@doriface/crypto";
 import { JITTER_FRACTION, RelayCloseError } from "@doriface/relay-client";
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import type { OpenConnection } from "./connect.ts";
+import type { OpenConnection } from "./open-connection.ts";
 import type { PageSight } from "./poll-while-visible.ts";
 import {
   BACKGROUND_OFFLINE_BACKOFF_MS,

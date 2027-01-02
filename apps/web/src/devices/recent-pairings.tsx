@@ -6,7 +6,7 @@ import { useOpenNotices } from "../mesh/dismissed-notices.ts";
 import { MissingJoins } from "../mesh/missing-joins.tsx";
 import { shownName } from "../mesh/shown-name.ts";
 import { meshCallsOf } from "../mesh/use-mesh.ts";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import { pairingChanges, type Told, toldPairings } from "./told-pairings.ts";
 import { dayOf } from "../storage/day-of.ts";
 

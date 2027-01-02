@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, EmptyState, LoadingStatus, preloadable, Spinner } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { Monitor } from "lucide-react";
@@ -92,7 +93,7 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
         setInstalling("manifest");
         install(setInstalling).then(
           (outcome) => ("error" in outcome ? show(why, outcome) : start(false)),
-          (error: unknown) => show(why, { error: error instanceof Error ? error.message : String(error) }),
+          (error: unknown) => show(why, { error: messageOf(error) }),
         );
       },
     );

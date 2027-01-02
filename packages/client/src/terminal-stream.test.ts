@@ -2,7 +2,8 @@ import { describe, expect, jest, test } from "bun:test";
 import { encodeInputMark, FrameKind, INPUT_MARK_KIND, readCredit, type Frame } from "@doriface/protocol";
 import { HcConnection, type AttachOptions } from "./connection.ts";
 import type { StreamClose } from "./stream-close.ts";
-import type { TerminalSize, TerminalStream } from "./terminal-stream.ts";
+import type { TerminalSize } from "./stream-wire.ts";
+import type { TerminalStream } from "./terminal-stream.ts";
 import { FakeCore, refusingLink } from "./testing/fake-core.ts";
 import {
   ATTACH_REPLY,

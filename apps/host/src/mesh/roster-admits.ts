@@ -1,9 +1,9 @@
+import { messageOf } from "@doriface/protocol";
 import { base64urlEncode } from "@doriface/crypto";
 import { MAX_REVOKE_SUBJECTS } from "@doriface/mesh";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord, readJson, removeFile, stringField, writePrivateJson } from "../state/files.ts";
-import { messageOf } from "./add-refusal.ts";
 import type { RosterDeps } from "./roster.ts";
 import { announceChange } from "./announce.ts";
 import { checkFloor } from "./merge.ts";

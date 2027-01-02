@@ -4,6 +4,8 @@ import { attachProgramWheel } from "./program-wheel.ts";
 
 /** Chromium's pixels per line on macOS, where a slow notch arrives as 4 px and a quick spin as hundreds. */
 const MAC_PIXELS_PER_LINE = 40;
+/** A notch in pixels on Linux; on Windows it is 100. */
+const OTHER_PIXELS_PER_LINE = 120;
 
 /** Bun has no WheelEvent: this carries the fields the hook reads and copies, as the browser's does. */
 class FakeWheelEvent extends Event {
@@ -35,12 +37,17 @@ class FakeWheelEvent extends Event {
 const unmounts: (() => void)[] = [];
 const previousWheel = globalThis.WheelEvent;
 const previousRatio = globalThis.devicePixelRatio;
+const previousWidths = { outerWidth: globalThis.outerWidth, innerWidth: globalThis.innerWidth };
 afterEach(() => {
   for (const unmount of unmounts.splice(0)) unmount();
   if (previousWheel === undefined) Reflect.deleteProperty(globalThis, "WheelEvent");
   else Object.assign(globalThis, { WheelEvent: previousWheel });
   if (previousRatio === undefined) Reflect.deleteProperty(globalThis, "devicePixelRatio");
   else Object.assign(globalThis, { devicePixelRatio: previousRatio });
+  if (previousWidths.innerWidth === undefined) {
+    Reflect.deleteProperty(globalThis, "outerWidth");
+    Reflect.deleteProperty(globalThis, "innerWidth");
+  } else Object.assign(globalThis, previousWidths);
 });
 
 /** A wheel as the device delivers it, with the legacy `wheelDeltaY` Chromium derives from it. */
@@ -80,6 +87,9 @@ function wiredTerminal(
     encoding = "sgr",
     cols = COLS,
     ratio = 1,
+    mac = true,
+    windows = false,
+    zoom = 1,
   }: {
     tracking?: 0 | 1000;
     scrolledUp?: number;
@@ -87,9 +97,18 @@ function wiredTerminal(
     encoding?: "sgr" | "x10" | null;
     cols?: number;
     ratio?: number;
+    mac?: boolean;
+    windows?: boolean;
+    /** The page's zoom as the window shows it: its outer width over its inner one. */
+    zoom?: number;
   } = {},
 ): ProgramTerminal {
-  Object.assign(globalThis, { WheelEvent: FakeWheelEvent, devicePixelRatio: ratio });
+  Object.assign(globalThis, {
+    WheelEvent: FakeWheelEvent,
+    devicePixelRatio: ratio,
+    outerWidth: 1000 * zoom,
+    innerWidth: 1000,
+  });
   let listener: ((event: WheelEvent) => void) | undefined;
   const copies: FakeWheelEvent[] = [];
   const row = { getBoundingClientRect: () => ({ left: LEFT, top: TOP, height: ROW_H, width: cols * CELL_W }) };
@@ -125,7 +144,7 @@ function wiredTerminal(
     getCols: () => cols,
   };
   const wt = { element, bridge, onBinary: null } as unknown as Pick<WTerm, "element" | "bridge" | "onBinary">;
-  unmounts.push(attachProgramWheel(wt, multiplier, MAC_PIXELS_PER_LINE));
+  unmounts.push(attachProgramWheel(wt, multiplier, mac ? MAC_PIXELS_PER_LINE : OTHER_PIXELS_PER_LINE, windows));
   return {
     layoutReads: () => layoutReads,
     turn(init, isTrusted = true) {
@@ -225,6 +244,57 @@ test("a trackpad's legacy delta truncated a whole unit short still counts its pi
 test("a quick notched spin whose delta lands near -3x its whole notches stays a notched wheel", () => {
   // 19 notches (2280) accelerated to 760.05 px: within one of -3 × deltaY, but not whole points.
   expect(wiredTerminal(1).turn({ deltaY: -760.05, wheelDeltaY: 2280 }).reports).toHaveLength(19);
+});
+
+/** What each of these wheels is reported as, in order, on one terminal. */
+const heard = (terminal: ProgramTerminal, wheels: readonly DeviceWheel[]): number[] =>
+  wheels.map((wheel) => terminal.turn(wheel).reports.length);
+
+/** Five events of a slow trackpad move as Chromium off macOS gives them: 37.5 px, not quite two rows. */
+const SLOW_TRACKPAD = Array.from({ length: 5 }, () => ({ deltaY: 7.5, wheelDeltaY: -7 }));
+
+test.each([
+  ["Linux, zoom 80%", 0.8, { deltaY: 149.99999776482585, wheelDeltaY: -149 }],
+  ["Linux, zoom 100%", 1, { deltaY: 120, wheelDeltaY: -120 }],
+  ["Linux, zoom 110%", 1.1, { deltaY: 109.09090672642736, wheelDeltaY: -109 }],
+  ["Linux, zoom 150%", 1.5, { deltaY: 80, wheelDeltaY: -80 }],
+  ["Linux, a zoom that is none of Chromium's steps", 1.2, { deltaY: 100, wheelDeltaY: -100 }],
+  ["Linux, zoom 100% with a side panel open", 1.3, { deltaY: 120, wheelDeltaY: -120 }],
+  ["Windows, zoom 80%", 0.8, { deltaY: 125, wheelDeltaY: -149 }],
+  ["Windows, zoom 100%", 1, { deltaY: 100, wheelDeltaY: -120 }],
+  ["Windows, zoom 110%", 1.1, { deltaY: 90.9090909090909, wheelDeltaY: -109 }],
+  ["Windows, zoom 150%", 1.5, { deltaY: 66.66666666666667, wheelDeltaY: -80 }],
+])("on %s, a notch is one report and a trackpad's pixels add up to rows", (where, zoom, notch) => {
+  const system = { mac: false, windows: where.startsWith("Windows"), zoom };
+  const terminal = wiredTerminal(1, system);
+  expect(heard(terminal, [notch, notch, notch])).toEqual([1, 1, 1]);
+  const up = { deltaY: -notch.deltaY, wheelDeltaY: -notch.wheelDeltaY };
+  expect(heard(terminal, [up])).toEqual([1]);
+  expect(heard(wiredTerminal(1, system), SLOW_TRACKPAD)).toEqual([0, 0, 1, 0, 0]);
+});
+
+test.each([
+  ["100%", 1, { deltaY: 120, wheelDeltaY: -120 }, 6],
+  ["110%", 1.1, { deltaY: 109.0909090909091, wheelDeltaY: -109 }, 5],
+])(
+  "on Windows at zoom %s, a trackpad event as large as a notch on Linux is worth its rows",
+  (_at, zoom, event, rows) => {
+    expect(heard(wiredTerminal(1, { mac: false, windows: true, zoom }), [event])).toEqual([rows]);
+    expect(heard(wiredTerminal(1, { mac: false, zoom }), [event])).toEqual([1]);
+  },
+);
+
+test("in Firefox off macOS, a notch in lines is one report and a trackpad's pixels add up to rows", () => {
+  const terminal = wiredTerminal(1, { mac: false });
+  const notch = { deltaY: 3, deltaMode: FakeWheelEvent.DOM_DELTA_LINE, wheelDeltaY: -120 };
+  expect(heard(terminal, [notch, notch])).toEqual([1, 1]);
+  const trackpad = { deltaY: 7.3, wheelDeltaY: -22 };
+  expect(heard(terminal, [trackpad, trackpad, trackpad, trackpad])).toEqual([0, 0, 1, 0]);
+});
+
+test("a wheel that would be a trackpad's off macOS stays a notched one on a Mac", () => {
+  expect(heard(wiredTerminal(1, { mac: false }), SLOW_TRACKPAD)).toEqual([0, 0, 1, 0, 0]);
+  expect(heard(wiredTerminal(1), SLOW_TRACKPAD)).toEqual([1, 1, 1, 1, 1]);
 });
 
 test("a line or page delta counts as one line", () => {

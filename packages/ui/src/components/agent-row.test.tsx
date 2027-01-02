@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentRow, type Agent } from "./agent-row.tsx";
+import { AgentRow } from "./agent-row.tsx";
+import { type Agent } from "./agent.ts";
 
 const agent = (extra: Partial<Agent> = {}): Agent => ({
   id: "t1",

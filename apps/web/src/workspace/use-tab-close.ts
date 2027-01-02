@@ -1,14 +1,9 @@
 import { removeTab, removeTabs, tabsOf } from "@doriface/protocol/layout";
 import { type Dispatch, type SetStateAction, useCallback } from "react";
 import type { View } from "../layout/view.ts";
-import {
-  afterClosing,
-  findTabByKeyOrInstance,
-  findTerminal,
-  type LayoutTab,
-  TAB_NOT_TOLD_APART,
-  tabInstance,
-} from "../layout/layout-model.ts";
+import { afterClosing } from "../layout/pick-tab.ts";
+import { findTabByKeyOrInstance, findTerminal, TAB_NOT_TOLD_APART, tabInstance } from "../layout/find-tab.ts";
+import { type LayoutTab } from "../layout/layout-model.ts";
 import { expectToGo } from "./session-actions.ts";
 import { type DropTarget, type Leaving, useDropPane } from "./use-drop-pane.ts";
 

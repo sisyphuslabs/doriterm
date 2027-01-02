@@ -29,7 +29,7 @@ Meaning lives in two places only: in the clients, which know what a panel draws,
 machine that owns a resource (a file is read there, a command runs there). The relay carries encrypted bytes and
 knows nothing of panels.
 
-How Doriterm reads and writes that document (`packages/protocol/src/layout/document.ts`, `sync.ts`):
+How Doriterm reads and writes that document (`packages/protocol/src/layout/document.ts` and the `document-*.ts` beside it, `sync.ts`):
 
 - By herdr-app's own rules (`src/mirror.rs` there): a missing field takes its default; a field of the wrong type makes
   the whole document unreadable, and Doriterm then refuses every edit (`unwritable`) rather than write over what it

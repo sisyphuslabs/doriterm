@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
+import { FRAME_BYTES } from "./catch-up.ts";
+import { OutputPacer } from "./output-pacer.ts";
 import { FIRST_PAINT_END, FIRST_PAINT_END_SET, FIRST_PAINT_START } from "@doriface/client";
 import { PAINT_MAX_BYTES, REPLAY_FIRST_BYTES_MS } from "./replay-hold.ts";
 import { bytes, CLOSE, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";

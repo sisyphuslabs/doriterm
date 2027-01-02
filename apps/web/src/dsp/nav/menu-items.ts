@@ -148,3 +148,24 @@ export function containsActive(entries: readonly MenuEntry[], active: string | u
   }
   return false;
 }
+
+export type MenuVariant = "default" | "dense";
+
+export const isMarked = (item: MenuItem): boolean => item.checked !== undefined || item.radio !== undefined;
+
+/** What choosing `item` leaves checked: a radio item turns its group's others off, and a checkbox only turns itself. */
+export function chosenMarks(
+  entries: readonly MenuEntry[],
+  item: MenuItem,
+  checkedOf: (item: MenuItem) => boolean,
+): { readonly checked: boolean; readonly marks: Readonly<Record<string, boolean>> } | undefined {
+  if (!isMarked(item)) return undefined;
+  const checked = item.radio !== undefined || !checkedOf(item);
+  const marks: Record<string, boolean> = {};
+  for (const other of allMenuItems(entries)) {
+    if (!isMarked(other)) continue;
+    if (other.id === item.id) marks[other.id] = checked;
+    else marks[other.id] = item.radio !== undefined && other.radio === item.radio ? false : checkedOf(other);
+  }
+  return { checked, marks };
+}

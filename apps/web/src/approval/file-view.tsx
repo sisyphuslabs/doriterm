@@ -1,4 +1,4 @@
-import { machineOf } from "@doriface/protocol";
+import { machineOf, messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { Button, Dialog } from "@doriface/ui";
 import { useEffect, useState } from "react";
@@ -32,10 +32,7 @@ export function FileView({
     connection
       .call("file.read", { path, cwd, limit: SHOWN_LINES, ...(on === undefined ? {} : { on }) })
       .then((result) => live && setRead({ kind: "read", text: result.text, more: result.lines > result.last }))
-      .catch(
-        (error: unknown) =>
-          live && setRead({ kind: "failed", reason: error instanceof Error ? error.message : String(error) }),
-      );
+      .catch((error: unknown) => live && setRead({ kind: "failed", reason: messageOf(error) }));
     return () => {
       live = false;
     };

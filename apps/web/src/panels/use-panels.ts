@@ -26,7 +26,8 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { tabKey } from "../layout/view.ts";
 import { type TelemetryFeature, trackFeatureUsed } from "../telemetry/track.ts";
 import { VIEWER_MODS } from "../viewer/viewer-kind.ts";
-import { samePanelTarget, TAB_NOT_TOLD_APART, type LayoutPane, type LayoutTab } from "../layout/layout-model.ts";
+import { samePanelTarget, type LayoutPane, type LayoutTab } from "../layout/layout-model.ts";
+import { TAB_NOT_TOLD_APART } from "../layout/find-tab.ts";
 import { newTabWrite, transientSplitWrite, written } from "../layout/pane-writes.ts";
 import type { MachineLayout } from "../layout/use-layout-docs.ts";
 

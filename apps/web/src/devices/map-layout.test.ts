@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MachineRoute } from "./devices-model.ts";
-import { BANDS_PAST, layoutOrbit, type MapEntry, type OrbitLayout } from "./map-layout.ts";
+import { BANDS_PAST } from "./map-metrics.ts";
+import { layoutOrbit, type MapEntry, type OrbitLayout } from "./map-layout.ts";
 
 const machines = (count: number, route: MachineRoute = "relay"): MapEntry[] =>
   Array.from({ length: count }, (_, index) => ({ id: `m${index}`, route, name: `machine-${index}` }));

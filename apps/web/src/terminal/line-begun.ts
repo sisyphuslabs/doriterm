@@ -2,8 +2,20 @@ import type { TerminalInput } from "./terminal-view-props.ts";
 
 export const textOf = (data: TerminalInput): string =>
   typeof data === "string" ? data : new TextDecoder().decode(data);
-/** What leaves nothing half-typed at a prompt: Enter and Ctrl+C, in the legacy encoding and the kitty one. */
-const LINE_ENDS = ["\r", "\n", "\u0003", "\u001b[13u", "\u001b[13;1u", "\u001b[13;1:1u"];
+/**
+ * Enter, in the legacy encoding and the kitty one: there with Caps Lock and Num Lock too, and held down. With Ctrl, Shift
+ * or Alt it is another key, which programs take for a new line in the same text.
+ */
+const ENTERS = [
+  "\r",
+  "\n",
+  "\u001b[13u",
+  ...[1, 65, 129, 193].flatMap((locks) => ["", ":1", ":2"].map((event) => `\u001b[13;${locks}${event}u`)),
+];
+/** What leaves nothing half-typed at a prompt: Enter and Ctrl+C. */
+const LINE_ENDS = [...ENTERS, "\u0003"];
+/** Whether `text` holds an Enter, with which a line runs. */
+export const runsLine = (text: string): boolean => ENTERS.some((enter) => text.includes(enter));
 /** Ctrl+C behind its escape, as the kitty protocol (Caps Lock and Num Lock too, not its release) and xterm write it. */
 const INTERRUPT = /^(?:\[99(?::[\d:]*)?;(?:5|69|133|197)(?::[12])?(?:;[\d:]*)?u|\[27;5;99~)$/;
 export const isInterrupt = (text: string): boolean =>

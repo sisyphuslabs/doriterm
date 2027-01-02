@@ -188,6 +188,19 @@ describe("actionable namespace refusal (#1299)", () => {
     });
   });
 
+  test("the refusal's example state folder is one the check accepts, and not the refused folder (#1756)", () => {
+    const refused = folder(
+      "C:\\Users\\q\\.local\\state\\doriface-host",
+      `O:${USER}D:P(A;OICI;FA;;;${USER})(A;OICI;GW;;;${OTHER})`,
+    );
+    const verdict = checkNamespace([refused, ...PROFILE_CHAIN.slice(1)], USER);
+    if (verdict.verdict !== "untrusted") throw new Error("expected refusal");
+    expect(verdict.path).toBe(refused.path);
+    expect(verdict.message).toMatch(/for example C:\\Users\\<you>\\doriface-host\.$/);
+    const example = folder("C:\\Users\\q\\doriface-host", `O:${USER}D:P(A;OICI;FA;;;${USER})`);
+    expect(checkNamespace([example, ...PROFILE_CHAIN.slice(3)], USER)).toEqual({ verdict: "trusted" });
+  });
+
   test("explains an unmapped SID instead of printing only its number", () => {
     expect(checkNamespace([explicit], USER, () => ({ status: "unmapped" }))).toMatchObject({
       verdict: "untrusted",

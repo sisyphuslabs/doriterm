@@ -32,7 +32,7 @@ const CONTENT: readonly (readonly [string, string])[] = [
   ["apps/web/src/settings/agent-invite.tsx", 'data-selectable="all"'],
   ["apps/web/src/workspace/join-command-block.tsx", 'data-selectable="all"'],
   ["apps/web/src/workspace/connect-device-dialog.tsx", 'data-selectable="all"'],
-  ["apps/web/src/mesh/attention.tsx", 'data-selectable="all"'],
+  ["apps/web/src/mesh/pending-row.tsx", 'data-selectable="all"'],
   ["apps/web/src/mesh/join-request-card.tsx", 'data-selectable="all"'],
   ["apps/web/src/mesh/mesh-rows.tsx", 'data-selectable="all"'],
   ["apps/web/src/pair/join-this-computer.tsx", "data-selectable"],

@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, Spinner } from "@doriface/ui";
 import { ExternalLink, FileWarning, FolderOpen } from "lucide-react";
@@ -70,7 +71,7 @@ function useFile(
         current &&
         setState({
           target: read,
-          shown: { phase: "failed", reason: error instanceof Error ? error.message : String(error) },
+          shown: { phase: "failed", reason: messageOf(error) },
           reading: false,
         }),
     );

@@ -1,3 +1,4 @@
+import { terminalDir } from "@doriface/protocol";
 import { Button, IconButton, Sheet, cn } from "@doriface/ui";
 import { CircleAlert, Copy, Ellipsis, Pencil, Power, Search, TextSelect } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -83,7 +84,7 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
       onOpenChange={setOpen}
       trigger={<IconButton data-session-actions label={`Session actions for ${title}`} icon={<Ellipsis />} size="md" />}
     >
-      <SessionPlace where={where} dir={terminal.foreground?.cwd ?? terminal.cwd} />
+      <SessionPlace where={where} dir={terminalDir(terminal)} />
       {tabs === null ? null : (
         // The header's tabs chip, where the header leaves it no room: the mic keeps its place at every width.
         <div className="flex flex-col border-t border-border pt-1 min-[430px]:hidden">

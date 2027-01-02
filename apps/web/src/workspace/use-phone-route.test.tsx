@@ -8,7 +8,8 @@ import {
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { type PhoneNavigation, usePhoneRoute } from "./use-phone-route.ts";
+import { type PhoneNavigation } from "./phone-navigation.ts";
+import { usePhoneRoute } from "./use-phone-route.ts";
 
 function NoFrame(): void {}
 

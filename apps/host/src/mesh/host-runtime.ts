@@ -1,13 +1,14 @@
 import { HcConnectionClosedError } from "@doriface/client";
-import { ATTACHED_DOC } from "./attached-doc.ts";
 import { docLeaseDir, type DocLeases, openDocLeases } from "./doc-leases.ts";
 import { coreLook } from "../core-look.ts";
 import type { ByteLink, HostIdentity } from "@doriface/crypto";
 import type { Signed } from "@doriface/mesh";
+import { ATTACHED_DOC } from "@doriface/protocol";
 import { join } from "node:path";
 import type { MeshStore } from "../state/mesh.ts";
 import type { MemberEntry } from "../state/authorize-index.ts";
 import type { Clock, Random } from "./clock.ts";
+import { CONFIRMED_FILE } from "./confirmed.ts";
 import type { FormatAnswers } from "./format-answers.ts";
 import { type HcControl, type HcMachines, type HcTarget, openHcControl } from "./hc-machines.ts";
 import type { LineLink } from "./lines.ts";
@@ -139,6 +140,7 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     stateDir: options.stateDir,
     onView: (_view, result) => options.merged(result.added),
     formats: options.formats,
+    confirmedFile: { path: join(options.stateDir, CONFIRMED_FILE), log },
   });
   const socket: Promise<LineSocket | undefined> = listenLineSocket({
     path: join(options.stateDir, LINE_SOCKET),

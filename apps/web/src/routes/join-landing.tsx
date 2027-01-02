@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, Notice } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import type { PairingOffer } from "../pair/fragment.ts";
@@ -18,7 +19,7 @@ export function JoinLanding() {
         return undefined;
       },
       (cause: unknown) => {
-        if (live) setError(cause instanceof Error ? cause.message : String(cause));
+        if (live) setError(messageOf(cause));
         return undefined;
       },
     );

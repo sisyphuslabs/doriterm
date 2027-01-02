@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { recordsHead } from "@doriface/mesh";
 import { MESH_STATUS_DOC, type MeshStatus, parseMeshStatus } from "@doriface/protocol";
 import { connectionStore } from "../connection/store.ts";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import { DEFAULT_SLOT } from "./identity-slots.ts";
 import { membershipBundle } from "./membership-state.ts";
 import type { MembershipStore } from "./membership.ts";

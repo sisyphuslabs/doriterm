@@ -14,6 +14,12 @@
     {
       "files": ["**/apps/*/src/**", "**/packages/*/src/**"],
       "rules": {
+        "max-lines": ["error", { "max": 250, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/apps/*/src/**", "**/packages/*/src/**"],
+      "rules": {
         "no-restricted-imports": [
           "error",
           {
@@ -312,6 +318,12 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": ["**/*.test.*", "**/*.test-support.*", "**/testing/**"],
+      "rules": {
+        "max-lines": "off"
       }
     },
     {

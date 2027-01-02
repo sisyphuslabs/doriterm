@@ -1,9 +1,10 @@
 import { Check, ChevronDown } from "lucide-react";
 import { IconButton } from "./icon-button.tsx";
-import { Menu, MenuItem } from "./menu.tsx";
+import { Menu } from "./menu.tsx";
+import { MenuItem } from "./menu-item.tsx";
 import { StatusIndicator } from "./status.tsx";
-import type { WorkspaceTab } from "./tab-item.tsx";
-import { stripTabId } from "./tab-item.tsx";
+import type { WorkspaceTab } from "./workspace-tab.ts";
+import { stripTabId } from "./workspace-tab.ts";
 
 /** Overflow menu listing every tab with its status glyph and active mark. */
 export function TabOverflowMenu({

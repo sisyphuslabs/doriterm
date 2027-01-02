@@ -4,7 +4,7 @@ import { HcConnection } from "./connection.ts";
 import type { ByteLink } from "./link.ts";
 import { FakeCore } from "./testing/fake-core.ts";
 import { ATTACH_REPLY, HELLO_REPLY_LINE, LIST_EMPTY_REPLY, STATUS_REPLY, withId } from "./testing/fixtures.ts";
-import { MAX_COALESCED_RPC_BYTES } from "./wire.ts";
+import { MAX_COALESCED_RPC_BYTES } from "./write-batch.ts";
 
 class CountingLink implements ByteLink {
   readonly writes: Uint8Array[] = [];

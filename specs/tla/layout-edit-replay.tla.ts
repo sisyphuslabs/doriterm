@@ -1,4 +1,4 @@
-// apps/web/src/workspace/use-layout.ts, layoutOf().edit and the replay effect: one layout edit across one loss of the link.
+// apps/web/src/workspace/use-layout-edits.ts, layoutOf().edit and the replay effect: one layout edit across one loss of the link.
 // The link comes back as the same session over a new socket (contract v1.11: calls under way live on) or as a new
 // connection (calls under way were rejected as the old one closed). Left out: a write the core took whose answer the old
 // connection lost, which the document cannot tell from a refusal, and the REPLAY_TRIES limit.

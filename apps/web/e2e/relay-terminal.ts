@@ -1,9 +1,7 @@
-import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { expect, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { FAKE_RELAY } from "./capture-relay.ts";
 import { pressNewTab } from "./fixtures.ts";
+import { pairByLink, startHelperProgram } from "./helper-program.ts";
 import { fakeSoftKeyboard, key } from "./phone-key-bar.ts";
 import { dialAsPage, type RelayObserver, routeRelaySockets } from "./relay-route.ts";
 
@@ -15,38 +13,20 @@ export interface RelayHost {
   readonly stop: () => Promise<void>;
 }
 
-const REPO = join(import.meta.dirname, "..", "..", "..");
-
 /**
- * Starts web-relay-host.ts and waits for its `READY {relayUrl}` line, as terminal-links-relay.e2e.ts does. It needs a
- * relay checkout (DORIFACE_RELAY_DIR): call it only from a spec skipped without one. The host is the one of the checkout
- * `repo`, this one's unless told otherwise.
+ * Starts web-relay-host.ts. It needs a relay checkout (DORIFACE_RELAY_DIR): call it only from a spec skipped without
+ * one. The host is the one of the checkout `repo`, this one's unless told otherwise, and runs with `env` added.
  */
-export async function startRelayHost(repo = REPO): Promise<RelayHost> {
-  // Playwright sets FORCE_COLOR for its workers; wrangler would colour the line the helper waits for.
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  const program = join(repo, "tests", "relay", "support", "web-relay-host.ts");
-  const helper = spawn("bun", [program], { stdio: ["pipe", "pipe", "inherit"], env: { ...inherited, NO_COLOR: "1" } });
-  if (helper.stdout === null) throw new Error("relay-host has no stdout");
-  const reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  /** The next line the helper prints that starts with `prefix`, without the prefix; other lines are skipped. */
-  const nextLine = async (prefix: string): Promise<string> => {
-    const next = await reader.next();
-    if (next.done === true) throw new Error(`relay-host ended before a ${prefix.trim()} line`);
-    return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-  };
-  const { relayUrl } = JSON.parse(await nextLine("READY ")) as { readonly relayUrl: string };
+export async function startRelayHost(
+  options: { readonly repo?: string; readonly env?: Readonly<Record<string, string>> } = {},
+): Promise<RelayHost> {
+  const helper = await startHelperProgram("web-relay-host", options);
   return {
-    relayUrl,
-    pairingFragment: () => {
-      helper.stdin?.write("PAIR\n");
-      return nextLine("LINK ");
-    },
+    relayUrl: (helper.ready as { readonly relayUrl: string }).relayUrl,
+    pairingFragment: () => helper.ask("PAIR", "LINK "),
     async stop() {
-      helper.kill("SIGTERM");
-      await expect.poll(() => helper.exitCode ?? helper.signalCode, { timeout: 60_000 }).not.toBeNull();
       // The helper exits 0 only once its relayed host, hc core included, has stopped cleanly (#2061).
-      expect(helper.exitCode).toBe(0);
+      expect(await helper.stop(60_000)).toBe(0);
     },
   };
 }
@@ -201,13 +181,7 @@ export async function pairAndOpenTerminal(
   // Pairing dials the link's relay; the workspace then dials the production one, as every release build does (#452).
   await routeRelaySockets(page, host.relayUrl, undefined, undefined, observer);
   if (observer === undefined) await delayRelaySockets(page, host, { rttMs, jitterMs, link });
-  await page.goto(`/pair${await host.pairingFragment()}`);
-  await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
-  await expect(page.getByText("This device now reaches the host through the relay")).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("link", { name: "Open terminals" })
-    .or(page.getByRole("button", { name: "Open terminals" }))
-    .click();
+  await pairByLink(page, await host.pairingFragment());
   const newTab = phone
     ? page.getByRole("banner").getByRole("button", { name: "New tab" })
     : page.getByRole("button", { name: "New tab", exact: true });

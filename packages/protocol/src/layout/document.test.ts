@@ -1,22 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { isJsonObject, parseJson, type JsonObject, type JsonValue } from "../json.ts";
-import {
-  addTab,
-  docSpaces,
-  editTab,
-  moveSpace,
-  moveTab,
-  moveTabToSpace,
-  readDocument,
-  removeSpace,
-  removeTab,
-  removeTabs,
-  renameSpace,
-  renameTab,
-  tabsOf,
-  tabEntries,
-  spaceEntries,
-} from "./document.ts";
+import { addTab, editTab, renameSpace, renameTab } from "./document-tabs.ts";
+import { docSpaces, tabsOf, tabEntries, spaceEntries } from "./document-entries.ts";
+import { moveSpace, moveTab, moveTabToSpace } from "./document-move.ts";
+import { readDocument } from "./document.ts";
+import { removeSpace, removeTab, removeTabs } from "./document-remove.ts";
 import { panesOf, splitPane, terminalBlock, removePane } from "./tree.ts";
 
 // Written by herdr-app 0.1.12 against hc 0.1.17: ⌘D ⌘⇧D ⌘D ⌘⇧D in one tab, a second tab split down then beside a

@@ -154,9 +154,11 @@ export class SessionInput {
       at,
       lineBegun,
       blank,
+      runs,
       machine,
     }: Pick<Written, "kind" | "at" | "lineBegun"> & {
       readonly blank?: boolean;
+      readonly runs?: boolean;
       readonly machine?: string;
     },
     { notSent, late }: InputNotices,
@@ -174,7 +176,7 @@ export class SessionInput {
     if (this.#written.length > KEPT) this.#written.shift();
     if (!written) return false;
     this.#inputs += 1;
-    answers.wrote(this.#inputs, { kind, large, blank, last: this.#sent() - 1, late });
+    answers.wrote(this.#inputs, { kind, large, blank, runs, last: this.#sent() - 1, late });
     return true;
   }
 

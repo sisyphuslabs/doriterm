@@ -67,7 +67,7 @@ function refuse(path: string, reason: string, grant?: "explicit" | "inherited"):
       `${path} is not safe for doriface-host's keys: ${reason}. ` +
       `The safety check covers the state folder and its parent folders. ${repair}, or set ` +
       `DORIFACE_HOST_STATE_DIR (--state-dir) to a folder that only you and SYSTEM/Administrators can modify ` +
-      `(including its parent folders).`,
+      `(including its parent folders), for example C:\\Users\\<you>\\doriface-host.`,
   };
 }
 

@@ -1,5 +1,5 @@
 import { CloseCode } from "@doriface/crypto";
-import { AcceptRefused, type EventsSubscribeParams, HcRpcError, type HcMethod } from "@doriface/protocol";
+import { AcceptRefused, type EventsSubscribeParams, HcRpcError, type HcMethod, messageOf } from "@doriface/protocol";
 import type { McpAudit } from "../audit/mcp-audit.ts";
 import type { PushLink } from "../push/push-stream.ts";
 import { FileToolRefused } from "./file-tools.ts";
@@ -212,7 +212,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
           ? { kind: error.kind, message: error.message }
           : error instanceof FileToolRefused || error instanceof MeshToolRefused
             ? { kind: "refused", message: error.message }
-            : { kind: "unavailable", message: error instanceof Error ? error.message : String(error) };
+            : { kind: "unavailable", message: messageOf(error) };
       answer(failure, true);
     } finally {
       audited?.(undefined);
@@ -266,7 +266,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
     } catch (error) {
       if (abort.signal.aborted) return;
       const notFound = error instanceof HcRpcError && error.kind === "not_found";
-      const message = error instanceof Error ? error.message : String(error);
+      const message = messageOf(error);
       send(rpcError(line.id, notFound ? -32602 : -32603, notFound ? "Resource not found" : message));
     } finally {
       if (calls.get(line.id) === abort) calls.delete(line.id);
@@ -299,7 +299,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
       if ((await finished.promise) !== "detached") send(ended(line.id));
     } catch (error) {
       if (abort.signal.aborted) return;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = messageOf(error);
       send(rpcError(line.id, -32603, message));
     } finally {
       stopBeat?.();

@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, buttonVariants, Fingerprint, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -45,7 +46,7 @@ export function VerifyStep({ offer }: { readonly offer: PairingOffer }) {
       });
     } catch (error) {
       if (signal.aborted) return setOutcome({ kind: "failed", reason: CANCELLED });
-      setOutcome({ kind: "failed", reason: error instanceof Error ? error.message : String(error) });
+      setOutcome({ kind: "failed", reason: messageOf(error) });
       return;
     }
     guideStore.start();

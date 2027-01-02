@@ -1,7 +1,7 @@
 import type { HcConnection, TerminalStream } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect } from "react";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import type { HostSize } from "./host-size.ts";
 import type { OutputPacer } from "./output-pacer.ts";
 
@@ -29,9 +29,11 @@ export function usePtySize(
       if (stream.current?.sizeControl === true) return;
       const terminal = live.get(address);
       if (terminal === undefined || (terminal.cols === cols && terminal.rows === rows)) return;
+      // The first size read here is only where the pty stands; the roster can still hold one from before this view's attach.
+      const news = cols !== 0;
       ({ cols, rows } = terminal);
       const size = { cols, rows };
-      pacer.inOrder(() => hostSize.ptySized(stream.current, wt, size));
+      pacer.inOrder(() => hostSize.ptySized(stream.current, wt, size, undefined, news));
     };
     follow();
     return live.subscribeTo(address, follow);

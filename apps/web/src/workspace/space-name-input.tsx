@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { cn, fieldLabelClass, Input, type Space } from "@doriface/ui";
 import { useId, useState } from "react";
 import { useSpaceRenaming } from "./space-rename-context.ts";
@@ -27,7 +28,7 @@ export function SpaceNameInput({ space, onClose }: SpaceNameInputProps) {
     setBusy(true);
     renaming.rename(space.id, name).then(onClose, (cause: unknown) => {
       setBusy(false);
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(messageOf(cause));
     });
   };
   return (

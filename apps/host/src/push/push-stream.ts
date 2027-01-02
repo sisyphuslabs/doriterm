@@ -5,6 +5,7 @@ import {
   type PushClientLine,
   type PushHostLine,
   parsePushClientLine,
+  messageOf,
 } from "@doriface/protocol";
 import type { PushService } from "./push-service.ts";
 
@@ -119,7 +120,7 @@ function servePushLines(
     try {
       return await answerLine(line);
     } catch (failure) {
-      return error(failure instanceof Error ? failure.message : String(failure));
+      return error(messageOf(failure));
     }
   };
   const write = async (line: PushHostLine): Promise<void> => {
@@ -135,7 +136,7 @@ function servePushLines(
     try {
       line = parsePushClientLine(text);
     } catch (failure) {
-      refuse(`a push line: ${failure instanceof Error ? failure.message : String(failure)}`);
+      refuse(`a push line: ${messageOf(failure)}`);
       return;
     }
     replies = replies.then(async () => {

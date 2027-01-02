@@ -1,8 +1,7 @@
+import { messageOf } from "@doriface/protocol";
 import { Button, type ButtonProps, ConfirmDialog, Notice } from "@doriface/ui";
 import { useState } from "react";
 import { removeLabel } from "./machine-removal.ts";
-
-const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
 export interface RemoveMachineDialogProps {
   /** The machine asked about, or null while no question is open. */

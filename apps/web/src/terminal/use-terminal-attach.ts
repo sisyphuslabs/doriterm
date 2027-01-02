@@ -4,7 +4,7 @@ import { HcRpcError, machineOf, type OutputPosition } from "@doriface/protocol";
 import { useCommittedRef, useToastManager } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { rosterFor } from "../roster/roster.ts";
+import { rosterFor } from "../roster/rosters.ts";
 import { observeAttach } from "./attach-probes.ts";
 import { readDisplay } from "./display.ts";
 import { reattachClear, useRepaintingCore } from "./reattach-clear.ts";
@@ -22,7 +22,8 @@ import { openFailure } from "./open-failure.ts";
 import { afterLeaving, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
 import { historyLinesLimit, noteViewSize, viewAttach } from "./opening-attach.ts";
 import { deliverOutput, type PendingHistory } from "./output-delivery.ts";
-import type { OutputPacer, ReplayOptions } from "./output-pacer.ts";
+import type { OutputPacer } from "./output-pacer.ts";
+import type { ReplayOptions } from "./replay-hold.ts";
 import { endFacts, type TerminalEnd, type TerminalEndFacts, terminalEnd } from "./terminal-end.ts";
 import {
   type CoreAnswer,

@@ -58,7 +58,7 @@ Reading: the core is the only process that knows terminals; `hc connect` is a by
 
 ## 3. Modules, owners and import directions
 
-This section describes the repository as it should be. Where the code still differs, `.github/scripts/lint-ratchet.baseline.json` lists the file under `eslint/no-restricted-imports`. That list may only shrink.
+This section describes the repository as it should be. Where the code still differs, `.github/scripts/lint-ratchet.baseline.json` lists the file, under `eslint/no-restricted-imports` or `eslint/max-lines`. Those lists may only shrink.
 
 ### Packages and apps
 
@@ -119,6 +119,10 @@ If the host and a client both need a rule, the rule belongs in a package. Two co
 Other checks cover the rest. The type checker refuses a package that `package.json` does not declare. `import/no-cycle` refuses cycles between files. `apps/desktop/test/main-bundle-node.test.ts` builds the desktop's main process, which Electron runs on Node, and refuses any Bun API in it.
 
 To fix a refused import, move the shared code down to the tier that owns the decision, or pass the value in from above. Then run `bun run lint:ratchet:update`.
+
+### File size
+
+A product file under `apps/*/src` or `packages/*/src` has at most 250 lines of code. Comments, empty lines, tests and `testing/` are not counted. A file that grows past that has taken on a second job: give that job a file of its own, named for what it does. `bun run lint` refuses a new one. The files that were longer when the rule came stand in the baseline; once one fits, run `bun run lint:ratchet:update`, and it can't grow back.
 
 ### Where effects live
 

@@ -5,16 +5,19 @@ import { useTabActions } from "./tab-actions.ts";
 import { type TabDragOut, useTabDrag } from "./tab-drag.ts";
 import { DropCaret, DropIndicator, DropSlot, type TabDropSlot } from "./tab-drop.tsx";
 import { placement } from "./drop-placement.ts";
-import { TabItem, stripTabId, type WorkspaceTab } from "./tab-item.tsx";
+import { TabItem } from "./tab-item.tsx";
+import { stripTabId, type WorkspaceTab } from "./workspace-tab.ts";
 import { TabNewButton } from "./tab-new-button.tsx";
 import { TabOverflowMenu } from "./tab-overflow-menu.tsx";
 import type { ScrollEdges } from "../lib/scroll-edges.ts";
 import { useTabOverflow } from "./tab-overflow.ts";
 import { tabWheelStep } from "./tab-wheel.ts";
+import { type TabMoved, MoveAnnouncement } from "./move-announcement.tsx";
+import { useTabArrivals } from "./tab-arrivals.ts";
 
 export type { TabDragOut } from "./tab-drag.ts";
 export type { TabDropSlot } from "./tab-drop.tsx";
-export type { WorkspaceTab } from "./tab-item.tsx";
+export type { WorkspaceTab } from "./workspace-tab.ts";
 
 /**
  * One group of tabs, pinned or not: it scrolls sideways once its tabs no longer fit, fading the edge that hides tabs.
@@ -33,12 +36,6 @@ const edgeAttributes = (edges: ScrollEdges) => ({
   ...(edges.start ? { "data-overflow-start": "" } : {}),
   ...(edges.end ? { "data-overflow-end": "" } : {}),
 });
-
-/** A tab that moved, by any path (drag, its menu, a key); counted so moving it to the same place again is news. */
-export interface TabMoved {
-  readonly id: string;
-  readonly count: number;
-}
 
 export interface TabBarProps {
   readonly tabs: readonly WorkspaceTab[];
@@ -280,47 +277,5 @@ export function TabBar({
       <MoveAnnouncement tabs={tabs} moved={moved} />
       {trailing}
     </div>
-  );
-}
-
-function useTabArrivals(tabs: readonly WorkspaceTab[]) {
-  // Tabs the strip drew before its last change carry data-arrived, so reordering, pinning (#2013), or giving a
-  // provisional tab its saved id does not replay their arrival. Only a tab new to the strip arrives.
-  const arrivals = tabs.map((tab) => tab.arrivalKey ?? tab.id);
-  const key = tabs.map((tab) => (tab.pinned === true ? `${tab.id}*` : tab.id)).join("\n");
-  const [drawn, setDrawn] = useState(() => ({
-    key,
-    before: new Set<string>(),
-    now: new Set(arrivals),
-  }));
-  if (drawn.key !== key) setDrawn({ key, before: drawn.now, now: new Set(arrivals) });
-  return drawn;
-}
-
-function MoveAnnouncement({
-  tabs,
-  moved,
-}: {
-  readonly tabs: readonly WorkspaceTab[];
-  readonly moved: TabMoved | null | undefined;
-}) {
-  // Said once per move, as the strip stood then: a later title change or a tab opening or closing does not say it again.
-  // The count's parity changes the text each time, so a second move to the same place is still read out.
-  const [said, setSaid] = useState({ count: 0, text: "" });
-  const last = moved ?? null;
-  if (last !== null && last.count !== said.count) {
-    const at = tabs.findIndex((tab) => tab.id === last.id);
-    const tab = tabs[at];
-    const text =
-      tab === undefined
-        ? ""
-        : `Moved ${tab.title} to position ${at + 1} of ${tabs.length}${last.count % 2 === 0 ? "" : "\u00a0"}`;
-    setSaid({ count: last.count, text });
-  }
-
-  return (
-    <span role="status" aria-live="polite" className="sr-only">
-      {said.text}
-    </span>
   );
 }

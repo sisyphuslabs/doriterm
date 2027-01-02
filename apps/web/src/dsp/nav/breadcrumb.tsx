@@ -4,7 +4,7 @@ import type { DspNode } from "../document.ts";
 import { Glyph } from "../icons.tsx";
 import { useSurface } from "../interaction.tsx";
 import { Popover, useAsked, type PopoverAnchor } from "../popover.tsx";
-import { truncateText } from "../table-columns.ts";
+import { truncateText } from "../table/truncate.ts";
 import { num, object, str } from "../props.ts";
 import { type MenuItem, type MenuEntry, plainMenuItem } from "./menu-items.ts";
 import { MENU_PANEL, MenuList } from "./menu.tsx";

@@ -6,8 +6,8 @@ import {
   MESH_OFFER_DOC,
   parseMeshOfferDoc,
   SKILL_REQUEST_DOC,
+  messageOf,
 } from "@doriface/protocol";
-import { messageOf } from "./add-refusal.ts";
 import { type Clock, monotonicClock } from "./clock.ts";
 import { type ChildByteLink, type HcTarget, openOnCore, spawnHcLink } from "./hc-machines.ts";
 import { answerMeshApproval, type MeshDecision } from "./approval-doc.ts";

@@ -1,4 +1,4 @@
-import { type FrameTimer, nextFrame } from "../terminal/output-pacer.ts";
+import { type FrameTimer, nextFrame } from "../terminal/frame-timing.ts";
 import type { PaneBox } from "./browser-bridge.ts";
 
 /** Where a pane's native view goes: over its box, or off the window. */

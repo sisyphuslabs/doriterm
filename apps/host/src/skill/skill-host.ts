@@ -4,6 +4,7 @@ import {
   type SkillDirStatus,
   type SkillStatus,
   isConflict,
+  messageOf,
 } from "@doriface/protocol";
 import type { DocStore } from "../mesh/status-doc.ts";
 import { realTimer, type StartTimer } from "../telemetry/daily-active.ts";
@@ -184,7 +185,7 @@ export async function answerSkillRequest(
     const answer = await skill.install().then(
       ({ status, failures }) =>
         failures.length === 0 ? { request, done: status } : { request, error: failures.join("; ") },
-      (error: unknown) => ({ request, error: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => ({ request, error: messageOf(error) }),
     );
     const latest = await store.get(SKILL_REQUEST_DOC);
     if (parseSkillRequestDoc(latest.value)?.request === request) {

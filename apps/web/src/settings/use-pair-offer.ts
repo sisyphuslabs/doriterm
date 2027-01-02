@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { useNow } from "@doriface/ui";
 import { useEffect, useMemo, useReducer, useState } from "react";
 import type { DesktopPairAnswer, PairOfferRequest } from "../desktop/pair-bridge.ts";
@@ -36,7 +37,7 @@ function watchOffer(attempt: Attempt, show: (result: Result) => void): () => voi
     try {
       answer = await attempt.pair(request);
     } catch (error) {
-      answer = { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
+      answer = { state: "unavailable", reason: messageOf(error) };
     }
     if (cancelled) return;
     if (answer.state === "pending") {

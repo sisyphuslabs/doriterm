@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { rosterFor } from "./roster.ts";
+import { rosterFor } from "./rosters.ts";
 
 const unwatched = (): (() => void) => () => undefined;
 

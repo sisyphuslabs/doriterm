@@ -2,7 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { HeldInput, streamSink } from "./held-input.ts";
 import { endLines, sessionLink } from "./session-link.test-support.ts";
-import { OutputPacer, REPLAY_CAP_MS } from "./output-pacer.ts";
+import { OutputPacer } from "./output-pacer.ts";
+import { REPLAY_CAP_MS } from "./replay-hold.ts";
 import { replayOnAttach } from "./use-terminal-attach.ts";
 
 afterAll(endLines);

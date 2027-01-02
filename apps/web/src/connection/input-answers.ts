@@ -1,12 +1,15 @@
 import { HcRpcError } from "@doriface/protocol";
+import { type Booking, soon } from "./ask-soon.ts";
 import type { Stood } from "./host-clock.ts";
 import { LineClock } from "./line-clock.ts";
 import { ageMs, type Moment, momentNow } from "./moment.ts";
-import { pageHidden } from "./visibility-watch.ts";
 
 /** A typed key reaches the terminal within this of the keystroke, or the person is told that it was not sent (#5286). */
 export const KEY_LATE_MS = 10_000;
-/** How long after an answer the next question may go out: a person's typing costs one small call a second at most. */
+/**
+ * How long after an answer the next question may go out: a person's typing costs one small call a second at most, and one
+ * for each Enter. A line that ran is not left in doubt for that second, with its output on the screen (#5539).
+ */
 const ASK_EVERY_MS = 1_000;
 /**
  * How long after a key the question goes out. The host sends the first output at once and bundles what follows for 16 ms:
@@ -40,6 +43,8 @@ export interface AskedFor {
   readonly large: boolean;
   /** No line stands at the prompt behind it, so nothing can go on with one. */
   readonly blank?: boolean | undefined;
+  /** A line runs with it: the question behind it does not wait for its turn. */
+  readonly runs?: boolean | undefined;
   /** Its last record in the session. */
   readonly last: number;
   /** Told once for a silence, of the first input that stood in it. */
@@ -71,38 +76,6 @@ export interface HostWatch {
 export type AnswerNews = "answered" | "silent" | "failed";
 
 /**
- * Runs `ask` after `ms`, or at once when the page is hidden or gets hidden before: a browser holds a hidden page's timers
- * back, for a minute and more, and nobody looks at an echo there that the answer could get in the way of. It can hold back
- * those of a page in use as well, so an overdue `ask` runs with the next frame the page draws, or when the answer is called.
- */
-function soon(ask: () => void, ms: number): () => void {
-  if (pageHidden()) {
-    ask();
-    return () => undefined;
-  }
-  const from = momentNow();
-  const page = globalThis.document as Document | undefined;
-  let ran = false;
-  const now = (): void => {
-    ran = true;
-    clearTimeout(timer);
-    page?.removeEventListener("visibilitychange", now);
-    ask();
-  };
-  const timer = setTimeout(now, ms);
-  page?.addEventListener("visibilitychange", now);
-  const overdue = (): void => {
-    if (!ran && ageMs(from) >= ms) now();
-  };
-  const drawn = (): void => {
-    overdue();
-    if (!ran) requestAnimationFrame(drawn);
-  };
-  if (typeof requestAnimationFrame === "function") requestAnimationFrame(drawn);
-  return overdue;
-}
-
-/**
  * Which of the keys and pastes written for one machine's core are known to have reached it, and which came late: it is
  * asked something right behind them and gets both in that order. Any other sign of it would not do, since a program that
  * prints gives them all the time.
@@ -124,8 +97,8 @@ export class InputAnswers {
   #suspects: Unanswered[] = [];
   /** A question is out, and no other goes before its answer. */
   #asking = false;
-  /** A question is booked: asks when it is overdue. */
-  #booked: (() => void) | undefined;
+  /** The next question. */
+  #booked: Booking | undefined;
   /** When the last answer came. */
   #answeredAt: Moment | undefined;
   /** Questions out, and what the clock said when the first of them went, or when silence was last told. */
@@ -137,6 +110,8 @@ export class InputAnswers {
    */
   #last = 0;
   #answeredTo = 0;
+  /** The last input that ran a line. */
+  #lastRun = 0;
   /** The last input in several pieces written for this machine. */
   #lastLarge = 0;
   /** Smaller pastes without an answer yet. */
@@ -179,14 +154,20 @@ export class InputAnswers {
   }
 
   /** The session's input `nth` went to this machine. */
-  wrote(nth: number, { kind, large, blank, last, late }: AskedFor): void {
+  wrote(nth: number, { kind, large, blank, runs, last, late }: AskedFor): void {
     this.#last = nth;
+    if (runs === true) this.#lastRun = nth;
     if (large) this.#lastLarge = nth;
     else if (kind === "paste") this.#pastes.push({ nth, from: this.#clock.ms });
     if (kind === "key")
       this.#unanswered.push({ nth, blank, last, late, written: momentNow(), from: this.#clock.ms, stoodMs: 0 });
-    if (this.#booked === undefined) this.#book();
-    else this.#booked();
+    const booked = this.#booked;
+    if (booked === undefined) return this.#book();
+    booked.overdue();
+    // One that is not due yet waits for its turn; the question behind a line that runs takes its place.
+    if (runs !== true || this.#booked !== booked) return;
+    booked.cancel();
+    this.#book();
   }
 
   /** Asks between the pieces of a large input: the answers say that the line moves. */
@@ -247,15 +228,19 @@ export class InputAnswers {
   /** Something came from the page's core, an echo perhaps: a question the browser's timers have held back goes out. */
   heard(): void {
     this.#came = true;
-    this.#booked?.();
+    this.#booked?.overdue();
   }
 
-  /** Books the next question, for whatever has none yet: right behind the keys, and a second after the last answer. */
+  /**
+   * Books the next question, for whatever has none yet: right behind the keys, and a second after the last answer unless
+   * a line ran since.
+   */
   #book(): void {
     if (this.#asking || this.#last <= this.#answeredTo) return;
-    const paceMs = this.#answeredAt === undefined ? 0 : ASK_EVERY_MS - ageMs(this.#answeredAt);
+    const ran = this.#lastRun > this.#answeredTo;
+    const paceMs = this.#answeredAt === undefined || ran ? 0 : ASK_EVERY_MS - ageMs(this.#answeredAt);
     let asked = false;
-    const overdue = soon(
+    const booking = soon(
       () => {
         asked = true;
         this.#booked = undefined;
@@ -263,7 +248,7 @@ export class InputAnswers {
       },
       Math.max(ASK_AFTER_MS, paceMs),
     );
-    if (!asked) this.#booked = overdue;
+    if (!asked) this.#booked = booking;
   }
 
   /** The question behind the input: one at a time, but behind every key where nothing says afterwards what arrived. */

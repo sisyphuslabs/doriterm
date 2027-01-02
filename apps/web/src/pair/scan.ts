@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { parsePairingFragment, type PairingParse } from "./fragment.ts";
 
 /**
@@ -155,7 +156,7 @@ export async function pollForCode(read: () => Promise<string | undefined>, optio
     try {
       text = await read();
     } catch (cause) {
-      return result.reject(new ScanError("decode", cause instanceof Error ? cause.message : String(cause)));
+      return result.reject(new ScanError("decode", messageOf(cause)));
     }
     if (signal?.aborted) return;
     if (text !== undefined) return result.resolve(text);

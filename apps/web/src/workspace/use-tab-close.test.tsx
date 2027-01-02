@@ -5,7 +5,10 @@ import { panesOf, tabsOf } from "@doriface/protocol/layout";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NO_VIEW, type View } from "../layout/view.ts";
-import { blockFor, buildTabs, type LayoutTab, tabInstance } from "../layout/layout-model.ts";
+import { blockFor } from "../layout/borrowed.ts";
+import { buildTabs } from "../layout/build-tabs.ts";
+import { type LayoutTab } from "../layout/layout-model.ts";
+import { tabInstance } from "../layout/find-tab.ts";
 import { type TabClose, useTabClose } from "./use-tab-close.ts";
 import type { MachineLayout } from "../layout/use-layout-docs.ts";
 

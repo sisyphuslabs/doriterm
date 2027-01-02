@@ -4,14 +4,8 @@ import { RedialStreak } from "./redial-streak.ts";
 import { useSyncExternalStore } from "react";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import { AttemptBudget, AttemptTimeoutError } from "./attempt-budget.ts";
-import {
-  connect,
-  DeviceNotPairedError,
-  LoopbackTokenError,
-  type ConnectionPath,
-  type OpenConnection,
-  type OpenOptions,
-} from "./connect.ts";
+import { connect, DeviceNotPairedError, LoopbackTokenError } from "./connect.ts";
+import { type ConnectionPath, type OpenConnection, type OpenOptions } from "./open-connection.ts";
 import type { DirectReason } from "./direct-attempt.ts";
 import { helloName } from "./hello-name.ts";
 import { closeCodeOf, isFinal } from "./host-failure.ts";
@@ -35,6 +29,7 @@ import {
   type ReconnectWakeTrigger,
   watchReconnectVisibility,
 } from "./visibility-watch.ts";
+import { INPUT_DIAL_MS, waitingInput } from "./waiting-input.ts";
 import { resumeOnWake, unprovenLinks } from "./wake.ts";
 import { WakeProbe, type WakeProbing } from "./wake-probe.ts";
 import { Listeners } from "../storage/listeners.ts";
@@ -137,6 +132,7 @@ export class ConnectionStore {
   /** Offline retry timer is paused because the page is hidden; wakes immediately (0 ms) on return. */
   #paused = false;
   #unwatchVisibility: (() => void) | null = null;
+  #unwatchInput: (() => void) | null = null;
   /**
    * Why the store closed its connection itself. {@link stop} clears it, and is its one guard: every path that opens
    * another connection runs it first, so no other connection's drop can take this reason (#2044).
@@ -392,7 +388,14 @@ export class ConnectionStore {
 
   #delayFor(attempt: number, hostOffline: boolean): number {
     const offlineStreak = this.#streak.streak;
-    return reconnectDelay({ attempt, hostOffline, selected: this.#place.inView, offlineStreak, random: this.#random });
+    const delay = reconnectDelay({
+      attempt,
+      hostOffline,
+      selected: this.#place.inView,
+      offlineStreak,
+      random: this.#random,
+    });
+    return waitingInput.has(this.#stale) ? Math.min(delay, INPUT_DIAL_MS) : delay;
   }
 
   /** No network to try on: keep the waiting state and its countdown, and dial nothing (#636). */
@@ -424,10 +427,25 @@ export class ConnectionStore {
       return;
     }
     this.#paused = false;
+    this.#unwatchInput = waitingInput.watch((connection) => this.#dialForInput(connection, attempt));
+    this.#arm(attempt, delay);
+  }
+
+  #arm(attempt: number, delay: number): void {
+    clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       this.#clearWait();
       void this.#again(attempt);
     }, delay);
+  }
+
+  /** The person typed into the workspace that waits for this dial: it must not come after their input has expired (#5840). */
+  #dialForInput(connection: HcConnection, attempt: number): void {
+    const state = this.#state;
+    if (connection !== this.#stale || this.#paused || state.phase !== "failed" || state.retryAt === null) return;
+    if (state.retryAt - Date.now() <= INPUT_DIAL_MS) return;
+    this.#set({ ...state, retryInMs: INPUT_DIAL_MS, retryAt: Date.now() + INPUT_DIAL_MS });
+    this.#arm(attempt, INPUT_DIAL_MS);
   }
 
   #pauseWait(): void {
@@ -460,6 +478,8 @@ export class ConnectionStore {
     this.#timer = undefined;
     this.#unwatchVisibility?.();
     this.#unwatchVisibility = null;
+    this.#unwatchInput?.();
+    this.#unwatchInput = null;
     this.#paused = false;
     this.#pending = null;
   }

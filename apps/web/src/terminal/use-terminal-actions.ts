@@ -11,7 +11,7 @@ import { ClipboardWaits } from "./clipboard-waits.ts";
 import { heldSelection } from "./held-selection.ts";
 import { pasteClipboardImage } from "./paste-files.ts";
 import { scrollTerminal } from "./terminal-scroll-store.ts";
-import type { TerminalInputPath } from "./use-terminal-input.ts";
+import type { TerminalInputPath } from "./terminal-input-path.ts";
 
 /** Select alls still being made, per terminal; Copy waits for its terminal's. */
 const selectingAll = new WeakMap<WTerm, Promise<unknown>>();

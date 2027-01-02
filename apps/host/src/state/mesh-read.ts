@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { readJson } from "./files.ts";
 import { type MeshFile, parseMeshFile } from "./mesh-file.ts";
 
@@ -12,7 +13,7 @@ export function readMeshFile(path: string): MeshFileState {
     const value = readJson(path);
     return value === undefined ? { kind: "none" } : { kind: "file", file: parseMeshFile(value) };
   } catch (error) {
-    return { kind: "unreadable", reason: error instanceof Error ? error.message : String(error) };
+    return { kind: "unreadable", reason: messageOf(error) };
   }
 }
 

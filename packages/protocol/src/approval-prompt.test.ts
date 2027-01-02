@@ -32,6 +32,11 @@ describe("marking the prompt a person is asked about", () => {
     expect(markApproval(asking, CLAUDE_QUESTION_SCREEN)?.cwd).toBe("/work");
   });
 
+  test("an empty foreground directory marks the terminal's own directory", () => {
+    const emptyForeground = { ...waiting, foreground: { argv: ["node"], cwd: "", name: "node", pid: 7 } };
+    expect(markApproval(emptyForeground, CLAUDE_PROMPT_SCREEN)?.cwd).toBe("/work");
+  });
+
   test("nothing to mark when the status says permission but the dialog is not on screen", () => {
     expect(markApproval(waiting, CLAUDE_AFTER_SCREEN)).toBeUndefined();
   });

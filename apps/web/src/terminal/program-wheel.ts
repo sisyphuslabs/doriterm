@@ -1,14 +1,19 @@
-import { scrollsByPixels } from "@doriface/ui";
+import { scrollsByPixels, touchpadOffMac } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { useEffect } from "react";
 import { shownCellWidth } from "./pty-fit-scale.ts";
 
+/** One notch off macOS, in pixels: about 100-120, with no acceleration. */
+const NOTCH_PIXELS = 120;
+
 /**
  * Chromium's pixels for one line of a notched wheel. On macOS it multiplies the system's accelerated line count by 40
  * (`components/input/web_input_event_builders_mac.mm`), so a slow notch arrives as about 4 px and a quick spin as
- * hundreds; elsewhere a notch is about 100-120 px with no acceleration.
+ * hundreds; elsewhere it is a whole notch.
  */
-const PIXELS_PER_LINE = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac") ? 40 : 120;
+const PIXELS_PER_LINE = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac") ? 40 : NOTCH_PIXELS;
+
+const WINDOWS = typeof navigator !== "undefined" && navigator.platform.startsWith("Win");
 
 /** How far above the end of history WTerm still counts as the live end, where it reports a wheel (`input.js`). */
 const LIVE_END_TOLERANCE = 5;
@@ -78,6 +83,7 @@ export function attachProgramWheel(
   wt: Pick<WTerm, "element" | "bridge" | "onBinary">,
   multiplier: number,
   pixelsPerLine = PIXELS_PER_LINE,
+  windows = WINDOWS,
 ): () => void {
   const { element } = wt;
   let owed = 0;
@@ -99,12 +105,11 @@ export function attachProgramWheel(
       owed = 0;
     }
     const pixels = Math.abs(deltaY);
+    const trackpad =
+      scrollsByPixels(event, devicePixelRatio) ||
+      (pixelsPerLine === NOTCH_PIXELS && touchpadOffMac(event, outerWidth / innerWidth, windows));
     const lines =
-      mode !== WheelEvent.DOM_DELTA_PIXEL
-        ? 1
-        : scrollsByPixels(event, devicePixelRatio)
-          ? pixels / row.height
-          : Math.max(1, pixels / pixelsPerLine);
+      mode !== WheelEvent.DOM_DELTA_PIXEL ? 1 : trackpad ? pixels / row.height : Math.max(1, pixels / pixelsPerLine);
     owed += lines * multiplier;
     const whole = Math.floor(owed);
     owed -= whole;

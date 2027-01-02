@@ -1,6 +1,8 @@
 import type { HcConnection } from "@doriface/client";
 import { useMemo, useSyncExternalStore } from "react";
-import { type Roster, type RosterSnapshot, rosterFor } from "./roster.ts";
+import { type Roster } from "./roster.ts";
+import { type RosterSnapshot } from "./roster-snapshot.ts";
+import { rosterFor } from "./rosters.ts";
 
 /**
  * Whether `after` draws what `before` drew: a told machine.list answer that found the same machines, with no machine in

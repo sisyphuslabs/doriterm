@@ -1,4 +1,5 @@
-import { type LayoutTab, tabInstance } from "../layout/layout-model.ts";
+import { type LayoutTab } from "../layout/layout-model.ts";
+import { tabInstance } from "../layout/find-tab.ts";
 
 /**
  * The tabs a pending "Close tabs to the right" or "Close other tabs" still closes, read from the tabs as they are now:

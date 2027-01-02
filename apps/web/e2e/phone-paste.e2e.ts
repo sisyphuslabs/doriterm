@@ -46,9 +46,10 @@ test("a program that asked for bracketed paste gets its markers, and the lines d
   // The program turns bracketed paste on and reports what it read, with the escape byte written as @ so the terminal
   // paints the marker instead of taking it as a sequence.
   await page.keyboard.type(
-    "printf '\\033[?2004h'; IFS= read -r line; printf 'GOT:%s\\n' \"$(printf '%s' \"$line\" | tr '\\033' '@')\"\r",
+    "printf '\\033[?2004hREA%s' DY; IFS= read -r line; printf 'GOT:%s\\n' \"$(printf '%s' \"$line\" | tr '\\033' '@')\"\r",
   );
-  await expect(terminal).toContainText("read -r line", { timeout: 15_000 });
+  // The program's own word, which the typed line does not hold: no paste is bracketed before the program asked for it.
+  await expect(terminal).toContainText("READY", { timeout: 15_000 });
   await clipboard(page, "안녕하세요\n둘째 줄");
   await pasteFromMenu(page);
 

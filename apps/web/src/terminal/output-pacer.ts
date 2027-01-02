@@ -1,32 +1,13 @@
 import { HeldUpdate } from "./held-update.ts";
 import { onTime } from "./late-timer.ts";
-import { CREDIT_WINDOW_BYTES, REPLAY_MAX_BYTES, ReplayHold, type ReplayOptions } from "./replay-hold.ts";
+import { CatchUp, CATCHUP_FRAME_BYTES } from "./catch-up.ts";
+import { REPLAY_MAX_BYTES, ReplayHold, type ReplayOptions } from "./replay-hold.ts";
 import { ResizeAnswer } from "./resize-answer.ts";
 import { opensUpdate, SynchronizedUpdate } from "./synchronized-update.ts";
+import { type Clock, type FrameTimer, type Timer, nextFrame, after } from "./frame-timing.ts";
 
-/** At most this much output is written to a terminal per paint: a flood costs each frame a bounded slice (#560). */
-export const FRAME_BYTES = 16 * 1024;
-/** Catching up, a queue deeper than this at the start of a frame is a backlog: it is caught up in that frame (D5). */
-export const CATCHUP_THRESHOLD = 2 * FRAME_BYTES;
-/** The most a catch-up frame writes, as one batch: one credit window of the stream (D5). */
-export const CATCHUP_FRAME_BYTES = CREDIT_WINDOW_BYTES;
 /** How often output is written while the app is hidden, when no animation frame runs (D5). */
 export const HIDDEN_DRAIN_MS = 50;
-export {
-  CREDIT_WINDOW_BYTES,
-  REPLAY_CAP_MS,
-  REPLAY_MAX_BYTES,
-  REPLAY_QUIET_FLOOR_MS,
-  REPLAY_TRICKLE_BYTES,
-  type ReplayOptions,
-} from "./replay-hold.ts";
-export { SYNCHRONIZED_HOLD_CAP_MS, SYNCHRONIZED_UNPACED_MS } from "./held-update.ts";
-
-export { LATE_TIMER_MS } from "./late-timer.ts";
-export { RESIZE_ANSWER_MIN_BYTES, RESIZE_REDRAW_MAX_BYTES } from "./resize-answer.ts";
-
-/** Milliseconds from some fixed point, for how long an update has been open. */
-export type Clock = () => number;
 
 interface Pending {
   readonly bytes: Uint8Array;
@@ -45,28 +26,6 @@ interface Pending {
 }
 
 const NO_BYTES = new Uint8Array();
-
-/** Runs a callback on the next animation frame; returns how to cancel it. */
-export type FrameTimer = (run: () => void) => () => void;
-
-/** Runs a callback once `ms` from now; returns how to cancel it. */
-export type Timer = (run: () => void, ms: number) => () => void;
-
-export const nextFrame: FrameTimer = (run) => {
-  const id = requestAnimationFrame(run);
-  return () => cancelAnimationFrame(id);
-};
-
-export const after: Timer = (run, ms) => {
-  const id = setTimeout(run, ms);
-  return () => clearTimeout(id);
-};
-
-/** Coming back to the app or attaching: how much its catch-up frames may write, and have written. */
-interface CatchUp {
-  readonly budget: number;
-  written: number;
-}
 
 /** How much a batch may take: a frame's bytes, a catch-up frame's, or the whole queue. */
 type Budget = "arrived" | number;
@@ -143,7 +102,7 @@ export class OutputPacer {
   #lastBytes = 0;
   /** What output arriving after the view's last resize is: the shell's answer, the program's redraw, or neither. */
   readonly #resize = new ResizeAnswer();
-  #catchUp: CatchUp | null = null;
+  readonly #catchUp = new CatchUp();
   readonly #written = new Set<() => void>();
 
   constructor(
@@ -231,7 +190,7 @@ export class OutputPacer {
     this.#cancel?.();
     this.#cancel = null;
     if (!hidden && this.#visible) this.#drain();
-    if (!hidden) this.#startCatchUp();
+    if (!hidden) this.#catchUp.start(this.#queued());
     this.#schedule();
   }
 
@@ -239,7 +198,7 @@ export class OutputPacer {
   replay(options: ReplayOptions): void {
     this.#srtt = options.srtt;
     this.#replay.begin(options);
-    this.#startCatchUp();
+    this.#catchUp.start(this.#queued());
     if (this.#visible && this.#queue.length > 0) {
       this.#cancel?.();
       this.#cancel = null;
@@ -280,7 +239,7 @@ export class OutputPacer {
     this.#queue = [];
     this.#update = new SynchronizedUpdate();
     this.#openedAt = null;
-    this.#catchUp = null;
+    this.#catchUp.stop();
     this.#held.end();
     this.#replay.end();
   }
@@ -288,19 +247,6 @@ export class OutputPacer {
   /** How long a reply takes over this link: 1.5 x SRTT + 50 ms. */
   #roundTrip(): number {
     return 1.5 * (this.#srtt() ?? 0) + 50;
-  }
-
-  #startCatchUp(): void {
-    this.#catchUp = { budget: Math.max(this.#queued(), CATCHUP_FRAME_BYTES), written: 0 };
-  }
-
-  /** A frame's budget: a catch-up frame's while catching up a backlog, else a frame's bytes. */
-  #frameBudget(): number {
-    const catchUp = this.#catchUp;
-    if (catchUp === null) return FRAME_BYTES;
-    if (catchUp.written < catchUp.budget && this.#queued() > CATCHUP_THRESHOLD) return CATCHUP_FRAME_BYTES;
-    this.#catchUp = null;
-    return FRAME_BYTES;
   }
 
   #onTime(ms: number, then: () => void, again: () => void): () => void {
@@ -324,9 +270,9 @@ export class OutputPacer {
     }
     this.#cancel = this.#frame(() => {
       this.#cancel = null;
-      const budget = this.#frameBudget();
+      const budget = this.#catchUp.budget(this.#queued());
       const written = this.#flush(budget);
-      if (budget === CATCHUP_FRAME_BYTES && this.#catchUp !== null) this.#catchUp.written += written;
+      if (budget === CATCHUP_FRAME_BYTES) this.#catchUp.wrote(written);
       this.#schedule();
     });
   }

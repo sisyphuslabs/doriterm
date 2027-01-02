@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import { dlopen, ptr } from "bun:ffi";
 import { windowsPeerUser } from "./state/win32/peer.ts";
 
@@ -48,8 +49,6 @@ function darwinPeerUid(): (fd: number) => number {
   };
 }
 
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 /** Allows a peer whose user, as `peerUser` reads it, is `own`; refuses any other user and any peer it cannot read. */
 export function sameUserOnly<User extends number | string>(peerUser: (fd: number) => User, own: User): PeerCheck {
   return (fd) => {
@@ -59,7 +58,7 @@ export function sameUserOnly<User extends number | string>(peerUser: (fd: number
         ? { allowed: true }
         : { allowed: false, reason: `the caller runs as user ${String(user)}, not this host's user ${String(own)}` };
     } catch (error) {
-      return { allowed: false, reason: `the caller's user could not be read (${message(error)})` };
+      return { allowed: false, reason: `the caller's user could not be read (${messageOf(error)})` };
     }
   };
 }
@@ -88,6 +87,6 @@ export function hostPeerCheck(): PeerCheck {
     if (process.platform === "darwin") return sameUserOnly(darwinPeerUid(), own);
     return refuseAll(`reading a caller's user is not supported on ${process.platform}`);
   } catch (error) {
-    return refuseAll(`reading a caller's user could not be set up (${message(error)})`);
+    return refuseAll(`reading a caller's user could not be set up (${messageOf(error)})`);
   }
 }

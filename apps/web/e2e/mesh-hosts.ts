@@ -1,60 +1,86 @@
-import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
-import { type Browser, expect, type Page } from "@playwright/test";
+import { type Browser, type BrowserContextOptions, expect, type Locator, type Page } from "@playwright/test";
+import { type HelperProgram, pairByLink, startHelperProgram } from "./helper-program.ts";
 import { routeRelaySockets } from "./relay-route.ts";
 
-const PROGRAM = join(import.meta.dirname, "..", "..", "..", "tests", "relay", "support", "web-mesh-hosts.ts");
-
-/** Two real doriface-hosts, a and b, in one mesh behind the private relay (web-mesh-hosts.ts, which lists its asks). */
-export interface MeshHosts {
+interface Ready {
   /** What a's core calls b. */
   readonly machine: string;
-  /** Sends one ask and resolves with what follows `answer` on the line that answers it. */
-  readonly ask: (line: string, answer: string) => Promise<string>;
+  readonly aHostId: string;
+  readonly bHostId: string;
+  /** a's own loopback address, when `loopbackToken` was given. */
+  readonly loopbackUrl: string;
+}
+
+/** Two real doriface-hosts, a and b, in one mesh behind the private relay (web-mesh-hosts.ts, which lists its asks). */
+export interface MeshHosts extends Ready {
+  readonly ask: HelperProgram["ask"];
   /** A page paired with a, its terminals open. */
-  readonly pairedPage: (browser: Browser, prepare?: (page: Page) => Promise<unknown>) => Promise<Page>;
+  readonly pairedPage: (
+    browser: Browser,
+    prepare?: (page: Page) => Promise<unknown>,
+    context?: BrowserContextOptions,
+  ) => Promise<Page>;
+  /** Opens the shell on b from the page's list, and resolves with its terminal once it has a prompt and the keyboard. */
+  readonly openOnB: (page: Page) => Promise<Locator>;
   readonly stop: () => Promise<void>;
 }
 
 /** `strangers`: b stays out of a's mesh, so a page paired with a has no other computer to go to. */
-export async function startMeshHosts({ strangers = false } = {}): Promise<MeshHosts> {
-  // Playwright sets FORCE_COLOR for its workers; wrangler would colour the line the helper waits for.
-  const { FORCE_COLOR: _colour, ...inherited } = process.env;
-  const helper = spawn("bun", [PROGRAM], {
-    stdio: ["pipe", "pipe", "inherit"],
-    env: { ...inherited, NO_COLOR: "1", ...(strangers ? { MESH_JOIN: "skip" } : {}) },
+export async function startMeshHosts({
+  strangers = false,
+  loopbackToken,
+}: { readonly strangers?: boolean; readonly loopbackToken?: string } = {}): Promise<MeshHosts> {
+  const helper = await startHelperProgram("web-mesh-hosts", {
+    env: {
+      ...(strangers ? { MESH_JOIN: "skip" } : {}),
+      ...(loopbackToken === undefined ? {} : { LOOPBACK_TOKEN: loopbackToken }),
+    },
   });
-  if (helper.stdout === null) throw new Error("mesh-hosts has no stdout");
-  const reader = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
-  const nextLine = async (prefix: string): Promise<string> => {
-    const next = await reader.next();
-    if (next.done === true) throw new Error(`mesh-hosts ended before a ${prefix.trim()} line`);
-    return next.value.startsWith(prefix) ? next.value.slice(prefix.length) : nextLine(prefix);
-  };
-  const ask = (line: string, answer: string): Promise<string> => {
-    helper.stdin?.write(`${line}\n`);
-    return nextLine(answer);
-  };
-  const { relayUrl, machine } = JSON.parse(await nextLine("READY ")) as { relayUrl: string; machine: string };
+  const { relayUrl, ...ready } = helper.ready as Ready & { readonly relayUrl: string };
   return {
-    machine,
-    ask,
-    async pairedPage(browser, prepare) {
-      const page = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
+    ...ready,
+    ask: helper.ask,
+    async pairedPage(browser, prepare, context) {
+      const page = await (await browser.newContext({ serviceWorkers: "block", ...context })).newPage();
       await prepare?.(page);
       await routeRelaySockets(page, relayUrl);
-      await page.goto(`/pair${await ask("PAIR", "LINK ")}`);
-      await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
-      await page
-        .getByRole("link", { name: "Open terminals" })
-        .or(page.getByRole("button", { name: "Open terminals" }))
-        .click({ timeout: 60_000 });
+      await pairByLink(page, await helper.ask("PAIR", "LINK "));
       return page;
     },
+    async openOnB(page) {
+      await page
+        .getByRole("button", { name: /\bon-b\b/ })
+        .filter({ hasText: ready.machine })
+        .first()
+        .click({ timeout: 60_000 });
+      const terminal = page.locator(`[data-terminal^="${ready.machine}/"]:visible`).first();
+      await expect(terminal).toContainText("$", { timeout: 30_000 });
+      await terminal.click();
+      return terminal;
+    },
     async stop() {
-      helper.kill("SIGTERM");
-      await expect.poll(() => helper.exitCode ?? helper.signalCode, { timeout: 90_000 }).not.toBeNull();
+      await helper.stop(90_000);
     },
   };
+}
+
+/** What `pairedPage` takes for a page `width` wide in `theme`, a phone's below 600 px. */
+export function pageAt(
+  width: number,
+  theme: "day" | "night",
+): readonly [(page: Page) => Promise<unknown>, BrowserContextOptions] {
+  const narrow = width < 600;
+  return [
+    (page) =>
+      page.addInitScript(
+        (chosen) => localStorage.setItem("doriface.appearance", JSON.stringify({ theme: chosen, custom: [] })),
+        theme,
+      ),
+    {
+      viewport: { width, height: narrow ? 844 : 900 },
+      isMobile: narrow,
+      hasTouch: narrow,
+      colorScheme: theme === "day" ? "light" : "dark",
+    },
+  ];
 }

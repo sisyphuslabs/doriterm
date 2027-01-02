@@ -1,6 +1,6 @@
 import type { CallArgs, EventFeed } from "@doriface/client";
 import { DEFAULT_PAIRING_WEB_ORIGIN } from "@doriface/crypto";
-import { type HcResult, HcRpcError, MESH_OFFER_DOC, parseMeshOfferDoc } from "@doriface/protocol";
+import { type HcResult, HcRpcError, MESH_OFFER_DOC, parseMeshOfferDoc, messageOf } from "@doriface/protocol";
 import { useEffect, useRef, useState } from "react";
 
 /** get.doriterm.com answers curl with the stable channel's install.sh, and GitHub's when it is not mirrored (#1969). */
@@ -242,9 +242,7 @@ function watchOffer(
     if (closed || (!fresh && (await read()))) return;
     await askOnce(calls, { request, ...(client ? { client: true } : {}) }, () => closed);
     if (!closed) await read();
-  })().catch((error: unknown) =>
-    settle({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
-  );
+  })().catch((error: unknown) => settle({ phase: "failed", reason: messageOf(error) }));
   return () => {
     closed = true;
     clearTimeout(timer);

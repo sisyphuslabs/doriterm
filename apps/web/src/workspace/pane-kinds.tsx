@@ -238,7 +238,7 @@ const sessions: PaneKind = {
 };
 
 /**
- * A borrowed pane whose machine this core has not added (layout-model.ts resolves every other one to a terminal): its
+ * A borrowed pane whose machine this core has not added (build-tabs.ts resolves every other one to a terminal): its
  * block stays in the document, since the devices that reach that machine show its terminal there.
  */
 const awayTerminal: PaneKind = {

@@ -11,7 +11,7 @@ import {
 import { HcLinkSilentError, HcProtocolError } from "./errors.ts";
 import { CreditReturn } from "./credit-return.ts";
 import { Listeners, type Unsubscribe } from "./listeners.ts";
-import type { StreamWire } from "./terminal-stream.ts";
+import type { StreamWire } from "./stream-wire.ts";
 import type { ChannelHandler } from "./wire.ts";
 
 export interface FeedClose {

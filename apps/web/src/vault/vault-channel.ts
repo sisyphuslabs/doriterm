@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { KeyholderRequest } from "@doriface/vault";
 
 /** The ends of a Worker's message channel this module uses: the worker itself on the page side, its global inside. */
@@ -53,7 +54,7 @@ export function answerOn(port: Port, serve: Promise<(request: unknown) => Promis
       .then((answer) => answer(field(event.data, "request")))
       .then(
         (value) => port.postMessage({ seq, value }),
-        (cause: unknown) => port.postMessage({ seq, error: cause instanceof Error ? cause.message : String(cause) }),
+        (cause: unknown) => port.postMessage({ seq, error: messageOf(cause) }),
       );
   });
 }

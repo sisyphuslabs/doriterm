@@ -1,5 +1,6 @@
 import type { Terminal } from "./__generated__/hc-api.ts";
 import { readScreenPrompt, type ScreenPrompt } from "./approval-screen.ts";
+import { terminalDir } from "./terminal-dir.ts";
 
 /**
  * A permission prompt as it stood when someone was asked about it: the agent's own OSC 7501 record (`app`, `status_ms`,
@@ -56,7 +57,7 @@ export function markApproval(terminal: Terminal, screen: string): ApprovalMark |
   return {
     terminal: terminal.address,
     app: terminal.status?.app ?? "",
-    cwd: terminal.foreground?.cwd ?? terminal.cwd,
+    cwd: terminalDir(terminal),
     statusMs: terminal.status_ms ?? 0,
     turn: terminal.turn ?? 0,
     screen: screenHash(prompt.block),

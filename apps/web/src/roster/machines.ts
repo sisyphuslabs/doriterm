@@ -1,3 +1,4 @@
+import { messageOf } from "@doriface/protocol";
 import type { MachineListResult, MachineView } from "@doriface/protocol";
 import { stepHeld, type Held } from "./machine-grace.ts";
 import { orderMachines } from "./machine-entries.ts";
@@ -73,7 +74,7 @@ export class MachineRoster {
     } catch (cause) {
       if (seq <= this.#applied) return;
       this.#applied = seq;
-      const error = cause instanceof Error ? cause.message : String(cause);
+      const error = messageOf(cause);
       const same = this.#quietAt(seq, quiet) && error === this.#read.error;
       this.#read = { ...this.#read, error };
       if (!same) this.#changed(this.#read, []);

@@ -4,7 +4,7 @@ import type { SecureSession } from "@doriface/crypto";
 import { HeldInput, HOLD_MS, type InputSink } from "../terminal/held-input.ts";
 import { MachineLines } from "../terminal/machine-lines.ts";
 import { typingOf, typingStates } from "../terminal/typing-state.ts";
-import type { OpenConnection } from "./connect.ts";
+import type { OpenConnection } from "./open-connection.ts";
 import { wireResume } from "./resume-wiring.ts";
 import { UnprovenLinks } from "./wake.ts";
 import { endingSession, endLines } from "../terminal/session-link.test-support.ts";

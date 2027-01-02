@@ -4,6 +4,7 @@ import type { RecordBody, Signed, Subject } from "@doriface/mesh";
 import { DialPolicy, type DueReason } from "../dial-policy.ts";
 import { FormatAnswers } from "../format-answers.ts";
 import { Gossip, type GossipTimings } from "../gossip.ts";
+import type { PeerFile } from "../peer-file.ts";
 import type { MeshLine } from "../lines.ts";
 import { type MeshView, meshViewOfIndex } from "../mesh-view.ts";
 import { cardFor } from "../../testing/mesh-history.ts";
@@ -26,6 +27,13 @@ export interface NetHost {
   admit(joiner: Peer): Signed;
   /** The names of the members of this host's stored view. */
   names(): readonly string[];
+}
+
+export interface NetHostOptions {
+  readonly onView?: ((view: MeshView) => void) | undefined;
+  readonly onDue?: ((member: string, reason: DueReason) => void) | undefined;
+  /** Where what each member holds is kept across a restart (`stop`, then `add` again). */
+  readonly confirmed?: PeerFile | undefined;
 }
 
 /** Holds what arrives before the first data listener and hands it over, as a secure link does. */
@@ -90,12 +98,8 @@ export class MeshNet {
     this.#timings = timings;
   }
 
-  add(
-    member: Peer,
-    records: readonly Signed[],
-    onView?: (view: MeshView) => void,
-    onDue?: (member: string, reason: DueReason) => void,
-  ): NetHost {
+  add(member: Peer, records: readonly Signed[], options: NetHostOptions = {}): NetHost {
+    const { onView, onDue } = options;
     const store = storeOf(member, records);
     const due = { run: (_member: string, _reason: DueReason): void => undefined };
     const policy = new DialPolicy({ clock: this.#clock, random: this.#random, onDue: (m, r) => due.run(m, r) });
@@ -119,6 +123,7 @@ export class MeshNet {
         onView?.(view);
       },
       formats,
+      ...(options.confirmed === undefined ? {} : { confirmedFile: options.confirmed }),
       log: () => undefined,
       ...(this.#timings === undefined ? {} : { timings: this.#timings }),
     });

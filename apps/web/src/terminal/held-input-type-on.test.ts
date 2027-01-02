@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, expect, jest, test } from "bun:test";
-import type { TerminalStream } from "@doriface/client";
+import type { HcConnection, TerminalStream } from "@doriface/client";
 import { UnprovenLinks } from "../connection/wake.ts";
 import { type Dropped, HeldInput, HOLD_MS, type InputSink, streamSink } from "./held-input.ts";
 import { answering, answersHeard, endLines, sessionLink } from "./session-link.test-support.ts";
@@ -12,10 +12,14 @@ afterAll(endLines);
 // #5286: after a key that was not sent, or that may not have arrived, nothing the person types, pastes or clicks into that
 // terminal is sent or kept until they say "Type on": the rest of a line must never run without its beginning.
 
-beforeEach(() => void jest.useFakeTimers());
+beforeEach(() => {
+  jest.useFakeTimers();
+  // Its own for each test: what one asked last would wait for a timer that went with that test.
+  link = sessionLink(answering);
+});
 afterEach(() => jest.useRealTimers());
 
-const link = sessionLink(answering);
+let link: HcConnection;
 let terminals = 0;
 afterEach(() => typingStates.keepOf(new Set()));
 
@@ -61,6 +65,10 @@ function terminal(address = `t${(terminals += 1)}`) {
 function stopped(before = "") {
   const it = terminal();
   it.type(before);
+  return stop(it);
+}
+
+function stop(it: ReturnType<typeof terminal>) {
   it.away();
   it.type("x");
   jest.advanceTimersByTime(HOLD_MS);
@@ -244,7 +252,11 @@ test("a command and the Ctrl+C that cancels it, typed while nothing is held yet,
 });
 
 test("Send Ctrl+C, then type on: Ctrl+C goes first, then what is typed", async () => {
-  const { took, type, held } = stopped("printf %s ");
+  const it = terminal();
+  it.type("printf %s ");
+  // Unanswered for the 10 s that follow, these letters would be on a line that stood still.
+  await answersHeard();
+  const { took, type, held } = stop(it);
   held.interruptAndTypeOn();
   type("ls\r");
   await answersHeard();

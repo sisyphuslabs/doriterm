@@ -12,7 +12,8 @@ import { useMachines } from "../roster/use-machines.ts";
 import { phoneView, useSourceView } from "../transitions/source.ts";
 import { useWorkspaceCompact } from "../transitions/presentation.ts";
 import { machineIds } from "../roster/tab-keys.ts";
-import { findTerminal, type LayoutTab } from "../layout/layout-model.ts";
+import { findTerminal } from "../layout/find-tab.ts";
+import { type LayoutTab } from "../layout/layout-model.ts";
 import { notConnectedTo } from "./connection-notices.ts";
 import { OWN_LINE, useLineOwner } from "../roster/line-wait.ts";
 import { stateReason } from "../roster/machine-state.ts";
@@ -88,7 +89,7 @@ export function useWorkspaceState(connection: HcConnection) {
     },
     [saveMove, toasts],
   );
-  // A write the link dropped under is made again once it is back (use-layout.ts), so only a write refused on a live link
+  // A write the link dropped under is made again once it is back (use-layout-edits.ts), so only a write refused on a live link
   // says it failed.
   const failed = useCallback(
     (message: string) => toasts.add({ type: "error", title: "The layout was not saved", description: message }),

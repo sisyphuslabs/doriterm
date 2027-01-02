@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { LATE_TIMER_MS, OutputPacer, SYNCHRONIZED_HOLD_CAP_MS, SYNCHRONIZED_UNPACED_MS } from "./output-pacer.ts";
+import { LATE_TIMER_MS } from "./late-timer.ts";
+import { OutputPacer } from "./output-pacer.ts";
+import { SYNCHRONIZED_HOLD_CAP_MS, SYNCHRONIZED_UNPACED_MS } from "./held-update.ts";
 import { bytes, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";
 
 // A timer that runs late was held up by a page busy with other work (writing a 16 KiB batch on a page 6x slower takes a

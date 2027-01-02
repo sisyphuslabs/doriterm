@@ -1019,3 +1019,58 @@ test.describe("on a phone", () => {
     await expect(picker.getByRole("button", { name: "ChatGPT" })).toBeVisible();
   });
 });
+
+/** A program that draws a picker of 60 models, the 46th chosen; `tabs` puts every other one under a second provider. */
+const drawsALongPicker = (tabs: boolean): readonly string[] => {
+  const options = Array.from({ length: 60 }, (_, n) => ({ value: `model-${n}`, group: n % 2 === 0 ? "even" : "odd" }));
+  const picker = { id: "model", k: "select", p: { aria: "Model", value: "model-45", tabs, options } };
+  return [
+    "stty -echo -icanon min 1",
+    WAIT_FOR,
+    HELLO,
+    `printf '\\033_dsp;o;{"id":"s1","mode":"inline","title":"demo","role":"demo.page"}\\033\\\\'`,
+    frame(1, JSON.stringify([["add", "main", "s1", null, { id: "main", k: "col", c: [picker] }]])),
+    "wait_for C",
+  ];
+};
+
+/** The chosen line of the open picker, whole and on the screen. */
+async function seesTheChosenLine(page: Page): Promise<void> {
+  const chosen = page.getByRole("option", { selected: true });
+  await expect(chosen).toHaveText("model-45");
+  await expect(chosen).toBeInViewport({ ratio: 1 });
+}
+
+test("a drawn picker longer than its list opens with the chosen line in view (#5832)", async ({ page }) => {
+  await start(page, drawsALongPicker(false), true, "long-picker");
+  await page.getByRole("combobox", { name: "Model" }).click();
+  await seesTheChosenLine(page);
+});
+
+test("a drawn picker with tabs shows the chosen line in its tab, also when that tab is picked again (#5832)", async ({
+  page,
+}) => {
+  await start(page, drawsALongPicker(true), true, "long-tabs");
+  await page.getByRole("combobox", { name: "Model" }).click();
+  await seesTheChosenLine(page);
+  await page.getByRole("tab", { name: "even" }).click();
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "odd" }).click();
+  await seesTheChosenLine(page);
+});
+
+test.describe("a long picker on a phone", () => {
+  test.use(PHONE);
+
+  test("shows the chosen line once its provider is picked (#5832)", async ({ page }) => {
+    await page.addInitScript((key) => localStorage.setItem(key, "on"), SETTING);
+    await openPhoneTerminal(page);
+    const path = test.info().outputPath("long-phone.sh");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${drawsALongPicker(true).join("\n")}\n`);
+    await page.keyboard.type(`bash ${path}\r`);
+    await page.getByRole("combobox", { name: "Model" }).click();
+    await page.getByRole("button", { name: "odd" }).click();
+    await seesTheChosenLine(page);
+  });
+});

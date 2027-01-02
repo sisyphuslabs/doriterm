@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentCard } from "./agent-card.tsx";
-import type { Agent } from "./agent-row.tsx";
+import type { Agent } from "./agent.ts";
 import type { AgentStatus } from "./status.tsx";
 
 const agent = (status: AgentStatus, extra: Partial<Agent> = {}): Agent => ({

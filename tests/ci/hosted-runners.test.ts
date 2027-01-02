@@ -96,6 +96,8 @@ allow("platform-coverage", "ubuntu-latest", "coverage");
 // These public checks and web deployments use the stock Linux image, not the desktop build environment.
 allow("capture-text", "ubuntu-latest", "changed-images");
 allow("changelog", "ubuntu-latest", "changelog");
+// It runs the tests inside a Debian 11 container, for the OpenSSH that it has (#5322).
+allow("old-openssh", "ubuntu-latest", "settings");
 allow("review-evidence", "ubuntu-24.04", "review-evidence");
 allow("react-doctor", "ubuntu-24.04", "react-doctor");
 allow("from-zero", "ubuntu-latest", "contributor user-guide");

@@ -10,7 +10,7 @@ import type { HcConnection } from "@doriface/client";
 import type { Session } from "./model.ts";
 import * as phoneTerminal from "./phone-terminal.tsx";
 import type { PanelActions } from "./pane-kinds.tsx";
-import type { Layout } from "./use-layout.ts";
+import type { Layout } from "./tab-layout.ts";
 
 // PhoneShell renders into happy-dom, registered in this file only, so no other test gains a document (#2192). The
 // terminal view's module is imported above, before the registration, so it loads as it does without a DOM: one of its
