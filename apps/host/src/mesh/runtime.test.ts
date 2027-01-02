@@ -75,6 +75,35 @@ const silentLine = (given: Partial<ByteLink>): ByteLink => ({
   ...given,
 });
 
+/** b did not answer at 0, and each dial after it is noted with its time; herdr dials its line when asked to, or not. */
+async function probing(line: "down" | "connected" | "none", herdrDials = true) {
+  const dialed: string[] = [];
+  const note = (what: string, answer: () => Promise<ByteLink>) => () => {
+    dialed.push(what + " " + clock.now() / 1_000);
+    return answer();
+  };
+  const { clock, machines, mesh } = runtime(undefined, {
+    dial: note("session", offline) as MeshRuntimeOptions["dial"],
+    dialLine: note("line", async () => silentLine({})),
+  });
+  if (line !== "none") {
+    const state = line === "down" ? "unreachable" : line;
+    machines.seed({ name: "b", target: meshVia(PROGRAM, STATE, b.hostId), via: true, state });
+  }
+  const connect = machines.connect.bind(machines);
+  machines.connect = async (name) => {
+    if (herdrDials) await mesh.lines.grant(b.hostId);
+    return connect(name);
+  };
+  mesh.gossip.owedCount = () => 0;
+  await mesh.start();
+  mesh.policy.report(b.signPub, 4404);
+  await clock.advance(50_000);
+  const gated = mesh.policy.gate(b.signPub)?.cause;
+  mesh.stop();
+  return { dialed, gated };
+}
+
 describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
   test("presence of a member whose line is down makes herdr dial it within 0-2 s", async () => {
     const { clock, machines, mesh } = runtime();
@@ -129,6 +158,21 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
     await clock.advance(16_000);
     expect(machines.calls.map((call) => call.replace(/^\S+ /, ""))).toEqual(["add b", "add b", "rm previous", "add b"]);
     mesh.stop();
+  });
+
+  describe("a due probe of a member that is owed nothing (#5404)", () => {
+    test("is its line's own dial, so its return costs one dial", async () => {
+      expect(await probing("down")).toEqual({ dialed: ["line 30"], gated: undefined });
+    });
+
+    test("is a sync session where herdr has no line that is down", async () => {
+      expect(await probing("connected")).toEqual({ dialed: ["session 30"], gated: "offline" });
+      expect(await probing("none")).toEqual({ dialed: ["session 30"], gated: "offline" });
+    });
+
+    test("is a sync session 15 s later when herdr dialed nothing", async () => {
+      expect(await probing("down", false)).toEqual({ dialed: ["session 45"], gated: "offline" });
+    });
   });
 
   test("a stopped runtime acts on no wake-up still pending", async () => {

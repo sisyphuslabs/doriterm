@@ -12,7 +12,7 @@ import { replacedOf } from "./replaced.ts";
 import { type AddWait, ProbeBackoff } from "./probe-backoff.ts";
 import { migrate } from "./migration.ts";
 import { addRefusalOf, reachedRefusalOf } from "./add-refusal.ts";
-import { ListedLines, type MeshEntry } from "./listed-lines.ts";
+import { isDown, ListedLines, type MeshEntry } from "./listed-lines.ts";
 
 /** Section 8.1: a named STUCK state is retried when the view or `machine.list` changes, or every 10 minutes. */
 export const STUCK_RETRY_MS = 600_000;
@@ -154,11 +154,21 @@ export class Reconciler {
       }
       return;
     }
-    if (entry.machine.state === "connected" || entry.machine.state === "connecting") return;
+    if (isDown(entry)) await this.#connect(entry);
+  }
+
+  /** Whether herdr lists a line to `member` that is down; it is asked to dial it, and its answer is not waited for. */
+  async dialsDownLine(member: MemberEntry): Promise<boolean> {
+    const entry = await this.#listed.downLine(member.hostId);
+    if (entry !== undefined) void this.#connect(entry);
+    return entry !== undefined;
+  }
+
+  async #connect({ machine, hostId }: MeshEntry): Promise<void> {
     try {
-      await this.#options.machines.connect(entry.machine.name);
+      await this.#options.machines.connect(machine.name);
     } catch (error) {
-      this.status.set(member.hostId, { state: "retrying", reason: messageOf(error) });
+      this.status.set(hostId, { state: "retrying", reason: messageOf(error) });
     }
   }
 

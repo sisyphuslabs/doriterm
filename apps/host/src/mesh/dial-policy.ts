@@ -26,6 +26,8 @@ export const DIAL_LIMITS = {
   settleMinMs: 10_000,
   settleMaxMs: 20_000,
   lineWaitMs: 10_000,
+  /** How long a line dialed as a member's probe has to settle that probe before a sync session is dialed for it. */
+  lineProbeMs: 15_000,
 } as const;
 
 export type DialLimits = { readonly [K in keyof typeof DIAL_LIMITS]: number };
@@ -130,6 +132,18 @@ export class DialPolicy {
   /** While a 4429 halves the budget, when that ends on this policy's clock; undefined otherwise. */
   halvedUntil(): number | undefined {
     return this.#clock.now() < this.#halvedUntil ? this.#halvedUntil : undefined;
+  }
+
+  /**
+   * Runs `run` in `lineProbeMs` if no dial has settled the due probe of `member` by then: one that failed gated the member
+   * anew, and one that reached it removed the gate.
+   */
+  unlessProbed(member: string, run: () => void): void {
+    const gate = this.#members.get(member);
+    if (gate === undefined) return;
+    this.#after(this.#limits.lineProbeMs, () => {
+      if (this.#members.get(member) === gate) run();
+    });
   }
 
   /** Since when `member` has failed every dial, while that was not this host's own outage. */

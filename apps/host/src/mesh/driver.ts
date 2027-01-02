@@ -45,6 +45,12 @@ export class MeshDriver {
     return this.#reconciler.reconcile(view);
   }
 
+  /** Whether herdr has a line to `signPub` that is down, which it is then asked to dial. */
+  dialsDownLine(signPub: string): Promise<boolean> {
+    const member = this.#view.members.find((entry) => entry.signPub === signPub);
+    return member === undefined ? Promise.resolve(false) : this.#reconciler.dialsDownLine(member);
+  }
+
   due(signPub: string, reason: DueReason): Promise<void> {
     const member = this.#view.members.find((entry) => entry.signPub === signPub);
     if (member === undefined) return Promise.resolve();

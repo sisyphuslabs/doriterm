@@ -12,6 +12,10 @@ export interface MeshEntry {
   readonly hostId: string;
 }
 
+/** Whether herdr neither has the line nor is dialing it. */
+export const isDown = ({ machine }: MeshEntry): boolean =>
+  machine.state !== "connected" && machine.state !== "connecting";
+
 export interface ListedLinesOptions {
   readonly machines: HcMachines;
   readonly program: string;
@@ -57,6 +61,12 @@ export class ListedLines {
     if (read < this.#listedRead) return;
     this.#listedRead = read;
     this.#listed = listed;
+  }
+
+  /** The line to `hostId` herdr lists now, if it is down. */
+  async downLine(hostId: string): Promise<MeshEntry | undefined> {
+    await this.refresh();
+    return this.#listed.find((entry) => entry.hostId === hostId && isDown(entry));
   }
 
   /** A status read's refresh: past `LIVE_LINES_MS`, or when herdr fails, `latest` keeps the last list. */
