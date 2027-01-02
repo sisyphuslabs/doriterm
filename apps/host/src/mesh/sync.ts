@@ -74,6 +74,8 @@ export class SyncSession {
   #answerDue: (() => void) | undefined;
   #retiring: (() => void) | undefined;
   #closed = false;
+  /** A send failed: the peer has begun to close, a moment before the close itself says so. */
+  #refusesSends = false;
 
   constructor(
     ends: { readonly peer: string; readonly dialer: string; readonly sweeping: boolean },
@@ -91,11 +93,11 @@ export class SyncSession {
     this.#clock = clock;
     this.#lingerMs = lingerMs;
     this.#log = log;
-    void this.#lines.ended.then(() => this.#ended());
   }
 
+  /** Nothing can be sent any more. What the peer sent before it closed is still read: its last word may be an answer. */
   get closed(): boolean {
-    return this.#closed;
+    return this.#closed || this.#refusesSends || this.#lines.closed !== undefined;
   }
 
   /** With `waitForHello` (the inviter's side of a join's session), it speaks only once the peer said hello. */
@@ -107,7 +109,7 @@ export class SyncSession {
 
   /** Sends every stored record the peer's known heads do not cover and that this session has not sent yet. */
   flush(): void {
-    if (this.#closed) return;
+    if (this.closed) return;
     const missing = this.#unsent();
     if (missing.length > 0) this.#sendRecords(missing);
   }
@@ -128,6 +130,12 @@ export class SyncSession {
   keep(): void {
     this.#retiring?.();
     this.#retiring = undefined;
+  }
+
+  /** Tells the peer what this host holds now, and sends it what it lacks of that. */
+  confirm(): void {
+    this.flush();
+    this.#hello();
   }
 
   /** Asks the peer again for all it holds that this host lacks. */
@@ -293,12 +301,13 @@ export class SyncSession {
   }
 
   #send(line: MeshLine): void {
-    if (this.#closed) return;
+    if (this.closed) return;
     this.#touch();
     try {
       this.#lines.send(line);
     } catch {
-      this.#ended();
+      // The reader ends the session, once it has read what came before the close.
+      this.#refusesSends = true;
     }
   }
 

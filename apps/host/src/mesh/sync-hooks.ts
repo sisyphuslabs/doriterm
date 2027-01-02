@@ -29,7 +29,7 @@ export interface SyncHandle {
 /** The view with no member: a reconcile against it removes every mesh machine from this host's core. */
 const NO_MEMBERS: MeshView = { members: [], revoked: [] };
 
-/** How often a confirmation wait looks at `owed()` again: confirmations arrive as the peers' next `hello`. */
+/** How often a confirmation wait looks again: confirmations arrive as the peers' next `hello`. */
 const CONFIRM_STEP_MS = 250;
 
 /** Takes every mesh machine of the mesh `runtime` ran out of this host's core. */
@@ -43,8 +43,9 @@ async function remove({ gossip, reconciler }: NonNullable<SyncHandle["runtime"]>
 
 /**
  * The mesh commands' hooks on this host's sync (design 5.3 and 6.5). A record the store signed is pushed with
- * `gossip.stored`, which sends it on open sessions and dials every member still owed it. A member confirms once its
- * `hello` names heads that cover this host's records, which drops it out of `gossip.owed()`.
+ * `gossip.stored`, which sends it on open sessions and dials every member still owed it. A member confirms a
+ * record once its `hello` names heads that cover it. What else it lacks does not count: of several members that take a
+ * leave, each one's ack reaches this host before the others can have it.
  */
 export function syncHooks(sync: SyncHandle, clock: Clock, pending: () => readonly PendingJoinFact[]): MeshHooks {
   /** The removal each runtime's leave runs: one that comes during it, for a mesh that never started, shares it. */
@@ -57,20 +58,20 @@ export function syncHooks(sync: SyncHandle, clock: Clock, pending: () => readonl
       sync.changed();
       sync.gossip?.stored(records);
     },
-    async confirmations(withinMs) {
+    async confirmations(record, withinMs) {
       const gossip = sync.gossip;
       if (gossip === undefined) return [];
-      const owed = (): ReadonlySet<string> => new Set(gossip.owed().map((member) => member.signPub));
-      const expected = [...owed()];
+      // Browsers and phones that leave with this machine are owed the leave too, but have no sync to confirm it on.
+      const machines = gossip.owed().flatMap((member) => (member.kind === "client" ? [] : [member.signPub]));
+      const confirmed = (): readonly string[] => machines.filter((key) => gossip.holds(key, record));
       const deadline = clock.now() + withinMs;
-      const untilConfirmed = async (): Promise<void> => {
-        if (!expected.some((key) => owed().has(key)) || clock.now() >= deadline) return;
+      const untilConfirmed = async (): Promise<readonly string[]> => {
+        const now = confirmed();
+        if (now.length === machines.length || clock.now() >= deadline) return now;
         await wait(Math.min(CONFIRM_STEP_MS, deadline - clock.now()));
         return untilConfirmed();
       };
-      await untilConfirmed();
-      const still = owed();
-      return expected.filter((key) => !still.has(key));
+      return untilConfirmed();
     },
     left() {
       const { runtime } = sync;

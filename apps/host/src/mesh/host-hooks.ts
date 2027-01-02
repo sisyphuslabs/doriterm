@@ -22,8 +22,8 @@ export interface MeshLiveFacts {
 export interface MeshHooks {
   /** Pushes records this host signed through its store to every member owed them (section 5.3). */
   push(records: readonly Signed[]): void;
-  /** Within `withinMs`, the signPubs of the members owed this host's records that confirmed them (section 6.5). */
-  confirmations(withinMs: number): Promise<readonly string[]>;
+  /** The signPubs of the machines that confirmed, within `withinMs`, that they hold `record` (section 6.5). */
+  confirmations(record: Signed, withinMs: number): Promise<readonly string[]>;
   /** After `mesh leave` deleted mesh.json: removes this host's mesh machines (section 6.5). */
   left(): Promise<void>;
   live(): MeshLiveFacts;

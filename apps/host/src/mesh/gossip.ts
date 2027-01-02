@@ -16,7 +16,7 @@ import { Claims } from "./claims.ts";
 import { Confirmed } from "./confirmed.ts";
 import { FormatAnswers } from "./format-answers.ts";
 import type { PeerFile } from "./peer-file.ts";
-import { retireIfGone, revokedBy } from "./revocation.ts";
+import { hasLeft, retireIfGone, revokedBy } from "./revocation.ts";
 import { Sweeps } from "./sweeps.ts";
 import {
   ackAdmission,
@@ -198,6 +198,11 @@ export class Gossip implements SyncHost {
     return this.#confirmed.owedCount(peer);
   }
 
+  /** Whether `peer` is known to hold `record`, whatever else it lacks. */
+  holds(peer: string, record: Signed): boolean {
+    return this.#confirmed.holds(peer, record);
+  }
+
   /** The open sync session with `peer`, if one is up. */
   session(peer: string): SyncSession | undefined {
     const open = this.#sessions.get(peer);
@@ -218,7 +223,8 @@ export class Gossip implements SyncHost {
       }
     }
     this.#sessions.set(peer, session);
-    existing?.close(1000, "replaced");
+    // One the peer has closed ends by itself, once what it said last is read: that may be the answer to a leave (#5490).
+    if (existing?.closed === false) existing.close(1000, "replaced");
     this.#dialer.accepted(peer);
     this.#lastSync.set(peer, this.#options.clock.now());
     if (dialer === peer) this.syncedBy(peer);
@@ -242,6 +248,8 @@ export class Gossip implements SyncHost {
     }
     if (result.added.length > 0) {
       this.#options.log(`mesh: merged ${result.added.length} records from ${this.#known.nameOf(session.peer)}`);
+      // The view change closes what a gone member dialed, and it cannot dial again: its leave is confirmed before that.
+      if (session.dialer === session.peer && hasLeft(result.added, session.peer)) session.confirm();
       this.#changed(result, session.sweeping);
     }
     this.#claims.release();

@@ -53,7 +53,17 @@ export class Confirmed {
 
   /** How many stored records `peer` is not known to hold. */
   owedCount(peer: string): number {
-    return missingSince(this.#records(), this.held(peer)).length;
+    return this.#owed(peer).length;
+  }
+
+  /** Whether `peer` is known to hold the stored `record`. */
+  holds(peer: string, record: Signed): boolean {
+    const hash = hashOf(record);
+    return !this.#owed(peer).some((owed) => hashOf(owed) === hash);
+  }
+
+  #owed(peer: string): readonly Signed[] {
+    return missingSince(this.#records(), this.held(peer));
   }
 
   #hold(peer: string, hashes: readonly string[]): void {

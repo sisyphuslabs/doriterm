@@ -13,6 +13,16 @@ export function revokedBy(records: readonly Signed[]): ReadonlySet<string> {
   return revoked;
 }
 
+/** Whether `member` itself signed, among `records`, that it leaves. */
+export const hasLeft = (records: readonly Signed[], member: string): boolean =>
+  records.some((record) => {
+    const body = parseRecord(record);
+    const subject = body?.type === "revoke" && body.by === member ? body.subject : undefined;
+    return (
+      subject !== undefined && "signPubs" in subject && subject.reason === "leave" && subject.signPubs.includes(member)
+    );
+  });
+
 /**
  * Section 6.2: a revoked member's inbound sessions close at once through LiveSessions; one this host dialed, at the
  * view change or later (section 5.3's last push to it), retires within the linger; back in the view (re-admitted),
