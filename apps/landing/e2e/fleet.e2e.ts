@@ -54,3 +54,22 @@ for (const trigger of ["scroll", "keyboard", "click"]) {
     expect((await frame()) === still, "Selecting Work must redraw the diagram").toBe(false);
   });
 }
+
+test.describe("with motion", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  // An animated switch into the revoke scene looks up the work scene by name (WORK_SCENE); a renamed scene throws here.
+  test("an animated switch into the revoke scene raises no page error", async ({ page }) => {
+    await page.goto("/");
+    const canvas = page.locator("[data-fleet] canvas");
+    await canvas.scrollIntoViewIfNeeded();
+    await expect(canvas).toBeInViewport();
+
+    const error = page.waitForEvent("pageerror", { timeout: 1000 }).catch(() => null);
+    const revoke = page.locator('[data-fleet-step="3"]');
+    await revoke.click();
+    expect(await error, "Revoke scene must animate in without a page error").toBeNull();
+    await expect(revoke).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-fleet-text="3"]')).toBeVisible();
+  });
+});
