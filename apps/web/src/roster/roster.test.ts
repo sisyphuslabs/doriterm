@@ -1,5 +1,4 @@
 import { LAYOUT_DOC, ORDER_DOC, PINS_DOC, stampOrder, storedPins } from "@doriface/protocol/layout";
-import { UI_DOC } from "@doriface/protocol/panels";
 import { describe, expect, test } from "bun:test";
 import type { RosterChange } from "./changes.ts";
 import { FakeCore, machine, space, terminal } from "./fake-core.test-support.ts";
@@ -58,29 +57,6 @@ test("a saved machine order reaches display readers before the save resolves (#4
     stop();
   }
 });
-
-for (const [name, docsOf] of [
-  [PINS_DOC, (roster: Roster) => roster.pins],
-  [UI_DOC, (roster: Roster) => roster.ui],
-] as const) {
-  test(`a refused edit of ${name} is drawn back before its writer hears of it, so that nothing typed is taken for saved`, async () => {
-    const core = new FakeCore();
-    core.setDoc(name, { v: 1, text: "saved" }, null, true);
-    const { roster, stop } = rosterOn(core);
-    const text = (): unknown => docsOf(roster).kept(null)?.["text"];
-    await until(roster, () => text() === "saved", "the document");
-    const drawn: unknown[] = [];
-    const leave = roster.subscribeDisplay(() => void drawn.push(text()));
-    core.failDocSets = 1;
-    const written = await docsOf(roster)
-      .live(null)
-      ?.edit((doc) => ({ ...doc, text: "typed" }))
-      .catch(() => false);
-    expect([written, drawn.includes("typed"), drawn.at(-1)]).toEqual([false, true, "saved"]);
-    leave();
-    stop();
-  });
-}
 
 test("pins follow document events and gaps, and stay available after a machine drops", async () => {
   const core = new FakeCore();

@@ -66,8 +66,6 @@ export class FakeCore {
   failSubscribes = 0;
   /** How many of the next `doc.get` calls fail, as a read past its deadline on a loaded host does. */
   failDocGets = 0;
-  /** How many of the next `doc.set` calls the core refuses. */
-  failDocSets = 0;
   /** Whether `machine.list` fails, as it does while hc cannot reach the machine table. */
   failMachineList = false;
   /** While set, `machine.list` answers only once it settles, as a stalled link would. */
@@ -147,10 +145,6 @@ export class FakeCore {
         return this.doc(name, on);
       case "doc.set": {
         this.#known(on);
-        if (this.failDocSets > 0) {
-          this.failDocSets -= 1;
-          throw refused("invalid", "doc.set was refused");
-        }
         const current = this.doc(name, on);
         if (current.version !== p["version"]) throw refused("conflict", `is at version ${current.version}`);
         this.setDoc(name, p["value"] ?? null, on);

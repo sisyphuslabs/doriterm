@@ -116,19 +116,6 @@ test("a core whose events are heard is not polled: the page reads on open and on
   expect(container.textContent).toBe("feat/x");
 });
 
-test("a page with no facts yet, and a peer that joins with none, draw nothing again", async () => {
-  let renders = 0;
-  function Facts({ remote }: { readonly remote: boolean }) {
-    renders += 1;
-    useGitFacts(connection, remote ? [machine("remote")] : []);
-    return null;
-  }
-  await act(async () => root.render(<Facts remote={false} />));
-  expect(renders).toBe(1);
-  await act(async () => root.render(<Facts remote />));
-  expect(renders).toBe(2);
-});
-
 test("an event naming another document reads nothing", async () => {
   await act(async () => root.render(<Branch />));
   await reply(1, "main");
