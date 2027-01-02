@@ -6,7 +6,7 @@ import { ProcessLink } from "@doriface/client/process-link";
 import { JOINER_EXPECTS, MeshLines } from "@doriface/mesh/join";
 import type { JsonValue } from "@doriface/protocol";
 import { localKeyholder, VAULT_DOC } from "@doriface/vault";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requestControl } from "../../../host/src/control.ts";
@@ -67,8 +67,9 @@ export class Machine {
 
   async start(): Promise<void> {
     const program = join(this.dir, "doriface-host");
-    writeFileSync(program, `#!/bin/sh\nexec '${process.execPath}' '${CLI}' "$@"\n`);
-    chmodSync(program, 0o700);
+    // Written once: a start after a stop can find the earlier host's core still running it, and Linux refuses the write.
+    if (!existsSync(program))
+      writeFileSync(program, `#!/bin/sh\nexec '${process.execPath}' '${CLI}' "$@"\n`, { mode: 0o700 });
     this.#host = await startHost({
       meshProgram: program,
       listen: { hostname: "127.0.0.1", port: 0 },

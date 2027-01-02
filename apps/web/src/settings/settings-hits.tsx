@@ -1,7 +1,7 @@
 import { Button, cn } from "@doriface/ui";
 import { type KeyboardEvent, useEffect } from "react";
 import type { SettingHit } from "./setting-rows.ts";
-import { rowDetailClass, rowValueClass } from "../appearance/row-classes.ts";
+import { rowDetailClass, rowListClass, rowValueClass } from "../appearance/row-classes.ts";
 import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
 import { SECTIONS } from "./settings-sections.tsx";
 
@@ -30,7 +30,7 @@ export function SettingHits(props: {
     <section aria-label="Matching settings" data-setting-hits className="flex flex-col">
       <SectionHeader title="Matching settings" />
       <SettingsCard>
-        <ul className="flex flex-col">
+        <ul className={cn("flex flex-col", rowListClass)}>
           {props.hits.map((hit) => (
             <li key={`${hit.section}:${hit.title}`} className="border-b border-border last:border-b-0">
               <Button

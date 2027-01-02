@@ -6,6 +6,7 @@ import {
   PREVIOUS_DEFAULT_KEY_IDS,
   RETIRED_DEFAULT_KEY_ROWS,
   VERSION_2_DEFAULT_KEY_IDS,
+  VERSION_3_DEFAULT_KEY_IDS,
 } from "./catalog.ts";
 import {
   addFavorite,
@@ -137,6 +138,22 @@ test("a version-2 bar equal to any default a release shipped takes today's; one 
   // A row stored as today's version is the person's, even when it matches an old default.
   const kept = [...(RETIRED_DEFAULT_KEY_ROWS[0] ?? [])];
   expect(reviveSettings({ version: 3, keys: kept, packs: [] }).keys).toEqual(kept);
+});
+
+test("a version-3 bar that was never customized gains Shift Tab; any other, and one it was taken out of again, stays as set (#5901)", () => {
+  const untouched = reviveSettings({
+    version: 3,
+    keys: [...VERSION_3_DEFAULT_KEY_IDS],
+    packs: ["tmux"],
+    favorites: [],
+  });
+  expect(untouched.keys).toEqual(DEFAULT_KEY_IDS);
+  expect(untouched.keys).toContain("shifttab");
+  expect(untouched.packs).toEqual(["tmux"]);
+  const moved = [...VERSION_3_DEFAULT_KEY_IDS.slice(1), VERSION_3_DEFAULT_KEY_IDS[0] ?? ""];
+  expect(reviveSettings({ version: 3, keys: moved, packs: [] }).keys).toEqual(moved);
+  const without = removeKey(defaultSettings(), "shifttab");
+  expect(reviveSettings(parseJson(JSON.stringify(without))).keys).toEqual(VERSION_3_DEFAULT_KEY_IDS);
 });
 
 test("a bar saved with the retired compose key loads without it; the input card's toggle is pinned instead", () => {

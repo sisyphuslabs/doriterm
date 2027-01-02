@@ -1,4 +1,5 @@
-import { Button, SettingRow } from "@doriface/ui";
+import { rowListClass } from "../appearance/row-classes.ts";
+import { Button, SettingRow, cn } from "@doriface/ui";
 import { selectMembership, useBrowserMembership, useHeldMeshes } from "../mesh/membership-state.ts";
 
 /**
@@ -10,7 +11,7 @@ export function MeshPicker() {
   const shown = useBrowserMembership();
   if (meshes.length < 2) return null;
   return (
-    <ul aria-label="Meshes" className="flex flex-col divide-y divide-border">
+    <ul aria-label="Meshes" className={cn("flex flex-col divide-y divide-border", rowListClass)}>
       {meshes.map(({ slot, view }) => (
         <li key={slot}>
           <SettingRow

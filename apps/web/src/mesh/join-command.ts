@@ -1,6 +1,6 @@
 import type { CallArgs, EventFeed } from "@doriface/client";
 import { DEFAULT_PAIRING_WEB_ORIGIN } from "@doriface/crypto";
-import { type HcResult, HcRpcError, MESH_OFFER_DOC, parseMeshOfferDoc, messageOf } from "@doriface/protocol";
+import { type HcResult, MESH_OFFER_DOC, parseMeshOfferDoc, messageOf, isConflict } from "@doriface/protocol";
 import { useEffect, useRef, useState } from "react";
 
 /** get.doriterm.com answers curl with the stable channel's install.sh, and GitHub's when it is not mirrored (#1969). */
@@ -134,7 +134,7 @@ export async function askOnce(
   try {
     await calls.set(value, version);
   } catch (error) {
-    if (attempt >= ASK_ATTEMPTS || !(error instanceof HcRpcError && error.kind === "conflict")) throw error;
+    if (attempt >= ASK_ATTEMPTS || !isConflict(error)) throw error;
     await askOnce(calls, value, closed, attempt + 1);
   }
 }

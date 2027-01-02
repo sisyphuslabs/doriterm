@@ -1,12 +1,12 @@
 import type { HcConnection } from "@doriface/client";
 import {
-  HcRpcError,
   type JsonValue,
   MESH_APPROVAL_DOC,
   MESH_OFFER_DOC,
   parseMeshOfferDoc,
   SKILL_REQUEST_DOC,
   messageOf,
+  isConflict,
 } from "@doriface/protocol";
 import { type Clock, monotonicClock } from "./clock.ts";
 import { type ChildByteLink, type HcTarget, openOnCore, spawnHcLink } from "./hc-machines.ts";
@@ -47,7 +47,7 @@ async function write(connection: HcConnection, value: JsonValue, version: number
     return true;
   } catch (error) {
     // Another write came first: its own doc event brings the document back here.
-    if (error instanceof HcRpcError && error.kind === "conflict") return false;
+    if (isConflict(error)) return false;
     throw error;
   }
 }

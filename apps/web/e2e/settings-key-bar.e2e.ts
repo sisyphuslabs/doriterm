@@ -34,12 +34,13 @@ async function openKeyBar(page: Page): Promise<void> {
   await expect(hero(page)).toBeVisible();
 }
 
-/** The mockup's bar, as a fresh device has it: esc ctrl tab ^C ^D, the arrow pad, Paste, | and ~. */
-const MOCKUP_ROW = ["esc", "ctrl", "tab", "interrupt", "ctrl-d", "arrows", "paste", "pipe", "tilde"];
+/** The mockup's bar with Shift Tab after Tab, as a fresh device has it: esc ctrl tab ⇧tab ^C ^D, the arrow pad, Paste, | and ~. */
+const MOCKUP_ROW = ["esc", "ctrl", "tab", "shifttab", "interrupt", "ctrl-d", "arrows", "paste", "pipe", "tilde"];
 const MOCKUP_NAMES = [
   "Escape",
   "Control",
   "Tab",
+  "Shift Tab",
   "Control C",
   "Control D",
   "Arrow keys",
@@ -57,22 +58,22 @@ for (const { width, use } of WIDTHS) {
   test.describe(`${width}`, () => {
     test.use({ serviceWorkers: "block", ...use });
 
-    test("the page is the mockup's: the bar, In the bar · 9 in its order, and Add keys", async ({ page }) => {
+    test("the page is the mockup's: the bar, In the bar · 10 in its order, and Add keys", async ({ page }) => {
       await openKeyBar(page);
       expect((await barNames(hero(page))).slice(0, MOCKUP_NAMES.length)).toEqual(MOCKUP_NAMES);
-      await expect(inTheBar(page).getByRole("heading", { name: "In the bar · 9" })).toBeVisible();
+      await expect(inTheBar(page).getByRole("heading", { name: "In the bar · 10" })).toBeVisible();
       expect(await order(page)).toEqual(MOCKUP_ROW);
       const texts = await page
         .locator("[data-edit-key] [data-key-text]")
         .evaluateAll((spans) => spans.map((span) => span.textContent ?? ""));
-      expect(texts).toEqual(["esc", "ctrl", "tab", "^C", "^D", "Arrow keys", "Paste", "|", "~"]);
+      expect(texts).toEqual(["esc", "ctrl", "tab", "⇧tab", "^C", "^D", "Arrow keys", "Paste", "|", "~"]);
       // Reordering needs no Edit; removing does.
       await expect(page.getByRole("button", { name: "Reorder Escape" })).toBeVisible();
       await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
       const pills = addKeys(page).getByRole("button");
       await expect(pills.first()).toBeVisible();
       await Promise.all(
-        ["Add Option", "Add Shift Tab", "Add Control Z", "Add Control L", "Add Control R"].map((name) =>
+        ["Add Option", "Add Control Z", "Add Control L", "Add Control R"].map((name) =>
           expect(addKeys(page).getByRole("button", { name, exact: true })).toBeVisible(),
         ),
       );
@@ -103,7 +104,9 @@ for (const { width, use } of WIDTHS) {
       await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Control picked up");
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("Enter");
-      await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText("Control dropped at position 1 of 9");
+      await expect(inTheBar(page).locator('p[aria-live="polite"]')).toContainText(
+        "Control dropped at position 1 of 10",
+      );
       expect((await order(page)).slice(0, 2)).toEqual(["ctrl", "esc"]);
       expect((await barNames(hero(page))).slice(0, 2)).toEqual(["Control", "Escape"]);
     });
@@ -111,7 +114,7 @@ for (const { width, use } of WIDTHS) {
     test("Add keys and Edit's remove change the bar at once and persist", async ({ page }) => {
       await openKeyBar(page);
       await addKeys(page).getByRole("button", { name: "Add Option", exact: true }).click();
-      await expect(inTheBar(page).getByRole("heading", { name: "In the bar · 10" })).toBeVisible();
+      await expect(inTheBar(page).getByRole("heading", { name: "In the bar · 11" })).toBeVisible();
       expect(await order(page)).toContain("alt");
       await expect(addKeys(page).getByRole("button", { name: "Add Option", exact: true })).toHaveCount(0);
       expect(await barNames(hero(page))).toContain("Option");
@@ -128,7 +131,7 @@ for (const { width, use } of WIDTHS) {
 
       await page.reload();
       await openSettingsSection(page, "Key bar");
-      await expect(inTheBar(page).getByRole("heading", { name: "In the bar · 9" })).toBeVisible();
+      await expect(inTheBar(page).getByRole("heading", { name: "In the bar · 10" })).toBeVisible();
       expect(await order(page)).toContain("alt");
       expect(await order(page)).not.toContain("esc");
     });

@@ -8,6 +8,7 @@ import { HostSize } from "./host-size.ts";
 import { keyboardHeight } from "./keyboard-inset.ts";
 import { pinchedConfig, usePinchFontSize } from "./pinch-font-store.ts";
 import { useTerminalPinch } from "./use-terminal-pinch.ts";
+import { holdWhileScreenMoves } from "./screen-settle.ts";
 
 export const touchScreen = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
@@ -62,5 +63,14 @@ export function useTerminalSizing(
     if (wt !== null) hostSize.inputStarts(stream.current, wt);
   });
   useKeyboardAsk(wt, inputStarts);
+  // The grid follows each step of a keyboard or a browser bar; the program hears the size it ends at.
+  useEffect(() => {
+    const { visualViewport } = window;
+    return holdWhileScreenMoves(
+      visualViewport === null ? [window] : [window, visualViewport],
+      () => hostSize.hold("screen"),
+      () => hostSize.release(stream.current, "screen"),
+    );
+  }, [hostSize, stream]);
   return { config, hostSize, inputStarts };
 }

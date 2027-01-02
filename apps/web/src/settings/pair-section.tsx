@@ -1,4 +1,5 @@
-import { SettingRow } from "@doriface/ui";
+import { rowReachClass } from "../appearance/row-classes.ts";
+import { SettingRow, cn } from "@doriface/ui";
 import { Command } from "../mesh/mesh-rows.tsx";
 import { PairDeviceOffer } from "./pair-device-offer.tsx";
 
@@ -10,7 +11,7 @@ import { PairDeviceOffer } from "./pair-device-offer.tsx";
  */
 export function PairSection() {
   return (
-    <div className="flex flex-col">
+    <div className={cn("flex flex-col", rowReachClass)}>
       <PairDeviceOffer />
       <SettingRow
         title="Open an invite on your host"

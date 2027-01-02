@@ -1,3 +1,4 @@
+import { localOf, machineOf, qualify } from "@doriface/protocol";
 import type { MachineIds } from "../roster/tab-keys.ts";
 import type { Seen, View } from "./view.ts";
 
@@ -84,10 +85,10 @@ export function viewOn(stored: View, core: string): View {
 export function storedSeen(marks: Seen, core: string, ids: MachineIds): Seen {
   return rekeyed(marks, (address) => {
     if (address.startsWith(SEEN)) return address;
-    const slash = address.indexOf("/");
-    if (slash === -1) return core === "" ? address : `${SEEN}${core}/${address}`;
-    const id = ids.byName.get(address.slice(0, slash));
-    return id === undefined ? address : `${SEEN}${id}${address.slice(slash)}`;
+    const machine = machineOf(address);
+    if (machine === undefined) return core === "" ? address : `${SEEN}${core}/${address}`;
+    const id = ids.byName.get(machine);
+    return id === undefined ? address : `${SEEN}${qualify(localOf(address), id)}`;
   });
 }
 

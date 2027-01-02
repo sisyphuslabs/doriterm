@@ -124,9 +124,22 @@ function pruned(rounds: FactsRounds, keys: ReadonlySet<string>): FactsRounds {
 
 const EMPTY: FactsRounds = { docs: new Map(), misses: new Map() };
 
-const sameRounds = (a: FactsRounds, b: FactsRounds): boolean =>
-  JSON.stringify([...a.docs]) === JSON.stringify([...b.docs]) &&
-  JSON.stringify([...a.misses]) === JSON.stringify([...b.misses]);
+/**
+ * What a row could show of these documents: a folder `shownGit` says nothing about is not in it. One that no row stands
+ * for now is, since the rows come from the layouts, which this hook does not know.
+ */
+const shownOf = ({ docs }: FactsRounds): string =>
+  JSON.stringify(
+    [...docs].flatMap(([machine, { dirs }]) =>
+      Object.entries(dirs).flatMap(([dir, facts]) => {
+        const shown = shownGit(facts);
+        return shown === undefined ? [] : [[machine, dir, shown]];
+      }),
+    ),
+  );
+
+/** Each change draws the whole workspace, so one that no row shows is none (#5332). */
+const showsTheSame = (a: FactsRounds, b: FactsRounds): boolean => shownOf(a) === shownOf(b);
 
 /**
  * The documents each connected machine's doriface-host (and this machine's) wrote. Read when the page opens, when a core
@@ -158,7 +171,7 @@ export function useGitFacts(connection: HcConnection, machines: readonly Machine
       if (!live) return;
       const before = held.current;
       held.current = settleRead(before, read);
-      if (!sameRounds(before, held.current)) setRounds(held.current);
+      if (!showsTheSame(before, held.current)) setRounds(held.current);
     };
     const readOne = async (watch: GitFactsWatch): Promise<void> => {
       const round = (started.get(watch.key) ?? 0) + 1;
@@ -180,8 +193,9 @@ export function useGitFacts(connection: HcConnection, machines: readonly Machine
     };
     const visible = (): boolean => typeof document === "undefined" || document.visibilityState !== "hidden";
 
-    held.current = pruned(held.current, keys);
-    setRounds(held.current);
+    const before = held.current;
+    held.current = pruned(before, keys);
+    if (!showsTheSame(before, held.current)) setRounds(held.current);
     // Holds the roster's feed open, as the surfaces that read its documents do, so its events arrive here.
     const stopFeed = roster.subscribe(() => undefined);
     const stops = [

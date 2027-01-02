@@ -6,7 +6,7 @@ export interface SizedStream extends ResizedStream {
 }
 
 /** What keeps the host from hearing the grid's sizes: a pinch moving, the terminal's box moving (grid-hold.ts). */
-export type SizeHold = "pinch" | "move";
+export type SizeHold = "pinch" | "move" | "screen";
 
 /** The view's grid: fitted to its box while `autoResize` is on, or held at a size it is given (wterm's WTerm). */
 export interface ViewGrid extends GridSize {
@@ -230,7 +230,8 @@ export class HostSize {
 
   /**
    * A pinch is moving (the grid refits to each step here, redesign section 7) or the terminal's box is moving (the grid
-   * keeps its size, #3459 U5): the host hears none of it until every hold is released.
+   * keeps its size, #3459 U5), or the screen is changing its height (the grid follows, screen-settle.ts): the host hears
+   * none of it until every hold is released.
    */
   hold(by: SizeHold): void {
     this.#holds.add(by);

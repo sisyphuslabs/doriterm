@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { type ApprovalCore, HcRpcError } from "@doriface/protocol";
+import { type ApprovalCore, isConflict } from "@doriface/protocol";
 import { pasteLine, pressKeys } from "./press-keys.ts";
 
 /** The approval's hc calls over this client's connection; a version conflict on `doc.set` is an answer, not an error. */
@@ -18,7 +18,7 @@ export function approvalCore(connection: HcConnection): ApprovalCore {
         await connection.call("doc.set", { name, value, version, ...where(on) });
         return "ok";
       } catch (error) {
-        if (error instanceof HcRpcError && error.kind === "conflict") return "conflict";
+        if (isConflict(error)) return "conflict";
         throw error;
       }
     },

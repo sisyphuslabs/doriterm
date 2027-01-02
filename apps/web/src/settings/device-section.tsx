@@ -1,4 +1,5 @@
-import { Button, SegmentedControl, SettingRow } from "@doriface/ui";
+import { rowReachClass } from "../appearance/row-classes.ts";
+import { Button, SegmentedControl, SettingRow, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { desktopBackgroundSetting } from "../desktop/bridge.ts";
@@ -159,5 +160,5 @@ export function DeviceSection() {
     />,
     <SettingRow key="build" title="Build" description={buildStamp()} control={null} />,
   ].filter((row) => row !== null);
-  return <div className="flex flex-col">{rows}</div>;
+  return <div className={cn("flex flex-col", rowReachClass)}>{rows}</div>;
 }

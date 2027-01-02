@@ -1,5 +1,5 @@
 import type { ByteLink, HcConnection } from "@doriface/client";
-import { HcRpcError, routeCores } from "@doriface/protocol";
+import { routeCores, isConflict } from "@doriface/protocol";
 import { type ChildByteLink, type HcTarget, openOnCore, spawnHcLink } from "../mesh/hc-machines.ts";
 import type { PushCore, PushService } from "./push-service.ts";
 
@@ -116,7 +116,7 @@ const coreOf = (connection: HcConnection): PushCore => ({
       await connection.call("doc.set", { name, value, version, ...where(on) });
       return "ok";
     } catch (error) {
-      if (error instanceof HcRpcError && error.kind === "conflict") return "conflict";
+      if (isConflict(error)) return "conflict";
       throw error;
     }
   },

@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { FakeCore } from "../../../../packages/client/src/testing/fake-core.ts";
 import { HELLO_REPLY_LINE, SUBSCRIBE_REPLY, withId } from "../../../../packages/client/src/testing/fixtures.ts";
 import { machine } from "../roster/fake-core.test-support.ts";
-import { useGitFacts } from "./git-facts.ts";
+import { shownGit, useGitFacts } from "./git-facts.ts";
 
 beforeAll(() => {
   GlobalRegistrator.register();
@@ -59,14 +59,16 @@ const reads = (on?: string) =>
         method === "doc.get" && isJsonObject(params) && params["name"] === GIT_FACTS_DOC && params["on"] === on,
     );
 
-/** Answers the nth git facts read of `on` (1 is the first) with `branch`. */
-async function reply(round: number, branch: string, on?: string) {
+/** Answers the nth git facts read of `on` (1 is the first) with the facts of `dirs`. */
+async function answer(round: number, dirs: object, on?: string) {
   const read = reads(on)[round - 1];
   if (!read) throw new Error(`Missing git facts read ${round} for ${on ?? "local"}`);
-  const facts = { branch, detached: false, onDefault: false, ahead: 0, behind: 0, dirty: false };
-  const result = { version: round, value: { v: 1, dirs: { "/work": facts } } };
+  const result = { version: round, value: { v: 1, dirs } };
   await act(async () => core.pushFrame(0, 0, JSON.stringify({ id: read.id, jsonrpc: "2.0", result })));
 }
+
+const reply = (round: number, branch: string, on?: string) =>
+  answer(round, { "/work": { branch, detached: false, onDefault: false, ahead: 0, behind: 0, dirty: false } }, on);
 
 async function fail(round: number, on?: string) {
   const read = reads(on)[round - 1];
@@ -114,6 +116,43 @@ test("a core whose events are heard is not polled: the page reads on open and on
   await emit("doc", { name: GIT_FACTS_DOC, version: 2 });
   await reply(3, "feat/x");
   expect(container.textContent).toBe("feat/x");
+});
+
+test("a page with no facts yet, and a peer that joins with none, draw nothing again", async () => {
+  let renders = 0;
+  function Facts({ remote }: { readonly remote: boolean }) {
+    renders += 1;
+    useGitFacts(connection, remote ? [machine("remote")] : []);
+    return null;
+  }
+  await act(async () => root.render(<Facts remote={false} />));
+  expect(renders).toBe(1);
+  await act(async () => root.render(<Facts remote />));
+  expect(renders).toBe(2);
+});
+
+const nextRead = () => act(async () => void jest.advanceTimersByTime(5_000));
+
+test("an answer that changes nothing a row shows draws nothing again (#5332)", async () => {
+  let renders = 0;
+  function Facts() {
+    renders += 1;
+    const facts = useGitFacts(connection, []);
+    return shownGit(facts(undefined, "/work"))?.branch;
+  }
+  const onDefault = { branch: "main", detached: false, onDefault: true, ahead: 0, behind: 0, dirty: false };
+  await act(async () => root.render(<Facts />));
+  await answer(1, {});
+  expect(renders).toBe(1);
+  await nextRead();
+  await answer(2, { "/work": onDefault });
+  expect(renders).toBe(1);
+  await nextRead();
+  await fail(3);
+  expect(renders).toBe(1);
+  await nextRead();
+  await answer(4, { "/work": { ...onDefault, branch: "fix", onDefault: false } });
+  expect([renders, container.textContent]).toEqual([2, "fix"]);
 });
 
 test("an event naming another document reads nothing", async () => {

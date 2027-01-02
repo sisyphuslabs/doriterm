@@ -1,3 +1,4 @@
+import { rowReachClass } from "../appearance/row-classes.ts";
 import { Button, SettingRow } from "@doriface/ui";
 import { useState } from "react";
 import { isIos } from "../device/install.ts";
@@ -14,7 +15,7 @@ export function StorageRow() {
       return null;
     case "safari-tab":
       return (
-        <div data-storage-verdict={verdict}>
+        <div data-storage-verdict={verdict} className={rowReachClass}>
           <SettingRow
             title="Storage"
             description="May be cleared: Safari removes a website's key and pairings after 7 days without use. Add Doriterm to the Home Screen and join there once; the app keeps its own storage."
@@ -24,7 +25,7 @@ export function StorageRow() {
       );
     case "kept":
       return (
-        <div data-storage-verdict={verdict}>
+        <div data-storage-verdict={verdict} className={rowReachClass}>
           <SettingRow
             title="Storage"
             description="Kept: the browser keeps this app's key and pairings."
@@ -34,7 +35,7 @@ export function StorageRow() {
       );
     case "best-effort":
       return (
-        <div data-storage-verdict={verdict}>
+        <div data-storage-verdict={verdict} className={rowReachClass}>
           <SettingRow
             inline
             title="Storage"

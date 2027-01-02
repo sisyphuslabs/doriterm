@@ -86,14 +86,16 @@ export const PAD_KEY_ID = "arrows";
 export const PASTE_KEY_ID = "paste";
 
 /**
- * The keys the bar carries before the person changes anything, as Q's approved mockup P8 draws the bar (#3185): Escape,
- * Control and Tab, the two control chords a shell answers most (interrupt, end of input), the arrow pad, Paste, then
- * the two characters a phone keyboard hides deepest. Everything else is one tap away under Add keys.
+ * The keys the bar carries before the person changes anything: Q's approved mockup P8 (#3185), that is Escape, Control and
+ * Tab, the two control chords a shell answers most (interrupt, end of input), the arrow pad, Paste, then the two
+ * characters a phone keyboard hides deepest; and, by his word of 2 January 2027, Shift Tab after Tab, with which a coding
+ * agent changes its effort and mode (#5901). Everything else is one tap away under Add keys.
  */
 export const DEFAULT_KEY_IDS: readonly string[] = [
   "esc",
   "ctrl",
   "tab",
+  "shifttab",
   "interrupt",
   "ctrl-d",
   PAD_KEY_ID,
@@ -111,6 +113,7 @@ export const TABLET_DEFAULT_KEY_IDS: readonly string[] = [
   "ctrl",
   "alt",
   "tab",
+  "shifttab",
   "interrupt",
   "ctrl-d",
   "ctrl-z",
@@ -121,6 +124,19 @@ export const TABLET_DEFAULT_KEY_IDS: readonly string[] = [
   "tilde",
   "slash",
   "dash",
+];
+
+/** The version-3 default, mockup P8's own row: a stored version-3 row equal to it takes today's (#5901). */
+export const VERSION_3_DEFAULT_KEY_IDS: readonly string[] = [
+  "esc",
+  "ctrl",
+  "tab",
+  "interrupt",
+  "ctrl-d",
+  PAD_KEY_ID,
+  PASTE_KEY_ID,
+  "pipe",
+  "tilde",
 ];
 
 /** The version-2 default: a stored version-2 row equal to it was never customized, so it takes today's. */
@@ -200,7 +216,7 @@ export const PREVIOUS_DEFAULT_KEY_IDS: readonly string[] = [
 ];
 
 /**
- * Every row a release shipped as its default before today's: a stored row equal to one was never customized, whichever
+ * Every row a release shipped as its default before version 3: a stored version-1 or version-2 row equal to one was never customized, whichever
  * version a bundle saved it under, so it takes today's default (#3312).
  */
 export const RETIRED_DEFAULT_KEY_ROWS: readonly (readonly string[])[] = [

@@ -1,8 +1,14 @@
-import { DEFAULT_KEY_IDS, PAD_KEY_ID, RETIRED_DEFAULT_KEY_ROWS, SPECIAL_KEYS } from "./catalog.ts";
+import {
+  DEFAULT_KEY_IDS,
+  PAD_KEY_ID,
+  RETIRED_DEFAULT_KEY_ROWS,
+  SPECIAL_KEYS,
+  VERSION_3_DEFAULT_KEY_IDS,
+} from "./catalog.ts";
 import { MAX_TEXT_BYTES } from "./custom.ts";
 import { isPackId } from "./packs.ts";
 
-export const KEYBAR_VERSION = 3;
+export const KEYBAR_VERSION = 4;
 
 /** A key the person defined: the label it shows, what they typed, and the exact bytes it sends. */
 export interface CustomKey {
@@ -112,10 +118,12 @@ export const rowOf = (settings: KeyBarSettings, deviceDefault: readonly string[]
  * A stored row as today's bar takes it. A version-1 or version-2 row equal to any default a release shipped was never
  * customized, so it becomes today's default: a bundle could save an older default under a newer version without anyone
  * choosing it (#3139, #3312). Any other version-1 row keeps its order and gains the arrow pad's key at its end where it
- * lacks one, so nobody loses the pad; an empty row stays empty, since its owner removed every key on purpose. Any other
- * later row is taken as stored, so a key removed in Settings stays removed.
+ * lacks one, so nobody loses the pad; an empty row stays empty, since its owner removed every key on purpose. A version-3
+ * row becomes today's only where it is that version's own default (#5901). Any other later row is taken as stored, so a key
+ * removed in Settings stays removed.
  */
 function migrated(version: unknown, keys: readonly string[]): readonly string[] {
+  if (version === 3) return same(keys, VERSION_3_DEFAULT_KEY_IDS) ? DEFAULT_KEY_IDS : keys;
   if (version !== 1 && version !== 2) return keys;
   if (RETIRED_DEFAULT_KEY_ROWS.some((row) => same(keys, row))) return DEFAULT_KEY_IDS;
   if (version === 2) return keys;
@@ -128,7 +136,7 @@ function migrated(version: unknown, keys: readonly string[]): readonly string[] 
  */
 export function reviveSettings(stored: unknown): KeyBarSettings {
   const version = field(stored, "version");
-  if (version !== KEYBAR_VERSION && version !== 1 && version !== 2) return defaultSettings();
+  if (version !== KEYBAR_VERSION && version !== 1 && version !== 2 && version !== 3) return defaultSettings();
   const keys = onlyStrings(field(stored, "keys"));
   const packs = onlyStrings(field(stored, "packs"));
   const favorites = field(stored, "favorites");
