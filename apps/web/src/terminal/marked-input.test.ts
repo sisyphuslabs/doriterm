@@ -64,30 +64,26 @@ function rig(machine: string | undefined) {
     questions.push({ clock, on, answer });
     return answer.promise;
   };
-  const connect = (): HcConnection => {
-    const made = {
-      uploading: false,
-      onClose: () => () => undefined,
-      call: (_: string, { on }: { readonly on?: string }) => put(true, on),
-    } as unknown as HcConnection;
-    sessionInput.set(
-      made,
-      ending(
-        new SessionInput(
-          () => 0,
-          (_, on) => put(false, on),
-          () => false,
-          false,
-          (on) => ({
-            movesAgain: (long) => clocks.movesAgain(made, on, long),
-            stoodFor: (since) => clocks.stoodFor(made, on, since),
-          }),
-        ),
+  const connection = {
+    uploading: false,
+    onClose: () => () => undefined,
+    call: (_: string, { on }: { readonly on?: string }) => put(true, on),
+  } as unknown as HcConnection;
+  sessionInput.set(
+    connection,
+    ending(
+      new SessionInput(
+        () => 0,
+        (_, on) => put(false, on),
+        () => false,
+        false,
+        (on) => ({
+          movesAgain: (long) => clocks.movesAgain(connection, on, long),
+          stoodFor: (since) => clocks.stoodFor(connection, on, since),
+        }),
       ),
-    );
-    return made;
-  };
-  let connection = connect();
+    ),
+  );
   const took: string[] = [];
   const cameLate: string[] = [];
   const first = fakeStream(1, took);
@@ -164,8 +160,8 @@ function rig(machine: string | undefined) {
     for (const { answer: question } of questions.splice(0)) question.reject(new Error("lost the line"));
     await settled();
   };
-  const line = (state: string, others: readonly { name: string; state: string }[] = []): void => {
-    if (machine !== undefined) lines.heard(connection, [{ name: machine, state }, ...others]);
+  const line = (state: string): void => {
+    if (machine !== undefined) lines.heard(connection, [{ name: machine, state }]);
   };
   return {
     held,
@@ -180,12 +176,6 @@ function rig(machine: string | undefined) {
     line,
     renewed,
     cameLate,
-    /** The page's own connection is made anew, and the terminal attached over it. */
-    reconnected: (): void => {
-      stream = null;
-      connection = connect();
-      opened();
-    },
     leave,
     unwatch,
     /** What the notice says of the Ctrl+C that was asked for; undefined while nothing is held. */
@@ -570,109 +560,6 @@ for (const [core, lost] of [
   });
 }
 
-test("the machine answers over its new line before the repaint does: the viewer the core keeps is not given up (#5885)", async () => {
-  const it = rig("b");
-  it.held.send("a");
-  await it.answer(near, far);
-  jest.advanceTimersByTime(1 * S);
-  await it.answer(near, far);
-  it.stream()?.prints(LOST);
-  it.held.send("b");
-  await it.answer(near, far);
-  jest.advanceTimersByTime(900);
-  it.stream()?.prints("\u0018\u001b[!p");
-  jest.advanceTimersByTime(5 * S);
-  expect([it.renewed, it.took.map((each) => each.split(" ").at(-1))]).toEqual([[], ["a", "b"]]);
-});
-
-test("the repaint is there before machine.list says so: what waited goes to the viewer the core kept (#5885)", async () => {
-  const it = rig("b");
-  it.held.send("a");
-  await it.answer(near, far);
-  jest.advanceTimersByTime(1 * S);
-  await it.answer(near, far);
-  it.line("connecting");
-  it.stream()?.prints(LOST);
-  it.stream()?.prints("\u0018\u001b[!p");
-  it.held.send("b");
-  expect(it.took).toHaveLength(1);
-  it.line("connected");
-  await it.answer(near, far);
-  expect([it.renewed, it.took.map((each) => each.split(" ").at(-1))]).toEqual([[], ["a", "b"]]);
-
-  // The next break is another one: what was repainted then says nothing of it, also where no sentence comes.
-  jest.advanceTimersByTime(1 * S);
-  await it.answer(near, far);
-  it.line("connecting");
-  it.held.send("c");
-  it.line("connected");
-  expect(it.renewed).toHaveLength(1);
-});
-
-test("another machine's line changes meanwhile: the repaint of this one still counts (#5885)", async () => {
-  const it = rig("b");
-  it.held.send("a");
-  await it.answer(near, far);
-  jest.advanceTimersByTime(1 * S);
-  await it.answer(near, far);
-  it.line("connecting");
-  it.stream()?.prints(LOST);
-  it.stream()?.prints("\u0018\u001b[!p");
-  it.held.send("b");
-  it.line("connecting", [{ name: "c", state: "connecting" }]);
-  it.line("connected");
-  expect(it.renewed).toEqual([]);
-});
-
-test("the line breaks twice before the first repaint is read: that repaint is not taken for the second's (#5885)", async () => {
-  const it = rig("b");
-  it.held.send("a");
-  await it.answer(near, far);
-  jest.advanceTimersByTime(1 * S);
-  await it.answer(near, far);
-  it.line("connecting");
-  it.line("connected");
-  it.line("connecting");
-  it.held.send("b");
-  it.stream()?.prints(LOST);
-  it.stream()?.prints("\u0018\u001b[!p");
-  it.line("connected");
-  expect([it.renewed.length, it.took.length]).toEqual([1, 1]);
-});
-
-test("typed between two breaks' news: an earlier break's repaint does not let it go into the line that is gone (#5885)", async () => {
-  const it = rig("b");
-  it.held.send("a");
-  await it.answer(near, far);
-  jest.advanceTimersByTime(1 * S);
-  await it.answer(near, far);
-  for (const state of ["connecting", "connected", "connecting", "connected"]) it.line(state);
-  it.stream()?.prints(LOST);
-  it.held.send("b");
-  it.stream()?.prints("\u0018\u001b[!p");
-  expect(it.took).toHaveLength(1);
-  it.stream()?.prints(LOST);
-  it.stream()?.prints("\u0018\u001b[!p");
-  expect([it.held.held, it.renewed, it.took.map((each) => each.split(" ").at(-1))]).toEqual([false, [], ["a", "b"]]);
-});
-
-test("the page's own connection is made anew while the machine is down: the first break on the new one counts (#5885)", async () => {
-  const it = rig("b");
-  it.line("connecting");
-  it.reconnected();
-  it.held.send("a");
-  await it.answer(near, far);
-  jest.advanceTimersByTime(1 * S);
-  await it.answer(near, far);
-  // A break too short for machine.list, with its repaint, and then one that is told of.
-  it.stream()?.prints(LOST);
-  it.stream()?.prints("\u0018\u001b[!p");
-  it.line("connecting");
-  it.held.send("b");
-  it.line("connected");
-  expect([it.renewed.length, it.took.length]).toEqual([1, 1]);
-});
-
 test("on the page's own computer those words are a program's output like any other", async () => {
   const it = rig(undefined);
   it.held.send("a");
@@ -705,7 +592,7 @@ for (const [core, lost] of [
   ["0.1.23", LOST],
   ["0.1.22", LOST_BEFORE_23],
 ] as const) {
-  test(`a program prints the core's own sentence: what is typed next is not lost, but goes a second after the machine's answer (core ${core})`, async () => {
+  test(`a program prints the core's own sentence: what is typed next is not lost, but goes once the machine answers (core ${core})`, async () => {
     const it = rig("b");
     it.held.send("a");
     await it.answer(near, far);
@@ -715,7 +602,6 @@ for (const [core, lost] of [
     it.held.send("b");
     expect([it.held.held, it.took.length]).toEqual([false, 1]);
     await it.answer(near, far);
-    jest.advanceTimersByTime(1 * S);
     expect(it.renewed).toHaveLength(1);
     it.opened();
     await it.answer(near, far);

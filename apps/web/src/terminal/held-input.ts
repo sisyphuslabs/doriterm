@@ -73,7 +73,7 @@ export interface MachineHold {
   /** Where the terminal's typing stands, kept beyond its view; absent, this input keeps its own. */
   readonly typing?: TypingStore;
   /** The marks typed input goes out with; absent, it goes without, and any host types it however late. */
-  readonly marks?: Pick<MarkedInput, "ready" | "keepsApart" | "repainted" | "lineDown">;
+  readonly marks?: Pick<MarkedInput, "ready" | "keepsApart">;
   /** Typed input went out, but the line stalled and may have delivered it too late; nothing was dropped. */
   readonly cameLate?: () => void;
 }
@@ -614,15 +614,8 @@ export class HeldInput {
       if (proven) this.flush();
       else if (this.pending.length > 0) this.#expireIn(undefined);
     });
-    const awayOn = (): HcConnection | null => (this.#awayMachine() === undefined ? null : this.#connection());
-    let away = awayOn();
     const lines = this.#hold?.lines.subscribe((connection) => {
-      if (connection !== this.#connection()) return;
-      // The word can be of another machine: only this one's going down ends what was repainted.
-      const wasAway = away;
-      away = awayOn();
-      if (away === null) this.#back();
-      else if (away !== wasAway) this.#hold?.marks?.lineDown();
+      if (connection === this.#connection() && this.#awayMachine() === undefined) this.#back();
     });
     return () => {
       proved();
@@ -699,10 +692,9 @@ export class HeldInput {
   #back(): void {
     // Only a drop started for a machine's line is this return's to change: another machine's change is not.
     if (this.#expiry === undefined || this.#expiryFor === undefined) return;
-    // The core can announce a connected machine before it reattaches that machine's viewers (#4113): the old stream
-    // accepts writes in this gap but forwards them to the dead line. Its repaint says that the gap is over (#5885).
-    if (this.pending.length > 0 && this.#sink() !== null && this.#hold?.marks?.repainted !== true)
-      this.#hold?.renewViewer?.();
+    // The core announces a connected machine before it reattaches that machine's viewers (#4113).
+    // The old stream accepts writes in this gap but forwards them to the dead line.
+    if (this.pending.length > 0 && this.#sink() !== null) this.#hold?.renewViewer?.();
     // The stream is down too: the drop already due stays, now in this terminal's words. A stream that is open (a link
     // being proved, or one that takes it now) has no drop due: the check, or the write, settles it.
     if (this.#sink() === null) this.#expiryFor = undefined;

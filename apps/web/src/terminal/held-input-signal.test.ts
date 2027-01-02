@@ -54,7 +54,7 @@ async function terminal(machine?: string, used = true, keepsApart = false) {
       machine: () => machine,
       dropped: () => undefined,
       typing: typingOf(() => address),
-      marks: { ready: () => true, keepsApart, repainted: false, lineDown: () => undefined },
+      marks: { ready: () => true, keepsApart },
     },
   );
   held.watch();
