@@ -11,6 +11,7 @@ import {
   CLAUDE_QUESTION_SCREEN,
   CLAUDE_STEPS_SCREEN,
 } from "../../../../packages/protocol/src/testing/prompt-screens.ts";
+import { longPermission, onScreen, steps } from "../../../../packages/protocol/src/testing/long-prompt.ts";
 import { verifyVapid } from "../testing/push-receiver.ts";
 import { NOTICE_READ_TIMEOUT_MS } from "./notice-read.ts";
 import { ENDPOINT, HOST_ID, type Rig, rig, statusEvent, terminal } from "../testing/push-rig.ts";
@@ -311,10 +312,12 @@ describe("a notice's own rows (#669)", () => {
   async function noticed(
     status: typeof PERMISSION & { readonly msg?: string; readonly title?: string },
     screen: string,
+    above = "",
   ): Promise<{ r: Rig; id: string }> {
     const r = await subscribed();
     r.core.terminals.set("t3", terminal("t3", status));
     r.core.screens.set("t3", screen);
+    r.core.above.set("t3", above);
     await r.service.event(statusEvent("t3", status));
     const [notice] = await r.notices();
     const id = typeof notice === "object" && notice !== null ? String(Reflect.get(notice, "n")) : "";
@@ -329,6 +332,20 @@ describe("a notice's own rows (#669)", () => {
       { id: "3", label: "Yes, and switch to auto mode · auto mode handles these prompts for you", declines: false },
       { id: "4", label: "No", declines: true },
     ]);
+  });
+
+  test.each([
+    ["a short command in a low terminal: every row", steps(1), 7, ["1", "2", "3"]],
+    ["a command longer than the notice: only the No", steps(60), 23, ["3"]],
+  ])("a question taller than its screen is read whole, %s (#5917)", async (_what, command, rows, offered) => {
+    const { screen, above } = onScreen(longPermission(command), rows);
+    const { r, id } = await noticed(PERMISSION, screen, above);
+    expect(r.service.prompt(r.service.resolve(id))?.options.map((row) => row.id)).toEqual(offered);
+    expect(await r.service.answer(id, "allow", "device-a")).toEqual({
+      t: offered.includes("1") ? "answered" : "stale",
+      terminal: "t3",
+    });
+    expect(r.core.sent).toEqual(offered.includes("1") ? [{ terminal: "t3", keys: ["1"] }] : []);
   });
 
   test("a notice that shows the whole command of a current Claude Code names every row", async () => {

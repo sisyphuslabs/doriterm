@@ -1,5 +1,5 @@
-import type { ByteLink, HcConnection } from "@doriface/client";
-import { routeCores, isConflict } from "@doriface/protocol";
+import { approvalCalls, type ByteLink, type HcConnection } from "@doriface/client";
+import { routeCores } from "@doriface/protocol";
 import { type ChildByteLink, type HcTarget, openOnCore, spawnHcLink } from "../mesh/hc-machines.ts";
 import type { PushCore, PushService } from "./push-service.ts";
 
@@ -97,27 +97,14 @@ export function startCoreFeed(
   };
 }
 
-const where = (on: string | undefined) => (on === undefined ? {} : { on });
-
-/** The approval calls over the host's own line, as #192's banner makes them over a client's: a doc conflict is an answer. */
+/** The approval calls over the host's own line, as #192's banner makes them over a client's. */
 const coreOf = (connection: HcConnection): PushCore => ({
+  ...approvalCalls(connection),
   cores: async () => routeCores(connection.hello.core.id, (await connection.call("machine.list", {})).machines),
-  terminal: (terminal) => connection.call("terminal.get", { terminal }),
-  screen: async (terminal) => (await connection.call("terminal.read", { terminal, lines: 0 })).text,
   keys: async (terminal, keys) => {
     await connection.call("terminal.keys", { terminal, keys });
   },
   send: async (terminal, text) => {
     await connection.call("terminal.send", { terminal, text, force: true });
-  },
-  doc: (name, on) => connection.call("doc.get", { name, ...where(on) }),
-  setDoc: async (name, on, value, version) => {
-    try {
-      await connection.call("doc.set", { name, value, version, ...where(on) });
-      return "ok";
-    } catch (error) {
-      if (isConflict(error)) return "conflict";
-      throw error;
-    }
   },
 });

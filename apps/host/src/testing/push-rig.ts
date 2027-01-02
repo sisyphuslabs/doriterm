@@ -47,6 +47,8 @@ export const statusEvent = (address: string, status: Status | null, machine?: st
 export class FakeCore implements PushCore {
   readonly terminals = new Map<string, Terminal>();
   readonly screens = new Map<string, string>();
+  /** What stands above a terminal's screen, for a read that asks for history. */
+  readonly above = new Map<string, string>();
   readonly sent: { readonly terminal: string; readonly keys: readonly string[] }[] = [];
   /** The next `screen` / `keys` call throws this, once, as a dropped link does; a `keys` throw comes after delivery. */
   failScreen: Error | undefined;
@@ -72,11 +74,13 @@ export class FakeCore implements PushCore {
     return found;
   }
 
-  async screen(address: string): Promise<string> {
+  async screen(address: string, history = 0): Promise<string> {
     const failure = this.failScreen;
     this.failScreen = undefined;
     if (failure !== undefined) throw failure;
-    return this.screens.get(address) ?? "";
+    const screen = this.screens.get(address) ?? "";
+    const above = (this.above.get(address) ?? "").split("\n").slice(-history).join("\n");
+    return history === 0 || above === "" ? screen : `${above}\n${screen}`;
   }
 
   async keys(address: string, keys: readonly string[]): Promise<void> {

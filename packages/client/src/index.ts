@@ -8,6 +8,7 @@ export {
   type RawFrames,
   type SubscribeOptions,
 } from "./connection.ts";
+export { approvalCalls } from "./approval-calls.ts";
 export { EventFeed, type FeedClose } from "./event-feed.ts";
 export {
   FIRST_PAINT_END,
