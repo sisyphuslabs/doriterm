@@ -1,12 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  DEFAULT_TARGETS,
-  LinkTargetStore,
-  linkKind,
-  targetLabel,
-  targetsFor,
-  usableTarget,
-} from "./link-targets.ts";
+import { DEFAULT_TARGETS, LinkTargetStore, linkKind, targetLabel, targetsFor, usableTarget } from "./link-targets.ts";
 
 const memory = () => {
   const items = new Map<string, string>();
