@@ -1,4 +1,5 @@
-import { session, WebContentsView, type BrowserWindow, type WebContents } from "electron";
+import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron";
+import { BROWSER_PARTITION } from "../config/storage.ts";
 import {
   browsableUrl,
   chordKey,
@@ -12,24 +13,28 @@ import {
   type KeyChord,
 } from "../shared/browser.ts";
 
-/** Every browser pane shares one in-memory session, apart from the app's own: no app cookie, storage or preload. */
-const PARTITION = "doriterm-browser";
-
 /** Chromium's code for a load that another one took the place of, as when a page goes on to the next at once. */
 const ABORTED = -3;
 
-function lockBrowserSession(): void {
-  const browsing = session.fromPartition(PARTITION);
+/** Opened lazily on the first browser pane so launching without browser panes writes no partition directory. */
+let browserSession: Session | undefined;
+
+function ensureBrowserSession(): Session {
+  if (browserSession !== undefined) return browserSession;
+  const browsing = session.fromPartition(BROWSER_PARTITION);
   browsing.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   browsing.setPermissionCheckHandler(() => false);
   browsing.setDevicePermissionHandler(() => false);
+  browserSession = browsing;
+  return browsing;
 }
 
 /**
  * Whether `contents` is a browser pane's page: those keep to http(s) under their own guard (`hardenPage`), never to the
  * app origin that every other page is held to (#3221).
  */
-export const isPanePage = (contents: WebContents): boolean => contents.session === session.fromPartition(PARTITION);
+export const isPanePage = (contents: WebContents): boolean =>
+  browserSession !== undefined && contents.session === browserSession;
 
 const lock = (event: { preventDefault(): void }, url: string): void => {
   if (browsableUrl(url) === null) event.preventDefault();
@@ -71,7 +76,6 @@ export class BrowserViews {
   readonly #zoom = new Map<string, number>();
   /** The address each pane was last told to load: a page has none of its own until its site answers. */
   readonly #told = new Map<string, string>();
-  #locked = false;
   /** The panes whose page the person has: the address it was loaded from, and how that went. */
   readonly #handed = new Map<string, { readonly url: string | null; readonly page: Promise<HandedPage> }>();
 
@@ -119,8 +123,6 @@ export class BrowserViews {
     if (window === undefined) return;
     let view = this.#views.get(id);
     if (view === undefined) {
-      if (!this.#locked) lockBrowserSession();
-      this.#locked = true;
       view = this.#create(id);
       this.#told.set(id, url);
       void view.webContents.loadURL(url);
@@ -166,7 +168,7 @@ export class BrowserViews {
 
   /** Service workers and caches go: the site's own code would run what they hold. Cookies and stored data stay. */
   async #emptied(): Promise<void> {
-    const browsing = session.fromPartition(PARTITION);
+    const browsing = ensureBrowserSession();
     await browsing.clearStorageData({ storages: ["serviceworkers", "cachestorage"] });
     await browsing.clearCache();
   }
@@ -274,9 +276,10 @@ export class BrowserViews {
     this.#shown.add(id);
   }
 
-  /** Closes every view, as the window that holds them goes. */
+  /** Closes every view, as the window that holds them goes, and flushes browser pane cookies to disk. */
   closeAll(): void {
     for (const id of this.#views.keys()) this.close(id);
+    if (browserSession !== undefined) void browserSession.cookies.flushStore().catch(() => undefined);
   }
 
   /** Reports pane `id`'s page as it is now. */
@@ -294,9 +297,10 @@ export class BrowserViews {
   }
 
   #create(id: string): WebContentsView {
+    ensureBrowserSession();
     const view = new WebContentsView({
       webPreferences: {
-        partition: PARTITION,
+        partition: BROWSER_PARTITION,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,

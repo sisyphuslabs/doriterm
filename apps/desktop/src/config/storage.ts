@@ -8,6 +8,12 @@ import { join } from "node:path";
 export const LEGACY_STORAGE_DIR = "doriface";
 
 /**
+ * The session partition browser panes share, persisted under `userData/Partitions/doriterm-browser`: sign-ins survive
+ * app restarts and updates while staying apart from the app's own default session (no app cookie, storage or preload).
+ */
+export const BROWSER_PARTITION = "persist:doriterm-browser";
+
+/**
  * The folder to pin `userData` to, or undefined to leave it alone. A caller that named a profile with
  * `--user-data-dir` asked for that one (the desktop e2e does, per spec), so it keeps the command line's answer.
  */

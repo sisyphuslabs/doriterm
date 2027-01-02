@@ -282,3 +282,149 @@ test("a page that closes itself leaves its pane ready for the next address, and 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("browser pane cookies and site storage survive an app restart while staying isolated from the app session", async () => {
+  test.setTimeout(120_000);
+  const dir = mkdtempSync(join(tmpdir(), "dd-browser-persist-"));
+  const server = createServer((request, response) => {
+    if (request.url === "/sign-in") {
+      response.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "set-cookie": "auth=demo-session; Path=/; Max-Age=86400; SameSite=Lax",
+      });
+      response.end("<!doctype html><title>Signed in</title><p>signed in</p>");
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(`<!doctype html><title>Session</title><p id="cookie">${request.headers.cookie ?? ""}</p>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const base = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
+  const hc = scratchHcSession();
+  const profileDir = join(dir, "profile");
+  try {
+    const doc = {
+      spaces: [
+        {
+          id: "spc-p",
+          name: "web",
+          folder: "",
+          tabs: [
+            {
+              id: "tb-p",
+              name: "page",
+              root: {
+                id: "s-p",
+                type: "row",
+                children: [
+                  { id: "p-p", type: "block", content: { mod: "doriterm.browser", props: { url: `${base}/` } } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const env = Object.fromEntries(
+      Object.entries({ ...process.env, ...hc.env }).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
+    );
+    const reply = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
+      env,
+      input: `${encodeRequest(1, "doc.set", { name: "herdr-app", version: 0, value: doc })}\n`,
+      encoding: "utf8",
+    });
+    const written = reply.split("\n").find((line) => line.startsWith("{"));
+    if (written === undefined || parseJsonRpc(written).kind !== "success") throw new Error(`doc.set failed: ${reply}`);
+
+    const first = await electron.launch(await launchOptions([`--user-data-dir=${profileDir}`], { env }));
+    try {
+      const page = await first.firstWindow();
+      await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
+      await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 60_000 });
+      await expect.poll(() => viewUrls(first), { timeout: 30_000 }).toEqual([`${base}/`]);
+      await first.evaluate(async ({ BrowserWindow, WebContentsView }, signInUrl) => {
+        const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+          (each) => each instanceof WebContentsView,
+        );
+        if (!(view instanceof WebContentsView)) throw new Error("the pane has no view");
+        await view.webContents.loadURL(signInUrl);
+        await view.webContents.executeJavaScript(`(async () => {
+          localStorage.setItem("account", "studio-user");
+          await new Promise((resolve, reject) => {
+            const open = indexedDB.open("persist-db", 1);
+            open.onupgradeneeded = () => {
+              if (!open.result.objectStoreNames.contains("s")) open.result.createObjectStore("s");
+            };
+            open.onsuccess = () => {
+              const db = open.result;
+              const tx = db.transaction("s", "readwrite");
+              tx.objectStore("s").put("studio-user", "k");
+              tx.oncomplete = () => { db.close(); resolve(true); };
+              tx.onerror = () => { db.close(); reject(tx.error); };
+            };
+            open.onerror = () => reject(open.error);
+          });
+        })()`);
+        await view.webContents.loadURL(signInUrl.replace("/sign-in", "/"));
+      }, `${base}/sign-in`);
+      await expect.poll(() => viewUrls(first), { timeout: 30_000 }).toEqual([`${base}/`]);
+    } finally {
+      await first.close();
+    }
+
+    const second = await electron.launch(await launchOptions([`--user-data-dir=${profileDir}`], { env }));
+    try {
+      const page = await second.firstWindow();
+      await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 60_000 });
+      await expect.poll(() => viewUrls(second), { timeout: 30_000 }).toEqual([`${base}/`]);
+      const state = await second.evaluate(async ({ BrowserWindow, session, WebContentsView }, origin) => {
+        const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+          (each) => each instanceof WebContentsView,
+        );
+        if (!(view instanceof WebContentsView)) throw new Error("the pane has no view after restart");
+        const pageData: unknown = await view.webContents.executeJavaScript(`(async () => {
+          const idb = await new Promise((resolve) => {
+            const open = indexedDB.open("persist-db", 1);
+            open.onupgradeneeded = () => {
+              if (!open.result.objectStoreNames.contains("s")) open.result.createObjectStore("s");
+            };
+            open.onsuccess = () => {
+              const db = open.result;
+              const tx = db.transaction("s", "readonly");
+              const req = tx.objectStore("s").get("k");
+              req.onsuccess = () => { db.close(); resolve(req.result ?? null); };
+              req.onerror = () => { db.close(); resolve(null); };
+            };
+            open.onerror = () => resolve(null);
+          });
+          return {
+            serverCookie: document.getElementById("cookie")?.textContent ?? "",
+            documentCookie: document.cookie,
+            localStorage: localStorage.getItem("account"),
+            idb,
+          };
+        })()`);
+        const defaultCookies = await session.defaultSession.cookies.get({ url: origin });
+        return { pageData, defaultCookieCount: defaultCookies.length };
+      }, `${base}/`);
+      expect(state).toEqual({
+        pageData: {
+          serverCookie: "auth=demo-session",
+          documentCookie: "auth=demo-session",
+          localStorage: "studio-user",
+          idb: "studio-user",
+        },
+        defaultCookieCount: 0,
+      });
+    } finally {
+      await second.close();
+    }
+  } finally {
+    server.close();
+    await hc.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
