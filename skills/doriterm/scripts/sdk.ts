@@ -71,6 +71,7 @@ export type { Probe } from "./src/remote-scripts.ts";
 export type { Hc, HcMethods } from "./src/hc/client.ts";
 export type { Device, RelayState } from "./src/host.ts";
 export type { Fanout, FanoutOptions, MachineInfo, Selector } from "./src/machines.ts";
+export type * from "./src/host-room.ts";
 export type {
   Edit,
   ExecOptions,

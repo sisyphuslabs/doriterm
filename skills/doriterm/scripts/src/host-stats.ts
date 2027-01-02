@@ -74,7 +74,8 @@ export const parseStats = (machine: string, result: ExecResult): HostStats => {
     }),
   );
   const number = (key: string): number => {
-    const value = Number(facts.get(key) ?? Number.NaN);
+    const raw = facts.get(key) ?? "";
+    const value = raw === "" ? Number.NaN : Number(raw);
     if (!Number.isFinite(value)) throw failed(machine, `no number for ${key}`);
     return value;
   };

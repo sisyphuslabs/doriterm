@@ -40,6 +40,7 @@ Prefer typed handles. For a newer core method: `dt.hc`, generated from the runni
 | `dt.machines.list()` | rows `{ name, host, state, version, local, why }`; `state`: `connected`, `connecting`, `needs_login`, `unreachable` |
 | `dt.machines.get(name)` | machine handle; unknown: `not_found` |
 | `dt.machines.fanout(selector, fn, { timeoutSeconds })` | `{ fulfilled: [{ machine, value }], rejected: [{ machine, error }], skipped: [{ machine, reason }] }` |
+| `dt.machines.propose({ on })` | `{ on, verdict, reasons, proposal? }`; reads the target with `box.stats()`, and other connected machines only when it is full |
 | `dt.machines.add({ target \| via, name })`, `dt.machines.rename`, `dt.machines.remove`, `dt.machines.reconnect` | hc machines over plain ssh: no host, no mesh. `remove` drops the registration only |
 
 Fanout:
@@ -47,6 +48,12 @@ Fanout:
 - Selector: `"all"`, `"remote"`, names array, or row predicate.
 - Not connected: skipped, `reason` = roster state (`connecting`, `needs_login`, `unreachable`). Unknown name or throwing callback: rejected. Callback past `timeoutSeconds`: rejected, kind `timeout`; its work may still run.
 - The three lists sum to what you asked: **report the skipped ones**. `machine` = name, always; `skipped` always present (maybe empty). herdr-bunshin's fanout: same shape.
+
+Proposal:
+
+- `on` defaults to `local`. `verdict`: `room` (that machine has room), `full` (a read value is over its limit), or `unknown` (not connected, or a value that decided it could not be read). `reasons` says why it is full or unknown.
+- Only on `full` does `proposal` name the one connected other machine with room and its numbers: `{ machine, loadPerCore, memoryFreePct, diskFreeGb }`. It picks the most free memory first, first listed on a tie. Room means load below 1 per core, memory at least 20% free and disk at least 50 GB free. A value that could not be read never counts as room.
+- Nothing is opened or changed anywhere. Ask the person whether to work on `proposal.machine`, and open nothing there until their yes.
 
 `box`:
 

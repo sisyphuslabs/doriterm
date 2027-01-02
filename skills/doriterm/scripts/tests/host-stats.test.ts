@@ -101,12 +101,17 @@ describe("box.stats", () => {
     expect([stats.containers, stats.bun, stats.omo]).toEqual([undefined, undefined, undefined]);
   });
 
-  test("an answer that timed out or lacks a number is bad_reply, never a row of NaN", async () => {
+  test("an answer that timed out, lacks a number or has an empty value is bad_reply, never a row of NaN", async () => {
     const late = await failureOf((await boxAnswering(DARWIN, { timed_out: true })).stats());
     const short = await failureOf((await boxAnswering("os=Linux\ncores=4\n")).stats());
+    const blank = await failureOf(
+      (await boxAnswering(DARWIN.replace("load1=9.30", "load1="))).stats(),
+    );
 
     expect(hasCode(late, "bad_reply")).toBe(true);
     expect(hasCode(short, "bad_reply")).toBe(true);
     expect(String(short)).toContain("load1");
+    expect(hasCode(blank, "bad_reply")).toBe(true);
+    expect(String(blank)).toContain("load1");
   });
 });

@@ -11,14 +11,19 @@ metadata:
 
 **WRITE ONE LARGE SDK CODE BLOCK PER STEP, NEVER A CHAIN OF TINY ONES.** Connect once, then check the machine, run the work, read the results back and clean up in that SAME block. WHEN IN DOUBT, MAKE THE BLOCK BIGGER.
 
-**CHECK THE MACHINE'S RESOURCES BEFORE RUNNING ANYTHING ON IT.** `await box.stats()` FIRST, on every machine, every time: load, memory, disk. Loaded, or short on memory or disk: pick another machine or wait.
+**CHECK THE MACHINE'S RESOURCES BEFORE RUNNING ANYTHING ON IT.** `await box.stats()` FIRST, on every machine, every time: load, memory, disk. Loaded, or short on memory or disk, call `dt.machines.propose({ on: box.name })`: it reads the connected machines and, only when this one is full and another has room, names ONE `proposal` with its numbers. If `verdict` is `room`, open here without asking. If `proposal` is there, ask the owner whether to work on `proposal.machine` or wait here, and open nothing there until their yes. With no proposal, wait here.
 
 ```ts
 const { connect } = await import(`${process.env.HOME}/.agents/skills/doriterm/scripts/sdk.ts`);
 await using dt = connect();
 const box = await dt.machines.get("build");
 const stats = await box.stats(); // BEFORE any work on this machine
-if (stats.loadPerCore > 1) throw new Error(`build is loaded, pick another machine: ${JSON.stringify(stats)}`);
+const room = await dt.machines.propose({ on: box.name });
+if (room.verdict !== "room") {
+  // If room.proposal names a machine, ask the owner whether to work there and wait for their yes.
+  // Otherwise wait here. Open nothing on this machine or the proposed one until the answer.
+  throw new Error(`build has no room: ${JSON.stringify({ stats, room })}`);
+}
 const result = await box.exec("bun test", { cwd: "/repo", timeoutSeconds: 120 });
 console.log({ stats, exitCode: result.exitCode, timedOut: result.timedOut, stdout: result.stdout });
 ```
@@ -27,6 +32,7 @@ console.log({ stats, exitCode: result.exitCode, timedOut: result.timedOut, stdou
 |---|---|
 | Machines, terminals | `dt.machines.list()`, `dt.terminals.list({ on, all, labels })`, `box.terminals.list()` |
 | Run, inspect | `box.exec(command, options)`, `box.stats()` |
+| Machine full | `dt.machines.propose({ on })` names one connected machine with room and its numbers; ask the owner before opening anything there |
 | Fan out | `dt.machines.fanout(selector, (box) => box.exec(...))`; inspect `fulfilled`, `rejected`, `skipped` |
 | Persistent work | `box.spawn(command, { name, labels, cwd })`, then `dt.terminal(address)` |
 | Read, wait, send, keys, label | `term.read(lines)`, `term.wait(options)`, `term.send(text, options)`, `term.keys("down", "enter")`, `term.label(labels)` |

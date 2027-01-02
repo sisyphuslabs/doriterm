@@ -77,6 +77,17 @@ export const fleetOps = (dt: Doriterm) => ({
       run: async ({ on }) =>
         reported(await dt.machines.fanout(selectorOf(on), (box) => box.stats())),
     }),
+    propose: op({
+      description:
+        "When the machine meant for the work is full, names at most one connected machine with room and its numbers, read with box.stats(). Nothing is opened or changed there; ask the person before any work goes to it.",
+      input: s.object({
+        on: s.optional(
+          s.string({ description: "The machine meant for the work (default: local)." }),
+        ),
+      }),
+      annotations: { readOnly: true, idempotent: true, openWorld: true },
+      run: ({ on }) => dt.machines.propose(on === undefined ? {} : { on }),
+    }),
   },
   host: {
     status: op({
