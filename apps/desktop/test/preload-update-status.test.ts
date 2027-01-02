@@ -92,3 +92,19 @@ test("a main process that answers in a form this preload does not know leaves th
   for (const stop of stops) stop();
   ipcRenderer.invoke = () => Promise.resolve(null);
 });
+
+test("the page hears of a staged update, and of none once a newer one takes its place (#5747)", async () => {
+  if (exposed === undefined) throw new Error("the preload exposes its bridge");
+  const heard: unknown[] = [];
+  const changed = async (staged: unknown): Promise<void> => {
+    ipcRenderer.invoke = () => Promise.resolve(staged);
+    for (const listener of listeners.get(Channel.updateReady) ?? []) listener({});
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  exposed.onUpdateReady((update) => heard.push(update));
+  await changed({ version: "0.1.4" });
+  await changed(null);
+  await changed({ version: "0.1.5" });
+  expect(heard).toEqual([null, { version: "0.1.4" }, null, { version: "0.1.5" }]);
+  ipcRenderer.invoke = () => Promise.resolve(null);
+});

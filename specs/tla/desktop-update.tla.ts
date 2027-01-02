@@ -6,7 +6,10 @@
 // dropped as soon as the status moves on. Each check and each transfer belongs to the channel it was started for, one of
 // each at a time, and counts for nothing once that channel was left. A transfer of a channel left is stopped, and no
 // check starts until it has ended, since electron-updater would take it for the next one. A release already staged stays
-// offered. An install the system refuses leaves the app running, and the release can be asked for again.
+// offered while it is checked for a newer one, which takes its place (#5747). electron-updater deletes the staged file as
+// that download begins, so the staged release is offered no longer from then on, none begins under an installer, and one
+// that fails is checked for again soon, once. An install the system refuses leaves the app running, and the release can be
+// asked for again.
 // status: 0 idle, 1 checking, 2 current, 3 downloading, 4 ready, 5 failed. Channels are 1 and 2; out 0 is no check.
 let status = 0;
 let checks = 0;
@@ -20,12 +23,21 @@ let dropped = false;
 let stallArmed = false;
 let retryArmed = false;
 let verifying = 0;
-let staged = false;
-let stagings = 0;
+// Releases are 1 and 2, 2 the newer; 0 is none. The feed's, the transfer's and the staged one.
+let feed = 1;
+let transferOf = 0;
+let staged = 0;
+let stagings = { first: 0, second: 0 };
+// The staged release a newer one took the place of, until that one is staged. The watch checks again once while `replacing`.
+let gaveWay = 0;
+let replacing = false;
+let failedSince = false;
+let lostUnasked = false;
 let installing = false;
 // Installers really started and neither refused nor done: what the watch believes is `installing`.
 let underWay = 0;
 let tookAnotherChannel = false;
+let deletedUnderInstaller = false;
 
 const fail = () => {
   stallArmed = false;
@@ -35,12 +47,20 @@ const moveOn = (next: number) => {
   status = next;
   retryArmed = false;
 };
+// A download that fails; the first after a staged release gave way arms the retry timer.
+const failDownload = () => {
+  fail();
+  if (replacing) retryArmed = true;
+  if (gaveWay !== 0 && !failedSince && !retryArmed) lostUnasked = true;
+  failedSince = gaveWay !== 0;
+  replacing = false;
+};
 const outdated = () => out !== 0 && out !== channel;
 const stray = () => transferFrom !== channel;
 const startCheck = () => {
-  if (status === 1 || status === 3 || status === 4 || verifying > 0 || checks >= 3) return;
+  if (status === 1 || status === 3 || installing || verifying > 0 || checks >= 4) return;
   if (downloading && dropped) return;
-  moveOn(1);
+  if (status !== 4) moveOn(1);
   if (out !== 0) return;
   checks += 1;
   out = channel;
@@ -72,6 +92,9 @@ const heard = () => {
 export const check = () => {
   startCheck();
 };
+export const newerIsReleased = () => {
+  feed = 2;
+};
 export const switchChannel = () => {
   if (switches >= 3) return;
   switches += 1;
@@ -83,24 +106,33 @@ export const switchChannel = () => {
   if (status === 2 || status === 5 || (status === 3 && (dropped || stray()))) moveOn(0);
   startCheck();
 };
-// A staged release stays the one offered: an answer that arrives once it is ready changes nothing.
+// A staged release stays the one offered when nothing newer is.
 export const notAvailable = () => {
   if (out === 0) return;
   if (outdated()) return settle(false);
   heard();
-  if (status !== 4) status = 2;
+  if (status !== 4) moveOn(2);
 };
 export const available = () => {
   if (out === 0) return;
-  if (outdated() || status === 4 || verifying > 0) return settle(false);
+  if (outdated() || verifying > 0) return settle(false);
   heard();
+  // It gives way only to a newer release, and not once it installs or while a transfer still ends.
+  if (status === 4 && (feed <= staged || installing || downloading)) return;
   // One told to stop is not joined: the check is made again once it has ended.
   if (downloading && dropped) return moveOn(0);
-  status = 3;
+  if (status === 4) {
+    gaveWay = staged;
+    replacing = true;
+    staged = 0;
+  }
+  moveOn(3);
   // A transfer still under way is joined, not replaced.
   if (!downloading) {
     transferFrom = channel;
+    transferOf = feed;
     dropped = false;
+    if (underWay > 0) deletedUnderInstaller = true;
   }
   downloading = true;
   stallArmed = true;
@@ -108,8 +140,9 @@ export const available = () => {
 // A release the watch does not take: this build is below the feed's floor.
 export const refusedOffer = () => {
   if (out === 0) return;
-  if (outdated() || status === 4 || verifying > 0) return settle(false);
+  if (outdated() || verifying > 0) return settle(false);
   heard();
+  if (status === 4) return;
   if (downloading && dropped) return moveOn(0);
   fail();
 };
@@ -143,7 +176,7 @@ export const downloadError = () => {
   if (!downloading) return;
   downloading = false;
   if (dropped) checkChosen();
-  else if (status === 3) fail();
+  else if (status === 3 || (status === 5 && replacing)) failDownload();
 };
 // The one verification of a file stages the release when it passes, and cancels a stall timer late progress armed.
 export const verified = () => {
@@ -152,8 +185,12 @@ export const verified = () => {
   if (stray()) return checkChosen();
   if (transferFrom !== channel) tookAnotherChannel = true;
   stallArmed = false;
-  staged = true;
-  stagings += 1;
+  staged = transferOf;
+  if (staged === 1) stagings.first += 1;
+  else stagings.second += 1;
+  gaveWay = 0;
+  failedSince = false;
+  replacing = false;
   retryArmed = false;
   status = 4;
 };
@@ -161,7 +198,7 @@ export const verifyFailed = () => {
   if (verifying === 0) return;
   verifying -= 1;
   if (stray()) checkChosen();
-  else fail();
+  else failDownload();
 };
 // Restart to update, AutoInstall's restart after time away (install(true)) and quitting share these guards; only the
 // installer's window and the relaunch differ.
@@ -188,10 +225,13 @@ export const refused = () => {
 
 export const oneInstallAtATime = () => underWay <= 1;
 export const refusedReleaseCanBeAskedForAgain = () => !installing || underWay > 0;
-export const installsOnlyStaged = () => underWay === 0 || staged;
-export const readyOnlyWhenStaged = () => status !== 4 || staged;
-export const stagedReleaseStaysOffered = () => !staged || status === 4;
-export const stagedOnce = () => stagings <= 1;
+export const installsOnlyStaged = () => underWay === 0 || staged !== 0;
+export const readyOnlyWhenStaged = () => status !== 4 || staged !== 0;
+export const stagedReleaseStaysOffered = () => staged === 0 || status === 4;
+export const givesWayOnlyToANewerRelease = () => gaveWay === 0 || (staged === 0 && transferOf > gaveWay);
+export const theSameReleaseIsStagedOnce = () => stagings.first <= 1 && stagings.second <= 1;
+export const noDownloadUnderAnInstaller = () => !deletedUnderInstaller;
+export const aLostReleaseIsCheckedForAgain = () => !lostUnasked;
 export const oneVerificationAtATime = () => verifying <= 1;
 export const stallTimerOnlyWhileDownloading = () => !stallArmed || status === 3 || (downloading && dropped);
 export const retryTimerOnlyAfterAFailure = () => !retryArmed || status === 5;

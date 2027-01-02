@@ -1,3 +1,4 @@
+import { compareVersions } from "@doriface/protocol/release-version";
 import type { UpdateReady } from "../shared/bridge.ts";
 import type { UpdateChannel, UpdateFailure, UpdateStatus } from "@doriface/protocol/desktop";
 import type { DownloadedUpdate } from "./update-verify.ts";
@@ -102,6 +103,8 @@ export interface WatchOptions {
   readonly channel: UpdateChannel;
   readonly origin?: string;
   readonly onReady: (ready: UpdateReady) => void;
+  /** The staged release is no longer offered: a newer one takes its place, and is ready later or not at all. */
+  readonly onWithdrawn?: (withdrawn: UpdateReady) => void;
   readonly onStatus: (status: UpdateStatus) => void;
   /** The installer refused the staged release and the app keeps running; the release stays offered. */
   readonly onRefused?: (refused: { readonly version: string; readonly message: string }) => void;
@@ -127,14 +130,8 @@ export interface WatchOptions {
   readonly stage?: () => void;
 }
 
-const core = (version: string): number[] => (version.split("-")[0] ?? "").split(".").map(Number);
-
-/** Whether `version` is below `floor`: by number, then a prerelease below its release. */
-export function isBelow(version: string, floor: string): boolean {
-  const [a, b] = [core(version), core(floor)];
-  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
-  return version.includes("-") && !floor.includes("-");
-}
+/** Whether `version` is below `floor`, in semantic-version order. */
+export const isBelow = (version: string, floor: string): boolean => compareVersions(version, floor) < 0;
 
 /**
  * Checks the channel's feed and downloads a newer release in the background. electron-updater's staged rollout decides
@@ -142,7 +139,8 @@ export function isBelow(version: string, floor: string): boolean {
  * the self-update floor, a stall timer, and a status the page shows as one line per state. A finished download is ready
  * only once it matches its release's signed checksums: Restart to update quits into it, and unrestarted it installs when
  * the app next quits. electron-updater would arrange that install when the download finishes, before any check, so its
- * own switch stays off and the watch arranges it after the check instead.
+ * own switch stays off and the watch arranges it after the check instead. A staged release does not end the checks: a
+ * newer one takes its place, so that one restart reaches the newest (#5747).
  */
 export class UpdateWatch {
   #status: UpdateStatus = { state: "idle" };
@@ -162,6 +160,8 @@ export class UpdateWatch {
   #verifying: DownloadedUpdate | undefined;
   /** The download that passed that check and is what quitAndInstall installs. */
   #staged: DownloadedUpdate | undefined;
+  /** A staged release was given up for a newer one, which is not staged yet; its download failing is checked again soon. */
+  #replacing = false;
   readonly #updater: Updater;
   readonly #options: WatchOptions;
   readonly #timer: StartTimer;
@@ -206,9 +206,13 @@ export class UpdateWatch {
     this.#cancelStall();
     this.#options.log(`update ${reason}: ${message}`);
     this.#set({ state: "failed", reason, message });
-    if (reason !== "check") return;
+    // Once only: a release that fails every time is not downloaded again every minute.
+    const lost = reason === "download" && this.#replacing;
+    if (lost) this.#replacing = false;
+    if (reason !== "check" && !lost) return;
     const pause = RETRY_MS[Math.min(this.#unanswered, RETRY_MS.length - 1)] ?? 0;
     this.#unanswered += 1;
+    this.#cancelRetry();
     this.#cancelRetry = this.#timer(() => this.check(), pause);
   }
 
@@ -282,11 +286,7 @@ export class UpdateWatch {
     const download = this.#download?.version === version ? this.#download : undefined;
     // Any other finished download is the file quitAndInstall installs from now on, so a release staged before it is
     // staged no longer: this one is offered only once it passes the same check.
-    if (this.#staged !== undefined) {
-      this.#staged = undefined;
-      this.#updater.autoInstallOnAppQuit = false;
-      this.#set({ state: "downloading", version, percent: 100 });
-    }
+    if (this.#staged !== undefined) this.#replaceStaged(this.#staged, { state: "downloading", version, percent: 100 });
     if (this.#left(download)) return this.#discard(version);
     if (typeof file !== "string" || file === "")
       return this.#fail("download", `the download of ${version} names no file`);
@@ -309,8 +309,18 @@ export class UpdateWatch {
       this.#options.stage();
     }
     this.#staged = update;
+    this.#replacing = false;
     this.#set({ state: "ready", version });
     this.#options.onReady({ version });
+  }
+
+  /** `staged` gives way to the release `status` shows: it is not offered, and not installed on quit, from here on. */
+  #replaceStaged(staged: DownloadedUpdate, status: UpdateStatus): void {
+    this.#staged = undefined;
+    this.#replacing = true;
+    this.#updater.autoInstallOnAppQuit = false;
+    this.#set(status);
+    this.#options.onWithdrawn?.({ version: staged.version });
   }
 
   /**
@@ -322,8 +332,7 @@ export class UpdateWatch {
     const status = this.#status;
     if (status.state === "downloading") return status.version;
     const download = this.#download;
-    const stalled = status.state === "failed" && status.reason === "stalled";
-    return stalled && download?.running === true && !this.#left(download) ? download.version : undefined;
+    return this.#stalled && download?.running === true && !this.#left(download) ? download.version : undefined;
   }
 
   /** Whether a download was offered by a channel the person has left since. */
@@ -344,16 +353,22 @@ export class UpdateWatch {
     if (download.dropped) {
       this.#cancelStall();
       this.check();
-    } else if (error !== undefined && this.#status.state === "downloading")
+    } else if (error !== undefined && (this.#status.state === "downloading" || (this.#replacing && this.#stalled)))
       this.#fail("download", error instanceof Error ? error.message : String(error));
+  }
+
+  get #stalled(): boolean {
+    return this.#status.state === "failed" && this.#status.reason === "stalled";
   }
 
   #available(info: AvailableUpdate): void {
     this.#unanswered = 0;
     // A check that was already out when the download finished can answer during the verification. Downloading what it
     // offers would have electron-updater report the same file again, or replace it with another release's.
-    if (this.#status.state === "ready" || this.#verifying !== undefined || this.#outdated) return;
+    if (this.#verifying !== undefined || this.#outdated) return;
     this.#out = undefined;
+    const staged = this.#staged;
+    if (staged !== undefined && !this.#replaces(staged, info)) return;
     // electron-updater would answer with the download that was told to stop: it is asked for once that has ended.
     if (this.#download?.running && this.#download.dropped) return this.#set({ state: "idle" });
     if (info.version === this.#options.skipped) {
@@ -362,15 +377,16 @@ export class UpdateWatch {
         `Doriterm ${info.version} did not start here, so it is not installed again. The next version is offered as usual.`,
       );
     }
-    const floor = info.minimumVersion;
-    const current = this.#options.currentVersion;
-    if (typeof floor === "string" && isBelow(current, floor)) {
+    const floor = this.#floorAbove(info);
+    if (floor !== undefined) {
       return this.#fail(
         "below-floor",
-        `Doriterm ${current} is older than ${floor}, the oldest version that can update itself to ${info.version}. Download ${info.version} from get.doriterm.com.`,
+        `Doriterm ${this.#options.currentVersion} is older than ${floor}, the oldest version that can update itself to ${info.version}. Download ${info.version} from get.doriterm.com.`,
       );
     }
-    this.#set({ state: "downloading", version: info.version, percent: 0 });
+    const status: UpdateStatus = { state: "downloading", version: info.version, percent: 0 };
+    if (staged === undefined) this.#set(status);
+    else this.#replaceStaged(staged, status);
     this.#armStall(info.version);
     // A transfer still running is what electron-updater goes on with, so it stays the one that is known.
     const download: Download = this.#download?.running
@@ -389,16 +405,34 @@ export class UpdateWatch {
     );
   }
 
+  /** The feed's self-update floor when this version is below it. */
+  #floorAbove({ minimumVersion }: AvailableUpdate): string | undefined {
+    const below = typeof minimumVersion === "string" && isBelow(this.#options.currentVersion, minimumVersion);
+    return below ? minimumVersion : undefined;
+  }
+
   /**
-   * One check; skipped while one runs, while a download runs or is being verified, and once a release is staged. The
-   * stalled line leaves a finished download's verification pending under a state that would otherwise let a check in. A
-   * download of a channel left since has to end first, since electron-updater would take it for the next one asked for.
+   * Whether an offer takes the staged release's place: a newer release that this version may install. electron-updater
+   * deletes the staged file as the other download begins, so never under an installer that reads it, nor while a transfer
+   * still ends, which electron-updater would answer with instead.
+   */
+  #replaces(staged: DownloadedUpdate, info: AvailableUpdate): boolean {
+    if (this.#installing || this.#download?.running) return false;
+    if (info.version === this.#options.skipped || this.#floorAbove(info) !== undefined) return false;
+    return isBelow(staged.version, info.version);
+  }
+
+  /**
+   * One check; skipped while one runs, while a download runs or is being verified, and once the staged release installs.
+   * One made while a release is staged leaves it offered until the answer names a newer one. The stalled line leaves a
+   * finished download's verification pending under a state that would otherwise let a check in. A download of a channel
+   * left since has to end first, since electron-updater would take it for the next one asked for.
    */
   check(): void {
     const { state } = this.#status;
-    if (state === "checking" || state === "downloading" || state === "ready") return;
+    if (state === "checking" || state === "downloading" || this.#installing) return;
     if (this.#verifying !== undefined || (this.#download?.running && this.#download.dropped)) return;
-    this.#set({ state: "checking" });
+    if (state !== "ready") this.#set({ state: "checking" });
     // One that is still out answers for the channel it asked: once it has settled, the channel chosen since is checked.
     if (this.#out !== undefined) return;
     const out = { channel: this.#channel };
@@ -424,9 +458,9 @@ export class UpdateWatch {
   }
 
   /**
-   * Reads the other channel's feed from the next check on, which runs at once unless a release is already staged, or as
-   * soon as a check that is still out for the channel before has settled. A download of that channel is stopped, and the
-   * check runs once it has ended.
+   * Reads the other channel's feed from the next check on, which runs at once, or as soon as a check that is still out for
+   * the channel before has settled. A download of that channel is stopped, and the check runs once it has ended. A release
+   * already staged stays offered unless the chosen channel has a newer one.
    */
   setChannel(channel: UpdateChannel): void {
     this.#channel = channel;

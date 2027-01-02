@@ -11,6 +11,8 @@ function memoryStorage(initial: Record<string, string> = {}): StorageLike {
   };
 }
 
+const install = (): void => undefined;
+
 describe("UpdateStore banner state (#3831)", () => {
   test("returns null for bannerUpdate when up to date", () => {
     const store = new UpdateStore(memoryStorage());
@@ -83,5 +85,23 @@ describe("UpdateStore banner state (#3831)", () => {
     store.skipVersion();
     expect(store.bannerUpdate).toBeNull();
     expect(store.pending).toEqual(sw);
+  });
+
+  test("a staged release that is withdrawn is offered no longer, and the newer one shows after a dismissal (#5747)", () => {
+    const store = new UpdateStore(memoryStorage());
+    store.setStaged("0.1.4", install);
+    store.dismissBanner();
+    store.setStaged(null, install);
+    expect(store.pending).toBeNull();
+    store.setStaged("0.1.5", install);
+    expect(store.bannerUpdate).toEqual({ apply: "restart", version: "0.1.5", run: install });
+  });
+
+  test("a waiting page reload stays offered while the desktop app has nothing staged", () => {
+    const store = new UpdateStore(memoryStorage());
+    const reload = { apply: "reload" as const, run: () => undefined };
+    store.set(reload);
+    store.setStaged(null, install);
+    expect(store.pending).toEqual(reload);
   });
 });

@@ -48,6 +48,12 @@ export class UpdateStore {
     this.#notify();
   }
 
+  /** The release the desktop app staged, or null once it has none to restart into. A waiting service worker stays. */
+  setStaged(version: string | null, install: () => void): void {
+    if (version !== null) this.set({ apply: "restart", version, run: install });
+    else if (this.#pending?.apply === "restart") this.set(null);
+  }
+
   /** Hides the top banner for this session without forgetting the version across launches. */
   dismissBanner(): void {
     if (this.#dismissed) return;

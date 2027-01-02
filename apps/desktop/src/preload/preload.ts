@@ -192,7 +192,7 @@ const bridge: DorifaceBridge = {
   onUpdateReady(listener) {
     const take = async (): Promise<void> => {
       const staged: unknown = await ipcRenderer.invoke(Channel.takeUpdate);
-      if (isUpdateReady(staged)) listener({ version: staged.version });
+      listener(isUpdateReady(staged) ? { version: staged.version } : null);
     };
     ipcRenderer.on(Channel.updateReady, () => void take());
     void take();

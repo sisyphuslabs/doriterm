@@ -4,9 +4,9 @@
 // and resolves, or emits error and rejects; a finished download is forgotten, so a later downloadUpdate reports it
 // again. The feed can answer with either of two releases (a newer one published during a stall, or the other channel's).
 // As in 6.8.11, downloading a release other than the one in the cache empties the cache first, and quitAndInstall
-// installs the file downloaded last. The stall timer, the timer that makes a failed check again (told apart by their
-// length) and each verify promise are fakes the model holds: a verification
-// settles in its own step, after whatever ran meanwhile, which is the await in #downloaded split into its two halves,
+// installs the file downloaded last. So a staged release is withdrawn as a newer one's download begins (#5747), and what
+// the page offers (onReady, onWithdrawn) follows it. The stall timer, the timer that makes a failed check again (told
+// apart by their length) and each verify promise are fakes the model holds: a verification settles in its own step, after whatever ran meanwhile, which is the await in #downloaded split into its two halves,
 // and one that fails deletes the file it checked, unless the checksum list never arrived, as update-verify.ts does.
 import {
   RETRY_MS,
@@ -72,6 +72,10 @@ let installedMissing = false;
 // Whether the system refuses the next install, as it does for an app in a folder the user may not write to.
 let refuses: "no" | "by its event" | "by a throw" = "no";
 let deadButton = false;
+// The release the page offers, and whether one was withdrawn for anything but a newer one.
+let shown: string | undefined = undefined;
+let withdrawnForNoNewer = false;
+let deletedUnderInstaller = false;
 // Whether a transfer of the chosen channel that was not told to stop reported progress and the line still said it stalled.
 let movedButStalled = false;
 
@@ -109,6 +113,7 @@ let updater: Updater = {
     if (transfer === undefined) {
       const release = offeredRelease;
       transfer = { ...inFlight(), release, from: answeredChannel, stopped: false };
+      if (installs > 0) deletedUnderInstaller = true;
       onDisk = onDisk.filter((held) => held === release);
       passed = passed.filter((held) => held === release);
     }
@@ -129,8 +134,14 @@ let updater: Updater = {
 let watch = new UpdateWatch(updater, {
   currentVersion: CURRENT,
   channel: "stable",
-  onReady: () => {
+  onReady: ({ version }) => {
+    shown = version;
     if (installerFrom !== watch.channel) stagedOtherChannel = true;
+  },
+  onWithdrawn: ({ version }) => {
+    shown = undefined;
+    const status = watch.status;
+    if (status.state !== "downloading" || !isBelow(version, status.version)) withdrawnForNoNewer = true;
   },
   onStatus: () => undefined,
   log: () => undefined,
@@ -290,9 +301,11 @@ export const readyReleaseIsTheVerifiedFileOnDisk = () =>
 export const oneVerificationAtATime = () => verifications.length <= 1;
 export const installsOnlyStaged = () => installs === 0 || staged;
 export const readyOnlyWhenStaged = () => state() !== "ready" || staged;
-export const stagedReleaseStaysOffered = () => !staged || state() === "ready";
+export const thePageOffersWhatIsReady = () => shown === watch.ready?.version;
+export const givesWayOnlyToANewerRelease = () => !withdrawnForNoNewer;
+export const noDownloadUnderAnInstaller = () => !deletedUnderInstaller;
 // electron-updater installs on quit whenever autoInstallOnAppQuit is set: only a verified, staged release may be.
-export const quitInstallsOnlyStaged = () => !updater.autoInstallOnAppQuit || staged;
+export const quitInstallsOnlyStaged = () => !updater.autoInstallOnAppQuit || state() === "ready";
 export const anOfferedReleaseCanAlwaysBeAskedFor = () => !deadButton;
 export const anAnswerCountsForItsOwnChannel = () => !downloadedOtherChannel;
 export const aDownloadCountsForItsOwnChannel = () => !stagedOtherChannel;

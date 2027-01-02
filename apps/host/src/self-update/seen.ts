@@ -1,7 +1,8 @@
 import { field } from "../rpc-lines.ts";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compareVersions, type HostManifest } from "./manifest.ts";
+import { compareVersions } from "@doriface/protocol/release-version";
+import type { HostManifest } from "./manifest.ts";
 
 /** The newest host manifest this host verified on one channel, and the UTC day it last noted that one as old. */
 export interface SeenManifest {

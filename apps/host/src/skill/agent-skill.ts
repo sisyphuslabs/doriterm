@@ -2,7 +2,7 @@ import type { SkillDirStatus, SkillKept, SkillState, SkillStatus } from "@dorifa
 import { createHash } from "node:crypto";
 import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
-import { compareVersions } from "../self-update/manifest.ts";
+import { compareVersions } from "@doriface/protocol/release-version";
 import { isRecord } from "../state/files.ts";
 import type { SkillFile } from "./bundle-macro.ts";
 import { omoSessionOpen, type OmoSessionProbe } from "./omo-sessions.ts";

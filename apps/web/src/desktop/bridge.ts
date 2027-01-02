@@ -333,14 +333,17 @@ export function setDesktopMenuKeys(keys: Readonly<Record<string, string>>, scope
   if (shown instanceof Promise) shown.catch((error: unknown) => console.error(`menu shortcuts: ${String(error)}`));
 }
 
-/** Runs `ready` with the version of each release the desktop app staged; does nothing outside the desktop app. */
-export function onDesktopUpdateReady(ready: (version: string) => void, scope: object = globalThis): void {
+/**
+ * Runs `ready` with the version of each release the desktop app staged, and with null while none is; does nothing outside
+ * the desktop app.
+ */
+export function onDesktopUpdateReady(ready: (version: string | null) => void, scope: object = globalThis): void {
   bridgeMethod(
     "onUpdateReady",
     scope,
   )?.((update: unknown) => {
     const version = typeof update === "object" && update !== null ? Reflect.get(update, "version") : undefined;
-    if (typeof version === "string") ready(version);
+    ready(typeof version === "string" ? version : null);
   });
 }
 

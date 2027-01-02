@@ -197,6 +197,12 @@ export class AutoInstall {
     if (this.#version === version) this.#stop();
   }
 
+  /** A newer release takes the place of `version`: its wait or countdown ends, and the toast that offers it closes. */
+  withdrawn(version: string): void {
+    if (!this.#counting) this.#options.notice({ kind: "postponed", version });
+    this.#stop();
+  }
+
   #stop(): void {
     this.#cancel();
     this.#cancel = () => undefined;
