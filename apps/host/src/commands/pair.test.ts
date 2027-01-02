@@ -148,9 +148,7 @@ test("without a running host, pair opens no offer and says that the host asks th
   await withStateDir("dh-pair-no-host-", async (dir) => {
     let text = "";
     const run = inTerminal(() => pairCommand(["--no-qr", "--state-dir", dir], (chunk) => void (text += chunk)));
-    await expect(run).rejects.toThrow(
-      "doriface-host is not running on this state dir (it has no host.sock): it asks here",
-    );
+    await expect(run).rejects.toThrow("doriface-host is not running on this state dir: it asks here");
     expect([new PairingStore(dir).read(), text]).toEqual([undefined, ""]);
   });
 });

@@ -9,7 +9,6 @@ import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
 import { parseTarget } from "../connect/target.ts";
 import { controlIsLive, requestControl } from "../control.ts";
-import { noHostReason } from "../host-unreached.ts";
 import { readHcCore } from "../mesh/hc-core.ts";
 import { alreadyJoined, joinMesh, meshLeaveCommand } from "../mesh/join-dial.ts";
 import { linkInFile } from "../mesh/link-file.ts";
@@ -59,8 +58,7 @@ export function joinTargetOf(positional: string | undefined, fromFile: string | 
   return given;
 }
 
-const noHost = (stateDir: string): Error =>
-  new Error(`doriface-host is not running on this state dir (${noHostReason(stateDir)}): it serves the join`);
+const NO_HOST = "doriface-host is not running on this state dir: it serves the join";
 
 const ask = async (question: string, out: (text: string) => void): Promise<boolean> =>
   /^y(es)?$/i.test(await typed(`${question} [y/N]`, out));
@@ -84,7 +82,7 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
   if (values.auto) {
     const link = { relay: values.relay, webOrigin };
     const answer = await requestControl(stateDir, { op: "mesh-pair", auto: true, link });
-    if (answer === undefined) throw noHost(stateDir);
+    if (answer === undefined) throw new Error(NO_HOST);
     return out(inviteFileText(inviteFileFromWire(answer)));
   }
   const identity = loadHostIdentity(stateDir);
@@ -94,7 +92,7 @@ async function pair(args: readonly string[], out: (text: string) => void): Promi
     readonly text: string;
   }> => {
     const answer = await requestControl(stateDir, { op: "mesh-pair", auto: false });
-    if (answer === undefined) throw noHost(stateDir);
+    if (answer === undefined) throw new Error(NO_HOST);
     const offer = pendingFromWire(answer);
     const artifact = pairingArtifact(
       {

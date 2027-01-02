@@ -1,8 +1,7 @@
 import type { Socket, UnixSocketListener } from "bun";
 import { chmodSync, rmSync } from "node:fs";
-import { connectCode, controlSocketPath, controlSocketPathProblem, nobodyListens } from "./control-socket-path.ts";
+import { controlSocketPath } from "./control-socket-path.ts";
 import { type ControlRequest, parseRequest } from "./control-requests.ts";
-import { HostUnreached, unreached } from "./host-unreached.ts";
 import { InMeshRefused } from "./mesh/in-mesh-refused.ts";
 import { hasOwnSocket, requireOwnSocket, requirePrivateDir } from "./own-socket.ts";
 import { hostPeerCheck, listenerCheck, type PeerCheck, type PeerVerdict } from "./peer-credentials.ts";
@@ -50,23 +49,14 @@ export interface ControlListener {
   stop(): void;
 }
 
-/**
- * Whether a running host answers on this state dir's control socket (a stale socket file refuses connections). Throws
- * {@link HostUnreached} when that cannot be told, so nobody starts a second host beside one. Two failures never stop a start:
- * a path too long for a socket, which the host only logs (#5390), and any on Windows, where they can have other names.
- */
+/** Whether a running host answers on this state dir's control socket (a stale socket file refuses connections). */
 export async function controlIsLive(stateDir: string): Promise<boolean> {
   try {
     const socket = await Bun.connect({ unix: controlSocketPath(stateDir), socket: { data() {} } });
     socket.end();
     return true;
-  } catch (error) {
-    const code = connectCode(error);
-    if (code === "EAGAIN") return true;
-    const none =
-      nobodyListens(code) || process.platform === "win32" || controlSocketPathProblem(stateDir) !== undefined;
-    if (none) return false;
-    throw unreached(error);
+  } catch {
+    return false;
   }
 }
 
@@ -210,10 +200,7 @@ export class HostRefused extends Error {
   }
 }
 
-/**
- * Sends one request to the running host; resolves undefined when no host listens on this state dir, and throws
- * {@link HostUnreached} when that cannot be told.
- */
+/** Sends one request to the running host; resolves undefined when no host listens on this state dir. */
 export async function requestControl(
   stateDir: string,
   request: ControlRequest,
@@ -274,14 +261,10 @@ export async function requestControl(
         },
       },
     });
-  } catch (error) {
-    if (nobodyListens(connectCode(error))) return undefined;
-    throw unreached(error);
+  } catch {
+    return undefined;
   }
-  const reply = await promise;
-  if (reply === "")
-    throw new HostUnreached("doriface-host closed the connection without an answer: it may have stopped");
-  const answer: unknown = JSON.parse(reply);
+  const answer: unknown = JSON.parse(await promise);
   if (typeof answer !== "object" || answer === null || !("ok" in answer)) throw new Error("bad control reply");
   if (answer.ok !== true) {
     const leave: unknown = Reflect.get(answer, "leave");

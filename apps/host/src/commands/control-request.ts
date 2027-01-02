@@ -1,14 +1,11 @@
-import {
-  connectCode,
-  CONTROL_REQUEST,
-  controlSocketPath,
-  NO_HOST_LINE,
-  nobodyListens,
-} from "../control-socket-path.ts";
+import { CONTROL_REQUEST, controlSocketPath, NO_HOST_LINE } from "../control-socket-path.ts";
 import { hasOwnSocket } from "../own-socket.ts";
 import { SocketWriter } from "../socket-writer.ts";
 
 const LINE_END = 10;
+
+/** Nobody listens: there is no socket file, or only the one a host left that did not stop by itself. */
+const NOBODY_LISTENS: ReadonlySet<unknown> = new Set(["ENOENT", "ECONNREFUSED"]);
 
 /**
  * `doriface-host control-request <state dir>` (#5370): takes one control request line from stdin, never from the command
@@ -51,8 +48,8 @@ export async function controlRequestCommand(args: readonly string[]): Promise<nu
       },
     });
   } catch (error) {
-    const code = connectCode(error);
-    if (!nobodyListens(code)) throw new Error(`host.sock could not be opened (${String(code)})`, { cause: error });
+    const code: unknown = Reflect.get(Object(error), "code");
+    if (!NOBODY_LISTENS.has(code)) throw new Error(`host.sock could not be opened (${String(code)})`, { cause: error });
     process.stdout.write(`${NO_HOST_LINE}\n`);
     close();
   }

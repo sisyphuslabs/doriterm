@@ -54,13 +54,3 @@ export function controlSocketPathProblem(
   const remedy = "Set DORIFACE_HOST_STATE_DIR to a shorter one.";
   return { path, length, limit: system.limit, cause, remedy, message: `${cause} ${remedy}` };
 }
-
-/** The system's name for why a connect failed. */
-export const connectCode = (error: unknown): unknown => Reflect.get(Object(error), "code");
-
-/**
- * Whether a connect that failed with `code` means that no host listens: there is no socket file, or only the one a host
- * left that did not stop by itself. Any other code says nothing about the host; EAGAIN even says that one listens and has
- * more callers waiting than fit (#5729).
- */
-export const nobodyListens = (code: unknown): boolean => code === "ENOENT" || code === "ECONNREFUSED";
