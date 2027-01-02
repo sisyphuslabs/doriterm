@@ -74,6 +74,8 @@ export class SyncSession {
   #answerDue: (() => void) | undefined;
   #retiring: (() => void) | undefined;
   #closed = false;
+  /** A send failed: the peer has begun to close, a moment before the close itself says so. */
+  #refusesSends = false;
 
   constructor(
     ends: { readonly peer: string; readonly dialer: string; readonly sweeping: boolean },
@@ -95,7 +97,7 @@ export class SyncSession {
 
   /** Nothing can be sent any more. What the peer sent before it closed is still read: its last word may be an answer. */
   get closed(): boolean {
-    return this.#closed || this.#lines.closed !== undefined;
+    return this.#closed || this.#refusesSends || this.#lines.closed !== undefined;
   }
 
   /** With `waitForHello` (the inviter's side of a join's session), it speaks only once the peer said hello. */
@@ -304,7 +306,8 @@ export class SyncSession {
     try {
       this.#lines.send(line);
     } catch {
-      // The peer has begun to close: the reader ends the session, once it has read what came before that.
+      // The reader ends the session, once it has read what came before the close.
+      this.#refusesSends = true;
     }
   }
 
