@@ -5,7 +5,8 @@
  * every measured launch after it is a returning user's cold launch, whose restored terminal shows that prompt.
  */
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Core, corePids, liveTerminals } from "./core-rpc.ts";
 import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
@@ -39,16 +40,23 @@ export function labelState(label: string, exe: string, stateRoot: string, hc: st
   const dir = join(stateRoot, label);
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
+  // A new HOME still shares the runtime socket of a core with the same session. Keep
+  // its name with the profile so only later launches of this state reuse its terminals.
+  const sessionFile = join(dir, "core-session");
+  if (!existsSync(sessionFile)) writeFileSync(sessionFile, `w1-${randomUUID().slice(0, 18)}`, { flag: "wx" });
+  const session = readFileSync(sessionFile, "utf8");
   const base = Object.fromEntries(
     Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   const env: Record<string, string> = {
     ...base,
     HC_BIN: hc,
-    HC_SESSION: `w1-${label}-${process.env["GITHUB_RUN_ID"] ?? "local"}`,
+    HC_SESSION: session,
     PROMPT: "dori$G",
     PS1: "dori> ",
   };
+  // An explicit socket takes precedence over the session name.
+  delete env["HC_SOCKET"];
   if (!WINDOWS) {
     writeFileSync(join(home, "clean-shell"), "#!/bin/sh\nPS1='dori> ' exec /bin/bash --noprofile --norc -i\n", {
       mode: 0o755,
@@ -56,7 +64,7 @@ export function labelState(label: string, exe: string, stateRoot: string, hc: st
     Object.assign(env, { SHELL: "clean-shell", PATH: `${home}:${env["PATH"] ?? ""}`, HOME: home });
   }
   writeFileSync(join(dir, "sample.txt"), `${SAMPLE}\r\n`);
-  return { label, exe, dir, env, core: { hc, session: env["HC_SESSION"] ?? "", env } };
+  return { label, exe, dir, env, core: { hc, session, env } };
 }
 
 export function appArgs(label: Label, scale: number, forceScale: boolean): string[] {
@@ -162,11 +170,13 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
       times: 1,
     });
     // Which screen this is shows only after "Starting Doriterm", and the question may cover it: it hides the page from
-    // getByRole, not its buttons.
-    const button = (name: string) => page.getByRole("button", { name, includeHidden: true });
-    const use = button("Use this computer");
-    await use.or(button("New tab")).or(button("New terminal")).first().waitFor({ timeout: 60_000 });
+    // getByRole, not its buttons. The workspace's own buttons are there before it can take a press, so wait until it is
+    // ready.
+    const use = page.getByRole("button", { name: "Use this computer", includeHidden: true });
+    const ready = page.locator(":root[data-ready]");
+    await use.or(ready).first().waitFor({ timeout: 60_000 });
     if (await use.isVisible()) await use.click();
+    await ready.waitFor({ timeout: 60_000 });
     await pressNewTab(page);
     const terminal = page.locator("[data-focused='true'] [data-terminal]");
     await terminal.getByRole("textbox").focus({ timeout: 60_000 });
