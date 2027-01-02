@@ -1,4 +1,4 @@
-import { base64urlDecode } from "@doriface/crypto";
+import { base64urlDecode, fingerprintOf } from "@doriface/crypto";
 import { Button, Fingerprint, Notice } from "@doriface/ui";
 import { type Ref, useEffect, useState } from "react";
 import type { ConnectionSettings } from "../connection/settings.ts";
@@ -14,7 +14,6 @@ import {
 } from "../desktop/mesh-join.ts";
 import { JoinDigits } from "../mesh/join-digits.tsx";
 import { JoinAlready, JoinRefusal } from "../mesh/join-result.tsx";
-import { fingerprintOf } from "../pair/fragment.ts";
 import type { MachineEntry } from "../roster/machine-entries.ts";
 import { trackMeshJoin } from "../telemetry/track.ts";
 

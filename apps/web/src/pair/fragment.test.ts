@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { base32, fingerprintOf, hostIdOf, parsePairingFragment } from "./fragment.ts";
+import { hostIdOf } from "@doriface/crypto";
+import { parsePairingFragment } from "./fragment.ts";
 
 const b64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
 const signPub = new Uint8Array(32).fill(7);
@@ -16,20 +17,6 @@ const fragment = (overrides: Readonly<Record<string, string>> = {}): string =>
   }).toString();
 
 describe("pairing fragment", () => {
-  test("base32 matches RFC 4648 lowercase without padding", () => {
-    expect(base32(new TextEncoder().encode("foobar"))).toBe("mzxw6ytboi");
-  });
-
-  test("hostId is 26 chars and the fingerprint is 10 groups of 4 uppercase hex", () => {
-    expect(hostIdOf(signPub)).toMatch(/^[a-z2-7]{26}$/);
-    expect(fingerprintOf(noisePub)).toMatch(/^([0-9A-F]{4} ){9}[0-9A-F]{4}$/);
-  });
-
-  test("the fingerprint is the first 20 bytes of SHA-256 of the noise key", () => {
-    const digest = new Bun.CryptoHasher("sha256").update(noisePub).digest("hex").slice(0, 40).toUpperCase();
-    expect(fingerprintOf(noisePub).replaceAll(" ", "")).toBe(digest);
-  });
-
   test("a well-formed link parses, carrying its 32-byte link secret", () => {
     const parsed = parsePairingFragment(fragment());
     expect(parsed.ok && parsed.offer.relayUrl).toBe("wss://relay.example");

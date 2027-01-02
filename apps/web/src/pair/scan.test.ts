@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import jsQR from "jsqr";
 import { encode } from "uqr";
-import { hostIdOf } from "./fragment.ts";
+import { hostIdOf } from "@doriface/crypto";
 import {
   type Frame,
   type ScanHandles,

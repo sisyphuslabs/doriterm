@@ -1,5 +1,6 @@
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { base32Encode, concatBytes, utf8 } from "./encoding.ts";
 
 /** A Curve25519 key pair: X25519 for Noise statics, Ed25519 for the host signing key. */
@@ -31,7 +32,7 @@ export const hostIdOf = (signPub: Uint8Array): string => base32Encode(sha256(sig
 
 /** The first 20 bytes of SHA-256(noiseStaticPub), uppercase hex, as ten groups of four (`3FA9 4C0E ...`). */
 export function fingerprintOf(noiseStaticPub: Uint8Array): string {
-  const hex = sha256(noiseStaticPub).subarray(0, 20).toHex().toUpperCase();
+  const hex = bytesToHex(sha256(noiseStaticPub).subarray(0, 20)).toUpperCase();
   return Array.from({ length: 10 }, (_, i) => hex.slice(i * 4, i * 4 + 4)).join(" ");
 }
 
