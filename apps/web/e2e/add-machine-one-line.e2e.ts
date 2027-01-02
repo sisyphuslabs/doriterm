@@ -5,7 +5,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
-import { switchConnectTab } from "./connect-tabs.ts";
+import { saysJoined, switchConnectTab } from "./connect-tabs.ts";
 import { typeDigitsIn } from "./type-digits.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -41,7 +41,7 @@ test("the dialog's one line, run on a second machine, joins it to this host's me
 
     // A device is connected already, this browser: the new machine shows six digits, typed here.
     expect(await host.join(link, typeDigitsIn(dialog))).toBe("joiner");
-    await expect(dialog.getByText("joiner joined this host's mesh")).toBeVisible({ timeout: 60_000 });
+    await saysJoined(dialog, "joiner");
     // The hand-run steps are still there, folded under Advanced.
     await dialog.getByText("Advanced: pair and add by hand").click();
     await expect(dialog.getByText("doriface-host pair", { exact: true })).toBeVisible();

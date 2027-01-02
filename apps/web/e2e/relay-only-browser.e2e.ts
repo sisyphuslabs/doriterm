@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
-import { switchConnectTab } from "./connect-tabs.ts";
+import { saysJoined, switchConnectTab } from "./connect-tabs.ts";
 import { typeDigitsIn } from "./type-digits.ts";
 
 // #1381 §8, PR 3: a browser reaches every member over the relay. The page refuses every WebSocket that is not the
@@ -64,7 +64,7 @@ async function joinOneMachine(page: Page, host: FakeRelayHost, phone: boolean): 
   const link = /DORIFACE_JOIN='(doriface:\/\/pair#[^']+)' sh$/.exec(text)?.[1] ?? "";
   expect(link).toContain("doriface://pair#");
   expect(await host.join(link, typeDigitsIn(dialog))).toBe("joiner");
-  await expect(dialog.getByText("joiner joined this host's mesh")).toBeVisible({ timeout: 60_000 });
+  await saysJoined(dialog, "joiner");
 }
 
 async function openMachines(page: Page): Promise<void> {
