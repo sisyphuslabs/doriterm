@@ -1,6 +1,6 @@
 import type { MachineView, MeshMemberStatus, MeshPendingJoin, MeshRemovedStatus, MeshStatus } from "@doriface/protocol";
 import { HOST_ID_PATTERN } from "@doriface/relay-client";
-import type { Answered, JoinRequest } from "./mesh-reader.ts";
+import type { Answered, JoinRequest } from "./join-requests.ts";
 
 /**
  * What a pending join's row offers: the two answers (also after the host refused one), nothing (expired), an answer

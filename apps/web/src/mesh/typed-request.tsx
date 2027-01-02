@@ -6,7 +6,7 @@ import { desktopPairOffer } from "../desktop/pair-bridge.ts";
 import { DigitsForm } from "./digits-form.tsx";
 import { actMeans, type PendingAnswer, typedQuestion } from "./groups.ts";
 import { settledText } from "./join-answer-text.ts";
-import type { JoinRequest } from "./mesh-reader.ts";
+import type { JoinRequest } from "./join-requests.ts";
 import { OwnName } from "./own-name.tsx";
 import type { JoinAnswer } from "./use-join-answer.ts";
 

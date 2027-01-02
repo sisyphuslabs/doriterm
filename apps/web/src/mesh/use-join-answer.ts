@@ -1,6 +1,6 @@
 import { messageOf } from "@doriface/protocol";
 import { useState } from "react";
-import type { Verdict } from "./mesh-reader.ts";
+import type { Verdict } from "./join-requests.ts";
 
 export interface JoinAnswer {
   /** The answer being sent: its button shows busy, and both stay disabled until the documents are read again. */

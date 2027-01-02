@@ -1,5 +1,5 @@
 import type { MeshPendingJoin } from "@doriface/protocol";
-import type { Answered } from "./mesh-reader.ts";
+import type { Answered } from "./join-requests.ts";
 import type { PendingAnswer } from "./groups.ts";
 import { wrongDigitsText } from "./six-digits.ts";
 

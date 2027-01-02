@@ -9,7 +9,8 @@ import {
   SOLO_JOINS_VERSION,
 } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
-import { type JoinRequest, type MeshCalls, type MeshRead, MeshReader, type ReadBound } from "./mesh-reader.ts";
+import type { JoinRequest } from "./join-requests.ts";
+import { type MeshCalls, type MeshRead, MeshReader, type ReadBound } from "./mesh-reader.ts";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
 const status = meshStatus(meshFixture(NOW).sources, NOW);

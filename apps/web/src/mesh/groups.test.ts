@@ -13,7 +13,7 @@ import {
   pendingAnswer,
 } from "./groups.ts";
 import { settledText } from "./join-answer-text.ts";
-import type { Answered, HostOutcome, JoinRequest, Verdict } from "./mesh-reader.ts";
+import type { Answered, HostOutcome, JoinRequest, Verdict } from "./join-requests.ts";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
 const fixture = meshFixture(NOW);

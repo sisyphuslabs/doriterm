@@ -19,7 +19,7 @@ import { deviceStore } from "../storage/idb.ts";
 import { askOnce, OFFER_ANSWER_MS, offerFor } from "./join-command.ts";
 import { AdmissionEnded } from "./admission.ts";
 import { memberIdentityOf } from "./identity.ts";
-import { answeredIn, type HostOutcome } from "./mesh-reader.ts";
+import { answeredIn, type HostOutcome } from "./join-requests.ts";
 import { openBrowserJoin } from "./join.ts";
 import { joinOnLink } from "./joiner.ts";
 import { noteOwnJoin } from "./own-join.ts";

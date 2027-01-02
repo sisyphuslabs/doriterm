@@ -5,8 +5,8 @@ import { actMeans, approvalConsequence, asksForDigits, pendingAnswer, typedQuest
 import { TypedRequest } from "./typed-request.tsx";
 import { OwnName } from "./own-name.tsx";
 import { refusalText, settledText } from "./join-answer-text.ts";
-import type { Answered } from "./mesh-reader.ts";
-import type { Verdict } from "./use-mesh.ts";
+import type { Answered } from "./join-requests.ts";
+import type { Verdict } from "./join-requests.ts";
 import { useJoinAnswer } from "./use-join-answer.ts";
 import { ExpiredJoinRow } from "./expired-join-row.tsx";
 
