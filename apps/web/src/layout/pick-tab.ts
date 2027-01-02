@@ -75,7 +75,7 @@ export function landingPane(
   tabs: readonly LayoutTab[],
   focused: View["focused"],
   key: string,
-  history: FocusHistory = NEVER,
+  history: FocusHistory,
 ): string | null {
   const tab = tabs.find((each) => each.key === key) ?? tabs.find((each) => each.mount === key);
   return tab === undefined ? null : (paneInFocus(tab, focused[tab.key], history)?.id ?? null);

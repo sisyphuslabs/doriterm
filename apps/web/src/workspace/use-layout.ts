@@ -227,6 +227,7 @@ export function useLayout(
   const drops = useTerminalDrops({
     tabs,
     focused: view.focused,
+    history,
     layoutOf,
     show,
     nextPick,

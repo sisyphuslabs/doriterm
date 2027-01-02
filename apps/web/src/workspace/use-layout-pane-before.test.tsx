@@ -134,3 +134,15 @@ test("two panes closed at once give the focus to the pane used before both", asy
   await draw();
   expect(standing(layout())).toEqual(["p1 p2", "p2"]);
 });
+
+test("after a close on another device, a dragged tab and a pane moved out go by the pane that has the focus now", async () => {
+  const { layout, start, elsewhere, draw } = await mount();
+  await elsewhere("p3");
+  const key = layout().active?.key ?? "";
+  expect(layout().focusedTerminalOf?.(key)).toBe("t2");
+  // p2 has the focus, so the focus goes with it into its own tab.
+  await start((on) => on.detachPane?.(key, "p2"));
+  await draw();
+  expect(layout().active?.key).not.toBe(key);
+  expect(layout().focused?.address).toBe("t2");
+});

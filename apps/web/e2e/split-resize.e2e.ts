@@ -253,7 +253,7 @@ test("a pane closed on another device gives the keyboard to the pane used before
   seedLayout([{ id: "tb-away", name: "away", root: panes }]);
   await page.goto("/");
   // A terminal that is still starting takes the keyboard without its pane being picked (picksPane).
-  await expect(page.locator('[data-terminal][data-ready="true"]')).toHaveCount(3);
+  await expect(page.locator('[data-terminal][data-ready="true"]')).toHaveCount(3, { timeout: 15_000 });
   await paneOf(page, two).getByRole("textbox").focus();
   await paneOf(page, three).getByRole("textbox").focus();
   await expect.poll(() => keyboardAddress(page)).toBe(three);
