@@ -5,7 +5,7 @@ import type { Zone } from "../layout/drop-zone.ts";
 import { tabKey } from "../layout/view.ts";
 import { awayCore } from "../layout/borrowed.ts";
 import { findTerminal } from "../layout/find-tab.ts";
-import { landingPane } from "../layout/pick-tab.ts";
+import { type FocusHistory, landingPane } from "../layout/pick-tab.ts";
 import { type LayoutTab } from "../layout/layout-model.ts";
 import type { SpaceDrop } from "./space-drop.tsx";
 import { draggedTab } from "./tab-identifiers.ts";
@@ -61,6 +61,8 @@ export interface TerminalDrops {
 export interface TerminalDropsContext {
   readonly tabs: readonly LayoutTab[];
   readonly focused: Readonly<Record<string, string>>;
+  /** Panes focused per tab: which one has the focus once the remembered one is gone (#5545). */
+  readonly history: FocusHistory;
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly show: (key: string, pane: string | null) => void;
   /**
@@ -93,7 +95,7 @@ const NO_MACHINE_ID =
   "its machine gave no permanent id, so the tab could not say where the terminal runs for every device that reads it.";
 
 export function useTerminalDrops(context: TerminalDropsContext): TerminalDrops {
-  const { tabs, focused, layoutOf, show, nextPick, active, told } = context;
+  const { tabs, focused, history, layoutOf, show, nextPick, active, told } = context;
   const place = useCallback(
     (key: string): Place | null => {
       const tab = tabs.find((each) => each.key === key);
@@ -178,7 +180,9 @@ export function useTerminalDrops(context: TerminalDropsContext): TerminalDrops {
         return dropTerminal(address, target);
       if (whole && !takesTab(key, target.tab)) return false;
       const landing = writableIn(source.machine, target.tab);
-      const pane = whole ? landingPane(tabs, focused, key) : source.panes.find((each) => each.address === address)?.id;
+      const pane = whole
+        ? landingPane(tabs, focused, key, history)
+        : source.panes.find((each) => each.address === address)?.id;
       if (landing === null || pane == null || source.transient || source.readOnly !== null) return false;
       const drop = { tab: landing.tab.id, target: target.pane, zone: target.zone };
       const container = freshId("s");
@@ -187,7 +191,7 @@ export function useTerminalDrops(context: TerminalDropsContext): TerminalDrops {
       if (written && lastPick()) show(landing.tab.key, pane);
       return written;
     },
-    [dropTerminal, focused, nextPick, show, tabs, takesTab, writableIn],
+    [dropTerminal, focused, history, nextPick, show, tabs, takesTab, writableIn],
   );
 
   const detachPane = useCallback(
@@ -197,7 +201,7 @@ export function useTerminalDrops(context: TerminalDropsContext): TerminalDrops {
       const layout = layoutOf(tab.machine);
       if (layout === undefined || layout.readOnly !== null) return null;
       // Focus goes with the pane only when it had it: moving another pane out leaves the person where they were.
-      const lastPick = landingPane(tabs, focused, key) === pane ? nextPick() : null;
+      const lastPick = landingPane(tabs, focused, key, history) === pane ? nextPick() : null;
       const newTab = freshId("tb");
       let createdTab: string | null = null;
       let createdPane: string | null = null;
@@ -212,7 +216,7 @@ export function useTerminalDrops(context: TerminalDropsContext): TerminalDrops {
       told("Moved to a new tab");
       return made;
     },
-    [focused, layoutOf, nextPick, show, tabs, told],
+    [focused, history, layoutOf, nextPick, show, tabs, told],
   );
 
   const spaceDrop = useCallback(
@@ -247,21 +251,21 @@ export function useTerminalDrops(context: TerminalDropsContext): TerminalDrops {
         doc === null ? null : moveTabToSpace(doc, tab.id, docSpace, layout.pins, { tab: tab.spot }),
       );
       if (!written) return false;
-      if (lastPick?.() === true) show(key, landingPane(tabs, focused, key));
+      if (lastPick?.() === true) show(key, landingPane(tabs, focused, key, history));
       told(`Moved to ${name}`);
       return true;
     },
-    [active, focused, layoutOf, nextPick, show, spaceDrop, tabs, told],
+    [active, focused, history, layoutOf, nextPick, show, spaceDrop, tabs, told],
   );
 
   const focusedTerminalOf = useCallback(
     (key: string): string | null => {
       const tab = tabs.find((each) => each.key === key);
       if (tab === undefined) return null;
-      const paneId = landingPane(tabs, focused, key);
+      const paneId = landingPane(tabs, focused, key, history);
       return (tab.panes.find((pane) => pane.id === paneId) ?? tab.panes[0])?.address ?? null;
     },
-    [focused, tabs],
+    [focused, history, tabs],
   );
 
   return { takesTerminal, takesTab, dropTerminal, dropTab, detachPane, spaceDrop, moveToSpace, focusedTerminalOf };

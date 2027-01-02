@@ -9,6 +9,21 @@ export interface Picked {
   readonly zoomed: string | null;
 }
 
+/** Panes focused per tab, by the tab's key, oldest first. */
+export type FocusHistory = ReadonlyMap<string, readonly string[]>;
+const NEVER: FocusHistory = new Map();
+
+/**
+ * The pane of `tab` in focus: `remembered` while it is there, else the one used last before it that still is, else the
+ * first. A pane goes in more ways than a close here (a close on another device, one the link dropped under), and the
+ * keyboard must not land in a terminal the person was not using (#5545).
+ */
+function paneInFocus(tab: LayoutTab, remembered: string | null | undefined, history: FocusHistory): LayoutPane | null {
+  const paneOf = (id: string | null | undefined) => tab.panes.find((pane) => pane.id === id);
+  const before = history.get(tab.key)?.findLast((id) => paneOf(id) !== undefined);
+  return paneOf(remembered) ?? paneOf(before) ?? tab.panes[0] ?? null;
+}
+
 /**
  * The selected tab and its focused pane: what the view remembers when it is still there, else the document tab that took
  * over its view (a loose or lone tab whose terminal a document now holds, as an adoption writes it: keepMounts), else
@@ -20,6 +35,7 @@ export function pick(
   tabs: readonly LayoutTab[],
   view: View & { readonly space?: string | null },
   fresh: string | null = null,
+  history: FocusHistory = NEVER,
 ): Picked {
   const space = view.space ?? null;
   const inSpace = (tab: LayoutTab): boolean => space === null || tab.spaceKey === space;
@@ -38,7 +54,7 @@ export function pick(
     null;
   if (active === null) return { active, focused: null, zoomed: null };
   const remembered = split === undefined ? view.focused[active.key] : fresh;
-  const focused = active.panes.find((pane) => pane.id === remembered) ?? active.panes[0] ?? null;
+  const focused = paneInFocus(active, remembered, history);
   const zoomed = view.zoomed[active.key];
   return {
     active,
@@ -55,10 +71,14 @@ export function pick(
 export const selectionOf = (tab: LayoutTab): string => (tab.transient ? (tab.mount ?? tab.key) : tab.key);
 
 /** The pane `pick` focuses once the tab `key` is the one in view; null when no tab is `key`. */
-export function landingPane(tabs: readonly LayoutTab[], focused: View["focused"], key: string): string | null {
+export function landingPane(
+  tabs: readonly LayoutTab[],
+  focused: View["focused"],
+  key: string,
+  history: FocusHistory,
+): string | null {
   const tab = tabs.find((each) => each.key === key) ?? tabs.find((each) => each.mount === key);
-  if (tab === undefined) return null;
-  return (tab.panes.find((pane) => pane.id === focused[tab.key]) ?? tab.panes[0])?.id ?? null;
+  return tab === undefined ? null : (paneInFocus(tab, focused[tab.key], history)?.id ?? null);
 }
 
 /**

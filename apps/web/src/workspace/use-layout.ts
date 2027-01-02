@@ -71,7 +71,11 @@ export function useLayout(
     spacePicked !== null && listed.has(spacePicked) && (followed === undefined || followed.spaceKey === spacePicked)
       ? spacePicked
       : null;
-  const { active, focused, zoomed } = pick(tabs, chosenSpace === null ? view : { ...view, space: chosenSpace }, fresh);
+  // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last. Every change
+  // to it comes with one of the view or the document, which draws it.
+  const [history] = useState(() => new Map<string, string[]>());
+  const inView = chosenSpace === null ? view : { ...view, space: chosenSpace };
+  const { active, focused, zoomed } = pick(tabs, inView, fresh, history);
   const selectedSpace = chosenSpace ?? active?.spaceKey ?? null;
   // Read when a start answers, which can be after the person picked another tab: the tab in view now, not then.
   const activeNow = useCommittedRef(active);
@@ -93,8 +97,6 @@ export function useLayout(
   }, [active, remembered]);
   const focusedIn = view.focused;
   const { byMachine, layoutOf } = useLayoutEdits(layouts, linkUp, failed);
-  // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
-  const history = useRef(new Map<string, string[]>());
   const picked = useCommittedRef({ tabs, focused: view.focused });
   // How often a tab, a pane or a space was picked: focus that waits for a write goes only where nothing was picked since.
   const picks = useRef(0);
@@ -107,15 +109,15 @@ export function useLayout(
       // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
       // A pane placed in a tab that is not shown (`select` false: a late split, #1539) claims nothing, so the tab in
       // view keeps the keyboard (#3970).
-      const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
+      const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key, history);
       const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
       const selected = tab === undefined ? key : selectionOf(tab);
       if (select) nextPick();
       if (select) setSpacePicked(tab?.spaceKey ?? into ?? null);
       if (select && landing !== null && claims) setClaimed(landing);
       if (pane !== null) {
-        const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
-        history.current.set(key, [...visited, pane].slice(-HISTORY));
+        const visited = (history.get(key) ?? []).filter((id) => id !== pane);
+        history.set(key, [...visited, pane].slice(-HISTORY));
       }
       setView((prev) => {
         // Focus leaving a zoomed pane shows every pane again, as herdr-app and Ghostty unzoom on a focus move or a split,
@@ -129,7 +131,7 @@ export function useLayout(
         };
       });
     },
-    [nextPick, picked],
+    [history, nextPick, picked],
   );
 
   /**
@@ -220,11 +222,12 @@ export function useLayout(
     layoutOf,
     show,
     setView,
-    history: history.current,
+    history,
   });
   const drops = useTerminalDrops({
     tabs,
     focused: view.focused,
+    history,
     layoutOf,
     show,
     nextPick,

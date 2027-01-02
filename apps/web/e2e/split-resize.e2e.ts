@@ -244,6 +244,26 @@ test("closing a pane in the middle gives its space to its neighbour and focus to
   await expect(tabs.first()).toHaveText(/other/);
 });
 
+test("a pane closed on another device gives the keyboard to the pane used before it, not to the first (#5545)", async ({
+  page,
+}) => {
+  await setPlatform(page, "other");
+  const [one = "", two = "", three = ""] = ["1", "2", "3"].map(shell);
+  const panes = [one, two, three].map((terminal, at) => ({ pane: `p${at + 1}`, terminal }));
+  seedLayout([{ id: "tb-away", name: "away", root: panes }]);
+  await page.goto("/");
+  // A terminal that is still starting takes the keyboard without its pane being picked (picksPane).
+  await expect(page.locator('[data-terminal][data-ready="true"]')).toHaveCount(3, { timeout: 15_000 });
+  await paneOf(page, two).getByRole("textbox").focus();
+  await paneOf(page, three).getByRole("textbox").focus();
+  await expect.poll(() => keyboardAddress(page)).toBe(three);
+
+  seedLayout([{ id: "tb-away", name: "away", root: panes.slice(0, 2) }]);
+  await expect(paneOf(page, three)).toHaveCount(0);
+  await expect(page.locator('[data-focused="true"] [data-terminal]')).toHaveAttribute("data-terminal", two);
+  await expect.poll(() => keyboardAddress(page)).toBe(two);
+});
+
 test("a pane whose program ends while its layout write is refused stays, says so, and keeps focus", async ({
   page,
 }) => {

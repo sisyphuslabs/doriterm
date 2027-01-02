@@ -1,4 +1,4 @@
-import { type SetStateAction, useCallback, type RefObject, type Dispatch } from "react";
+import { type SetStateAction, useCallback, type Dispatch } from "react";
 import type { View } from "../layout/view.ts";
 import type { Leaving } from "./use-drop-pane.ts";
 
@@ -20,7 +20,7 @@ function putBack(now: readonly string[], had: readonly string[], gone: string): 
  */
 export function useLeavePane(
   /** Panes focused per tab, oldest first. */
-  history: RefObject<Map<string, string[]>>,
+  history: Map<string, string[]>,
   focusedIn: View["focused"],
   setView: Dispatch<SetStateAction<View>>,
 ): (leaving: Leaving) => () => void {
@@ -28,9 +28,9 @@ export function useLeavePane(
     (leaving: Leaving): (() => void) => {
       const key = leaving.tab.key;
       const gone = leaving.pane.id;
-      const had = history.current.get(key) ?? [];
+      const had = history.get(key) ?? [];
       const left = had.filter((id) => id !== gone);
-      history.current.set(key, left);
+      history.set(key, left);
       const here = new Set(leaving.tab.panes.map((pane) => pane.id));
       const before = left.findLast((id) => here.has(id));
       const moved = before !== undefined && focusedIn[key] === gone;
@@ -39,7 +39,7 @@ export function useLeavePane(
           prev.focused[key] === gone ? { ...prev, focused: { ...prev.focused, [key]: before } } : prev,
         );
       return () => {
-        if (had.includes(gone)) history.current.set(key, putBack(history.current.get(key) ?? [], had, gone));
+        if (had.includes(gone)) history.set(key, putBack(history.get(key) ?? [], had, gone));
         if (moved)
           setView((prev) =>
             prev.focused[key] === before ? { ...prev, focused: { ...prev.focused, [key]: gone } } : prev,
