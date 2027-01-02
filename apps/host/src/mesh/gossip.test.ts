@@ -67,6 +67,32 @@ describe("format answers follow the roster (#1005)", () => {
   });
 });
 
+/** A link whose other end the test speaks for. */
+function spokenLink() {
+  const bytes = new Set<(chunk: Uint8Array) => void>();
+  const ends = new Set<(error: Error | undefined) => void>();
+  const link: LineLink = {
+    send: () => undefined,
+    onData: (listener) => (bytes.add(listener), () => void bytes.delete(listener)),
+    onClose: (listener) => (ends.add(listener), () => void ends.delete(listener)),
+    close: () => undefined,
+  };
+  return {
+    link,
+    hears: (chunk: Uint8Array) => bytes.forEach((listener) => listener(chunk)),
+    closes: (error: Error | undefined) => ends.forEach((listener) => listener(error)),
+  };
+}
+
+/** Whether a removal of itself that a member signs for `reason` is taken for its leave. */
+function removesItself(reason: "leave" | "revoke" | "compromised"): boolean {
+  const { signPub } = peer("a");
+  const { added } = mesh()
+    .net.host("a")
+    .gossip.append({ type: "revoke", signPubs: [signPub], reason });
+  return hasLeft(added, signPub);
+}
+
 describe("a session the peer has closed (#5490)", () => {
   test("is read to its end, also when the peer has opened another one by then", async () => {
     const { net } = mesh();
@@ -74,31 +100,18 @@ describe("a session the peer has closed (#5490)", () => {
     const b = peer("b").signPub;
     const [record] = a.gossip.append({ type: "revoke", signPubs: [peer("d").signPub], reason: "revoke" }).added;
     if (record === undefined) throw new Error("no revoke written");
-    let hears: (bytes: Uint8Array) => void = () => undefined;
-    let closes: (error: Error | undefined) => void = () => undefined;
-    const first: LineLink = {
-      send: () => undefined,
-      onData: (listener) => ((hears = listener), () => undefined),
-      onClose: (listener) => ((closes = listener), () => undefined),
-      close: () => undefined,
-    };
+    const { link: first, hears, closes } = spokenLink();
     a.gossip.attach(b, b, first);
     expect(a.gossip.holds(b, record)).toBe(false);
     const hello = { t: "hello", v: 2, mesh: a.gossip.meshId, heads: headsOfRecords(a.records()), n: {} };
     hears(new TextEncoder().encode(`${JSON.stringify(hello)}\n`));
     closes(undefined);
-    a.gossip.attach(b, b, { ...first, onData: () => () => undefined, onClose: () => () => undefined });
+    a.gossip.attach(b, b, spokenLink().link);
     await settle();
     expect(a.gossip.holds(b, record)).toBe(true);
   });
 });
 
 test("only a member's own leave counts as one, not another removal it signs of itself", () => {
-  const signer = (reason: "leave" | "revoke" | "compromised") => {
-    const { net } = mesh();
-    const a = net.host("a");
-    const { signPub } = peer("a");
-    return hasLeft(a.gossip.append({ type: "revoke", signPubs: [signPub], reason }).added, signPub);
-  };
-  expect([signer("leave"), signer("revoke"), signer("compromised")]).toEqual([true, false, false]);
+  expect([removesItself("leave"), removesItself("revoke"), removesItself("compromised")]).toEqual([true, false, false]);
 });
