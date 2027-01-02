@@ -135,6 +135,18 @@ test("two panes closed at once give the focus to the pane used before both", asy
   expect(standing(layout())).toEqual(["p1 p2", "p2"]);
 });
 
+test("a pane closed before its pick is drawn gives the focus to the pane used before it", async () => {
+  const { layout, start, draw } = await mount();
+  const key = layout().active?.key ?? "";
+  await start((on) => on.focusPane(key, "p2"));
+  await start((on) => {
+    on.focusPane(key, "p3");
+    on.dropPane("t3");
+  });
+  await draw();
+  expect(standing(layout())).toEqual(["p1 p2 p4", "p2"]);
+});
+
 test("after a close on another device, a dragged tab and a pane moved out go by the pane that has the focus now", async () => {
   const { layout, start, elsewhere, draw } = await mount();
   await elsewhere("p3");
