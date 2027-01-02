@@ -5,6 +5,8 @@ const config: CapacitorConfig = {
   appId: "dev.omo.doriface",
   appName: "Doriterm",
   webDir: "../web/dist",
+  // A debug build would print each plugin call and its answer to the phone's log, and DorifaceKeys carries keys (#707).
+  loggingBehavior: "none",
   android: { allowMixedContent: false },
   ios: { contentInset: "never" },
 };
