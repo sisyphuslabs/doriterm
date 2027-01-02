@@ -1,4 +1,5 @@
 import { type FrameTimer, nextFrame } from "./frame-timing.ts";
+import type { ReaderPlace } from "./reader-place.ts";
 
 export interface EndHolder {
   readonly stop: () => void;
@@ -61,9 +62,10 @@ export const readerInputOn = (target: EventTarget): ReaderInput => ({
 });
 
 /**
- * Puts a scroller's reader `fromEnd` pixels above its end after the reset the caller just wrote paints, and again after
+ * Puts a scroller's reader `from` pixels above its end after the reset the caller just wrote paints, and again after
  * each batch of the reattach replay paints: at the end for a reader who was following (#1040), where they were in history
- * for one who was not (#1393). It ends once a batch has been written and the last one has painted with nothing left to
+ * for one who was not (#1393). Given a place instead, in a history that is kept, it puts them back at that line, whatever
+ * was added below it (#5540). It ends once a batch has been written and the last one has painted with nothing left to
  * write, and sooner when the reader scrolls, touches, clicks or types.
  *
  * Only the reader's input ends it early, never a position: the terminal moves the scroller itself during a reattach (its
@@ -79,7 +81,7 @@ export const readerInputOn = (target: EventTarget): ReaderInput => ({
 export function holdFromEnd(
   scroller: Scroller,
   replay: ReplayWriter,
-  fromEnd: number,
+  from: number | ReaderPlace,
   reader: ReaderInput,
   frame: FrameTimer = nextFrame,
 ): EndHolder {
@@ -94,10 +96,12 @@ export function holdFromEnd(
     unlisten = null;
     unlistenReader?.();
     unlistenReader = null;
+    if (typeof from !== "number") from.dispose();
   };
   const place = (): void => {
     cancelFrame = null;
-    scroller.scrollTop = Math.max(0, maxScrollTop(scroller) - fromEnd);
+    const top = typeof from === "number" ? maxScrollTop(scroller) - from : from.top();
+    if (top !== null) scroller.scrollTop = Math.max(0, top);
     if (written && !replay.busy) stop();
   };
   const book = (): void => {

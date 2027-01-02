@@ -26,8 +26,8 @@ interface OutputView {
 export interface PendingHistory {
   readonly history: Promise<Backfill>;
   readonly repaint: RepaintLines;
-  /** Whether the view has grown past the grid the repaint was drawn for. */
-  readonly taller: () => boolean;
+  /** Whether the repaint was drawn for another grid than the view's. */
+  readonly otherGrid: () => boolean;
   /** Runs `paint` with the view at the repaint's grid, then puts the view's own back. */
   readonly repaintAt: (paint: () => void) => void;
   /** Writes the history found and begins the replay's hold. */
@@ -110,11 +110,13 @@ export function deliverOutput(
 
   void pending?.history.then(async (found) => {
     // A taller view has already pulled rows out of history. Clearing it now would erase those rows and put the old,
-    // shorter repaint at the top. Grow after the paint, before any live bytes that follow it.
-    if (pending.taller() && pending.repaint.reading) await pending.repaint.lines;
+    // shorter repaint at the top. At another width the lines wrap elsewhere than the core had them, and the rows the
+    // paint names, its cursor's too, are others (#5540). Take the view's own grid after the paint, before any live bytes
+    // that follow it.
+    if (pending.otherGrid() && pending.repaint.reading) await pending.repaint.lines;
     if (!view.owns()) return;
     repaint = null;
-    if (paintChunks > 0 && pending.taller()) {
+    if (paintChunks > 0 && pending.otherGrid()) {
       const withPaint = waiting.splice(0, paintChunks);
       pending.repaintAt(() => {
         pending.begin(found);

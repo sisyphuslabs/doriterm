@@ -12,6 +12,8 @@ import { countReattach } from "../perf/reattach-counts.ts";
 import { type Backfill, backfillBytes, catchUp, leftOffOf } from "./history-backfill.ts";
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
 import { RepaintLines } from "./repaint-lines.ts";
+import { leftOffAt } from "./left-off-at.ts";
+import { readerPlaceOf } from "./reader-place.ts";
 import { type EndHolder, fromEndOf, holdFromEnd, readerInputOn } from "./hold-view-from-end.ts";
 import type { HeldEntry, HeldInput } from "./held-input.ts";
 import type { KittyPngTranscoder } from "./kitty-png.ts";
@@ -370,10 +372,15 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         let readBack: PendingHistory | null = null;
         if (attachedBefore.current && keepsHistory && leftOff !== null && !exact) {
           const repaint = new RepaintLines(attached.terminal);
+          const otherGrid = (): boolean =>
+            ready.cols !== attached.terminal.cols || ready.rows !== attached.terminal.rows;
+          // Where the view left off is read at the repaint's size, so that a line is not taken for history here and drawn
+          // by the repaint besides (#5540).
+          const from = otherGrid() ? leftOffAt(ready, attached.terminal) : leftOff;
           readBack = {
-            history: catchUp(connection, address, leftOff, repaint.lines),
+            history: catchUp(connection, address, from, repaint.lines, leftOff),
             repaint,
-            taller: () => ready.rows > attached.terminal.rows,
+            otherGrid,
             repaintAt: (paint) => hostSize.repaintAt(ready, attached.terminal, paint),
             begin: (found) => {
               writeBack(found);
@@ -387,6 +394,9 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         // A reattach says whether this view is the one in use, as does a first attach that joined without the size.
         const heard = rosterFor(connection).live.get(address);
         const inUse = isFocused.current && document.hasFocus() && ready.element.contains(document.activeElement);
+        // The reader's place, before the sizes below and the repaint move the rows (#1393): in a history that is kept, their line.
+        const fromEnd = fromEndOf(ready.element);
+        const place = (keepsHistory && fromEnd > 0 ? readerPlaceOf(ready) : null) ?? fromEnd;
         const reattach = attachedBefore.current || unused ? (inUse ? "in use" : "background") : null;
         hostSize.attached(attached, ready, {
           asked: { cols: askedCols, rows: askedRows },
@@ -396,8 +406,6 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         // Reattached after a reconnect: the core repaints the screen, and the history above it stays as the view holds it
         // (#1997). The view clears its screen first, so the repaint's ESC[2J has no marked prompt to scroll into history.
         if (attachedBefore.current) {
-          // Read the reader's place before the repaint (#1393).
-          const fromEnd = fromEndOf(ready.element);
           // The repaint's first write would follow the output down: a reader who is away stays away until they scroll
           // or type.
           if (fromEnd > 0) ready.holdScrollAway();
@@ -418,7 +426,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           endHold.current?.stop();
           // Only the reader's own input lets go early: on the terminal or what overlays it, its scrollbar included.
           const reader = readerInputOn(ready.element.parentElement ?? ready.element);
-          endHold.current = holdFromEnd(ready.element, pacer, fromEnd, reader);
+          endHold.current = holdFromEnd(ready.element, pacer, place, reader);
         }
         // A view attached anew, a first attach included (a phone opens the terminal again as a new view), has its
         // history played back: nothing it shows is missing any more (#2279 review).

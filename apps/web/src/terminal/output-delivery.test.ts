@@ -36,7 +36,7 @@ function channel(credits: number[]) {
 }
 
 /** The first notice already waits in the stream. The history reply, writes and the credit timer move independently. */
-function opening(mode: "live" | "same" | "taller") {
+function opening(mode: "live" | "same" | "otherGrid") {
   const screen: string[] = [];
   const clipboard: string[] = [];
   const credits: number[] = [];
@@ -72,7 +72,7 @@ function opening(mode: "live" | "same" | "taller") {
       : {
           history: history.promise,
           repaint,
-          taller: () => mode === "taller",
+          otherGrid: () => mode === "otherGrid",
           begin: (found) => screen.push(found.kind),
           repaintAt: (paint) => {
             screen.push("shrink");
@@ -104,7 +104,7 @@ function opening(mode: "live" | "same" | "taller") {
 afterEach(() => jest.useRealTimers());
 
 test("a taller view waits for the split paint, grows before its suffix and defers only the paint's notices", async () => {
-  const out = opening("taller");
+  const out = opening("otherGrid");
   const first = `${start}A\x1b[?90`;
   const last = "01lB";
   out.data(first);
@@ -179,7 +179,7 @@ test("a split live reset restores the cursor before a partial image and charges 
 
 for (const exit of ["replaced", "unmounted", "closed"] as const) {
   test(`history finishing after the stream is ${exit} only draws for a mounted view without a replacement`, async () => {
-    const out = opening("taller");
+    const out = opening("otherGrid");
     out.data(start);
     await out.reply();
     out.close();
