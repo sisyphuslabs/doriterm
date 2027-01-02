@@ -155,7 +155,7 @@ export class ConnectionStore {
    * `save` is how this store records a change to its settings. A store that owns the saved settings writes them itself; one that
    * is a single member of a mesh (`mesh-connections.ts`) passes a no-op, because its settings are a slice of a roster another
    * object owns, and writing that slice back would replace the roster with it. `now` times an attempt's open (`connectMs`): a
-   * monotonic clock, like the round trip beside it, so a wall clock stepped mid-attempt (NTP, sleep) cannot skew it (#1234).
+   * monotonic clock, like the round trip beside it, so a wall clock stepped mid-attempt (NTP, a manual change) cannot skew it (#1234).
    */
   constructor(
     settings: ConnectionSettings,

@@ -6530,7 +6530,7 @@ still update from the GitHub release.
 - Resizing the window across the size where Settings becomes a full-screen sheet keeps your place in the settings body.
   (#1676)
 - The host row's connect time is measured on a steady clock, so a system clock that jumps while the app connects (a
-  time sync, a manual change, waking from sleep) no longer shows a wrong connect time. (#1711)
+  time sync or a manual change) no longer shows a wrong connect time. (#1711)
 - A number stepper's button at its limit now looks clearly unavailable beside the other one, as far as each theme's
   contrast floor allows (a few light themes get slightly less of a step), while its sign stays readable. (#1715)
 
