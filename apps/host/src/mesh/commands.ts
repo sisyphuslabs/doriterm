@@ -229,7 +229,7 @@ export class MeshCommands {
   async #pushLeave(record: Signed): Promise<readonly string[]> {
     try {
       this.deps.hooks.push([record]);
-      return await this.deps.hooks.confirmations(PUSH_WITHIN_MS);
+      return await this.deps.hooks.confirmations(record, PUSH_WITHIN_MS);
     } catch (error) {
       this.deps.log(`mesh: pushing this host's leave failed, so no member confirmed it: ${String(error)}`);
       return [];

@@ -105,30 +105,43 @@ describe("mesh revoke, rename and leave reach the other members through sync (de
     }
   });
 
-  test.each(["a", "b"] as const)(
-    "a member that refuses the one that left confirms the leave first, over the session %s dialed (#5490)",
-    async (dialer) => {
-      const [a, b] = [peer("a"), peer("b")];
+  test.each([
+    [["b"], "a"],
+    [["b"], "b"],
+    [["b", "c"], "a"],
+    [["b", "c"], "b"],
+  ] as const)(
+    "%j refuse the one that left from then on, and confirm its leave first, over the session %s dialed (#5490)",
+    async (staying, dialer) => {
+      const [a, others] = [peer("a"), staying.map((name) => peer(name))];
       const clock = new FakeClock();
       const net = new MeshNet(clock, seededRandom(78));
-      const { records } = meshOf([a, b]);
+      const { records } = meshOf([a, ...others]);
       const atA = net.add(a, records);
-      const atB = net.add(b, records, {
-        // As a host's LiveSessions: what the gone member dialed closes at the merge, and it is refused from then on.
-        onView: (view) => {
-          if (view.members.some((member) => member.signPub === a.signPub)) return;
-          const open = atB.gossip.session(a.signPub);
-          if (open?.dialer === a.signPub) open.close(4401, "revoked");
-          net.refuse("b", 4401);
-        },
-      });
-      await (dialer === "a" ? atA.gossip.sync(b, "probe") : atB.gossip.sync(a, "probe"));
+      for (const other of others) {
+        const at = net.add(other, records, {
+          // As a host's LiveSessions: what the gone member dialed closes at the merge, and it is refused from then on.
+          onView: (view) => {
+            if (view.members.some((member) => member.signPub === a.signPub)) return;
+            const open = at.gossip.session(a.signPub);
+            if (open?.dialer === a.signPub) open.close(4401, "revoked");
+            net.refuse(other.name, 4401);
+            // No later push to the one that left helps out: this session alone must do.
+            net.breakDials("a");
+          },
+        });
+      }
+      const dials = others.map((other) =>
+        dialer === "a" ? atA.gossip.sync(other, "probe") : net.host(other.name).gossip.sync(a, "probe"),
+      );
+      await Promise.all(dials);
       await clock.advance(1_000);
-      expect(atB.gossip.session(a.signPub)?.dialer).toBe(dialer === "a" ? a.signPub : b.signPub);
+      const dialed = others.map((other) => net.host(other.name).gossip.session(a.signPub)?.dialer);
+      expect(dialed).toEqual(others.map((other) => (dialer === "a" ? a.signPub : other.signPub)));
       const { commands, cleanup } = commandsOn(a, atA, clock);
       try {
         const { value, took } = await underClock(clock, commands.leave(), 40_000);
-        expect(value?.confirmed.map((member) => member.hostId)).toEqual([b.hostId]);
+        expect(value?.confirmed.map((member) => member.name).toSorted()).toEqual([...staying]);
         expect(took).toBeLessThan(5_000);
       } finally {
         cleanup();

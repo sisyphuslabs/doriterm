@@ -198,6 +198,11 @@ export class Gossip implements SyncHost {
     return this.#confirmed.owedCount(peer);
   }
 
+  /** Whether `peer` is known to hold `record`, whatever else it lacks. */
+  holds(peer: string, record: Signed): boolean {
+    return this.#confirmed.holds(peer, record);
+  }
+
   /** The open sync session with `peer`, if one is up. */
   session(peer: string): SyncSession | undefined {
     const open = this.#sessions.get(peer);
