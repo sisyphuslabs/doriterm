@@ -21,6 +21,8 @@ export const DIAL_LIMITS = {
   reconnectGraceMs: 5_000,
   presenceJitterMs: 2_000,
   addJitterMs: 5_000,
+  /** Over how long the probes that one member's return brings forward are spread (#5404). */
+  soonerJitterMs: 5_000,
   settleMinMs: 10_000,
   settleMaxMs: 20_000,
   lineWaitMs: 10_000,
@@ -101,7 +103,14 @@ export class DialPolicy {
     this.#random = options.random;
     this.#onDue = options.onDue;
     this.#limits = options.limits ?? DIAL_LIMITS;
-    this.#members = new MemberGates(options.clock, this.#limits, (member) => this.#onDue(member, "probe"));
+    this.#members = new MemberGates(
+      options.clock,
+      this.#limits,
+      (member) => this.#onDue(member, "probe"),
+      // Not into the settle: what is dialed then takes the places the lines need when it ends.
+      (from) =>
+        Math.max(this.#clock.now(), this.#settleUntil, from) + uniform(this.#random, 0, this.#limits.soonerJitterMs),
+    );
   }
 
   get budget(): number {
@@ -303,6 +312,7 @@ export class DialPolicy {
     this.#settleUntil = this.#clock.now() + delay;
     this.#present.clear();
     this.#members.forgetSince(downSince);
+    this.#members.settling(this.#settleUntil);
     // A start passes -Infinity: it is no outage, so what it already dialed still counts.
     if (Number.isFinite(downSince)) this.#forgetCharges(downSince);
     this.#after(delay, () => {
