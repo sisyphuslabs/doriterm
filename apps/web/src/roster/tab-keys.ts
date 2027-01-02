@@ -1,3 +1,4 @@
+import { localOf, machineOf, qualify } from "@doriface/protocol";
 import type { MachineView } from "@doriface/protocol";
 
 /** hc's permanent machine ids by the names this core gives them now, both ways, and this core's own id. */
@@ -25,10 +26,10 @@ const NAME = "name:";
  * `id:<rohan's id>/t7`, or `name:rohan/t7` until machine.list has named the machine.
  */
 export function tabKey(address: string, ids: MachineIds): string {
-  const slash = address.indexOf("/");
-  if (slash === -1) return LOCAL + address;
-  const id = ids.byName.get(address.slice(0, slash));
-  return id === undefined ? NAME + address : ID + id + address.slice(slash);
+  const machine = machineOf(address);
+  if (machine === undefined) return LOCAL + address;
+  const id = ids.byName.get(machine);
+  return id === undefined ? NAME + address : ID + qualify(localOf(address), id);
 }
 
 /**

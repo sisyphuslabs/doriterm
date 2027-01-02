@@ -1,4 +1,4 @@
-import { HcRpcError, type JsonValue, parseJson } from "@doriface/protocol";
+import { type JsonValue, parseJson, isConflict, messageOf } from "@doriface/protocol";
 import { EMPTY_VAULT, mergeVaults, parseVaultDoc, type VaultDoc } from "@doriface/vault";
 
 /** One machine's copy of the `doriface-vault` document: `on` is the machine's name, null for the connected core. */
@@ -27,8 +27,6 @@ const canonical = (value: unknown): string =>
       ? Object.fromEntries(Object.entries(item).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : item,
   );
-const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
-const isConflict = (cause: unknown): boolean => cause instanceof HcRpcError && cause.kind === "conflict";
 
 /** Three lost races in a row means something rewrites the copy in a loop; the next sync tries again. */
 const ATTEMPTS = 3;

@@ -1,3 +1,4 @@
+import { localOf, machineOf } from "@doriface/protocol";
 import type { MachineView } from "@doriface/protocol";
 
 /**
@@ -20,11 +21,10 @@ export interface TerminalRoute {
  * found by its name on this route (a fallback name included). Undefined for a machine this route does not list.
  */
 export function identityOf(address: string, route: TerminalRoute): TerminalIdentity | undefined {
-  const at = address.indexOf("/");
-  if (at < 0) return { core: route.core, terminal: address };
-  const name = address.slice(0, at);
+  const name = machineOf(address);
+  if (name === undefined) return { core: route.core, terminal: address };
   const machine = route.machines.find((each) => each.name === name);
-  return machine === undefined ? undefined : { core: machine.id, terminal: address.slice(at + 1) };
+  return machine === undefined ? undefined : { core: machine.id, terminal: localOf(address) };
 }
 
 /** The address `identity` has on `route`; undefined when this route does not reach its core. */

@@ -1,4 +1,12 @@
-import { type ApprovalCore, type HcMethod, HcRpcError, type Terminal, terminalAsksPerson } from "@doriface/protocol";
+import {
+  type ApprovalCore,
+  type HcMethod,
+  HcRpcError,
+  type Terminal,
+  terminalAsksPerson,
+  machineOf,
+  qualify,
+} from "@doriface/protocol";
 import { field } from "./rpc-lines.ts";
 
 export const PERSON_RULE =
@@ -45,9 +53,11 @@ async function shown(call: CoreCall, terminal: string): Promise<Terminal | undef
 export async function parentAsksPerson(call: CoreCall, address: string): Promise<boolean> {
   const child = await shown(call, address);
   if (child === undefined || typeof child.parent !== "string" || child.notify === false) return false;
-  const machine = child.address.slice(0, child.address.indexOf("/") + 1);
   // The parent of a terminal on another machine is there or here.
-  const places = new Set([child.parent, child.parent.includes("/") ? child.parent : machine + child.parent]);
+  const places = new Set([
+    child.parent,
+    child.parent.includes("/") ? child.parent : qualify(child.parent, machineOf(child.address)),
+  ]);
   const asked = await Promise.all(
     [...places].map(async (place) => {
       const parent = await shown(call, place);

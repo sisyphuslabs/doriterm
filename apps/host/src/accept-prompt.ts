@@ -3,7 +3,6 @@ import {
   type AcceptCore,
   acceptPrompt,
   approvalClock,
-  HcRpcError,
   isConflict,
   isJsonObject,
   type JsonValue,
@@ -33,7 +32,7 @@ const coreOver = (call: CoreCall): AcceptCore => {
         await call("doc.set", { name, on, value, version });
         return "ok";
       } catch (error) {
-        if (error instanceof HcRpcError && isConflict(error)) return "conflict";
+        if (isConflict(error)) return "conflict";
         throw error;
       }
     },
