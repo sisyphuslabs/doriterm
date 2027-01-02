@@ -13,8 +13,8 @@ import { FakeMachines, hcError } from "./testing/fake-machines.ts";
 import { hostIdFor } from "./testing/hc-mesh.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
 import type { MeshView } from "./mesh-view.ts";
-import { MeshNet } from "./testing/mesh-net.ts";
-import { meshOf, peer } from "./testing/mesh-peers.ts";
+import { MeshNet, type NetHost } from "./testing/mesh-net.ts";
+import { meshOf, type Peer, peer } from "./testing/mesh-peers.ts";
 
 /** a, b and c on one in-memory relay; `MeshCommands` on a, its pushes and confirmations through a's own gossip. */
 function threeMembers(closeRevokedOnMerge = false) {
@@ -33,25 +33,30 @@ function threeMembers(closeRevokedOnMerge = false) {
     net.add(member, records, { onView: closeRevokedOnMerge ? closeOnMerge(member.name) : undefined }),
   );
   if (atA === undefined || atB === undefined || atC === undefined) throw new Error("no hosts");
+  return { a, b, c, clock, net, atB, atC, ...commandsOn(a, atA, clock) };
+}
+
+/** `MeshCommands` on `member`, its pushes and confirmations through its own gossip. */
+function commandsOn(member: Peer, at: NetHost, clock: FakeClock) {
   const sync = {
-    gossip: atA.gossip,
+    gossip: at.gossip,
     runtime: undefined,
     changed: () => undefined,
-    leave: () => atA.gossip.stop(),
+    leave: () => at.gossip.stop(),
     formatReady: () => NOT_ASKED,
     live: () => NOT_RUNNING,
   };
   const stateDir = mkdtempSync(join(tmpdir(), "dh-sync-hooks-"));
   const commands = new MeshCommands({
-    store: atA.store,
+    store: at.store,
     stateDir,
-    identity: a.machine.identity,
+    identity: member.machine.identity,
     closeRevoked: () => undefined,
     hooks: syncHooks(sync, clock, () => []),
     log: () => undefined,
   });
   const cleanup = () => rmSync(stateDir, { recursive: true, force: true });
-  return { a, b, c, clock, net, atB, atC, commands, cleanup };
+  return { commands, cleanup };
 }
 
 /** Runs `work` while virtual time advances, until it settles; returns its value and the virtual time it took. */
@@ -99,6 +104,37 @@ describe("mesh revoke, rename and leave reach the other members through sync (de
       cleanup();
     }
   });
+
+  test.each(["a", "b"] as const)(
+    "a member that refuses the one that left confirms the leave first, over the session %s dialed (#5490)",
+    async (dialer) => {
+      const [a, b] = [peer("a"), peer("b")];
+      const clock = new FakeClock();
+      const net = new MeshNet(clock, seededRandom(78));
+      const { records } = meshOf([a, b]);
+      const atA = net.add(a, records);
+      const atB = net.add(b, records, {
+        // As a host's LiveSessions: what the gone member dialed closes at the merge, and it is refused from then on.
+        onView: (view) => {
+          if (view.members.some((member) => member.signPub === a.signPub)) return;
+          const open = atB.gossip.session(a.signPub);
+          if (open?.dialer === a.signPub) open.close(4401, "revoked");
+          net.refuse("b", 4401);
+        },
+      });
+      await (dialer === "a" ? atA.gossip.sync(b, "probe") : atB.gossip.sync(a, "probe"));
+      await clock.advance(1_000);
+      expect(atB.gossip.session(a.signPub)?.dialer).toBe(dialer === "a" ? a.signPub : b.signPub);
+      const { commands, cleanup } = commandsOn(a, atA, clock);
+      try {
+        const { value, took } = await underClock(clock, commands.leave(), 40_000);
+        expect(value?.confirmed.map((member) => member.hostId)).toEqual([b.hostId]);
+        expect(took).toBeLessThan(5_000);
+      } finally {
+        cleanup();
+      }
+    },
+  );
 
   test("an offline member does not confirm, and leave stops waiting at 30 s", async () => {
     const { b, clock, net, commands, cleanup } = threeMembers();

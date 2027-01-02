@@ -16,7 +16,7 @@ import { Claims } from "./claims.ts";
 import { Confirmed } from "./confirmed.ts";
 import { FormatAnswers } from "./format-answers.ts";
 import type { PeerFile } from "./peer-file.ts";
-import { retireIfGone, revokedBy } from "./revocation.ts";
+import { hasLeft, retireIfGone, revokedBy } from "./revocation.ts";
 import { Sweeps } from "./sweeps.ts";
 import {
   ackAdmission,
@@ -242,6 +242,8 @@ export class Gossip implements SyncHost {
     }
     if (result.added.length > 0) {
       this.#options.log(`mesh: merged ${result.added.length} records from ${this.#known.nameOf(session.peer)}`);
+      // The view change closes what a gone member dialed, and it cannot dial again: its leave is confirmed before that.
+      if (session.dialer === session.peer && hasLeft(result.added, session.peer)) session.confirm();
       this.#changed(result, session.sweeping);
     }
     this.#claims.release();

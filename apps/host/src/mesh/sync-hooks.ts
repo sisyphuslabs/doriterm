@@ -61,7 +61,8 @@ export function syncHooks(sync: SyncHandle, clock: Clock, pending: () => readonl
       const gossip = sync.gossip;
       if (gossip === undefined) return [];
       const owed = (): ReadonlySet<string> => new Set(gossip.owed().map((member) => member.signPub));
-      const expected = [...owed()];
+      // Browsers and phones that leave with this machine are owed the leave too, but have no sync to confirm it on.
+      const expected = gossip.owed().flatMap((member) => (member.kind === "client" ? [] : [member.signPub]));
       const deadline = clock.now() + withinMs;
       const untilConfirmed = async (): Promise<void> => {
         if (!expected.some((key) => owed().has(key)) || clock.now() >= deadline) return;

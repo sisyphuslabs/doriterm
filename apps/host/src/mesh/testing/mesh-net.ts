@@ -64,8 +64,9 @@ class HeldLink implements ByteLink {
     return this.#end.onClose(listener);
   }
 
+  /** As a socket does: the other end gets what was sent before the close first. */
   close(code?: number, reason?: string): void {
-    this.#end.close(code, reason);
+    queueMicrotask(() => this.#end.close(code, reason));
   }
 }
 

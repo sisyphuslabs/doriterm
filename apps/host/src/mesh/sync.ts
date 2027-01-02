@@ -130,6 +130,12 @@ export class SyncSession {
     this.#retiring = undefined;
   }
 
+  /** Tells the peer what this host holds now, and sends it what it lacks of that. */
+  confirm(): void {
+    this.flush();
+    this.#hello();
+  }
+
   /** Asks the peer again for all it holds that this host lacks. */
   ask(): void {
     this.#hello();
