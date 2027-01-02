@@ -1,0 +1,29 @@
+// mcp.doriterm.com (#2780): MCP by URL. The platform keeps no request log for this Worker, no other Worker reads along and
+// nothing is pushed elsewhere: what it records is the metadata src/record.ts writes. src/config.test.ts holds this file to
+// that. Self-hosters: put your own hostname and dataset below.
+{
+  "name": "doriterm-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-06",
+  "workers_dev": false,
+  "preview_urls": false,
+  "logpush": false,
+  "observability": { "enabled": false },
+  "routes": [{ "pattern": "mcp.doriterm.com", "custom_domain": true }],
+  "analytics_engine_datasets": [{ "binding": "CALLS", "dataset": "doriterm_mcp_calls" }],
+  "vars": { "ORIGIN": "https://mcp.doriterm.com", "SIGN_IN": "https://doriterm.com" },
+  "env": {
+    "staging": {
+      "name": "doriterm-mcp-staging",
+      // On its workers.dev address, which depends on the account and so is not written here: the Worker takes it from the request.
+      // The empty list stands on purpose: without it wrangler gives staging the routes above, production's host.
+      "workers_dev": true,
+      "routes": [],
+      "preview_urls": false,
+      "logpush": false,
+      "observability": { "enabled": false },
+      "analytics_engine_datasets": [{ "binding": "CALLS", "dataset": "doriterm_mcp_calls_staging" }],
+      "vars": { "ORIGIN": "", "SIGN_IN": "https://staging.doriterm.com" },
+    },
+  },
+}

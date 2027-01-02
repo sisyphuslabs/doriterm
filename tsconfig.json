@@ -14,6 +14,7 @@
     { "path": "apps/host" },
     { "path": "apps/push-bridge" },
     { "path": "apps/get" },
+    { "path": "apps/mcp" },
     { "path": "apps/mobile" },
     { "path": "packages/ui" },
     { "path": "apps/web" },
