@@ -1,10 +1,12 @@
 import {
   type ApprovalCore,
   type ApprovalMark,
+  liveScreen,
   markApproval,
   type NoticeContext,
   noticeContextOf,
   type NoticeHit,
+  type Terminal,
   whenDrawn,
 } from "@doriface/protocol";
 import { hostname } from "node:os";
@@ -46,13 +48,11 @@ export async function readNotice(
   const asks = hit.kind === "permission" || hit.kind === "input";
   const schedule = options.schedule ?? timers;
   const wait = (ms: number) => new Promise<void>((resolve) => void schedule(resolve, ms));
-  const read = whenDrawn(async () => {
-    const [terminal, screen] = await Promise.all([
-      core.terminal(hit.terminal),
-      asks ? core.screen(hit.terminal) : undefined,
-    ]);
-    return { terminal, screen };
-  }, wait);
+  const read = whenDrawn(
+    async (): Promise<{ readonly terminal: Terminal; readonly screen?: string }> =>
+      asks ? liveScreen(core, hit.terminal) : { terminal: await core.terminal(hit.terminal) },
+    wait,
+  );
   const late = Promise.withResolvers<undefined>();
   const cancel = schedule(() => late.resolve(undefined), NOTICE_READ_TIMEOUT_MS);
   try {

@@ -1,5 +1,5 @@
 import { type ByteLink, HcConnection } from "@doriface/client";
-import { answerApproval, readApproval } from "@doriface/protocol";
+import { answerApproval } from "@doriface/protocol";
 import { expect, jest, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { createHcSession } from "../testing/hc-session.ts";
 import { longPermission, steps } from "../../../../packages/protocol/src/testing/long-prompt.ts";
 import { startCoreFeed } from "./core-feed.ts";
+import { readNotice } from "./notice-read.ts";
 import type { PushCore, PushService } from "./push-service.ts";
 
 const service = {
@@ -170,7 +171,7 @@ test("kill ends a child that closing its stdin did not, and names its pid; a chi
 /** A shell line by which a program reports its state. */
 const says = (state: string) => `printf '\\033]7501;state=${state}\\033\\\\'`;
 
-test("a question taller than its screen is read whole over the feed's line, and its answer reaches the agent", async () => {
+test("a question taller than its screen is read whole for its notice, and the answer reaches the agent", async () => {
   const session = createHcSession("dh-feed-tall");
   const target = { hc: session.hc, session: session.name, env: session.env };
   const dir = mkdtempSync(join(tmpdir(), "dh-tall-"));
@@ -204,7 +205,8 @@ test("a question taller than its screen is read whole over the feed's line, and 
       size: { cols: 80, rows: 24 },
     });
     await asked.promise;
-    const mark = await readApproval(core, address);
+    const hit = { terminal: address, machine: undefined, kind: "permission" as const };
+    const { mark } = await readNotice(core, hit, { log: () => {} });
     expect(mark?.prompt.command.split("\n")).toEqual(steps(60));
     if (mark === undefined) return;
     const who = { by: "a notification", client: "push:test" };
