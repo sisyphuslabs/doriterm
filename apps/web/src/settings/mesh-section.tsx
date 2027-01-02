@@ -12,7 +12,7 @@ import { RemovedRows } from "../mesh/removed-rows.tsx";
 import { disagreement, joinGroups, meshGroups } from "../mesh/groups.ts";
 import { MemberRow } from "../mesh/mesh-rows.tsx";
 import { BrowserMemberList } from "./browser-members.tsx";
-import { holderOf } from "../mesh/mesh-reader.ts";
+import { holderOf } from "../mesh/join-requests.ts";
 import { useMesh } from "../mesh/use-mesh.ts";
 import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { MeshPicker } from "./mesh-picker.tsx";

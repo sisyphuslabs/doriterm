@@ -3,9 +3,8 @@ import { MESH_APPROVAL_DOC, MESH_STATUS_DOC, SOLO_JOINS_DOC } from "@doriface/pr
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Roster } from "../roster/roster.ts";
 import { useRoster } from "../roster/use-roster.ts";
-import { type JoinRequest, type MeshCalls, type MeshRead, MeshReader, type Verdict } from "./mesh-reader.ts";
-
-export type { Verdict } from "./mesh-reader.ts";
+import type { JoinRequest, Verdict } from "./join-requests.ts";
+import { type MeshCalls, type MeshRead, MeshReader } from "./mesh-reader.ts";
 
 export interface Mesh {
   readonly read: MeshRead;

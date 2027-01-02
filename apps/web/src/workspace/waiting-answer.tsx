@@ -5,7 +5,7 @@ import { useMachineName } from "../connection/attached-name.ts";
 import { askInDialog } from "../mesh/asked-in-dialog.ts";
 import { asksForDigits, pendingAnswer, typedQuestion } from "../mesh/groups.ts";
 import { refusalText } from "../mesh/join-answer-text.ts";
-import { holderOf, type JoinRequest } from "../mesh/mesh-reader.ts";
+import { holderOf, type JoinRequest } from "../mesh/join-requests.ts";
 import { TypedRequest } from "../mesh/typed-request.tsx";
 import { useJoinAnswer } from "../mesh/use-join-answer.ts";
 import { type Mesh, useMesh } from "../mesh/use-mesh.ts";

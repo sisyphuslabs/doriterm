@@ -4,16 +4,17 @@ import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, cn, formatAge, useNow } from "@doriface/ui";
 import { Bot, Monitor, Smartphone, X } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useWidthTier } from "../device/width-tier.ts";
 import { refusalText, settledText } from "./join-answer-text.ts";
 import { actMeans, agentGrant, asksForDigits, pendingAnswer, typedQuestion } from "./groups.ts";
-import { holderOf, type JoinRequest } from "./mesh-reader.ts";
+import { holderOf, type JoinRequest } from "./join-requests.ts";
 import { useAskedInDialog } from "./asked-in-dialog.ts";
 import { useOpenNotices } from "./dismissed-notices.ts";
 import { JoinedNotice, joinedTitle } from "./joined-notice.tsx";
 import { OwnName } from "./own-name.tsx";
 import { TypedRequest } from "./typed-request.tsx";
+import { useFocusReturn } from "./use-focus-return.ts";
 import { useJoinAnswer } from "./use-join-answer.ts";
 import { useMesh } from "./use-mesh.ts";
 
@@ -49,36 +50,6 @@ const LiveAnnounced = memo(function LiveAnnounced({ text }: { readonly text: str
     </p>
   );
 });
-
-/**
- * The card never takes focus from a terminal, but a person may tab or click into it; when it leaves (answered, Not now)
- * with focus inside, focus goes back to where it came from instead of falling to the page body.
- */
-function useFocusReturn(): (node: HTMLElement | null) => void {
-  const card = useRef<HTMLElement | null>(null);
-  const came = useRef<HTMLElement | null>(null);
-  const onFocusIn = useCallback((event: FocusEvent) => {
-    const from = event.relatedTarget;
-    if (from instanceof HTMLElement && card.current?.contains(from) !== true) came.current = from;
-  }, []);
-  useEffect(
-    () => () => {
-      const from = came.current;
-      const inside =
-        card.current?.contains(document.activeElement) === true || document.activeElement === document.body;
-      if (from !== null && from.isConnected && inside) from.focus({ preventScroll: true });
-    },
-    [],
-  );
-  return useCallback(
-    (node: HTMLElement | null) => {
-      card.current?.removeEventListener("focusin", onFocusIn);
-      card.current = node ?? card.current;
-      node?.addEventListener("focusin", onFocusIn);
-    },
-    [onFocusIn],
-  );
-}
 
 interface CardProps {
   readonly request: JoinRequest;

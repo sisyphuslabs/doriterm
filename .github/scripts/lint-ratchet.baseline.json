@@ -289,12 +289,6 @@
   "apps/web/src/mesh/join-command.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
-  "apps/web/src/mesh/join-request-card.tsx": {
-    "eslint/max-lines": 1
-  },
-  "apps/web/src/mesh/mesh-reader.ts": {
-    "eslint/max-lines": 1
-  },
   "apps/web/src/push/push-route.test.ts": {
     "doriterm-testing/no-flake-masking": 3
   },
