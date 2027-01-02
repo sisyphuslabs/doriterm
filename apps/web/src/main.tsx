@@ -212,7 +212,7 @@ function paintWindow(): void {
 }
 
 onDesktopNavigate((path) => router.history.push(path));
-onDesktopUpdateReady((version) => updateStore.set({ apply: "restart", version, run: () => installDesktopUpdate() }));
+onDesktopUpdateReady((version) => updateStore.setStaged(version, () => installDesktopUpdate()));
 // The workspace and Settings handle text size themselves. Elsewhere the desktop shell still steps the terminal
 // font, and a browser keeps its own zoom (#388, #1162).
 for (const action of ["app.zoom_in", "app.zoom_out", "app.zoom_reset"]) {

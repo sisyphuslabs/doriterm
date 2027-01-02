@@ -502,8 +502,8 @@ export interface DorifaceBridge
   chooseHc(): Promise<string | null>;
   /** Downloads, verifies and installs herdr-core for this user, calling `onPhase` as it goes; later starts use it. */
   installHc(onPhase: (phase: string) => void): Promise<HcInstallAnswer>;
-  /** Calls `listener` once an update is staged, at once when one already is. */
-  onUpdateReady(listener: (update: UpdateReady) => void): void;
+  /** Calls `listener` with the staged update, now and on every change; null while none is, as when a newer one replaces it. */
+  onUpdateReady(listener: (update: UpdateReady | null) => void): void;
   /** Quits and installs the staged update; resolves false when none is staged. */
   installUpdate(): Promise<boolean>;
   /** Whether this system shows native notifications at all (a Linux desktop may run no notification service). */

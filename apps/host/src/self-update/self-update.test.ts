@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { releasePublicKey, signRelease } from "@doriface/crypto";
-import { compareVersions, parseHostManifest } from "./manifest.ts";
+import { compareVersions } from "@doriface/protocol/release-version";
+import { parseHostManifest } from "./manifest.ts";
 import { selfUpdate, SelfUpdateError, type SelfUpdateOptions } from "./self-update.ts";
 import { parseChannel } from "../commands/update.ts";
 

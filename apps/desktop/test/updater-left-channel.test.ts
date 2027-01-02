@@ -258,17 +258,21 @@ describe("UpdateWatch: a channel left while its update is under way (#5167)", ()
     expect({ feeds: w.feeds(), status: w.updates.status }).toEqual({ feeds: ["stable", "stable"], status: CHECKING });
   });
 
-  test("a release already offered stays offered", async () => {
+  test("a release already offered stays offered while the chosen channel is checked, and gives way to a newer one there", async () => {
     const w = watch();
     await w.answered("update-available", { version: STABLE.version });
     await w.transferred(STABLE);
     w.verifications[0]?.resolve(null);
     await settled();
     w.updates.setChannel("beta");
-    expect({ feeds: w.feeds(), status: w.updates.status, installed: w.updates.install() }).toEqual({
-      feeds: ["stable"],
+    expect({ feeds: w.feeds(), status: w.updates.status }).toEqual({
+      feeds: ["stable", "beta"],
       status: { state: "ready", version: STABLE.version },
-      installed: true,
+    });
+    await w.answered("update-available", { version: BETA.version });
+    expect({ status: w.updates.status, installed: w.updates.install() }).toEqual({
+      status: { state: "downloading", version: BETA.version, percent: 0 },
+      installed: false,
     });
   });
 });

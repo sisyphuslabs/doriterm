@@ -99,6 +99,7 @@ import { pageRecovery } from "./page-crash.ts";
 import { revealWhenReady } from "./window-reveal.ts";
 import { updatesOn } from "./update-mode.ts";
 import { takeNoSpaceNotice } from "./update-no-space.ts";
+import { forgetFetched } from "./mac-fetched-update.ts";
 import { pendingNotices } from "./update-notices.ts";
 import { realTimer, UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import {
@@ -455,6 +456,7 @@ function ready(): void {
     process.env["APPIMAGE"] = appImageKeeper.appImage;
   }
   const stageOnMac = (): void => {
+    forgetFetched(electronUpdater.autoUpdater);
     try {
       macKeeper?.fits();
     } catch (error) {
@@ -482,6 +484,10 @@ function ready(): void {
           onReady: ({ version }) => {
             liveWindow()?.webContents.send(Channel.updateReady);
             autoInstall.ready(version);
+          },
+          onWithdrawn: ({ version }) => {
+            liveWindow()?.webContents.send(Channel.updateReady);
+            autoInstall.withdrawn(version);
           },
           onStatus: (status) => liveWindow()?.webContents.send(Channel.updateStatus, status),
           onRefused: ({ version, message }) => {

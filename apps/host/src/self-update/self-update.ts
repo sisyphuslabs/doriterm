@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { RELEASE_PUBLIC_KEYS, verifyRelease } from "@doriface/crypto";
-import { compareVersions, type HostManifest, hostTarget, parseHostManifest } from "./manifest.ts";
+import { compareVersions } from "@doriface/protocol/release-version";
+import { type HostManifest, hostTarget, parseHostManifest } from "./manifest.ts";
 import { inRollout } from "./rollout.ts";
 import { afterVerified, olderThanSeen, readSeen, writeSeen } from "./seen.ts";
 

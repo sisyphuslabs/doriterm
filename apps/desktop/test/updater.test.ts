@@ -140,7 +140,7 @@ describe("UpdateWatch", () => {
     expect(w.ready).toEqual([{ version: "0.1.17" }]);
     expect(w.timer.live()).toEqual([]);
     w.updates.check();
-    expect(w.calls.checks).toBe(1);
+    expect([w.calls.checks, w.updates.status]).toEqual([2, { state: "ready", version: "0.1.17" }]);
     expect(w.updates.install()).toBe(true);
     expect(w.calls.installs).toBe(1);
   });
@@ -675,7 +675,7 @@ describe("UpdateWatch", () => {
   );
 });
 
-test("a version is below a floor by its numbers, and a prerelease is below its own release", () => {
+test("a version is below a floor by its numbers, and a prerelease is below its own release and later prereleases", () => {
   const cases: [string, string, boolean][] = [
     ["0.1.9", "0.1.10", true],
     ["0.1.10", "0.1.10", false],
@@ -683,6 +683,8 @@ test("a version is below a floor by its numbers, and a prerelease is below its o
     ["1.0.0", "0.9.9", false],
     ["0.1.10-rc.1", "0.1.10", true],
     ["0.1.10", "0.1.10-rc.1", false],
+    ["0.1.10-beta.2", "0.1.10-beta.10", true],
+    ["0.1.10-beta.10", "0.1.10-beta.2", false],
   ];
   for (const [version, floor, below] of cases)
     expect([version, floor, isBelow(version, floor)]).toEqual([version, floor, below]);

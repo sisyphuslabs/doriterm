@@ -191,6 +191,36 @@ describe("Install updates automatically", () => {
     expect(live().map((entry) => entry.ms)).toEqual([POLL_MS]);
   });
 
+  test("a newer release taking its place ends the wait and closes its toast, and is waited for once it is ready (#5747)", () => {
+    const { auto, notices, installed, live } = rig();
+    auto.ready("0.1.4");
+    auto.withdrawn("0.1.4");
+    expect({ waiting: live().length, last: notices.at(-1) }).toEqual({
+      waiting: 0,
+      last: { kind: "postponed", version: "0.1.4" },
+    });
+    auto.ready("0.1.5");
+    expect({ waiting: live().length, last: notices.at(-1), installed }).toEqual({
+      waiting: 1,
+      last: { kind: "ready", version: "0.1.5", automatic: true },
+      installed: [],
+    });
+  });
+
+  test("a newer release taking its place during the countdown stops the restart and closes the warning once (#5747)", () => {
+    const { auto, state, notices, installed, live, tick } = rig();
+    auto.ready("0.1.4");
+    state.idle = AWAY_MS;
+    tick();
+    expect(notices.at(-1)).toMatchObject({ kind: "restarting" });
+    auto.withdrawn("0.1.4");
+    expect({ waiting: live().length, closed: notices.filter(({ kind }) => kind === "postponed"), installed }).toEqual({
+      waiting: 0,
+      closed: [{ kind: "postponed", version: "0.1.4" }],
+      installed: [],
+    });
+  });
+
   test("an install that finds nothing staged leaves no timer behind", () => {
     const { auto, state, installed, tick, live } = rig({ installs: false });
     auto.ready("0.2.0");

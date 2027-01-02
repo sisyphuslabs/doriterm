@@ -329,7 +329,7 @@
       "id": "desktop-update",
       "spec": "specs/tla/desktop-update.tla.ts",
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "A verified release is staged once and stays offered; one install runs at a time, and a refused one can be asked for again; one verification runs at a time, and no check or download starts while it is pending; a check or a download of a channel left since counts for nothing"
+      "description": "A verified release is staged once and stays offered until a newer one takes its place, never under an installer, and one lost that way is checked for again; one install runs at a time, and a refused one can be asked for again; one verification runs at a time, and no check or download starts while it is pending; a check or a download of a channel left since counts for nothing"
     },
     {
       "id": "mac-app-keeper",
@@ -345,14 +345,15 @@
     {
       "id": "update-watch-real",
       "spec": "specs/tla/update-watch-real.tla.ts",
+      "timeoutMs": 240000,
       "watch": ["apps/desktop/src/main/updater.ts"],
-      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, installs it at most once, offers nothing of a channel left since, verifies one file at a time, arms the stall timer only while downloading, shows a stalled download again once it moves, and downloads nothing below the feed's floor"
+      "description": "The real UpdateWatch offers only a release whose file is on disk and passed its check, gives it up only for a newer one and tells the page, installs it at most once, offers nothing of a channel left since, verifies one file at a time, arms the stall timer only while downloading, shows a stalled download again once it moves, and downloads nothing below the feed's floor"
     },
     {
       "id": "auto-install",
       "spec": "specs/tla/auto-install.tla.ts",
       "watch": ["apps/desktop/src/main/auto-install.ts", "apps/desktop/src/main/main.ts"],
-      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed or was refused before, even when that happens while it waits"
+      "description": "An automatic install keeps one timer, restarts only while on and unused, and never for a release that failed or was refused before, even when that happens while it waits, nor for one a newer release took the place of"
     },
     {
       "id": "push-presence",

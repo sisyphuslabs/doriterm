@@ -91,7 +91,7 @@ function stalledThenDownloaded({ stage, checkOut = false }: { stage?: () => void
     await entered;
   };
   const live = (): number => timers.filter((timer) => timer.live).length;
-  return { updates, emit, calls, verifications, verified, failed, staged, ready, live };
+  return { updates, updater, emit, calls, verifications, verified, failed, staged, ready, live };
 }
 
 describe("UpdateWatch: what arrives while a finished download is being verified", () => {
@@ -141,6 +141,20 @@ describe("UpdateWatch: what arrives while a finished download is being verified"
     });
   });
 
+  // electron-updater answers downloadUpdate with the transfer that still runs, so the newer one would never arrive.
+  test("it stays ready when a newer one is offered while its own transfer still ends, and a later check takes that up", async () => {
+    const { updates, emit, calls, verified } = stalledThenDownloaded();
+    await verified(0);
+    updates.check();
+    emit("update-available", { version: NEWER.version });
+    expect({ status: updates.status, downloads: calls.downloads }).toEqual({
+      status: { state: "ready", version: "2.0.0" },
+      downloads: 1,
+    });
+    updates.check();
+    expect(calls.checks).toBe(3);
+  });
+
   // A failed verification deletes the file it checked (update-verify.ts), so the same file is never verified twice.
   test("the same file finishing again, during its verification or after it, starts no second verification and stages once", async () => {
     let handedOver = 0;
@@ -176,14 +190,17 @@ describe("UpdateWatch: what arrives while a finished download is being verified"
 // quitAndInstall installs the file electron-updater downloaded last, whatever the watch staged before it.
 describe("UpdateWatch: another release finishing after one was staged", () => {
   test("it is not offered while it is checked, and takes the staged release's place once it passes", async () => {
-    const { updates, emit, calls, verified, ready } = stalledThenDownloaded();
+    const { updates, updater, emit, calls, verified, ready } = stalledThenDownloaded({ stage: () => undefined });
     await verified(0);
+    expect(updater.autoInstallOnAppQuit).toBe(true);
     emit("update-downloaded", NEWER);
     expect({ status: updates.status, installed: updates.install(), installs: calls.installs }).toEqual({
       status: { state: "downloading", version: "2.1.0", percent: 100 },
       installed: false,
       installs: 0,
     });
+    // On macOS electron-updater would hand the unchecked file to Squirrel.Mac.
+    expect(updater.autoInstallOnAppQuit).toBe(false);
     await verified(1);
     expect({ status: updates.status, ready }).toEqual({
       status: { state: "ready", version: "2.1.0" },

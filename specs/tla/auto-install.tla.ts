@@ -64,12 +64,19 @@ export const launchAfterFailure = () => {
 export const launchClean = () => {
   if (!launched) launched = true;
 };
-// UpdateWatch reaches ready once; onReady hands the version to AutoInstall.ready.
+// UpdateWatch reaches ready; onReady hands the version to AutoInstall.ready.
 export const stage = () => {
   if (launched && !staged) {
     staged = true;
     waiting = mayInstall();
     wait();
+  }
+};
+// A newer release takes the staged one's place (#5747), never once that installs: onWithdrawn has its wait end.
+export const withdrawn = () => {
+  if (staged && !installing) {
+    staged = false;
+    stop();
   }
 };
 // setAutoInstall saves the switch, then calls changed with the staged release; the page may save on while it is on.

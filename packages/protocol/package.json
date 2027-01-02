@@ -13,7 +13,8 @@
     ".": "./src/index.ts",
     "./desktop": "./src/desktop/index.ts",
     "./layout": "./src/layout/index.ts",
-    "./panels": "./src/panels/index.ts"
+    "./panels": "./src/panels/index.ts",
+    "./release-version": "./src/release-version.ts"
   },
   "scripts": {
     "gen:api": "bun scripts/gen-api.ts && bun scripts/gen-mcp-tools.ts",
