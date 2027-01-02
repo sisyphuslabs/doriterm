@@ -1,46 +1,51 @@
 import type { HcConnection } from "@doriface/client";
-import type { ChangesFile } from "@doriface/protocol/panels";
+import { messageOf } from "@doriface/protocol";
+import type { ChangesSummary } from "@doriface/protocol/panels";
 import type { Command } from "@doriface/ui";
-import { useEffect, useState } from "react";
-import { readChanges } from "../changes/read-changes.ts";
+import { useMemo } from "react";
+import { type GitRead, readChanges } from "../changes/read-changes.ts";
 import type { FileRoot } from "./palette-files.ts";
+import { useLatestRead } from "./use-latest-read.ts";
 
 const CHANGE = "change:";
 
-/** The active space's changed files, read once each time the palette opens for them; null until read, or when git refused. */
-export function useSpaceChanges(
-  connection: HcConnection,
-  root: FileRoot | null,
-  wanted: boolean,
-): readonly ChangesFile[] | null {
-  const [files, setFiles] = useState<readonly ChangesFile[] | null>(null);
+/** What came of reading the active space's changes; a space without a folder has none to read. */
+export type SpaceChanges = GitRead<ChangesSummary> | { readonly kind: "no folder" | "reading" };
+
+const READING: SpaceChanges = { kind: "reading" };
+const NO_FOLDER: SpaceChanges = { kind: "no folder" };
+
+/** The active space's changes, read once each time the palette opens for them (`wanted`). */
+export function useSpaceChanges(connection: HcConnection, root: FileRoot | null, wanted: boolean): SpaceChanges {
   const machine = root?.machine ?? null;
   const dir = root?.dir;
-  useEffect(() => {
-    if (!wanted || dir === undefined || dir === "") return;
-    let live = true;
-    readChanges(connection, dir, machine).then(
-      (read) => live && setFiles(read.kind === "read" ? read.value.files : null),
-      () => live && setFiles(null),
-    );
-    return () => {
-      live = false;
-    };
+  const read = useMemo(() => {
+    if (!wanted || dir === undefined) return null;
+    return (): Promise<SpaceChanges> =>
+      readChanges(connection, dir, machine).catch((cause: unknown) => ({ kind: "refused", reason: messageOf(cause) }));
   }, [connection, machine, dir, wanted]);
-  return files;
+  const changes = useLatestRead(read);
+  return dir === undefined ? NO_FOLDER : (changes ?? READING);
+}
+
+/** The one row that stands for changes that are not there, and why. */
+function instead(changes: SpaceChanges): Pick<Command, "label" | "hint"> {
+  switch (changes.kind) {
+    case "reading":
+      return { label: "Reading the space's changes…" };
+    case "no folder":
+      return { label: "Can't read changes", hint: "This space has no folder" };
+    case "refused":
+      return { label: "Can't read changes", hint: changes.reason };
+    case "read":
+      return { label: "No changed files in this space" };
+  }
 }
 
 /** The Changes group: one row per changed file, saying how it changed; one disabled row when there is nothing to show. */
-export function changesGroup(files: readonly ChangesFile[] | null): readonly Command[] {
-  if (files === null || files.length === 0)
-    return [
-      {
-        id: `${CHANGE}none`,
-        label: files === null ? "Reading the space's changes…" : "No changed files in this space",
-        group: "Changes",
-        disabled: true,
-      },
-    ];
+export function changesGroup(changes: SpaceChanges): readonly Command[] {
+  const files = changes.kind === "read" ? changes.value.files : [];
+  if (files.length === 0) return [{ id: `${CHANGE}none`, group: "Changes", disabled: true, ...instead(changes) }];
   return files.map((file) => ({
     id: `${CHANGE}${file.path}`,
     label: file.path,
