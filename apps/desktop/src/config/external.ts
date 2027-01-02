@@ -7,7 +7,3 @@ export function allowedExternal(candidate: string): string | undefined {
   if (url === null || url.protocol !== "https:" || url.username !== "" || url.password !== "") return undefined;
   return EXTERNAL_HOSTS.some((host) => url.hostname === host) ? url.href : undefined;
 }
-
-export function isAllowedExternal(candidate: string): boolean {
-  return allowedExternal(candidate) !== undefined;
-}

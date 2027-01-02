@@ -1,4 +1,4 @@
-export { base32Decode, base32Encode, base64urlDecode, base64urlEncode, bytesEqual, concatBytes } from "./encoding.ts";
+export { base32Encode, base64urlDecode, base64urlEncode, bytesEqual, concatBytes } from "./encoding.ts";
 export {
   ed25519FromSecret,
   fingerprintOf,
@@ -62,11 +62,9 @@ export {
   createPairingOffer,
   DEFAULT_PAIRING_WEB_ORIGIN,
   DEFAULT_RELAY_URL,
-  encodePairSlot,
   formatPairingCode,
   generatePairingCode,
   normalizePairingCode,
-  PAIR_SLOT_CLEAR,
   generateLinkSecret,
   LINK_SECRET_LENGTH,
   PAIRING_ALPHABET,
@@ -90,7 +88,6 @@ export {
 export { agentPairingCode, inviteIdOf } from "./pairing-keys.ts";
 export {
   decodeHello,
-  decodeReply,
   decodeReplyPayload,
   encodePairingHello,
   encodeReply,
@@ -145,7 +142,7 @@ export {
   type ResumeKeys,
 } from "./resume.ts";
 export { generateKeyPair } from "./generate-key-pair.ts";
-export { generateWebCryptoStaticKey, rawStaticKey, webCryptoStaticKey, type StaticKey } from "./static-key.ts";
+export { rawStaticKey, webCryptoStaticKey, type StaticKey } from "./static-key.ts";
 export { MAX_PLAINTEXT, REKEY_INTERVAL } from "./transport.ts";
 export {
   decodeRestoreFrame,

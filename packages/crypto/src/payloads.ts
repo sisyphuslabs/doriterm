@@ -240,7 +240,3 @@ export function decodeReplyPayload(payload: Uint8Array, options: { readonly reco
   }
   return { ...reply, record: rest.slice() };
 }
-
-export function decodeReply(payload: Uint8Array): readonly string[] {
-  return decodeReplyPayload(payload).lanUrls;
-}
