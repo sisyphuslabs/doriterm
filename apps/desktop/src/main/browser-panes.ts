@@ -13,6 +13,7 @@ import { readSaved, writeSaved } from "./window-state.ts";
 export function browserPanes(
   window: () => BrowserWindow | undefined,
   turnsFile: string,
+  takeGesture: (contentsId: number) => boolean = () => false,
 ): {
   readonly views: BrowserViews;
   readonly agents: PaneCdpGateway;
@@ -27,6 +28,7 @@ export function browserPanes(
     (id, chord) => window()?.webContents.send(BrowserChannel.key, id, chord),
     (id) => agents.granted(id),
     (id, found) => window()?.webContents.send(BrowserChannel.found, id, found),
+    takeGesture,
   );
   const agents = new PaneCdpGateway(
     (id) => views.contents(id),

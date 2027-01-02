@@ -1,5 +1,11 @@
 import { session, WebContentsView, type BrowserWindow, type WebContents } from "electron";
 import {
+  browserWindowOpen,
+  isBlankPopupUrl,
+  MAX_POPUPS_PER_PANE,
+  popupWindowOptions,
+} from "../config/browser-popup.ts";
+import {
   browsableUrl,
   chordKey,
   EDITING_SCRIPT,
@@ -35,8 +41,9 @@ const lock = (event: { preventDefault(): void }, url: string): void => {
   if (browsableUrl(url) === null) event.preventDefault();
 };
 
-/** A page's own attempts to leave the web (file:, a custom scheme) are refused; a popup opens in the same pane. */
-function hardenPage(contents: WebContents): void {
+/** Locks a popup window opened by a browser pane to http(s) and prevents nested popups. */
+function hardenPopup(popup: BrowserWindow): void {
+  const contents = popup.webContents;
   contents.on("will-navigate", lock);
   contents.on("will-redirect", lock);
   contents.on("will-attach-webview", (event) => event.preventDefault());
@@ -44,6 +51,53 @@ function hardenPage(contents: WebContents): void {
     const target = browsableUrl(url);
     if (target !== null) void contents.loadURL(target);
     return { action: "deny" };
+  });
+}
+
+interface PagePopupOptions {
+  readonly driven: () => boolean;
+  readonly shown: () => boolean;
+  readonly openPopups: () => number;
+  readonly takeGesture: () => boolean;
+  readonly parent: () => BrowserWindow | undefined;
+  readonly onPopup: (popup: BrowserWindow) => void;
+}
+
+/**
+ * Keeps a browser pane's page on http(s): file: and custom schemes are refused, regular new-tab links load in the same
+ * pane, and user-initiated popup windows (such as OAuth sign-in dialogs) open as hardened child windows with `opener`.
+ */
+function hardenPage(contents: WebContents, popups: PagePopupOptions): void {
+  contents.on("will-navigate", lock);
+  contents.on("will-redirect", lock);
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.setWindowOpenHandler(({ url, disposition, features }) => {
+    const driven = popups.driven();
+    const shown = popups.shown();
+    const openPopups = popups.openPopups();
+    // Consume the main-process input gesture only when every other popup gate already passes.
+    const gesture =
+      disposition === "new-window" &&
+      !driven &&
+      shown &&
+      openPopups < MAX_POPUPS_PER_PANE &&
+      (browsableUrl(url) !== null || isBlankPopupUrl(url))
+        ? popups.takeGesture()
+        : false;
+    const decision = browserWindowOpen({ url, disposition, features, driven, shown, gesture, openPopups });
+    if (decision.kind === "navigate") {
+      void contents.loadURL(decision.url);
+      return { action: "deny" };
+    }
+    if (decision.kind === "deny") return { action: "deny" };
+    return {
+      action: "allow",
+      overrideBrowserWindowOptions: popupWindowOptions(decision.width, decision.height, PARTITION, popups.parent()),
+    };
+  });
+  contents.on("did-create-window", (popup) => {
+    hardenPopup(popup);
+    popups.onPopup(popup);
   });
 }
 
@@ -63,6 +117,7 @@ export class BrowserViews {
   readonly #keyed: (id: string, chord: KeyChord) => void;
   readonly #driven: (id: string) => boolean;
   readonly #found: (id: string, found: BrowserFound) => void;
+  readonly #takeGesture: (contentsId: number) => boolean;
   /** A key handed back to a page whose text field holds the caret (`ask`), by pane: it passes once, untouched. */
   readonly #replay = new Map<string, string>();
   /** The keys the app binds to its own actions (`chordKey`): a page holding the keyboard hands them to the app. */
@@ -74,6 +129,8 @@ export class BrowserViews {
   #locked = false;
   /** The panes whose page the person has: the address it was loaded from, and how that went. */
   readonly #handed = new Map<string, { readonly url: string | null; readonly page: Promise<HandedPage> }>();
+  /** Popup windows opened by each pane, closed whenever the pane closes, reloads anew, or is dropped. */
+  readonly #popups = new Map<string, Set<BrowserWindow>>();
 
   /**
    * `closed` runs as a view is destroyed, so whatever was granted on it (#3207) ends with it. `focused` runs as a view's
@@ -87,6 +144,7 @@ export class BrowserViews {
     keyed: (id: string, chord: KeyChord) => void = () => {},
     driven: (id: string) => boolean = () => false,
     found: (id: string, found: BrowserFound) => void = () => {},
+    takeGesture: (contentsId: number) => boolean = () => false,
   ) {
     this.#window = window;
     this.#report = report;
@@ -95,6 +153,7 @@ export class BrowserViews {
     this.#keyed = keyed;
     this.#driven = driven;
     this.#found = found;
+    this.#takeGesture = takeGesture;
   }
 
   /** The keys the app's page binds to its own actions, as it last sent them. */
@@ -176,9 +235,15 @@ export class BrowserViews {
     return this.#handed.get(id)?.page.catch((): HandedPage => "failed") ?? Promise.resolve("failed");
   }
 
-  /** The person gave pane `id` back: the next hand-over loads its page anew again. */
+  /** The person gave pane `id` back: close open popups and let the next hand-over load its page anew again. */
   givenBack(id: string): void {
+    this.#closePopups(id);
     this.#handed.delete(id);
+  }
+
+  /** Closes every popup window opened by pane `id`, such as when an agent is granted control of the pane. */
+  closePopups(id: string): void {
+    this.#closePopups(id);
   }
 
   /** Closes pane `id`'s view for good and puts an empty one in its place. */
@@ -186,6 +251,7 @@ export class BrowserViews {
     const old = this.#views.get(id);
     if (old === undefined) return undefined;
     const shown = this.#shown.has(id);
+    this.#closePopups(id);
     this.hide(id);
     this.#views.delete(id);
     // A page may ask to stay as it closes; this one is not asked.
@@ -255,9 +321,42 @@ export class BrowserViews {
 
   /** Takes pane `id`'s view off the window and forgets it; what was granted on it ends. */
   #drop(id: string): void {
+    this.#closePopups(id);
     this.hide(id);
     if (this.#views.has(id)) this.#closed(id);
     this.#views.delete(id);
+  }
+
+  #openPopupCount(id: string): number {
+    const list = this.#popups.get(id);
+    if (list === undefined) return 0;
+    let count = 0;
+    for (const popup of list) {
+      if (!popup.isDestroyed()) count += 1;
+    }
+    return count;
+  }
+
+  #trackPopup(id: string, popup: BrowserWindow): void {
+    let list = this.#popups.get(id);
+    if (list === undefined) {
+      list = new Set();
+      this.#popups.set(id, list);
+    }
+    list.add(popup);
+    popup.once("closed", () => {
+      list.delete(popup);
+      if (list.size === 0 && this.#popups.get(id) === list) this.#popups.delete(id);
+    });
+  }
+
+  #closePopups(id: string): void {
+    const list = this.#popups.get(id);
+    if (list === undefined) return;
+    this.#popups.delete(id);
+    for (const popup of list) {
+      if (!popup.isDestroyed()) popup.destroy();
+    }
   }
 
   /** The page of pane `id`'s `view` is gone though nobody closed the pane: an empty view takes its place. */
@@ -305,7 +404,14 @@ export class BrowserViews {
       },
     });
     const contents = view.webContents;
-    hardenPage(contents);
+    hardenPage(contents, {
+      driven: () => this.#driven(id),
+      shown: () => this.#shown.has(id),
+      openPopups: () => this.#openPopupCount(id),
+      takeGesture: () => this.#takeGesture(contents.id),
+      parent: this.#window,
+      onPopup: (popup) => this.#trackPopup(id, popup),
+    });
     const report = (): void => this.#tell(id);
     // Chromium keeps zoom per site: a page of another site would show at its own, so the pane's is put back.
     const zoom = (): void => contents.setZoomFactor(this.#zoom.get(id) ?? 1);

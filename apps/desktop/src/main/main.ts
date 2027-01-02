@@ -202,7 +202,7 @@ const {
   views: browserViews,
   agents: paneCdp,
   turns: handedTurns,
-} = browserPanes(liveWindow, savedFile("handed-pages.json"));
+} = browserPanes(liveWindow, savedFile("handed-pages.json"), (contentsId) => gestures.take(contentsId));
 
 /** The app has one window: brings it back when it exists and creates it, at `path`, only when it does not. */
 

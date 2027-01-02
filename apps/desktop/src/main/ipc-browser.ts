@@ -51,10 +51,13 @@ export function registerBrowserIpc(
     if (parsed === null) throw new Error("the app's keys are a short list of key chords");
     views.setKeys(parsed);
   });
-  ipcMain.handle(BrowserChannel.grant, (event, id: unknown, key: unknown) => {
+  ipcMain.handle(BrowserChannel.grant, async (event, id: unknown, key: unknown) => {
     assertAppFrame(event, origin);
     if (typeof key !== "string") throw new Error("a grant key is a SHA-256 in hex");
-    return agents.grant(paneId(id), key);
+    const pane = paneId(id);
+    const granted = await agents.grant(pane, key);
+    views.closePopups(pane);
+    return granted;
   });
   ipcMain.handle(BrowserChannel.revoke, (event, id: unknown) => {
     assertAppFrame(event, origin);

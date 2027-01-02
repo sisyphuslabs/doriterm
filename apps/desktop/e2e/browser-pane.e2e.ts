@@ -1,6 +1,7 @@
 import { encodeRequest, parseJsonRpc } from "@doriface/protocol";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -275,6 +276,277 @@ test("a page that closes itself leaves its pane ready for the next address, and 
       await expect.poll(() => quit, { timeout: 10_000 }).toBe(true);
     } finally {
       if (!quit) running.kill("SIGKILL");
+    }
+  } finally {
+    server.close();
+    await hc.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const popupBrowserLayout = (children: readonly object[]) => ({
+  spaces: [
+    {
+      id: "spc-o",
+      name: "web",
+      folder: "",
+      tabs: [{ id: "tb-o", name: "page", root: { id: "s-o", type: "row", children } }],
+    },
+  ],
+});
+
+test("OAuth popup windows enforce gesture, chrome pinning, popup cap, nested lock, and lifecycle cleanup", async () => {
+  test.setTimeout(120_000);
+  const dir = mkdtempSync(join(tmpdir(), "dd-oauth-popup-"));
+  const parentHtml = `<!doctype html><title>App</title>
+    <style>button, a { display: block; width: 220px; height: 28px; margin: 4px 0; }</style>
+    <button id="btn-direct">Direct OAuth</button>
+    <button id="btn-blank">Blank OAuth</button>
+    <button id="btn-stay-1">Stay 1</button>
+    <button id="btn-stay-2">Stay 2</button>
+    <button id="btn-stay-3">Stay 3</button>
+    <a id="blank-link" href="/linked" target="_blank">open link</a>
+    <script>
+      window.__messages = [];
+      window.__lastOpened = null;
+      window.addEventListener("message", (event) => {
+        if (event.origin === location.origin) window.__messages.push(event.data);
+      });
+      document.getElementById("btn-direct").addEventListener("click", () => {
+        window.__lastOpened = window.open("/oauth-popup", "oauth", "width=480,height=600,popup") !== null;
+      });
+      document.getElementById("btn-blank").addEventListener("click", () => {
+        const popup = window.open("about:blank", "oauth-blank", "width=480,height=600,popup");
+        window.__lastOpened = popup !== null;
+        if (popup !== null) popup.location.href = "/oauth-popup?via=blank";
+      });
+      document.getElementById("btn-stay-1").addEventListener("click", () => {
+        window.__lastOpened =
+          window.open(
+            "/stay?n=1",
+            "stay-1",
+            "alwaysOnTop=yes,fullscreenable=yes,frame=no,transparent=yes,modal=yes,width=9999,height=10,popup",
+          ) !== null;
+      });
+      document.getElementById("btn-stay-2").addEventListener("click", () => {
+        window.__lastOpened = window.open("/stay?n=2", "stay-2", "width=460,height=520,popup") !== null;
+      });
+      document.getElementById("btn-stay-3").addEventListener("click", () => {
+        window.__lastOpened = window.open("/stay?n=3", "stay-3", "width=460,height=520,popup") !== null;
+      });
+    </script>`;
+  const popupHtml = `<!doctype html><title>OAuth</title><script>
+    if (window.opener) {
+      window.opener.postMessage({ ok: true, search: location.search }, location.origin);
+      window.close();
+    }
+  </script>`;
+  const stayHtml = `<!doctype html><title>Stay</title><p>stay</p>`;
+  const server = createServer((request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    if (request.url?.startsWith("/oauth-popup")) response.end(popupHtml);
+    else if (request.url?.startsWith("/stay")) response.end(stayHtml);
+    else if (request.url === "/nested") response.end("<!doctype html><title>Nested</title><p>nested</p>");
+    else if (request.url === "/linked") response.end("<!doctype html><title>Linked</title><p>linked</p>");
+    else response.end(parentHtml);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const base = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
+  const hc = scratchHcSession();
+  try {
+    const env = Object.fromEntries(
+      Object.entries({ ...process.env, ...hc.env }).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
+    );
+    const call = (method: string, params: object): Record<string, unknown> => {
+      const reply = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
+        env,
+        input: `${encodeRequest(1, method, params)}\n`,
+        encoding: "utf8",
+      });
+      const line = reply.split("\n").find((each) => each.startsWith("{"));
+      if (line === undefined || parseJsonRpc(line).kind !== "success") throw new Error(`${method} failed: ${reply}`);
+      return Object(Reflect.get(Object(JSON.parse(line)), "result"));
+    };
+    const setDoc = (name: string, value: object): void => {
+      for (let tries = 0; tries < 20; tries += 1) {
+        const current = call("doc.get", { name });
+        const reply = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
+          env,
+          input: `${encodeRequest(1, "doc.set", { name, version: Number(current["version"] ?? 0), value })}\n`,
+          encoding: "utf8",
+        });
+        const line = reply.split("\n").find((each) => each.startsWith("{"));
+        if (line !== undefined && parseJsonRpc(line).kind === "success") return;
+      }
+      throw new Error(`doc.set failed for ${name}`);
+    };
+    setDoc(
+      "herdr-app",
+      popupBrowserLayout([
+        { id: "p-o", type: "block", content: { mod: "doriterm.browser", props: { url: `${base}/` } } },
+      ]),
+    );
+
+    const app = await electron.launch(await launchOptions([`--user-data-dir=${join(dir, "profile")}`], { env }));
+    try {
+      const page = await app.firstWindow();
+      await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
+      await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 60_000 });
+      await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([`${base}/`]);
+
+      const clickPaneElement = async (elementId: string): Promise<void> => {
+        await app.evaluate(async ({ BrowserWindow, WebContentsView }, id) => {
+          const mainWin = BrowserWindow.getAllWindows().find((win) =>
+            win.contentView.children.some((child) => child instanceof WebContentsView),
+          );
+          const view = mainWin?.contentView.children.find((child) => child instanceof WebContentsView);
+          if (!(view instanceof WebContentsView)) throw new Error("the pane has no view");
+          const point = (await view.webContents.executeJavaScript(`(() => {
+            const rect = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect();
+            return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+          })()`)) as { x: number; y: number };
+          const press = { x: point.x, y: point.y, button: "left", clickCount: 1 } as const;
+          view.webContents.focus();
+          view.webContents.sendInputEvent({ type: "mouseDown", ...press });
+          view.webContents.sendInputEvent({ type: "mouseUp", ...press });
+        }, elementId);
+      };
+      const paneEval = <T>(code: string): Promise<T> =>
+        app.evaluate(async ({ BrowserWindow, WebContentsView }, script) => {
+          const mainWin = BrowserWindow.getAllWindows().find((win) =>
+            win.contentView.children.some((child) => child instanceof WebContentsView),
+          );
+          const view = mainWin?.contentView.children.find((child) => child instanceof WebContentsView);
+          if (!(view instanceof WebContentsView)) throw new Error("the pane has no view");
+          return (await view.webContents.executeJavaScript(script)) as T;
+        }, code);
+      const windowCount = (): Promise<number> =>
+        app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+      const popupWindows = () =>
+        app.evaluate(({ BrowserWindow, WebContentsView }) => {
+          const mainWin = BrowserWindow.getAllWindows().find((win) =>
+            win.contentView.children.some((child) => child instanceof WebContentsView),
+          );
+          return BrowserWindow.getAllWindows()
+            .filter((win) => win !== mainWin)
+            .map((win) => ({
+              url: win.webContents.getURL(),
+              alwaysOnTop: win.isAlwaysOnTop(),
+              fullscreenable: win.isFullScreenable(),
+              modal: win.isModal(),
+              closable: win.isClosable(),
+              movable: win.isMovable(),
+              minimizable: win.isMinimizable(),
+              maximizable: win.isMaximizable(),
+              minSize: win.getMinimumSize(),
+              maxSize: win.getMaximumSize(),
+            }));
+        });
+
+      // 1. Script-only window.open without a main-process input gesture is denied and never overwrites the pane.
+      const withoutGesture = await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+        const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+          (each) => each instanceof WebContentsView,
+        );
+        if (!(view instanceof WebContentsView)) throw new Error("the pane has no view");
+        return (await view.webContents.executeJavaScript(
+          'window.open("/oauth-popup", "no-gesture", "width=480,height=600,popup") !== null',
+          true,
+        )) as boolean;
+      });
+      expect(withoutGesture).toBe(false);
+      expect(await windowCount()).toBe(1);
+      expect(await viewUrls(app)).toEqual([`${base}/`]);
+
+      // 2. Real clicks trigger direct and about:blank OAuth popups that postMessage back and close cleanly.
+      await clickPaneElement("btn-direct");
+      await expect.poll(() => paneEval<unknown[]>("window.__messages")).toEqual([{ ok: true, search: "" }]);
+      await expect.poll(windowCount).toBe(1);
+
+      await clickPaneElement("btn-blank");
+      await expect
+        .poll(() => paneEval<unknown[]>("window.__messages"))
+        .toEqual([
+          { ok: true, search: "" },
+          { ok: true, search: "?via=blank" },
+        ]);
+      await expect.poll(windowCount).toBe(1);
+
+      // 3. Pinned chrome options override hostile features, and nested window.open stays inside the popup.
+      await clickPaneElement("btn-stay-1");
+      await expect.poll(windowCount).toBe(2);
+      await expect
+        .poll(async () => (await popupWindows())[0])
+        .toEqual({
+          url: `${base}/stay?n=1`,
+          alwaysOnTop: false,
+          fullscreenable: false,
+          modal: false,
+          closable: true,
+          movable: true,
+          minimizable: true,
+          maximizable: true,
+          minSize: [360, 400],
+          maxSize: [1200, 900],
+        });
+      await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+        const mainWin = BrowserWindow.getAllWindows().find((win) =>
+          win.contentView.children.some((child) => child instanceof WebContentsView),
+        );
+        const popup = BrowserWindow.getAllWindows().find((win) => win !== mainWin);
+        if (popup === undefined) throw new Error("expected an open popup");
+        await popup.webContents.executeJavaScript('window.open("/nested", "n", "width=400,height=400,popup")', true);
+      });
+      await expect.poll(async () => (await popupWindows())[0]?.url).toBe(`${base}/nested`);
+      expect(await windowCount()).toBe(2);
+
+      // 4. Per-pane concurrent popup cap (2): second popup opens, third real click is denied.
+      await clickPaneElement("btn-stay-2");
+      await expect.poll(windowCount).toBe(3);
+      await clickPaneElement("btn-stay-3");
+      await expect.poll(() => paneEval<boolean>("window.__lastOpened")).toBe(false);
+      expect(await windowCount()).toBe(3);
+
+      // 5. Granting the pane to an agent closes all open popups before the agent gets control.
+      const key = createHash("sha256").update("popup-handoff-secret").digest("hex");
+      setDoc("doriterm.ui", {
+        holds: { "local/tb-o/p-o": { kind: "agent", terminal: "t7", key, at: Date.now() } },
+      });
+      await expect
+        .poll(
+          () => {
+            const holds = Object(Reflect.get(Object(call("doc.get", { name: "doriterm.ui" })["value"]), "holds"));
+            return typeof Reflect.get(Object(Reflect.get(Object(holds["local/tb-o/p-o"]), "endpoint")), "port");
+          },
+          { timeout: 30_000 },
+        )
+        .toBe("number");
+      await expect.poll(windowCount).toBe(1);
+
+      // Release the agent hold, open a fresh popup, then close the pane and confirm the popup closes with it.
+      setDoc("doriterm.ui", { holds: {} });
+      await expect(page.getByText("t7 is driving this pane")).toHaveCount(0, { timeout: 30_000 });
+      await clickPaneElement("btn-stay-2");
+      await expect.poll(windowCount).toBe(2);
+      setDoc("herdr-app", popupBrowserLayout([]));
+      await expect.poll(windowCount, { timeout: 30_000 }).toBe(1);
+
+      // 6. Regular target=_blank link still opens inside the same pane without spawning a popup window.
+      setDoc(
+        "herdr-app",
+        popupBrowserLayout([
+          { id: "p-o2", type: "block", content: { mod: "doriterm.browser", props: { url: `${base}/` } } },
+        ]),
+      );
+      await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([`${base}/`]);
+      await clickPaneElement("blank-link");
+      await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([`${base}/linked`]);
+      expect(await windowCount()).toBe(1);
+    } finally {
+      await app.close();
     }
   } finally {
     server.close();
