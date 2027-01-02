@@ -58,7 +58,9 @@ scenario("automatic machine add and remove in hc", ["join", "revoke", "leave", "
       const lists = await Promise.all(["a", "b", "c"].map((name) => machineIds(hosts, name)));
       return lists.every((ids) => !ids.includes(dCore));
     });
-    expect((await hosts.host("c").cli("mesh", "leave")).exit).toBe(0);
+    const left = await hosts.host("c").cli("mesh", "leave");
+    // Whoever dialed the session between them, a machine that takes the leave says so before it closes (#5490).
+    expect([left.exit, left.stdout]).toEqual([0, expect.stringContaining("left the mesh: 2 of 2 members confirmed")]);
     await hosts.until("c's machines gone, and c gone from a and b", async () => {
       const lists = await Promise.all(["a", "b"].map((name) => machineIds(hosts, name)));
       return (await machineIds(hosts, "c")).length === 0 && lists.every((ids) => !ids.includes(cCore));
