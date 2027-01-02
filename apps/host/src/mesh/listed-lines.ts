@@ -12,6 +12,10 @@ export interface MeshEntry {
   readonly hostId: string;
 }
 
+/** Whether herdr neither has the line nor is dialing it. */
+export const isDown = ({ machine }: MeshEntry): boolean =>
+  machine.state !== "connected" && machine.state !== "connecting";
+
 export interface ListedLinesOptions {
   readonly machines: HcMachines;
   readonly program: string;
@@ -59,17 +63,28 @@ export class ListedLines {
     this.#listed = listed;
   }
 
-  /** A status read's refresh: past `LIVE_LINES_MS`, or when herdr fails, `latest` keeps the last list. */
-  async refresh(): Promise<void> {
-    const deadline = Promise.withResolvers<undefined>();
-    const cancel = this.#options.clock.after(LIVE_LINES_MS, () => deadline.resolve(undefined));
+  /** The line to `hostId` herdr lists now, if it is down; none where herdr does not answer, whatever it listed before. */
+  async downLine(hostId: string): Promise<MeshEntry | undefined> {
+    if (!(await this.refresh())) return undefined;
+    return this.#listed.find((entry) => entry.hostId === hostId && isDown(entry));
+  }
+
+  /**
+   * A status read's refresh: past `LIVE_LINES_MS`, or when herdr fails, `latest` keeps the last list. Answers whether
+   * herdr gave its list now.
+   */
+  async refresh(): Promise<boolean> {
+    const deadline = Promise.withResolvers<false>();
+    const cancel = this.#options.clock.after(LIVE_LINES_MS, () => deadline.resolve(false));
     try {
-      await Promise.race([this.read(), deadline.promise]);
+      const fresh = await Promise.race([this.read().then(() => true), deadline.promise]);
       this.#refreshFailure = undefined;
+      return fresh;
     } catch (error) {
       const line = `mesh: status kept the last machine list: herdr did not answer: ${messageOf(error)}`;
       if (line !== this.#refreshFailure) this.#options.log(line);
       this.#refreshFailure = line;
+      return false;
     } finally {
       cancel();
     }

@@ -161,7 +161,27 @@ export class MeshRuntime {
 
   #due(member: string, reason: DueReason): void {
     if (this.#stopped) return;
-    this.gossip.due(member, reason);
-    void this.driver.due(member, reason);
+    if (reason === "found") return void this.driver.due(member, reason);
+    if (reason !== "probe" || this.gossip.owedCount(member) > 0) {
+      this.gossip.due(member, reason);
+      void this.driver.due(member, reason);
+      return;
+    }
+    // The probe first: an add that dialed beside it would count one probe as two misses, and both would wait longer.
+    void this.#probeByLine(member).then(() => (this.#stopped ? undefined : this.driver.due(member, reason)));
+  }
+
+  /**
+   * A member that is owed nothing is probed by its own line where herdr has one that is down: a sync session would only
+   * show that it is back and its line be dialed besides, two of the budget's dials for one member (#5404). Without such a
+   * line, or when herdr dials none, a sync session is the probe.
+   */
+  async #probeByLine(member: string): Promise<void> {
+    const gate = this.policy.gate(member);
+    const dials = await this.driver.dialsDownLine(member);
+    if (this.#stopped || this.policy.gate(member) !== gate) return;
+    const session = (): void => this.gossip.due(member, "probe");
+    if (dials) this.policy.unlessProbed(member, session);
+    else session();
   }
 }

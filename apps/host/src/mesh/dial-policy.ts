@@ -21,9 +21,13 @@ export const DIAL_LIMITS = {
   reconnectGraceMs: 5_000,
   presenceJitterMs: 2_000,
   addJitterMs: 5_000,
+  /** Over how long the probes that one member's return brings forward are spread (#5404). */
+  soonerJitterMs: 5_000,
   settleMinMs: 10_000,
   settleMaxMs: 20_000,
   lineWaitMs: 10_000,
+  /** How long a line dialed as a member's probe has to settle that probe before a sync session is dialed for it. */
+  lineProbeMs: 15_000,
 } as const;
 
 export type DialLimits = { readonly [K in keyof typeof DIAL_LIMITS]: number };
@@ -37,7 +41,7 @@ type BudgetPurpose = "revoke-push" | "push" | "sweep" | "line" | "probe";
 export type DialPurpose = BudgetPurpose | "round";
 const PRIORITY: Readonly<Record<BudgetPurpose, number>> = { "revoke-push": 0, push: 1, sweep: 1, line: 2, probe: 3 };
 
-export type DueReason = "presence" | "probe" | "added" | "settle" | "budget" | "pass";
+export type DueReason = "presence" | "probe" | "added" | "settle" | "budget" | "pass" | "found";
 
 export type Grant =
   | { readonly ok: true; readonly chargedAt: number | undefined }
@@ -101,7 +105,14 @@ export class DialPolicy {
     this.#random = options.random;
     this.#onDue = options.onDue;
     this.#limits = options.limits ?? DIAL_LIMITS;
-    this.#members = new MemberGates(options.clock, this.#limits, (member) => this.#onDue(member, "probe"));
+    this.#members = new MemberGates(
+      options.clock,
+      this.#limits,
+      (member) => this.#onDue(member, "probe"),
+      // Not into the settle: what is dialed then takes the places the lines need when it ends.
+      (from) =>
+        Math.max(this.#clock.now(), this.#settleUntil, from) + uniform(this.#random, 0, this.#limits.soonerJitterMs),
+    );
   }
 
   get budget(): number {
@@ -121,6 +132,18 @@ export class DialPolicy {
   /** While a 4429 halves the budget, when that ends on this policy's clock; undefined otherwise. */
   halvedUntil(): number | undefined {
     return this.#clock.now() < this.#halvedUntil ? this.#halvedUntil : undefined;
+  }
+
+  /**
+   * Runs `run` in `lineProbeMs` if no dial has settled the due probe of `member` by then: one that failed gated the member
+   * anew, and one that reached it removed the gate.
+   */
+  unlessProbed(member: string, run: () => void): void {
+    const gate = this.#members.get(member);
+    if (gate === undefined) return;
+    this.#after(this.#limits.lineProbeMs, () => {
+      if (this.#members.get(member) === gate) run();
+    });
   }
 
   /** Since when `member` has failed every dial, while that was not this host's own outage. */
@@ -261,6 +284,13 @@ export class DialPolicy {
     this.#members.missed(member, outcome !== 4401);
   }
 
+  /** This host's own sync session reached `member`. One that was gated until now is back: what waits for it is due. */
+  found(member: string): void {
+    const gated = this.#members.get(member) !== undefined;
+    this.report(member, "connected");
+    if (gated && !this.#stopped) this.#onDue(member, "found");
+  }
+
   /** This host has a new relay pass: members whose dials met a refused pass are due now. */
   passRenewed(): void {
     const members = [...this.#passRefused];
@@ -303,6 +333,7 @@ export class DialPolicy {
     this.#settleUntil = this.#clock.now() + delay;
     this.#present.clear();
     this.#members.forgetSince(downSince);
+    this.#members.settling(this.#settleUntil);
     // A start passes -Infinity: it is no outage, so what it already dialed still counts.
     if (Number.isFinite(downSince)) this.#forgetCharges(downSince);
     this.#after(delay, () => {

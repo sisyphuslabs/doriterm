@@ -75,6 +75,63 @@ const silentLine = (given: Partial<ByteLink>): ByteLink => ({
   ...given,
 });
 
+/** b did not answer at 0, and each dial after it is noted with its time; herdr dials its line when asked to, or not. */
+async function probing(line: "down" | "connected" | "none", herdr: "dials" | "dials nothing" | "is silent" = "dials") {
+  const dialed: string[] = [];
+  const note = (what: string, answer: () => Promise<ByteLink>) => () => {
+    dialed.push(what + " " + clock.now() / 1_000);
+    return answer();
+  };
+  const { clock, machines, mesh } = runtime(undefined, {
+    dial: note("session", offline) as MeshRuntimeOptions["dial"],
+    dialLine: note("line", async () => silentLine({})),
+  });
+  if (line !== "none") {
+    const state = line === "down" ? "unreachable" : line;
+    machines.seed({ name: "b", target: meshVia(PROGRAM, STATE, b.hostId), via: true, state });
+  }
+  const connect = machines.connect.bind(machines);
+  if (line === "none")
+    machines.failAdds.set(
+      "b",
+      Array.from({ length: 9 }, () => hcError("unreachable", "b: no answer")),
+    );
+  machines.connect = async (name) => {
+    if (herdr === "dials") await mesh.lines.grant(b.hostId);
+    return connect(name);
+  };
+  mesh.gossip.owedCount = () => 0;
+  await mesh.start();
+  mesh.policy.report(b.signPub, 4404);
+  machines.stallLists = herdr === "is silent";
+  await clock.advance(50_000);
+  const gated = mesh.policy.gate(b.signPub)?.cause;
+  mesh.stop();
+  return { dialed, gated };
+}
+
+/** When b, which herdr has no line to, is added: it is away from the start and back at `backAt`, and calls nobody itself. */
+async function addedAt(backAt: number): Promise<number> {
+  const answer = async () => (clock.now() >= backAt ? silentLine({}) : offline());
+  const { clock, machines, mesh } = runtime(undefined, {
+    dial: answer as MeshRuntimeOptions["dial"],
+    dialLine: answer,
+  });
+  const add = machines.add.bind(machines);
+  let added: number | undefined;
+  machines.add = async (name, via, temporary) => {
+    const line = await mesh.lines.grant(b.hostId);
+    if (!line.ok) throw hcError("unreachable", line.reason);
+    added = clock.now();
+    return add(name, via, temporary);
+  };
+  mesh.gossip.owedCount = () => 0;
+  await mesh.start();
+  await clock.until(() => added !== undefined, 2_000_000, 1_000);
+  mesh.stop();
+  return added ?? 0;
+}
+
 describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
   test("presence of a member whose line is down makes herdr dial it within 0-2 s", async () => {
     const { clock, machines, mesh } = runtime();
@@ -85,6 +142,37 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
     const connects = timesOf(machines.calls, "connect b");
     expect(connects.length).toBe(1);
     expect(connects[0]).toBeLessThanOrEqual(2_000);
+  });
+
+  test.each([
+    [200_000, 210_000],
+    [400_000, 450_000],
+    [800_000, 930_000],
+  ])(
+    "a member without a line that is back after %i ms is added by the next probe, which the failed adds do not put off",
+    async (backAt, probeAt) => {
+      const added = await addedAt(backAt);
+      expect(added).toBeGreaterThanOrEqual(backAt);
+      // The first probe after 30 s, each next one twice as long after the one before; 2 s is the spread of a presence.
+      expect(added).toBeLessThanOrEqual(probeAt + 2_000);
+    },
+  );
+
+  test("a member this host's own probe finds back is added then, whatever its add still had to wait", async () => {
+    const { clock, machines, mesh } = runtime(undefined, {
+      dial: (async () => silentLine({})) as MeshRuntimeOptions["dial"],
+      dialLine: async () => silentLine({}),
+    });
+    machines.failAdds.set("b", [hcError("unreachable", "b: no answer"), hcError("unreachable", "b: no answer")]);
+    mesh.gossip.owedCount = () => 0;
+    await mesh.start();
+    await clock.advance(31_000);
+    expect(timesOf(machines.calls, "add b")).toHaveLength(2);
+    // Its second wait is 60 s long; the probe is due 30 s after this miss.
+    mesh.policy.report(b.signPub, 4404);
+    await clock.advance(33_000);
+    expect((await machines.list()).map((machine) => machine.name)).toEqual(["b"]);
+    mesh.stop();
   });
 
   test("a host that joined while it settles adds the other computer as soon as the settle ends (10-20 s)", async () => {
@@ -129,6 +217,26 @@ describe("the running host's mesh wiring (sections 8.1 and 8.2)", () => {
     await clock.advance(16_000);
     expect(machines.calls.map((call) => call.replace(/^\S+ /, ""))).toEqual(["add b", "add b", "rm previous", "add b"]);
     mesh.stop();
+  });
+
+  describe("a due probe of a member that is owed nothing (#5404)", () => {
+    test("is its line's own dial, so its return costs one dial", async () => {
+      expect(await probing("down")).toEqual({ dialed: ["line 30"], gated: undefined });
+    });
+
+    test("is a sync session where herdr has no line that is down", async () => {
+      expect(await probing("connected")).toEqual({ dialed: ["session 30"], gated: "offline" });
+      expect(await probing("none")).toEqual({ dialed: ["session 30"], gated: "offline" });
+    });
+
+    test("is a sync session 15 s later when herdr dialed nothing", async () => {
+      expect(await probing("down", "dials nothing")).toEqual({ dialed: ["session 45"], gated: "offline" });
+    });
+  });
+
+  test("a probe does not wait for a line that only an old list of herdr's has", async () => {
+    // herdr stops answering: after the 1.5 s a list read may take, a sync session is the probe, with no 15 s before it.
+    expect(await probing("down", "is silent")).toEqual({ dialed: ["session 31.5"], gated: "offline" });
   });
 
   test("a stopped runtime acts on no wake-up still pending", async () => {

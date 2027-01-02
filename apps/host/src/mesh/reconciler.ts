@@ -12,7 +12,7 @@ import { replacedOf } from "./replaced.ts";
 import { type AddWait, ProbeBackoff } from "./probe-backoff.ts";
 import { migrate } from "./migration.ts";
 import { addRefusalOf, reachedRefusalOf } from "./add-refusal.ts";
-import { ListedLines, type MeshEntry } from "./listed-lines.ts";
+import { isDown, ListedLines, type MeshEntry } from "./listed-lines.ts";
 
 /** Section 8.1: a named STUCK state is retried when the view or `machine.list` changes, or every 10 minutes. */
 export const STUCK_RETRY_MS = 600_000;
@@ -122,15 +122,13 @@ export class Reconciler {
     return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
   }
 
-  /** The policy's budget wake: the tokens a budget-refused add needs are free, so that add is due now. */
-  budgetAvailable(hostId: string): Promise<void> {
-    this.#retries.budgetAvailable(hostId);
-    return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
-  }
-
-  /** This host's settle after its own return ended: an add it held back is due now. */
-  settled(hostId: string): Promise<void> {
-    this.#retries.settled(hostId);
+  /**
+   * The add of the member `hostId` is due now if this is what it waits for: the budget's tokens are free, this host's
+   * settle after its own return ended, or its own session found the member back. A line herdr has already is left to
+   * herdr, so a member's return costs no dial more (#5404).
+   */
+  wake(hostId: string, by: "budgetAvailable" | "settled" | "present"): Promise<void> {
+    this.#retries[by](hostId);
     return this.#latest === undefined ? this.#running : this.reconcile(this.#latest);
   }
 
@@ -154,11 +152,21 @@ export class Reconciler {
       }
       return;
     }
-    if (entry.machine.state === "connected" || entry.machine.state === "connecting") return;
+    if (isDown(entry)) await this.#connect(entry);
+  }
+
+  /** Whether herdr lists a line to `member` that is down; it is asked to dial it, and its answer is not waited for. */
+  async dialsDownLine(member: MemberEntry): Promise<boolean> {
+    const entry = await this.#listed.downLine(member.hostId);
+    if (entry !== undefined) void this.#connect(entry);
+    return entry !== undefined;
+  }
+
+  async #connect({ machine, hostId }: MeshEntry): Promise<void> {
     try {
-      await this.#options.machines.connect(entry.machine.name);
+      await this.#options.machines.connect(machine.name);
     } catch (error) {
-      this.status.set(member.hostId, { state: "retrying", reason: messageOf(error) });
+      this.status.set(hostId, { state: "retrying", reason: messageOf(error) });
     }
   }
 
@@ -182,8 +190,8 @@ export class Reconciler {
    * Reads herdr's list again for a status read (#754), so a line herdr has connected since the last reconcile reads
    * connected. Status cannot wait on herdr long: past `LIVE_LINES_MS`, or when herdr fails, `lines()` keeps the last list.
    */
-  refreshLines(): Promise<void> {
-    return this.#listed.refresh();
+  async refreshLines(): Promise<void> {
+    await this.#listed.refresh();
   }
 
   async #run(view: MeshView): Promise<void> {

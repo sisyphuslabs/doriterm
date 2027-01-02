@@ -26,6 +26,8 @@ export interface Gate {
   readonly nextAt: number;
   /** When the last dial that set this gate failed: return from this host's own outage drops gates set during it. */
   readonly lastMissAt: number;
+  /** When its probe was due by its own backoff, if another member's return brought `nextAt` forward (#5404). */
+  readonly ownAt?: number;
 }
 
 /** The probes a gate has missed: a reconnecting member's refusals, or a revoked one's refused handshakes, are not. */
@@ -45,6 +47,8 @@ export class MemberGates {
   readonly #clock: Clock;
   readonly #limits: GateLimits;
   readonly #onProbeDue: (member: string) => void;
+  /** When a probe that one member's return brings forward is due, given the earliest time its last miss allows. */
+  readonly #sooner: (from: number) => number;
   readonly #gates = new Map<string, Gate>();
   readonly #timers = new Map<string, () => void>();
   /** Each member's first miss since it was last reached: the evidence section 8.6's 7-day unreachable flag reads. */
@@ -53,10 +57,16 @@ export class MemberGates {
   readonly #reached = new Set<string>();
   #stopped = false;
 
-  constructor(clock: Clock, limits: GateLimits, onProbeDue: (member: string) => void) {
+  constructor(
+    clock: Clock,
+    limits: GateLimits,
+    onProbeDue: (member: string) => void,
+    sooner = (from: number) => Math.max(clock.now(), from),
+  ) {
     this.#clock = clock;
     this.#limits = limits;
     this.#onProbeDue = onProbeDue;
+    this.#sooner = sooner;
   }
 
   get(member: string): Gate | undefined {
@@ -68,11 +78,29 @@ export class MemberGates {
     return this.#firstMiss.get(member);
   }
 
+  /**
+   * `member` answered. When it was offline until now, whatever kept it away may have kept others away too, so their
+   * probes come forward (#5404): a split between groups of hosts ends for all of them at once.
+   */
   reached(member: string): void {
+    const back = this.#gates.get(member)?.cause === "offline";
     this.#clearTimer(member);
     this.#gates.delete(member);
     this.#firstMiss.delete(member);
     this.#reached.add(member);
+    if (back) this.#probeSooner();
+  }
+
+  /**
+   * Every other offline member is probed soon, but never within the first probe wait of its last miss, so members that
+   * come and go cost each one no more dials than a first probe does. Its misses stay: one that is still away waits longer.
+   */
+  #probeSooner(): void {
+    for (const [member, gate] of this.#gates) {
+      if (gate.cause !== "offline") continue;
+      const nextAt = this.#sooner(gate.lastMissAt + this.#limits.probeFirstMs);
+      if (nextAt < gate.nextAt) this.#set(member, { ...gate, nextAt, ownAt: gate.ownAt ?? gate.nextAt });
+    }
   }
 
   /**
@@ -145,6 +173,15 @@ export class MemberGates {
       }
     }
     for (const [member, at] of this.#firstMiss) if (at >= downSince) this.#firstMiss.delete(member);
+  }
+
+  /** This host settles until `end`: a probe brought forward before that comes after it, or at its own time if that is earlier. */
+  settling(end: number): void {
+    const now = this.#clock.now();
+    for (const [member, gate] of this.#gates) {
+      if (gate.ownAt === undefined || gate.nextAt <= now || gate.nextAt >= end) continue;
+      this.#set(member, { ...gate, nextAt: Math.min(gate.ownAt, this.#sooner(end)) });
+    }
   }
 
   /** Cancels every pending probe timer and prevents future timers from being armed. */
