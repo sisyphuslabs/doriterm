@@ -109,6 +109,15 @@ test("Diff lists the space's changed files; Enter opens the picked file's diff i
   ).toContainText("b-second.md", { timeout: 15_000 });
 });
 
+test("Diff says why when the space's folder is no git repository (#5945)", async ({ page }) => {
+  await terminalIn(page, realpathSync(mkdtempSync(join(tmpdir(), "open-entry-e2e-"))));
+  await plus(page).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Diff" }).click();
+  await expect(page.getByRole("option", { name: /^Can't read changes/ })).toContainText("not a git repository", {
+    timeout: 15_000,
+  });
+});
+
 for (const [item, kind] of [
   ["Devices", "devices"],
   ["Sessions", "sessions"],
